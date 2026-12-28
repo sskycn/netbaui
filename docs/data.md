@@ -1,4 +1,4 @@
-# Native data components · 0.8.0
+# Native data components · 0.8.1
 
 Use Pagination for navigation alone. Enhance a native table with DataTable for local or caller-supplied pages. No script scans for `.nb-table`. A CSS-only table keeps its own behavior. See the [working examples](../examples/showcase/index.html#data-table), [Chinese quick start](../README.zh-CN.md) and [measurements](data-performance.md).
 
@@ -87,12 +87,18 @@ pages.update({ total: 97, page: 2 }, { silent: true });
 - After rendering, a changed size emits `nb:pagesizechange`. Otherwise a changed page emits `nb:pagechange`. Only one fires, followed by `onChange`. A total-only update without a page change stays silent. Detail and callback receive the frozen state plus `source` equal to `user` or `api`. Callbacks own their asynchronous work.
 - Native buttons support Tab, Enter and Space. Jump commits on Enter or change. The current page uses aria-current. At most five numbered buttons plus four direction buttons are rendered. Labels follow the locale configuration below.
 
+### Standalone cursor controls
+
+Use the same nav with `createPagination('#pages', { mode: 'cursor', hasNext: true, onChange })`. The caller owns requests and tokens. Both availability flags default to false. Call `pages.update({ hasPrevious, hasNext })` when a response arrives. These boolean updates do not emit events. Disable both during a request.
+
+The frozen state contains `mode`, `pageSize`, `hasPrevious` and `hasNext`. Clicking or activating a direction emits `nb:pagechange` with this state, `source` and `direction` equal to `'previous'` or `'next'`. The same detail goes to `onChange`. A size change clears both flags by default and emits `nb:pagesizechange`. Only the two text buttons and optional size selector appear. Override `labels.previous`, `labels.next` and `labels.pageSize`. Numeric options and jump are ignored. `setPage()` returns false.
+
 ## Table configuration and ownership
 
 Pass a connected HTMLTableElement or its selector. Supply a nonempty columns array, exactly one of `data` and `dataSource`, and a stable `rowKey` whenever selection is enabled. A key is a field name or getter returning a nonblank string or safe integer. Numeric 0 and string "0" are distinct. Target errors and invalid configuration throw TypeError, invalid numeric ranges throw RangeError and malformed selectors raise the native SyntaxError. Duplicate fields, invalid local keys and duplicate keys are rejected. Remote uniqueness is checked on each returned page.
 
 - `caption` overrides the original caption text. Otherwise the table uses that text, its aria-label or the table label. Supply an informative name. Use `rowNumbers: true` for one-based result positions and `sticky: true, maxHeight: '28rem'` to pin the header inside a scroll region.
-- `pagination` accepts page, pageSize, pageSizes and jump. Pagination is enabled by default. Local `pagination: false` renders all matching rows. Use it only for small datasets. Remote mode requires pagination.
+- `pagination` defaults to numbered pages and accepts page, pageSize, pageSizes and jump. For remote data see [cursor pagination](#cursor-pagination). Pagination is enabled by default. Local `pagination: false` renders all matching rows. Use it only for small datasets. Remote mode requires pagination.
 - The component retains the original table and temporarily replaces its contents. A surrounding .nb-table-scroll with no other element children is reused. Otherwise one is created. Original nodes, including their event handlers, return on destruction. Do not replace managed descendants manually.
 - Use theme, density and brand overrides on a containing element so controls and menus inherit them. Styling comes from the existing table and controls plus `src/components/data.css`. The toolbar and pager wrap. The focusable table region scrolls independently. No grid role, cell navigation model or automatic mobile card layout is added.
 
@@ -166,11 +172,52 @@ Each query or refresh invalidates the preceding generation and aborts its signal
 
 Initial setup starts loading immediately. Remote queries replace rows with a loading or refreshing message and set aria-busy. Successful results lead to ready, empty or noResults. Use `renderEmpty(state, query, onCleanup)` to supply text or a fresh node. Errors including thrown exceptions, rejected requests and invalid results produce a controlled error row with `labels.error`. Raw failures are never displayed. Retry invokes refresh unless `retry: false`. Log provider failures in the application if needed.
 
+## Cursor pagination
+
+Use the same options with `createTable` or under `table` in [ListPage](applications.md). This static example simulates a forward-only provider with two batches. The application owns the URL and can restore all criteria in the first load.
+
+```html
+<link rel="stylesheet" href="/dist/netbaui.min.css">
+<main id="list"></main>
+<script type="module">
+  import { createListPage } from '/dist/netbaui-pages.min.js';
+  const host = document.querySelector('#list');
+  const params = new URL(location.href).searchParams;
+  const sizes = [10, 20, 50, 100];
+  const size = Number(params.get('size'));
+  host.addEventListener('nb:load', ({ detail }) => {
+    const url = new URL(location.href);
+    if (detail.cursor === undefined) url.searchParams.delete('cursor');
+    else url.searchParams.set('cursor', detail.cursor);
+    url.searchParams.set('size', detail.pageSize);
+    history.replaceState(history.state, '', url);
+  });
+  const list = createListPage(host, { title: 'Equipment', table: {
+    columns: [{ field: 'name', title: 'Item' }],
+    pagination: { mode: 'cursor', cursor: params.get('cursor'),
+      pageSize: sizes.includes(size) ? size : 10, pageSizes: sizes },
+    async dataSource({ cursor }, { signal }) {
+      signal.throwIfAborted();
+      if (cursor === 'batch/B') return { rows: [{ name: 'Cable' }] };
+      return { rows: [{ name: 'Sensor' }], nextCursor: 'batch/B' };
+    }
+  } });
+  // Call list.destroy() when removing this view.
+</script>
+```
+
+- `dataSource(query, { signal })` receives a frozen `{ cursor, pageSize, search, filters, sort }`. The first cursor is undefined unless restored via `pagination.cursor` or the higher-priority `initialQuery.cursor`. Tokens are opaque strings, including any whitespace. Null, undefined and the empty string indicate no token. Pass tokens unchanged and use URLSearchParams for URL encoding.
+- Return `{ rows, nextCursor?, previousCursor? }`. Short and empty batches are valid. More than pageSize rows, invalid keys or non-string tokens other than nullish values produce the regular retry UI. No total is required. Omitting nextCursor disables Next even for a full batch.
+- Previous uses the service's previousCursor when available, otherwise the last successfully visited cursor. History holds one token per forward step, including the initial undefined position. A restored position has no local history. A forward-only service cannot navigate earlier than that position after a reload.
+- Search, filter, sort, size changes, reset and data source replacement restart without a cursor. Refresh repeats the current position. Retry repeats the failed target. Only the latest successfully rendered move updates history. Both directions are disabled during loading and errors. Destroy aborts the request and discards history.
+- `getState()` and events keep `mode: 'remote'` and include cursor, hasPrevious, hasNext and available previousCursor and nextCursor in place of page and total. A true hasPrevious with an undefined previousCursor leads to the first batch. Use `nb:load` for a committed URL snapshot. `nb:querychange` describes the requested position and can precede a failure.
+- Row numbers and the announced record count describe the current batch. Numbered navigation is unavailable, `setPage()` returns false and local data (including `setData()`) throws. Recreate the table to switch pagination modes.
+
 ## Methods and events
 
 | Instance method | Effect |
 | --- | --- |
-| getState() | Frozen query plus status, total, mode, selectedKeys and visibleColumns |
+| getState() | Frozen query plus status, total or cursor navigation, mode, selectedKeys and visibleColumns |
 | setData(rows), setDataSource(fn) | Switch to local or remote, clear selection and query, restore configured size and page 1, retain visibility |
 | refresh() | Reprocess local rows or request the current remote query |
 | setPage(n), setPageSize(n) | Clamp to available pages when known. Size changes restart at 1 |
@@ -194,4 +241,4 @@ Table events bubble from the table and cannot be canceled. Frozen detail is the 
 
 Override labels by key. Pagination uses pagination, first, previous, next, last, page, total (range separator), pageSize and jump. Table adds table, records, number, search, clear, refresh, columns, actions, selected, clearSelection, select, selectPage, all, yes, no, from, to, range, missing, loading, refreshing, empty, noResults, error and retry. Supply localized titles, options, row action text and captions. See [accessibility checks](accessibility.md) for keyboard and manual review.
 
-This version supports single-column sorting, one-level actions and explicit pages. It has no virtual scrolling, automatic refresh, backend storage, cross-page row cache or selection of all remote records.
+This version supports single-column sorting, one-level actions, numbered pages and remote cursors. It has no virtual scrolling, automatic refresh, backend storage, cross-page row cache or selection of all remote records.

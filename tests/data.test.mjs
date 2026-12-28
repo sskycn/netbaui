@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkRows, columnsFor, filterValue, pageOptions, pages, snapshot } from '../src/data/query.js';
+import { checkRows, columnsFor, cursorToken, filterValue, pageOptions, pages, snapshot } from '../src/data/query.js';
 import { localPage, localProcessor } from '../src/data/local.js';
 
 const rows = Object.freeze([
@@ -48,6 +48,25 @@ test('empty, single, exact, partial, shrinking and large totals', () => {
   assert.equal(pages(Number.MAX_SAFE_INTEGER, 1), Number.MAX_SAFE_INTEGER);
   for (const n of [0, -1, NaN, Infinity, '2', 2.2]) assert.throws(() => pageOptions({ pageSize: n }));
   assert.throws(() => pages(-1, 1));
+});
+
+test('cursor queries preserve opaque tokens and keep numbered queries unchanged', () => {
+  const { page, ...criteria } = query;
+  assert.deepEqual(snapshot(query), query);
+  assert.equal('cursor' in snapshot(query), false);
+  const initial = snapshot({ ...criteria, cursor: undefined });
+  assert.equal(initial.cursor, undefined);
+  assert.equal('page' in initial, false);
+  assert.ok(Object.isFrozen(initial));
+  for (const token of ['0', ' ', ' +/=%?', '示例']) {
+    assert.equal(snapshot({ ...criteria, cursor: cursorToken(token) }).cursor, token);
+  }
+  for (const value of ['', null, undefined]) assert.equal(cursorToken(value), undefined);
+  for (const value of [false, 0, {}, ['next']]) assert.throws(() => cursorToken(value), TypeError);
+  assert.throws(() => pageOptions({ mode: 'invalid' }), TypeError);
+  assert.deepEqual(pageOptions({ mode: 'cursor', pageSize: 10 }), {
+    mode: 'cursor', pageSize: 10, pageSizes: [10, 20, 50, 100]
+  });
 });
 
 test('exact filter scalar types, range validation and immutable snapshots', () => {

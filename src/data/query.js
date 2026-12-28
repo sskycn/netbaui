@@ -8,15 +8,24 @@ export function pages(total, size) {
 }
 
 export function pageOptions(config = {}) {
-  const { page = 1, pageSize = 20, pageSizes = [10, 20, 50, 100] } = config;
+  const { mode = 'page', page = 1, pageSize = 20, pageSizes = [10, 20, 50, 100] } = config;
+  if (mode !== 'page' && mode !== 'cursor') throw new TypeError('Invalid pagination mode');
   integer(pageSize);
   if (!Array.isArray(pageSizes)) throw new TypeError('Expected page sizes');
-  return { page: Math.max(1, integer(page, Number.MIN_SAFE_INTEGER)), pageSize,
-    pageSizes: [...new Set(pageSizes.map(n => integer(n)))] };
+  const sizes = [...new Set(pageSizes.map(n => integer(n)))];
+  return mode === 'cursor' ? { mode, pageSize, pageSizes: sizes } :
+    { page: Math.max(1, integer(page, Number.MIN_SAFE_INTEGER)), pageSize, pageSizes: sizes };
 }
 
-export function snapshot({ page, pageSize, search, filters, sort }) {
-  return Object.freeze({ page, pageSize, search, filters: Object.freeze({ ...filters }),
+export function cursorToken(value) {
+  if (value == null || value === '') return undefined;
+  if (typeof value !== 'string') throw new TypeError('Expected cursor string');
+  return value;
+}
+
+export function snapshot({ page, cursor, pageSize, search, filters, sort }) {
+  const position = page === undefined ? { cursor } : { page };
+  return Object.freeze({ ...position, pageSize, search, filters: Object.freeze({ ...filters }),
     sort: sort && Object.freeze({ ...sort }) });
 }
 

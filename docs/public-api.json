@@ -41,7 +41,7 @@
     "commands": ["init","compile","build","check","analyze","watch","dev"],
     "options": ["asset-mode","base","config","css-mode","help","host","html-mode","js-mode","manifest","manual","minify","no-manifest","no-manual","no-minify","no-strict","optimize","out-dir","pages","port","src","strict","version","output"]
   },
-  "version": "0.8.0",
+  "version": "0.8.1",
   "metrics": {
     "components": 66,
     "controllers": 38,
@@ -128,7 +128,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","base/typography.css","components/data.css","components/table.css","layouts/pages.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "link",
@@ -151,7 +151,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/link.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "divider",
@@ -174,7 +174,7 @@
       "optional": [],
       "stylesheets": ["components/divider.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "button",
@@ -197,7 +197,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/advanced.css","components/button.css","components/data.css","layouts/application.css","layouts/pages.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "field",
@@ -220,7 +220,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/advanced.css","components/data.css","components/field.css","components/form.css","layouts/pages.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "input",
@@ -243,7 +243,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/advanced.css","components/controls.css","components/data.css","components/form.css","layouts/application.css","layouts/pages.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "textarea",
@@ -266,7 +266,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/controls.css","components/form.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "select-native",
@@ -289,7 +289,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/controls.css","components/data.css","components/form.css","layouts/application.css","layouts/pages.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "checkbox",
@@ -312,7 +312,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/controls.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "radio",
@@ -335,7 +335,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/controls.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "switch",
@@ -358,7 +358,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/controls.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "card",
@@ -381,7 +381,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/card.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "tag",
@@ -404,7 +404,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/advanced.css","components/status.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "badge",
@@ -427,7 +427,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/status.css","layouts/application.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "alert",
@@ -450,7 +450,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/status.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "table-native",
@@ -473,7 +473,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/data.css","components/table.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "container",
@@ -496,7 +496,7 @@
       "optional": [],
       "stylesheets": ["layouts/layout.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "grid",
@@ -519,7 +519,7 @@
       "optional": [],
       "stylesheets": ["layouts/layout.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "flex",
@@ -542,7 +542,7 @@
       "optional": [],
       "stylesheets": ["components/advanced.css","components/data.css","components/modal.css","layouts/layout.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "stack",
@@ -565,7 +565,7 @@
       "optional": [],
       "stylesheets": ["components/advanced.css","layouts/layout.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "form-layout",
@@ -588,7 +588,7 @@
       "optional": [],
       "stylesheets": ["components/form.css","layouts/pages.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "dialog",
@@ -1015,7 +1015,7 @@
       "group": "data",
       "purpose": "Page controls",
       "methods": ["getState","update","setPage","setPageSize","destroy"],
-      "options": ["page","pageSize","pageSizes","total","locale","labels","onChange","jump"],
+      "options": ["mode","page","pageSize","pageSizes","total","locale","labels","onChange","jump","hasPrevious","hasNext"],
       "events": ["nb:pagechange","nb:pagesizechange"],
       "returns": "Frozen state and boolean updates",
       "example": "examples/showcase",
@@ -1038,11 +1038,11 @@
       "dependencies": ["core/dom.js","data/query.js"],
       "destroy": true,
       "init": "createPagination",
-      "transitiveBytes": 14890,
-      "minBundle": 5056,
-      "brotliBundle": 2140,
-      "directBytes": 6044,
-      "gzipBundle": 2372,
+      "transitiveBytes": 17018,
+      "minBundle": 5901,
+      "brotliBundle": 2447,
+      "directBytes": 7714,
+      "gzipBundle": 2713,
       "errors": "Invalid numbers or options throw. No-op updates return false."
     },
     {
@@ -1075,11 +1075,11 @@
       "dependencies": ["components/dropdown.js","components/loading.js","components/pagination.js","components/popover.js","core/dom.js","core/floating.js","core/handle.js","core/overlay.js","core/position.js","data/controls.js","data/local.js","data/query.js","data/view.js"],
       "destroy": true,
       "init": "createTable",
-      "transitiveBytes": 63663,
-      "minBundle": 33413,
-      "brotliBundle": 11652,
-      "directBytes": 16054,
-      "gzipBundle": 12774,
+      "transitiveBytes": 68020,
+      "minBundle": 35493,
+      "brotliBundle": 12318,
+      "directBytes": 18283,
+      "gzipBundle": 13521,
       "errors": "Invalid data or options throw. Remote errors use retry UI."
     },
     {
@@ -1803,7 +1803,7 @@
       "optional": [],
       "stylesheets": ["layouts/application.css","layouts/pages.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "sidebar",
@@ -1826,7 +1826,7 @@
       "optional": [],
       "stylesheets": ["layouts/application.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "page-header",
@@ -1849,7 +1849,7 @@
       "optional": [],
       "stylesheets": ["layouts/application.css","layouts/pages.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "toolbar",
@@ -1872,7 +1872,7 @@
       "optional": [],
       "stylesheets": ["layouts/application.css","layouts/pages.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "list-page",
@@ -1902,11 +1902,11 @@
       "dependencies": ["components/dropdown.js","components/loading.js","components/pagination.js","components/popover.js","components/table.js","core/dom.js","core/floating.js","core/handle.js","core/overlay.js","core/position.js","data/controls.js","data/local.js","data/query.js","data/view.js","layouts/link.js","layouts/page.js"],
       "destroy": true,
       "init": "createListPage",
-      "transitiveBytes": 67093,
-      "minBundle": 35117,
-      "brotliBundle": 12190,
+      "transitiveBytes": 71450,
+      "minBundle": 37197,
+      "brotliBundle": 12856,
       "directBytes": 689,
-      "gzipBundle": 13393,
+      "gzipBundle": 14157,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -2035,7 +2035,7 @@
       "optional": [],
       "stylesheets": ["layouts/application.css","layouts/pages.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "auth-layout",
@@ -2058,7 +2058,7 @@
       "optional": [],
       "stylesheets": ["layouts/application.css","layouts/pages.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     },
     {
       "name": "result-page",
@@ -2081,7 +2081,7 @@
       "optional": [],
       "stylesheets": ["layouts/application.css","layouts/pages.css"],
       "entry": ".",
-      "stylesheetBytes": 39521
+      "stylesheetBytes": 39543
     }
   ],
   "classes": ["nb-accordion","nb-actions","nb-alert","nb-alert-danger","nb-alert-info","nb-alert-success","nb-alert-warning","nb-app","nb-app-content","nb-app-footer","nb-app-header","nb-auth","nb-badge","nb-badge-danger","nb-badge-dot","nb-badge-info","nb-badge-primary","nb-badge-success","nb-badge-warning","nb-body","nb-brand","nb-breadcrumb","nb-button","nb-button-block","nb-button-danger","nb-button-ghost","nb-button-icon","nb-button-lg","nb-button-outline","nb-button-primary","nb-button-secondary","nb-button-sm","nb-calendar","nb-calendar-days","nb-calendar-nav","nb-card","nb-card-body","nb-card-footer","nb-card-header","nb-cascader","nb-checkbox","nb-choice-panel","nb-code","nb-collapse","nb-combobox","nb-confirm","nb-container","nb-container-fluid","nb-dashboard-grid","nb-data-message","nb-data-status","nb-data-toolbar","nb-datatable","nb-date-picker","nb-date-range","nb-descriptions","nb-dialog","nb-dialog-lg","nb-dialog-sm","nb-divider","nb-divider-vertical","nb-drawer","nb-drawer-body","nb-drawer-footer","nb-drawer-header","nb-drop","nb-dropdown","nb-error","nb-field","nb-file","nb-file-list","nb-flex","nb-form","nb-form-columns","nb-form-footer","nb-form-inline","nb-form-summary","nb-grid","nb-grid-auto","nb-heading","nb-heading-lg","nb-heading-sm","nb-help","nb-image-preview","nb-image-upload","nb-input","nb-input-lg","nb-input-sm","nb-input-source","nb-label","nb-link","nb-loading","nb-master-detail","nb-menu","nb-menu-group","nb-menu-heading","nb-menu-item","nb-message-content","nb-messages","nb-metric","nb-multiselect","nb-muted","nb-notification","nb-number","nb-option","nb-options","nb-page","nb-page-buttons","nb-page-header","nb-pagination","nb-panel-wide","nb-popover","nb-preview-stage","nb-radio","nb-required","nb-result","nb-secondary","nb-select","nb-select-lg","nb-select-sm","nb-separator","nb-settings","nb-sidebar","nb-skip","nb-small","nb-split","nb-stack","nb-statistic","nb-status-list","nb-sticky","nb-switch","nb-table","nb-table-bordered","nb-table-compact","nb-table-scroll","nb-table-striped","nb-tabs","nb-tag","nb-tag-danger","nb-tag-info","nb-tag-primary","nb-tag-success","nb-tag-warning","nb-textarea","nb-textarea-lg","nb-textarea-sm","nb-time-picker","nb-toast","nb-toolbar","nb-tooltip","nb-tree","nb-tree-item","nb-tree-mark","nb-tree-select","nb-tree-toggle","nb-trend","nb-upload"],
@@ -2145,7 +2145,7 @@
     "core/position.js": ["placement","position"],
     "data/controls.js": ["toolbar"],
     "data/local.js": ["localPage","localProcessor"],
-    "data/query.js": ["checkRows","columnsFor","filterValue","integer","pageOptions","pages","snapshot","validDate"],
+    "data/query.js": ["checkRows","columnsFor","cursorToken","filterValue","integer","pageOptions","pages","snapshot","validDate"],
     "data/view.js": ["button","tableView"],
     "declarative.js": ["init"],
     "form/errors.js": ["presentation"],

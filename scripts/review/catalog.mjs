@@ -45,7 +45,7 @@ for (const name of ['toast','notification']) add(name,'Bounded messages','dismis
 add('confirm','Decision dialog','','title message confirmText cancelText variant scope trigger',modal,'confirm','Promise<boolean>',null,'Owns temporary dialog');
 add('loading','Busy indicator','hide','text overlay','nb:show nb:hide','loading','Hide handle',null,'Counted host indicator');
 group = 'data';
-add('pagination','Page controls','getState update setPage setPageSize destroy','page pageSize pageSizes total locale labels onChange jump','nb:pagechange nb:pagesizechange','pagination page-buttons','Frozen state and boolean updates','showcase');
+add('pagination','Page controls','getState update setPage setPageSize destroy','mode page pageSize pageSizes total locale labels onChange jump hasPrevious hasNext','nb:pagechange nb:pagesizechange','pagination page-buttons','Frozen state and boolean updates','showcase');
 add('table','Local or remote DataTable','getState refresh setData setDataSource setPage setPageSize setSearch setFilter clearFilters setSort clearSort setColumnVisible getSelectedKeys getSelectedRows clearSelection reset destroy',
   'columns data dataSource initialQuery rowKey rowNumbers selection actions search toolbar pagination caption locale labels maxHeight sticky renderEmpty retry',
   'nb:pagechange nb:pagesizechange nb:sortchange nb:searchchange nb:filterchange nb:selectionchange nb:columnchange nb:querychange nb:load nb:error',

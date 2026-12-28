@@ -68,8 +68,8 @@
 .nb-page-buttons { gap: var(--nb-space-1); }
 .nb-page-buttons > span { display: contents; }
 .nb-page-buttons .nb-button { min-inline-size: var(--nb-control-height-sm); padding-inline: var(--nb-space-1); }
-.nb-page-buttons > button { font-size: var(--nb-font-size-lg); }
-.nb-page-buttons:dir(rtl) > button { transform: scaleX(-1); }
+.nb-page-buttons:has(> span) > button { font-size: var(--nb-font-size-lg); }
+.nb-page-buttons:has(> span):dir(rtl) > button { transform: scaleX(-1); }
 .nb-pagination label { gap: var(--nb-space-2); }
 .nb-pagination .nb-select { inline-size: auto; }
 .nb-pagination .nb-input { inline-size: 5rem; }

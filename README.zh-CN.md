@@ -1,4 +1,4 @@
-# NetbaUI 0.8.0
+# NetbaUI 0.8.1
 
 [0.8.0 实际接入记录](docs/phase-8-console-integration.md) · 私有包增加可选构建命令。表格可通过 `initialQuery` 在首次请求前恢复查询。仅选叶子的复选树能准确显示分组全选状态，返回值只包含叶子。
 
@@ -93,7 +93,7 @@ export function unmount() {
 </script>
 ```
 
-按需导入可用 `@netba/ui/table` 和 `@netba/ui/pagination`。默认每页 20 条。远程模式通过 `dataSource(query, { signal })` 接收查询，返回 `{ rows, total }`。数据源由应用提供。详情见[数据组件指南](docs/data.md)和[性能实测](docs/data-performance.md)。运行 `pnpm benchmark` 可重复测量。
+按需导入可用 `@netba/ui/table` 和 `@netba/ui/pagination`。默认每页 20 条。远程模式通过 `dataSource(query, { signal })` 接收查询，返回 `{ rows, total }`。数据源由应用提供。使用[游标分页](docs/data.md#cursor-pagination)时，在远程表格或 ListPage 的 `table` 中设置 `pagination: { mode: 'cursor', pageSize: 10 }`，返回 `{ rows, nextCursor?, previousCursor? }`，无需总数。通过 `pagination.cursor` 恢复位置，监听 `nb:load` 将成功加载的 `event.detail.cursor` 同步到 URL。仅提供下一游标时，上一页依赖当前实例的访问历史。详情见[数据组件指南](docs/data.md)和[性能实测](docs/data-performance.md)。运行 `pnpm benchmark` 可重复测量。
 
 - [基础表格](examples/data/basic/index.html) · [农场管理](examples/data/agri/index.html) · [用户管理](examples/data/users/index.html) · [模拟远程数据源](examples/data/remote/index.html) · [大数据集](examples/data/large/index.html)
 

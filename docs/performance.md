@@ -1,6 +1,18 @@
 # Performance measurements
 
-See the [0.8.0 integration review](phase-8-console-integration.md) for current sizes and application measurements. See the [0.7.2 lifecycle review](phase-7.2-review.md) for preceding measurements and the [0.7.1 stability review](phase-7.1-stability.md) for earlier query, pagination, compiler and distribution results.
+## Cursor pagination in 0.8.1
+
+Run `pnpm build` with Node 24.22.3. Measurements cover complete minified standalone files, including shared code. The data and pages bundles each include Pagination. Cursor history retains tokens only, with no row cache or new runtime dependency.
+
+| File | Bytes | gzip bytes | gzip change from 0.8.0 |
+|---|---:|---:|---:|
+| netbaui-pagination.min.js | 5,901 | 2,713 | +341 |
+| netbaui-data.min.js | 35,516 | 13,528 | +748 |
+| netbaui-pages.min.js | 56,633 | 21,183 | +742 |
+| netbaui.min.css | 39,543 | 7,891 | +5 |
+| netbaui.min.js | 21,094 | 7,823 | 0 |
+
+See the [0.8.0 integration review](phase-8-console-integration.md) for previous sizes and application measurements. See the [0.7.2 lifecycle review](phase-7.2-review.md) for preceding measurements and the [0.7.1 stability review](phase-7.1-stability.md) for earlier query, pagination, compiler and distribution results.
 
 ## Phase 6.1 measurements
 

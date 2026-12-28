@@ -1,4 +1,4 @@
-# NetbaUI 0.8.0
+# NetbaUI 0.8.1
 
 [0.8.0 integration review](docs/phase-8-console-integration.md) · The private package now includes an optional build CLI. Restore table criteria before the first request with `initialQuery`. Leaf-only checkbox trees report complete groups without returning group IDs.
 
@@ -91,7 +91,7 @@ A plain `.nb-table` stays CSS-only. Serve this standalone example over HTTP alon
 </script>
 ```
 
-Import individually via `@netba/ui/table` and `@netba/ui/pagination`. The default page size is 20. For remote pages supply an application-owned `dataSource(query, { signal })` returning `{ rows, total }`. See [data components](docs/data.md) and [measurements](docs/data-performance.md). Run `pnpm benchmark` to repeat the benchmark.
+Import individually via `@netba/ui/table` and `@netba/ui/pagination`. The default page size is 20. For remote pages supply an application-owned `dataSource(query, { signal })` returning `{ rows, total }`. For [cursor pagination](docs/data.md#cursor-pagination), set `pagination: { mode: 'cursor', pageSize: 10 }` and return `{ rows, nextCursor?, previousCursor? }`. See [data components](docs/data.md) and [measurements](docs/data-performance.md). Run `pnpm benchmark` to repeat the benchmark.
 
 - [Basic table](examples/data/basic/index.html) · [Farm directory](examples/data/agri/index.html) · [Account directory](examples/data/users/index.html) · [Simulated remote source](examples/data/remote/index.html) · [Large dataset](examples/data/large/index.html)
 

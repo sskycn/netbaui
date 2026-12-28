@@ -1,4 +1,4 @@
-# NetbaUI 0.8.0 API index
+# NetbaUI 0.8.1 API index
 
 The [machine inventory](public-api.json) maps every package entry, module export, class, custom property, discovered data hook, dependency and listener site. Per-component records include top-level options, events, returns, ownership, errors, examples, tests and built size. Configuration and semantic groupings are curated. Names and sizes are checked against production files. Nested record, callback and field schemas live in the linked guides. Hook families can overlap. Internal selectors and controller adapter hooks are included for auditing and are not promises of new extension points.
 
@@ -29,7 +29,7 @@ A table paginates by default. `pagination: true` keeps defaults, `pagination: { 
 
 ## Components
 
-Each table links to the component guide. The last column shows the measured standalone minified gzip projection in bytes for JS entries. CSS-only markup shares the 7,886-byte gzip core stylesheet. `own` and `sync` are reserved adapter hooks, omitted from the user-facing method lists. See the inventory for all 303 observed method slots, including these 20 hooks.
+Each table links to the component guide. The last column shows the measured standalone minified gzip projection in bytes for JS entries. CSS-only markup shares the 7,891-byte gzip core stylesheet. `own` and `sync` are reserved adapter hooks, omitted from the user-facing method lists. See the inventory for all 303 observed method slots, including these 20 hooks.
 
 ### Native markup
 
@@ -78,8 +78,8 @@ Each table links to the component guide. The last column shows the measured stan
 
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
-| [`createPagination`](data.md) | Page controls | `./pagination` | getState, update, setPage, setPageSize, destroy | 2372 |
-| [`createTable`](data.md) | Local or remote DataTable | `./table` | getState, refresh, setData, setDataSource, setPage, setPageSize, setSearch, setFilter, clearFilters, setSort, clearSort, setColumnVisible, getSelectedKeys, getSelectedRows, clearSelection, reset, destroy | 12774 |
+| [`createPagination`](data.md) | Page controls | `./pagination` | getState, update, setPage, setPageSize, destroy | 2713 |
+| [`createTable`](data.md) | Local or remote DataTable | `./table` | getState, refresh, setData, setDataSource, setPage, setPageSize, setSearch, setFilter, clearFilters, setSort, clearSort, setColumnVisible, getSelectedKeys, getSelectedRows, clearSelection, reset, destroy | 13521 |
 
 ### Forms
 
@@ -124,13 +124,17 @@ Each table links to the component guide. The last column shows the measured stan
 
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
-| [`createListPage`](applications.md) | Table composition | `./list-page` | refresh, getState, destroy | 13393 |
+| [`createListPage`](applications.md) | Table composition | `./list-page` | refresh, getState, destroy | 14157 |
 | [`createDetailPage`](applications.md) | Read-only descriptions | `./detail-page` | setData, destroy | 1609 |
 | [`createFormPage`](applications.md) | Editing workflow | `./form-page` | load, reset, isDirty, getState, destroy | 8140 |
 | [`createDashboard`](applications.md) | Metrics and statistics | `./dashboard` | update, destroy | 1773 |
 | [`settings-page`](applications.md) | Anchored sections | `.` | .nb-settings | CSS |
 | [`auth-layout`](applications.md) | Authentication presentation | `.` | .nb-auth | CSS |
 | [`result-page`](applications.md) | Result presentation | `.` | .nb-result | CSS |
+
+## Compatibility in 0.8.1
+
+[Cursor pagination](data.md#cursor-pagination) is opt-in for remote tables and ListPage. Numbered queries and their events keep their existing shape. Standalone Pagination also accepts `mode: 'cursor'` with boolean `hasPrevious` and `hasNext` flags. No entry points or methods changed.
 
 ## Compatibility in 0.8.0
 
