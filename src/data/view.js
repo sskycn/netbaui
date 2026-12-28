@@ -1,4 +1,4 @@
-import { create, focus, identify, remember } from '../core/dom.js';
+import { addClass, create, focus, identify, remember } from '../core/dom.js';
 import { dropdown } from '../components/dropdown.js';
 import { loading } from '../components/loading.js';
 
@@ -19,7 +19,7 @@ export function tableView(table, config, fields, selection, labels, signal, onSo
   const { rowNumbers, actions = [], sticky, maxHeight, locale } = config;
   const format = new Intl.NumberFormat(locale).format;
   const original = [...table.childNodes];
-  const restore = remember(table, 'class', 'aria-busy');
+  const restore = remember(table, 'aria-busy');
   const root = create('div', 'nb-datatable');
   const shared = table.parentElement.matches('.nb-table-scroll') && table.parentElement.childElementCount === 1;
   const scroll = shared ? table.parentElement : create('div', 'nb-table-scroll');
@@ -46,7 +46,7 @@ export function tableView(table, config, fields, selection, labels, signal, onSo
     if (moved) scroll.scrollTop = 0;
     moved = false;
   }
-  table.classList.add('nb-table');
+  const removeClass = addClass(table, 'nb-table');
   table.replaceChildren(caption, head, body);
   if (sticky) head.classList.add('nb-sticky');
   const headers = new Map();
@@ -256,6 +256,7 @@ export function tableView(table, config, fields, selection, labels, signal, onSo
     destroy() {
       clear();
       table.replaceChildren(...original);
+      removeClass();
       restore();
       resetScroll();
       if (root.parentNode) root.replaceWith(anchor);

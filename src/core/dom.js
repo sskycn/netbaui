@@ -38,6 +38,18 @@ export function focus(node) {
   if (node instanceof HTMLElement && node.isConnected && !node.matches(':disabled, [inert]')) node.focus({ preventScroll: true });
 }
 
+// Undo just our token when an application has edited the host class list.
+export function addClass(node, name) {
+  if (node.classList.contains(name)) return () => {};
+  const restore = remember(node, 'class');
+  node.classList.add(name);
+  const written = node.className;
+  return () => {
+    if (node.className === written) restore();
+    else if (node.classList.contains(name)) node.classList.remove(name);
+  };
+}
+
 // Capture only attributes this interaction owns.
 export function remember(node, ...names) {
   const values = names.map(name => node.getAttribute(name));

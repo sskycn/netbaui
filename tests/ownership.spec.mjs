@@ -318,3 +318,26 @@ test('disposal of one pending node or file leaves its sibling independent', asyn
     return results;
   })).toEqual([false,true,[],2,['b'],[true,false,true,false]]);
 });
+
+test('host classes retain later edits and preserve empty, absent and original attributes', async ({ page }) => {
+  expect(await page.evaluate(async () => {
+    const { createTable } = await component('table');
+    const { createPagination } = await component('pagination');
+    const { createTree } = await component('tree');
+    const { createDashboard } = await component('dashboard');
+    const table = make('table'), nav = make('nav'), tree = make('div'), dashboard = make('main');
+    nav.className = '';
+    tree.className = 'old  tree';
+    dashboard.className = 'nb-page';
+    const create = () => [createTable(table,{columns:[{field:'id'}],data:[]}),createPagination(nav),
+      createTree(tree),createDashboard(dashboard)];
+    const nodes = [table,nav,tree,dashboard];
+    const classes = () => nodes.map(node => node.getAttribute('class'));
+    create().forEach(api => api.destroy());
+    const original = classes();
+    const next = create();
+    nodes.forEach(node => node.classList.add('app'));
+    next.forEach(api => api.destroy());
+    return [original,classes()];
+  })).toEqual([[null,'','old  tree','nb-page'],['app','app','old tree app','nb-page app']]);
+});

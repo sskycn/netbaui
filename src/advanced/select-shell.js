@@ -1,12 +1,10 @@
-import { create, identify, remember } from '../core/dom.js';
+import { addClass, create, identify, remember } from '../core/dom.js';
 
 // The named select remains the only successful control. A proxy presents its values.
 export function selectShell(select, target, multiple, signal) {
   const restoreMultiple = remember(select, 'multiple');
   const restoreTab = remember(select, 'tabindex');
   const restoreHidden = remember(select, 'aria-hidden');
-  const added = !select.classList.contains('nb-input-source');
-  const hadClass = select.hasAttribute('class');
   const original = Array.from(select.childNodes);
   const label = Array.from(select.labels, node => {
     const copy = node.cloneNode(true);
@@ -20,7 +18,7 @@ export function selectShell(select, target, multiple, signal) {
   target.setAttribute('aria-required', String(select.required));
   select.tabIndex = -1;
   select.setAttribute('aria-hidden', 'true');
-  select.classList.add('nb-input-source');
+  const removeClass = addClass(select, 'nb-input-source');
   select.multiple = multiple;
   let error, restoreFeedback;
   function clearFeedback() {
@@ -57,8 +55,7 @@ export function selectShell(select, target, multiple, signal) {
     if (select.multiple === multiple) restoreMultiple();
     if (select.tabIndex === -1) restoreTab();
     if (select.getAttribute('aria-hidden') === 'true') restoreHidden();
-    if (added) select.classList.remove('nb-input-source');
-    if (!hadClass && !select.classList.length) select.removeAttribute('class');
+    removeClass();
     select.replaceChildren(...original);
     select.selectedIndex = -1;
     for (const option of select.options) option.selected = selected.has(option.value);

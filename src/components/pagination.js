@@ -1,4 +1,4 @@
-import { create, emit, focus, options, registry, remember } from '../core/dom.js';
+import { addClass, create, emit, focus, options, registry, remember } from '../core/dom.js';
 import { integer, pageOptions, pages } from '../data/query.js';
 
 const defaults = {
@@ -14,11 +14,11 @@ export const createPagination = registry('*', (host, config, signal) => {
   let count = pages(total, size), page = Math.min(initial.page, count);
   if (config.onChange != null && typeof config.onChange !== 'function') throw new TypeError('Invalid onChange');
   const original = [...host.childNodes];
-  const restore = remember(host, 'class', 'aria-label');
+  const restore = remember(host, 'aria-label');
   const nav = host.matches('nav') ? host : create('nav', '');
   host.replaceChildren();
   if (host !== nav) host.append(nav);
-  nav.classList.add('nb-pagination');
+  const removeClass = addClass(nav, 'nb-pagination');
   if (!nav.hasAttribute('aria-label')) nav.setAttribute('aria-label', labels.pagination);
 
   function button(text, label, action) {
@@ -133,6 +133,7 @@ export const createPagination = registry('*', (host, config, signal) => {
     setPage: page => update({ page }), setPageSize: pageSize => update({ pageSize }),
     destroy() {
       host.replaceChildren(...original);
+      removeClass();
       restore();
     }
   };

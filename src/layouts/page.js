@@ -1,4 +1,4 @@
-import { create, registry } from '../core/dom.js';
+import { addClass, create, registry } from '../core/dom.js';
 import { link } from './link.js';
 
 export function actions(items, signal) {
@@ -20,8 +20,7 @@ export function actions(items, signal) {
 // Add page chrome around existing content without replacing caller-owned children.
 export function page(setup) {
   return registry('*', (host, config, signal) => {
-    const hadClass = host.hasAttribute('class');
-    const added = !host.classList.contains('nb-page');
+    const removeClass = addClass(host, 'nb-page');
     const cleanup = [];
     function add(node, before = false) {
       if (node == null) return;
@@ -35,11 +34,9 @@ export function page(setup) {
     }
     function dispose() {
       for (const fn of cleanup.reverse()) fn();
-      if (added) host.classList.remove('nb-page');
-      if (!hadClass && !host.classList.length) host.removeAttribute('class');
+      removeClass();
     }
     try {
-      host.classList.add('nb-page');
       add(config.before, true);
       if (config.title || config.actions || config.description) {
         const header = create('header', 'nb-page-header');

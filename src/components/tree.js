@@ -1,4 +1,4 @@
-import { create, emit, remember } from '../core/dom.js';
+import { addClass, create, emit, remember } from '../core/dom.js';
 import { handle } from '../core/handle.js';
 import { content } from '../advanced/control.js';
 import { branch, forest } from '../advanced/forest.js';
@@ -10,8 +10,8 @@ export const createTree = handle('*', (host, options, signal) => {
   const model = forest(config, signal, render);
   const { nodes, roots } = model;
   const original = [...host.childNodes];
-  const restore = remember(host, 'role','class','aria-multiselectable','aria-label','aria-disabled','tabindex');
-  host.classList.add('nb-tree');
+  const restore = remember(host, 'role','aria-multiselectable','aria-label','aria-disabled','tabindex');
+  const removeClass = addClass(host, 'nb-tree');
   host.setAttribute('role', 'tree');
   host.setAttribute('aria-label', config.label ?? host.getAttribute('aria-label') ?? 'Tree');
   host.setAttribute('aria-multiselectable', String(multiple));
@@ -244,6 +244,7 @@ export const createTree = handle('*', (host, options, signal) => {
   }
   function destroy() {
     host.replaceChildren(...original);
+    removeClass();
     restore();
     nodes.clear();
     roots.length = rows.length = 0;
