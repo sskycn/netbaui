@@ -26,15 +26,50 @@ jobs:
           node-version: 24.22.3
       - name: Install compiler development tools
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
-          rustup default stable
+          rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+          rustup default 1.100.0
           npm install --global "$(node -p 'require("./package.json").packageManager')"
           pnpm install --frozen-lockfile
       - name: Check Rust and compare with the Node compiler
         run: |
           cargo fmt --manifest-path compiler/rust/Cargo.toml --check
-          cargo clippy --locked --manifest-path compiler/rust/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --locked --manifest-path compiler/rust/Cargo.toml --all-targets --all-features -- -D warnings
           pnpm test:compiler:rust
+          pnpm test:compiler:project
+          pnpm build:compiler:rust
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-example-site
+          path: test-results/rust-site/
+          if-no-files-found: error
+          retention-days: 1
+  rust-browsers:
+    needs: rust-compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: rust-example-site
+          path: test-results/rust-site
+      - name: Exercise the Rust output in all three browser engines
+        env:
+          NETBA_COMPILER_ROOT: test-results/rust-site
+        run: |
+          export HOME=/root
+          npm install --global "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile
+          bash .github/scripts/webkit-noble.sh
+          pnpm exec playwright test tests/compiler.spec.mjs --output=test-results/rust-browser
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

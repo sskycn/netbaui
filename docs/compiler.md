@@ -4,7 +4,7 @@ Use this build tool when shared HTML layouts, repeated controls or generated acc
 
 [Mappings and native output](compiler-components.md) · [Measurements](compiler-review-0.7.1.md) · [中文配置指南](compiler-optimization.zh-CN.md) · [Example sources](../compiler/examples/src/)
 
-Rust callers can use [the HTML compiler library](compiler-rust.md) ([中文说明](compiler-rust.zh-CN.md)) for the same 35 mappings, layouts, fragments and diagnostics. The project commands below use Node.
+The [Rust compiler](compiler-rust.md) ([中文说明](compiler-rust.zh-CN.md)) includes all 35 mappings, the optional `netbaui-rs` CLI and a project API for incremental builds. It supports full CSS and separate ES modules. The commands below use Node.
 
 ## Install from a private archive
 

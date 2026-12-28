@@ -78,7 +78,11 @@ fn relative(path: &Path, at: &Location) -> CompileResult<PathBuf> {
     Ok(out)
 }
 
-pub fn compose(source: &str, options: &HtmlOptions) -> CompileResult<Node> {
+pub fn compose(
+    source: Option<&str>,
+    options: &HtmlOptions,
+    dependencies: Option<&mut Vec<PathBuf>>,
+) -> CompileResult<Node> {
     let at = Location::project();
     if options.depth == 0 || options.depth > 128 || options.max_bytes == 0 {
         return Err(at.error("NB5002", "Expected depth 1 to 128 and a positive maxBytes"));
@@ -102,7 +106,12 @@ pub fn compose(source: &str, options: &HtmlOptions) -> CompileResult<Node> {
         expanded: 0,
         nesting: 0,
     };
-    composer.load(&path, &at, Some(source), &[], None, false)
+    let root = composer.load(&path, &at, source, &[], None, false)?;
+    if let Some(files) = dependencies {
+        files.push(path);
+        files.extend(composer.cache.into_keys());
+    }
+    Ok(root)
 }
 
 impl Composer<'_> {
@@ -133,6 +142,7 @@ impl Composer<'_> {
         let name = path
             .to_string_lossy()
             .replace(std::path::MAIN_SEPARATOR, "/");
+        let entry = at.origin.chain.is_empty();
         let mut chain = at.origin.chain.clone();
         if chain.contains(&name) {
             chain.push(name);
@@ -167,7 +177,7 @@ impl Composer<'_> {
             copy
         } else {
             let node = parser::parse(origin)?;
-            if source.is_none() {
+            if !entry {
                 self.cache.insert(path.into(), node.clone());
             }
             node
@@ -175,10 +185,10 @@ impl Composer<'_> {
         if root.at.origin.input.contains("{{nb:") || root.at.origin.input.contains('&') {
             self.substitute(&mut root, "", params, at)?;
         }
-        if source.is_none() && !layout && root.tag == "#document" {
+        if !entry && !layout && root.tag == "#document" {
             return Err(at.error("NB1004", "Includes and custom components must be fragments"));
         }
-        if source.is_some() {
+        if entry {
             let mut roots = root.children.iter().filter(|n| n.visible_content());
             if roots.next().is_some_and(|n| n.tag == "nb-layout") && roots.next().is_none() {
                 let i = root

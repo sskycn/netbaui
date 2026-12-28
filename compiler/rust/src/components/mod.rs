@@ -16,6 +16,7 @@ struct Target {
 
 struct Page<'a> {
     settings: &'a HtmlOptions,
+    components: Option<&'a mut Vec<String>>,
     ids: HashSet<String>,
     serial: usize,
     targets: HashMap<String, Target>,
@@ -23,9 +24,14 @@ struct Page<'a> {
     result: CompiledHtml,
 }
 
-pub fn expand(root: &mut Node, settings: &HtmlOptions) -> CompileResult<CompiledHtml> {
+pub fn expand(
+    root: &mut Node,
+    settings: &HtmlOptions,
+    components: Option<&mut Vec<String>>,
+) -> CompileResult<CompiledHtml> {
     let mut page = Page {
         settings,
+        components,
         ids: HashSet::new(),
         serial: 0,
         targets: HashMap::new(),
@@ -132,6 +138,9 @@ impl Page<'_> {
                 .push(n.at.warning("NB1001", &format!("Preserved unknown {}", n.tag)));
             return self.render(&mut n.children);
         };
+        if let Some(names) = &mut self.components {
+            names.push(n.tag.clone());
+        }
         match name {
             "card" | "dialog" | "drawer" | "page-header" => self.regions(n, &mut out, name)?,
             "table" => self.table(n, &mut out)?,

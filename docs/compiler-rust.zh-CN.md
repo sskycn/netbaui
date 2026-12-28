@@ -1,6 +1,6 @@
 # NetbaUI 的 Rust HTML 编译器
 
-**第一阶段已可从源码使用。** [Rust 库](../compiler/rust/src/lib.rs) 已实现 [Node 编译器](compiler.md) 的 HTML 编译功能，覆盖 [全部 35 个组件映射](../compiler/tests/mappings.json)。本轮以 `@netba/ui` 0.9.0 为对照。[English](compiler-rust.md)
+**HTML 核心、项目构建和增量 API 已可从源码使用。** [Rust 库](../compiler/rust/src/lib.rs) 已实现 [Node 编译器](compiler.md) 的 HTML 编译功能，覆盖 [全部 35 个组件映射](../compiler/tests/mappings.json)。本轮以 `@netba/ui` 0.9.0 为对照。[English](compiler-rust.md)
 
 ## 调用方式
 
@@ -25,7 +25,70 @@ fn main() -> Result<(), Diagnostic> {
 
 默认输出可读 HTML 并启用严格校验。将 `html_mode` 设为 `HtmlMode::Compact` 可以压缩符合条件的属性。`strict: false` 保留未知组件并给出警告。`manual: true` 允许应用自行管理原生交互绑定。`CompiledHtml` 返回 HTML、按顺序排列的交互描述、选项键值对和警告。Serde 按导出名将选项序列化为对象。失败时返回 `Diagnostic`，行列从 1 开始，列按 UTF-16 码元计数。
 
-调用库无需安装 Node，也不会写入文件。调用方自行引入 CSS、初始化交互。资源注入、项目构建、优化和开发服务器继续使用 Node CLI。下文中的 Rust 独立命令和项目 API 属于后续计划。
+`compile_html` 无需安装 Node，也不会写入文件。调用方自行引入 CSS、初始化交互。需要自动注入和写入文件时使用下文的项目接口。
+
+## 用 Rust 构建项目
+
+开启可选的 `project` 功能即可使用 [Rust CLI](../compiler/rust/src/main.rs) 和[项目 API](../compiler/rust/src/project/mod.rs)。作为库使用时在路径依赖中加上 `features = ["project"]`。项目版的锁定依赖使用 Rust 1.100.0。仅调用 HTML 核心时无需链接 CSS 或 JavaScript 工具。
+
+在 NetbaUI 仓库中准备一次 UI 发行资源。下面的打包命令使用 rustup、Node 24 和仓库指定版本的 pnpm。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+cargo +1.100.0 build --locked --release --manifest-path compiler/rust/Cargo.toml --features project
+compiler/rust/target/release/netbaui-rs build --ui-root . --config compiler/examples/netbaui.config.json --out-dir ../../test-results/rust-site
+```
+
+独立使用时，复制 `compiler/rust/target/release/netbaui-rs`，在可执行文件旁创建 `ui/` 目录，放入同版本的 `package.json` 和 `dist/`。消费端只需这套文件和项目源码，无需安装 Node。也可以通过 `--ui-root DIR` 指定 UI 根目录，路径相对于调用命令的工作目录。构建可执行文件时从仓库的 `package.json` 读取 UI 版本。运行时检查版本和模块导出，不联网下载，也不搜索 npm 包。
+
+将命令放入可执行文件搜索路径后，在消费项目根目录执行。指定配置文件时，输入和输出路径均相对配置文件目录解析。
+
+```sh
+netbaui-rs check
+netbaui-rs analyze
+netbaui-rs build --manifest --minify
+netbaui-rs compile src/pages/index.html -o preview/index.html
+```
+
+- `check` 和 `analyze` 在内存中生成并校验构建结果与输出归属，不写入文件。`analyze` 还会列出依赖、组件用量和体积。清单不计自身大小。
+- `build` 自动发现页面。`compile` 接受单个 HTML 文件，保留其他已管理的产物。支持可读和紧凑 HTML、完整 CSS、独立 ES 模块、`assetMode` 的 auto 和 full、`manual`、`modules`、`extra`、`base` 以及原有输出状态格式。对比两个实现时建议使用不同输出目录。
+- `init`、`watch`、`dev`、按需 CSS 和共享 JS 分块继续使用 Node。Rust 遇到不支持的模式会在发布前报错。`--optimize` 默认启用共享 CSS，可以加 `--css-mode full` 使用其余预设。
+
+### Rust 增量构建
+
+在进程中复用同一个 `Project` 实例。传入上次成功发布后的所有变更，路径相对于 `src`，重命名时同时传入新旧路径。命令行每次执行一次构建。下面的示例假设在已构建 UI 资源的仓库根目录执行。
+
+```rust
+use netbaui_compiler::{BuildRequest, Diagnostic, Project, ProjectOptions};
+
+fn main() -> Result<(), Diagnostic> {
+    let mut options = ProjectOptions {
+        config: Some("compiler/examples/netbaui.config.json".into()),
+        ui_root: Some(".".into()),
+        ..Default::default()
+    };
+    options.overrides.insert("outDir".into(), "../../test-results/rust-api".into());
+    let mut project = Project::open(options)?;
+    project.build(BuildRequest::Full)?;
+    let report = project.build(BuildRequest::Changed(vec!["layouts/navigation.html".into()]))?;
+    println!("{:?}", report.rebuilt);
+    Ok(())
+}
+```
+
+编译器按文件和父目录查找受影响的页面。导航目标被删除时，重新校验引用它的页面。每次请求仍会发现入口并检查已管理产物的内容。配置或 UI 资源变更触发全量重建。失败后待处理的修改保留到下次调用。变更范围不明确时使用 `Full`。同一输出目录只允许一个写入方。
+
+### 项目验证
+
+运行 `pnpm test:compiler:project` 执行[独立 CLI 对照](../compiler/rust/tests/project.test.mjs)、[增量测试](../compiler/rust/tests/project.rs)和发布回滚测试。完成 `pnpm build` 后，执行 `pnpm build:compiler:rust`，再运行 `NETBA_COMPILER_ROOT=test-results/rust-site pnpm exec playwright test tests/compiler.spec.mjs --output=test-results/rust-browser`，即可用浏览器验证 Rust 生成的站点。
+
+在 UI 0.9.0 的示例配置下，两种实现都生成 11 页、92 个组件实例、4 个无脚本页面和 68 个文件，文件数不含清单。macOS arm64 上的 Rust 发布版可执行文件为 15,458,064 字节，未计配套 UI 资源。测试核对页面记录、逻辑文件名、HTML 原文和静态资源，再按各自的实际产物核对 SHA-256 和字节数。Node → Rust → Node 的归属交接在临时目录验证。两种压缩器生成的 JS 字节可能不同。
+
+| 示例产物，单位为字节 | HTML | CSS | JS | 其他 | 总计 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Node | 17,243 | 40,473 | 91,777 | 271 | 149,764 |
+| Rust | 17,243 | 40,473 | 90,409 | 271 | 148,396 |
 
 ## 兼容性验证
 
@@ -65,38 +128,12 @@ Rust 测试逐字节核对共享样例。[差异测试](../compiler/rust/tests/c
 2. 整页展开后再解析 `open`，允许按钮引用后面出现的对话框。收集交互时按钮获得 `nb-2`。提前分配按钮 ID 会破坏兼容性。
 3. 只有项目构建才注入样式链接和外部 `settings.init.js`。默认模式复用现有 `components/dialog.js`，`manual` 模式交给应用初始化。去掉交互且没有作者脚本的页面不加载 JS。
 
-## 接口和代码组织
+## 代码组织
 
-`compile_html` 已实现。`Project`、`BuildRequest` 和资源、项目、命令行模块尚在规划中。库不切换进程工作目录。
-
-```rust
-pub fn compile_html(source: &str, options: &HtmlOptions)
-    -> Result<CompiledHtml, Diagnostic>;
-
-impl Project {
-    pub fn open(options: ProjectOptions) -> Result<Self, Diagnostic>;
-    pub fn build(&mut self, request: BuildRequest) -> Result<BuildReport, Diagnostic>;
-}
-
-pub enum BuildRequest {
-    Full,
-    Check,
-    Changed(Vec<PathBuf>),
-}
-```
-
-- `HtmlOptions` 包含 `cwd`、`filename`、`strict`、`manual`、HTML 模式和展开限制。入口来自字符串，局部引用在 `cwd` 下解析。无需 UI 资源和输出目录。返回值中的 `actions` 按遍历顺序排列，`options` 保留导出顺序。
-- `ProjectOptions` 指定配置路径、显式覆盖项、UI 资源目录以及可选的单文件输入和输出。`BuildReport` 包含 `manifest`、`rebuilt`、`warnings`。`Changed` 接受相对 `src` 的完整变更集，空列表表示没有已知变更。无法确定时调用 `Full`。
-- `&mut self` 让同一项目串行构建。不同实例不共享可变状态。丢弃项目释放缓存。监听器、预览服务器和终止信号由 CLI 管理。
-- 只调用 HTML 接口的使用者无需链接 JS/CSS 工具。建议用 `project`、`shared-js`、`dev` Cargo 功能隔离项目资源、共享打包和开发服务器。命令行依赖留在二进制端，首期只建已有用途的模块。
-
-| Rust 模块 | 对照实现 | 职责 |
-| --- | --- | --- |
-| `parser`、`html`、`compose` | [html.mjs](../compiler/src/html.mjs) | 解析、位置、布局、插槽、参数及序列化 |
-| `components` | [components.mjs](../compiler/src/components.mjs) | 属性校验、原生结构、ID、引用与交互 |
-| `assets`、`styles`、`chunks` | [assets.mjs](../compiler/src/assets.mjs)、[styles.mjs](../compiler/src/styles.mjs)、[chunks.mjs](../compiler/src/chunks.mjs) | 收集依赖、重写 URL、生成初始化和选项、选择样式、可选分块 |
-| `project`、`paths`、`output` | [index.mjs](../compiler/src/index.mjs)、[paths.mjs](../compiler/src/paths.mjs)、[output.mjs](../compiler/src/output.mjs) | 配置、增量图、清单、输出归属与回滚 |
-| `main`、`dev` | [cli.mjs](../compiler/src/cli.mjs)、[dev.mjs](../compiler/src/dev.mjs) | 参数、诊断、监听与预览 |
+- [HTML 核心](../compiler/rust/src/lib.rs) 负责解析、布局、组件展开、引用校验和序列化。
+- [项目 API](../compiler/rust/src/project/mod.rs) 管理配置、入口发现、依赖索引、构建报告和增量状态。每次构建返回 `manifest`、`rebuilt` 和 `warnings`。
+- [资源处理](../compiler/rust/src/project/assets.rs) 生成初始化与静态选项模块，调用[转换器](../compiler/rust/src/project/transform.rs) 解析项目 CSS 和 ES 模块。
+- [发布模块](../compiler/rust/src/project/output.rs) 核对文件归属并在写入失败时回滚。
 
 ## 从解析到原生 HTML
 
@@ -137,39 +174,35 @@ pub enum BuildRequest {
 4. 预留 ID，按原有顺序展开 35 个组件，校验原生嵌套、标签、ARIA、触发目标与选项导出名。严格文档的悬空引用报错，片段的外部引用发警告。未知组件依照 `strict` 处理。诊断保留现有 NB 编码、严重级别、相对路径、行列、摘录和引用链。
 5. 裸编译直接序列化。项目构建先完成资源处理和注入，再序列化。可读模式与现有映射逐字节比较。紧凑模式仅缩短安全的 HTML 属性写法，保留正文空白、首行换行、注释、SVG 和模板语义。
 
-一个容易写错的例子是[静态示例](../compiler/examples/src/pages/static/index.html)传给卡片页脚的链接。`compile_html` 保留 `./about.html`。Node 项目构建器以页面为基准，在 `static/index.html` 中生成 `about.html`。改动目标页正文只重建目标页。删除目标页才需要重新检查引用方。
+一个容易写错的例子是[静态示例](../compiler/examples/src/pages/static/index.html)传给卡片页脚的链接。`compile_html` 保留 `./about.html`。两种项目构建器均以页面为基准，在 `static/index.html` 中生成 `about.html`。改动目标页正文只重建目标页。删除目标页才需要重新检查引用方。
 
-## 后续的 Rust 项目构建
+## Rust 项目构建
 
 ### 配置与 UI 资源
 
 沿用 [CLI 与 JSON 契约](compiler.md#cli-and-configuration)，依次合并默认值、优化预设、显式 JSON 和显式 CLI。先从 CLI 和 JSON 确定最终的 `optimize` 开关。布尔覆盖保留“未指定”状态，避免把 `--no-minify` 当成缺省值。拒绝未知键和错误类型。项目路径基于配置文件目录解析，保留无配置单文件模式的根目录规则。
 
-默认使用可读 HTML、完整样式和独立 ES 模块。`--optimize` 预设只启用压缩、紧凑 HTML 和共享样式。共享脚本需另选 `--js-mode shared`。保持 `--help` 和 `--version`，单次命令成功返回 0，失败返回 1。监听过程中发生编译错误时继续等待修复。
-
-发行包随二进制携带同版本的 UI 资源目录。发布时由现有 `pnpm build` 生成，收录 `package.json` 的版本与导出表、`dist/` 中需要的 CSS 和独立 ES 模块树，以及 `src/netbaui.css` 和它导入的源码样式。后者用于按模块选择 CSS。开发时允许显式指定本地 UI 根目录。版本不匹配、文件缺失或导出无效时停止，禁止自动联网或隐式搜索用户项目中的包。清单的 `version` 继续表示 UI 版本。
-
-项目接口落地后，Rust 应用可以在 `build.rs` 中把站点输出到 `OUT_DIR` 的独立子目录。跟踪配置、源码目录和外部 UI 资源的变化，包括新增文件。按清单嵌入全部公共文件，保留相对 URL 和 MIME 类型。编译器只作为构建依赖，私有状态文件留在构建机。
+命令默认使用可读 HTML、完整样式和独立 ES 模块，成功返回 0，失败返回 1。清单的 `version` 表示 UI 版本。Rust 应用可以在 `build.rs` 中把站点输出到 `OUT_DIR` 的独立子目录。跟踪配置、源码目录和 UI 资源的变化，包括新增文件。嵌入时保留相对路径和 MIME 类型，私有状态文件留在构建机。
 
 ### 资源图
 
 - 分开处理操作系统路径、以 `/` 分隔的逻辑名和 URL。按声明文件解析引用，路径只解码一次，校验根目录和符号链接后再按段编码。保留查询串、片段、Windows 盘符与 UNC 的语义，以及 POSIX 文件名里的反斜杠。`base` 只改变 HTML 引用，ESM 和 CSS 内部仍用相对路径。区分入口链接和资源依赖，外部 URL 不下载。
 - `assetMode=auto` 生成按需导入，`full` 使用现有声明式入口，增强型应用布局和菜单保留显式工厂。`manual` 只抑制自动初始化。表格和可搜索选择框仍生成 `*.options.js`。导出值用 JSON 编码，禁止把参数当代码。含 `@netba/options` 的模块按页面解析，避免跨页复用错误配置。不同内容落到同一文件时报告冲突。
-- 先支持 `cssMode=full`，直接复制已构建的样式。用 [Lightning CSS](https://docs.rs/lightningcss/latest/lightningcss/) 验证项目 CSS 的 `@import`、`url()`、压缩和可选样式打包。后续 `page`、`shared` 按当前 19 组及依赖关系选择完整模块，按源码导入顺序生成，保留主题、密度和状态。遇到动态内容沿用保守回退及 `styles` 规则。未知类族始终回退完整 CSS。
-- 先支持 `jsMode=modules`。用 [Oxc](https://docs.rs/oxc_parser/latest/oxc_parser/struct.ParserReturn.html) 验证 ESM 解析、字面量导入和再导出、动态导入、ES2022 转换与压缩。只修改已解析的模块说明符，保留模块身份及执行顺序。保留 `@netba/ui/…` 导出校验，拒绝意外的包解析和路径越界。
-- 最后单独验证 [Rolldown](https://docs.rs/rolldown/latest/rolldown/) 的共享打包。仅允许读取已校验的内存资源图，保持入口 URL，重新计算每页可达文件。含 `import.meta`、非 `.js` 模块或带查询串和片段的本地导入时，沿用现有模块回退。普通共享图若不能维持单例、顺序或入口契约，继续使用 Node 处理该模式。
+- 先支持 `cssMode=full`，直接复制已构建的样式。用 [Lightning CSS](https://docs.rs/lightningcss/latest/lightningcss/) 分析项目 CSS 的 `@import` 和 `url()`，并处理压缩。后续 `page`、`shared` 按当前 19 组及依赖关系选择完整模块，按源码导入顺序生成，保留主题、密度和状态。遇到动态内容沿用保守回退及 `styles` 规则。未知类族始终回退完整 CSS。
+- 先支持 `jsMode=modules`。用 [Oxc](https://docs.rs/oxc_parser/latest/oxc_parser/struct.ParserReturn.html) 解析 ESM 导入、再导出及字面量动态导入，执行 ES2022 转换与压缩。只修改已解析的模块说明符，保留模块身份及执行顺序。保留 `@netba/ui/…` 导出校验，拒绝意外的包解析和路径越界。
+- 计划单独验证 [Rolldown](https://docs.rs/rolldown/latest/rolldown/) 的共享打包。仅允许读取已校验的内存资源图，保持入口 URL，重新计算每页可达文件。含 `import.meta`、非 `.js` 模块或带查询串和片段的本地导入时，沿用现有模块回退。普通共享图若不能维持单例、顺序或入口契约，继续使用 Node 处理该模式。
 
-这些资源处理库均为候选。引入时锁定版本，核对许可证、维护与安全记录，测量冷构建、二进制体积和各功能的增量成本。优先使用标准库完成文件、路径和集合操作。仅在对应模块引入 JSON、SHA-256、Unicode 规范化及文件监听依赖。不要把解析器和打包器的类型暴露给调用方。
+项目功能锁定 Oxc 0.165.1（MIT）与 Lightning CSS 1.0.0-alpha.72（MPL-2.0）。额外依赖用于 JSON、稳定排序、URL 编码、SHA-256、Unicode 规范化及同文件系统暂存。升级时重跑项目差异与浏览器测试。以上依赖均只在构建时使用。
 
 ### 增量与发布
 
 `build`、`compile`、`check`、`analyze` 共用一条生成路径。先在内存中生成候选图和文件集，再核对输出归属。检查和分析到此结束，不创建目录、写清单或提交候选图。
 
 1. 已提交图保存入口、页面结果、资源、依赖反向索引和导航链接。资源按根目录、逻辑名和用途区分。配置或 UI 资源改变时丢弃不再适用的缓存，完整重建。路径重命名同时处理新旧名称。
-2. 变更只展开受影响的页面。共享样式和分块要合并全部仍然有效的页面结果。按现有 JS 的 UTF-16 码元顺序排列逻辑文件名，清单保留现有字段、归属原因、字节数和 SHA-256。统计时每个资源只计一次，排除清单本身。
+2. 变更只展开受影响的页面。后续实现共享样式和分块时，需要合并全部有效页面的结果。按现有 JS 的 UTF-16 码元顺序排列逻辑文件名，清单保留现有字段、归属原因、字节数和 SHA-256。统计时每个资源只计一次，排除清单本身。
 3. 校验输入输出不重叠、路径不越界、目标及父目录无符号链接，检查大小写、Unicode 规范化及文件与目录冲突。读取相邻的 `.<outDir 名称>.netbaui-state.json`，保留 `netbaui-1` 格式。拒绝覆盖无归属或手工改动的文件。只清理内容仍匹配旧摘要的过期文件。单文件编译保留其他页面。
 4. 在同一文件系统暂存，备份后替换，最后写私有状态。普通写入失败按逆序回滚，构建失败保留待处理变更。成功后才提交新图。每个目录仅允许一个写入方，不承诺跨进程并发或断电事务。
-5. `watch` 以 90 ms 合并源码事件，单独每 100 ms 检查配置文件替换。编译期间新事件进入下一批，无法确认变更范围时全量构建。`dev` 默认只在 `127.0.0.1:4177` 提供输出目录，遵守 `base`，禁止路径逃逸和脚本注入。退出时停止监听、计时和服务，等待当前发布结束。
+5. 计划让 `watch` 以 90 ms 合并源码事件，单独每 100 ms 检查配置文件替换。编译期间新事件进入下一批，无法确认变更范围时全量构建。`dev` 默认只在 `127.0.0.1:4177` 提供输出目录，遵守 `base`，禁止路径逃逸和脚本注入。退出时停止监听、计时和服务，等待当前发布结束。
 
 ## 迁移顺序和验收
 

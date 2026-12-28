@@ -1,0 +1,150 @@
+#![cfg(feature = "project")]
+
+use netbaui_compiler::{
+    BuildRequest::{Changed, Check, Full},
+    Project, ProjectOptions, UI_VERSION,
+};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+fn put(root: &Path, name: &str, content: &str) {
+    let dest = root.join(name);
+    fs::create_dir_all(dest.parent().unwrap()).unwrap();
+    fs::write(dest, content).unwrap();
+}
+
+fn fixture() -> (tempfile::TempDir, ProjectOptions) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    put(
+        root,
+        "ui/package.json",
+        &format!(r#"{{"version":"{UI_VERSION}","exports":{{}}}}"#),
+    );
+    put(root, "ui/dist/netbaui.css", "button{}");
+    put(root, "netbaui.config.json", r#"{"manifest":true}"#);
+    put(
+        root,
+        "src/pages/a.html",
+        r#"<nb-include src="../parts/nav.html"></nb-include><img src="../data/icon.svg">"#,
+    );
+    put(
+        root,
+        "src/pages/b.html",
+        r#"<nb-include src="../parts/nav.html"></nb-include>"#,
+    );
+    put(root, "src/pages/c.html", "C");
+    put(
+        root,
+        "src/parts/nav.html",
+        r#"<a href="../pages/a.html">Link</a>"#,
+    );
+    put(root, "src/data/icon.svg", "icon");
+    let options = ProjectOptions {
+        cwd: root.into(),
+        ui_root: Some("ui".into()),
+        ..Default::default()
+    };
+    (temp, options)
+}
+
+#[test]
+fn incremental_graph_keeps_failed_edits_and_matches_clean_publication() {
+    let (dir, mut options) = fixture();
+    let root = dir.path();
+    let mut app = Project::open(options.clone()).unwrap();
+    let one = |name: &str| Changed(vec![name.into()]);
+    assert_eq!(app.build(Full).unwrap().rebuilt.len(), 3);
+    assert!(app.build(Changed(vec![])).unwrap().rebuilt.is_empty());
+    assert!(app.build(one("unused")).unwrap().rebuilt.is_empty());
+    put(root, "src/data/icon.svg", "modified");
+    assert_eq!(app.build(one("data")).unwrap().rebuilt, ["pages/a.html"]);
+    assert_eq!(
+        fs::read_to_string(root.join("dist/data/icon.svg")).unwrap(),
+        "modified"
+    );
+    let nav = r#"<a href="../pages/a.html">A</a>"#;
+    put(root, "src/parts/nav.html", nav);
+    assert_eq!(
+        app.build(one("parts/nav.html")).unwrap().rebuilt,
+        ["pages/a.html", "pages/b.html"]
+    );
+    put(root, "src/pages/a.html", "A");
+    assert_eq!(
+        app.build(one("pages/a.html")).unwrap().rebuilt,
+        ["pages/a.html"]
+    );
+    assert!(!root.join("dist/data/icon.svg").exists());
+    let manifest = || fs::read(root.join("dist/netbaui-manifest.json")).unwrap();
+    let before = manifest();
+    put(root, "src/pages/a.html", "<nb-missing></nb-missing>");
+    put(root, "src/pages/c.html", "pending");
+    assert_eq!(
+        app.build(Changed(vec!["pages/c.html".into(), "pages/a.html".into()]))
+            .unwrap_err()
+            .code,
+        "NB1001"
+    );
+    assert_eq!(manifest(), before);
+    put(root, "src/pages/a.html", "recovered");
+    assert_eq!(
+        app.build(one("pages/a.html")).unwrap().rebuilt,
+        ["pages/a.html", "pages/c.html"]
+    );
+    fs::rename(root.join("src/pages/c.html"), root.join("src/pages/d.html")).unwrap();
+    assert_eq!(
+        app.build(Changed(vec!["pages/c.html".into(), "pages/d.html".into()]))
+            .unwrap()
+            .rebuilt,
+        ["pages/d.html"]
+    );
+    assert!(!root.join("dist/c.html").exists());
+    fs::remove_file(root.join("src/pages/a.html")).unwrap();
+    assert_eq!(app.build(one("pages/a.html")).unwrap_err().code, "NB2001");
+    assert!(root.join("dist/a.html").exists());
+    put(root, "src/parts/nav.html", "No links");
+    let updated = app.build(one("parts/nav.html")).unwrap();
+    assert_eq!(updated.rebuilt, ["pages/b.html"]);
+    assert!(!root.join("dist/a.html").exists());
+    options.overrides.insert("outDir".into(), "clean".into());
+    Project::open(options).unwrap().build(Full).unwrap();
+    for entry in updated.manifest.files {
+        assert_eq!(
+            fs::read(root.join("dist").join(&entry.path)).unwrap(),
+            fs::read(root.join("clean").join(entry.path)).unwrap()
+        );
+    }
+    assert_eq!(
+        manifest(),
+        fs::read(root.join("clean/netbaui-manifest.json")).unwrap()
+    );
+}
+
+#[test]
+fn check_does_not_publish_and_config_or_ui_changes_invalidate_pages() {
+    let (dir, options) = fixture();
+    let root = dir.path();
+    let mut app = Project::open(options).unwrap();
+    let changes = || Changed(Vec::<PathBuf>::new());
+    app.build(Check).unwrap();
+    assert!(!root.join("dist").exists());
+    assert_eq!(app.build(changes()).unwrap().rebuilt.len(), 3);
+    put(root, "ui/dist/netbaui.css", "body{}");
+    assert_eq!(app.build(changes()).unwrap().rebuilt.len(), 3);
+    put(root, "netbaui.config.json", r#"{"base":"/site/"}"#);
+    assert_eq!(app.build(changes()).unwrap().rebuilt.len(), 3);
+    assert!(
+        fs::read_to_string(root.join("dist/a.html"))
+            .unwrap()
+            .contains("/site/_netba/netbaui.css")
+    );
+    assert!(!root.join("dist/netbaui-manifest.json").exists());
+    put(root, "dist/a.html", "user file");
+    assert_eq!(app.build(changes()).unwrap_err().code, "NB5001");
+    assert_eq!(
+        fs::read_to_string(root.join("dist/a.html")).unwrap(),
+        "user file"
+    );
+}

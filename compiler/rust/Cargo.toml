@@ -5,12 +5,34 @@ edition = "2024"
 publish = false
 description = "Build-time NetbaUI HTML expansion for Rust"
 
+[[bin]]
+name = "netbaui-rs"
+path = "src/main.rs"
+required-features = ["project"]
+
+[features]
+project = [
+    "dep:indexmap", "dep:lightningcss", "dep:oxc", "dep:percent-encoding",
+    "dep:serde_json", "dep:sha2", "dep:tempfile", "dep:unicode-normalization",
+]
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 swc_atoms = "=11.0.0"
 swc_common = "=28.0.0"
 swc_html_ast = "=28.0.0"
 swc_html_parser = "=28.0.0"
+indexmap = { version = "2", features = ["serde"], optional = true }
+lightningcss = { version = "=1.0.0-alpha.72", default-features = false, features = ["visitor"], optional = true }
+oxc = { version = "=0.165.1", features = ["ast_visit", "semantic", "codegen", "transformer", "minifier"], optional = true }
+percent-encoding = { version = "2", optional = true }
+serde_json = { version = "1", optional = true }
+sha2 = { version = "0.11", optional = true }
+tempfile = { version = "3", optional = true }
+unicode-normalization = { version = "0.1", optional = true }
+
+[build-dependencies]
+serde_json = { version = "1", optional = true }
 
 [dev-dependencies]
 serde_json = "1"

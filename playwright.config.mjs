@@ -20,7 +20,7 @@ export default defineConfig({
     port: 4186
   }, {
     command: 'node scripts/serve.mjs',
-    env: { PORT: '4187', STATIC_ROOT: 'compiler/examples/site' },
+    env: { PORT: '4187', STATIC_ROOT: process.env.NETBA_COMPILER_ROOT || 'compiler/examples/site' },
     port: 4187
   }]
 });

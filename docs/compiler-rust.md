@@ -1,6 +1,6 @@
 # Rust HTML compiler for NetbaUI
 
-**Stage 1 is available from source.** The [Rust library](../compiler/rust/src/lib.rs) implements the HTML part of [the Node compiler](compiler.md), including [all 35 mappings](../compiler/tests/mappings.json). The latest local comparison used `@netba/ui` 0.9.0. [简体中文](compiler-rust.zh-CN.md)
+**The HTML core, project builder and incremental API are available from source.** The [Rust library](../compiler/rust/src/lib.rs) implements the HTML part of [the Node compiler](compiler.md), including [all 35 mappings](../compiler/tests/mappings.json). The latest local comparison used `@netba/ui` 0.9.0. [简体中文](compiler-rust.zh-CN.md)
 
 ## Use the library
 
@@ -25,7 +25,70 @@ The entry string can be a document or a fragment. `cwd` defaults to the current 
 
 Use `HtmlMode::Compact` in `html_mode` to compact eligible attributes. Readable output and strict checking are the defaults. With `strict: false`, unknown components survive with warnings. `manual: true` allows application-managed native bindings. `CompiledHtml` includes HTML, ordered actions, ordered option pairs and warnings. Serde writes the pairs as an object keyed by export name. Errors are returned as `Diagnostic` with one-based line and UTF-16 column.
 
-The library needs no Node installation and writes no files. Supply your own CSS and initialize any interactions. Continue using the Node CLI for asset injection, project builds, optimization and development servers. The standalone Rust CLI and project APIs below are planned.
+`compile_html` needs no Node installation and writes no files. Supply your own CSS and initialization, or use the project API below for automatic injection and file output.
+
+## Build a project without Node
+
+The optional `project` feature provides the [Rust CLI](../compiler/rust/src/main.rs) and [project API](../compiler/rust/src/project/mod.rs). Enable it on the path dependency with `features = ["project"]`. The locked project toolchain uses Rust 1.100.0. The HTML-only library has no CSS or JavaScript toolchain dependency.
+
+Prepare the UI distribution once in the NetbaUI checkout. The example commands assume rustup, Node 24 and the repository's pnpm version on the packaging machine.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+cargo +1.100.0 build --locked --release --manifest-path compiler/rust/Cargo.toml --features project
+compiler/rust/target/release/netbaui-rs build --ui-root . --config compiler/examples/netbaui.config.json --out-dir ../../test-results/rust-site
+```
+
+For standalone use, copy `compiler/rust/target/release/netbaui-rs` and place the matching `package.json` and `dist/` under a sibling `ui/` directory. The consumer needs only these files and its project sources. Alternatively pass `--ui-root DIR` relative to the invocation directory. The binary reads its UI version from the repository’s `package.json` at build time. The supplied UI directory must match that version and contain the modular exports. The executable neither downloads resources nor searches npm packages.
+
+From the consumer project root, with the executable on your path, run the following commands. An explicit configuration file sets the base directory for input and output paths.
+
+```sh
+netbaui-rs check
+netbaui-rs analyze
+netbaui-rs build --manifest --minify
+netbaui-rs compile src/pages/index.html -o preview/index.html
+```
+
+- `check` and `analyze` validate the same in-memory plan and output ownership without writing. `analyze` adds dependency, component and byte totals. The manifest excludes its own size.
+- `build` discovers pages. `compile` takes one HTML input and preserves other owned outputs. Both support readable or compact HTML, full CSS, separate ES modules, `assetMode` auto or full, `manual`, `modules`, `extra`, `base` and the existing file ownership format. Use separate output directories for comparisons.
+- Use Node for `init`, `watch`, `dev`, CSS selection and shared JS chunks. The Rust CLI rejects unsupported modes before publication. The `--optimize` preset selects shared CSS by default. Add `--css-mode full` to use its other defaults with Rust.
+
+### Incremental Rust builds
+
+Keep one `Project` alive. A change list includes all edits since publication, relative to `src`, with both paths for a rename. The CLI performs one build per invocation. The example below assumes a checkout with built UI assets and the example sources.
+
+```rust
+use netbaui_compiler::{BuildRequest, Diagnostic, Project, ProjectOptions};
+
+fn main() -> Result<(), Diagnostic> {
+    let mut options = ProjectOptions {
+        config: Some("compiler/examples/netbaui.config.json".into()),
+        ui_root: Some(".".into()),
+        ..Default::default()
+    };
+    options.overrides.insert("outDir".into(), "../../test-results/rust-api".into());
+    let mut project = Project::open(options)?;
+    project.build(BuildRequest::Full)?;
+    let report = project.build(BuildRequest::Changed(vec!["layouts/navigation.html".into()]))?;
+    println!("{:?}", report.rebuilt);
+    Ok(())
+}
+```
+
+Files and their parent directories map to dependent pages. Navigation changes are rechecked if a destination disappears. Each request still discovers entries and verifies owned output bytes. Configuration or UI changes force a full rebuild. A failed publication retains pending edits for the next call. Use `Full` for uncertain change sets. Use only one writer per output tree.
+
+### Project checks
+
+Run `pnpm test:compiler:project` for the [portable CLI comparisons](../compiler/rust/tests/project.test.mjs), [incremental tests](../compiler/rust/tests/project.rs) and rollback test. After `pnpm build`, run `pnpm build:compiler:rust` followed by `NETBA_COMPILER_ROOT=test-results/rust-site pnpm exec playwright test tests/compiler.spec.mjs --output=test-results/rust-browser` to exercise the native site.
+
+With the example configuration at UI 0.9.0, both implementations produced 11 pages, 92 component instances, four script-free pages and 68 files excluding the manifest. The macOS arm64 Rust release executable measured 15,458,064 bytes, excluding UI assets. The tests compare page records, logical outputs, exact HTML and original assets, then verify each build's own SHA-256 digests and sizes. The Node → Rust → Node handoff uses a disposable directory. The minifiers can produce different JavaScript bytes.
+
+| Example output in bytes | HTML | CSS | JS | Other | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Node | 17,243 | 40,473 | 91,777 | 271 | 149,764 |
+| Rust | 17,243 | 40,473 | 90,409 | 271 | 148,396 |
 
 ## Verify compatibility
 
@@ -65,37 +128,12 @@ Reserve the author's `edit` first. The dialog heading gets `nb-1` during expansi
 
 Only the project builder injects a stylesheet and, by default, an external `settings.init.js` importing the existing dialog module. With `manual`, the application owns initialization. A page without actions or author scripts needs no script tag.
 
-## Library and planned project API
+## Code organization
 
-`compile_html` is implemented. `Project`, `BuildRequest` and the asset, build and CLI modules are planned.
-
-```rust
-pub fn compile_html(source: &str, options: &HtmlOptions)
-    -> Result<CompiledHtml, Diagnostic>;
-
-impl Project {
-    pub fn open(options: ProjectOptions) -> Result<Self, Diagnostic>;
-    pub fn build(&mut self, request: BuildRequest) -> Result<BuildReport, Diagnostic>;
-}
-
-pub enum BuildRequest {
-    Full,
-    Check,
-    Changed(Vec<PathBuf>),
-}
-```
-
-- `HtmlOptions` carries `cwd`, `filename`, `strict`, `manual`, HTML mode and expansion limits. Resolve includes under `cwd` without changing process state. This path needs neither UI assets nor an output directory. Preserve action traversal order and option export order.
-- `ProjectOptions` supplies the config path, explicit overrides, UI root and optional single-file input and destination. `BuildReport` contains `manifest`, `rebuilt` and `warnings`. Changes are complete source-relative names. An empty list means no known changes. Use `Full` when uncertain.
-- Exclusive access to the builder serializes builds. Each project owns its caches and drops them on release. Put signal handling, watches and preview in the CLI. Use Cargo features for `project`, `shared-js` and `dev` as those features land. HTML-only callers should be able to omit the JS and CSS toolchains.
-
-| Rust modules | Reference | Responsibility |
-| --- | --- | --- |
-| `parser`, `html`, `compose` | [html.mjs](../compiler/src/html.mjs) | Parse, track origins, compose templates and serialize |
-| `components` | [components.mjs](../compiler/src/components.mjs) | Validate attributes, render native elements, resolve IDs, references and actions |
-| `assets`, `styles`, `chunks` | [assets.mjs](../compiler/src/assets.mjs), [styles.mjs](../compiler/src/styles.mjs), [chunks.mjs](../compiler/src/chunks.mjs) | Resolve resources, generate initializers and options, select styles and optionally split scripts |
-| `project`, `paths`, `output` | [index.mjs](../compiler/src/index.mjs), [paths.mjs](../compiler/src/paths.mjs), [output.mjs](../compiler/src/output.mjs) | Configure, invalidate, plan files, verify ownership and publish |
-| `main`, `dev` | [cli.mjs](../compiler/src/cli.mjs), [dev.mjs](../compiler/src/dev.mjs) | Parse arguments, format diagnostics, watch and serve |
+- The [HTML core](../compiler/rust/src/lib.rs) parses, composes, expands components, validates references and serializes.
+- The [project API](../compiler/rust/src/project/mod.rs) handles configuration, entry discovery, reverse dependencies and incremental state. Each build returns `manifest`, `rebuilt` and `warnings`.
+- The [asset graph](../compiler/rust/src/project/assets.rs) generates initialization and option modules and delegates CSS and ESM processing to [the transformers](../compiler/rust/src/project/transform.rs).
+- The [publisher](../compiler/rust/src/project/output.rs) checks ownership and rolls back failed writes.
 
 ## HTML pipeline
 
@@ -136,39 +174,35 @@ Cache pristine parsed trees. Instantiate mutable nodes with a file identifier, s
 4. Reserve IDs, render mappings in the established order, then validate native nesting, labels, ARIA, target kinds and export collisions. Keep strict document errors, fragment warnings for external references and non-strict handling of unknown tags. Preserve NB codes, severity, relative file, line, column, excerpt and expansion chain.
 5. Serialize immediately for the library call, or after resource injection for projects. Match readable mapping bytes. Compact only safe HTML attributes and preserve text spacing, leading newlines, comments, foreign content and template semantics.
 
-The [static guide](../compiler/examples/src/pages/static/index.html) projects a link into the footer of a card from another directory. Resolve `./about.html` from the page. `compile_html` preserves `./about.html`. The Node project builder emits `about.html` in `static/index.html`. Editing the destination's body rebuilds only that page. Removing it requires rechecking incoming links.
+The [static guide](../compiler/examples/src/pages/static/index.html) projects a link into the footer of a card from another directory. Resolve `./about.html` from the page. `compile_html` preserves `./about.html`. Both project builders emit `about.html` in `static/index.html`. Editing the destination's body rebuilds only that page. Removing it requires rechecking incoming links.
 
-## Planned Rust project builds
+## Rust project builds
 
 ### Configuration and distribution
 
 Follow the [existing CLI and JSON contract](compiler.md#cli-and-configuration). Resolve the effective `optimize` flag first, then apply defaults, preset, explicit JSON and explicit CLI options in order. Distinguish an omitted flag from `--no-minify`. Reject unknown keys and invalid types. Resolve project paths from the config directory and retain the unconfigured single-file root rule.
 
-Default to readable HTML, full CSS and modular ESM. The `--optimize` preset enables minification, compact HTML and shared CSS. Shared scripts require `--js-mode shared` separately. Preserve `--help` and `--version`. One-shot commands exit 0 on success and 1 on failure. Watchers keep running after build errors.
-
-Ship a matching UI directory beside the binary. Assemble it from the existing `pnpm build` release, the version and exports from `package.json`, the necessary CSS and modular JS tree in `dist/`, plus `src/netbaui.css` and its source imports for CSS selection. Allow an explicit UI root for development. Fail on mismatched versions, missing assets or invalid exports. Avoid network access and ambient npm resolution. The public manifest version identifies the UI release.
-
-Once the project API is available, a Rust application could publish from `build.rs` to a dedicated directory under `OUT_DIR`. Track the config, source tree and external UI root, including additions. Embed all public files listed in the manifest and preserve paths and MIME types. Keep the compiler a build dependency and the ownership state outside the served tree.
+Commands default to readable HTML, full CSS and modular ESM. They exit 0 on success and 1 on failure. The manifest version identifies the UI release. A Rust application can publish from `build.rs` to a dedicated directory under `OUT_DIR`. Track the config, source tree and UI root, including additions. Embed public files with their paths and MIME types. Keep the compiler a build dependency and private state outside the served tree.
 
 ### Resource graph
 
 - Separate filesystem paths, logical names with slash separators and encoded URLs. Resolve references from the declaring file. Decode once, validate containment and symlinks, then encode individual path segments. Preserve queries, fragments, Windows drive and UNC behavior and literal POSIX backslashes. Apply `base` to HTML references and keep internal CSS and ESM paths relative. Distinguish links from build dependencies. Never fetch external URLs.
 - Generate direct imports for `assetMode=auto`. Use the existing declarative entry for `full`, retaining explicit factories for enhanced menus and application layouts. Suppress generated initialization with `manual`. Still emit `*.options.js` for tables and searchable selects. Encode data as JSON. Resolve `@netba/options` per page and reject conflicting content at one output path.
-- Start with `cssMode=full` and copy the built stylesheet. Evaluate [Lightning CSS](https://docs.rs/lightningcss/latest/lightningcss/) for project imports, resource analysis, minification and stylesheet assembly. For `page` and `shared`, select whole modules using the current 19 groups and dependencies in canonical import order. Preserve themes, density and states. Retain dynamic fallback and explicit `styles` behavior. Unknown class families always select full CSS.
-- Start with `jsMode=modules`. Evaluate [Oxc](https://docs.rs/oxc_parser/latest/oxc_parser/struct.ParserReturn.html) for parsing ESM, handling static imports, re-exports and literal dynamic imports, targeting ES2022 and minifying. Rewrite parsed specifiers only. Preserve execution order and module identity. Validate `@netba/ui/…` against the export map and reject unexpected package resolution or paths outside the source roots.
+- Start with `cssMode=full` and copy the built stylesheet. Use [Lightning CSS](https://docs.rs/lightningcss/latest/lightningcss/) for project imports, resource analysis and minification. In the planned modes `page` and `shared`, select whole modules using the current 19 groups and dependencies in canonical import order. Preserve themes, density and states. Retain dynamic fallback and explicit `styles` behavior. Unknown class families always select full CSS.
+- Start with `jsMode=modules`. Use [Oxc](https://docs.rs/oxc_parser/latest/oxc_parser/struct.ParserReturn.html) for parsing ESM, handling static imports, re-exports and literal dynamic imports, targeting ES2022 and minifying. Rewrite parsed specifiers only. Preserve execution order and module identity. Validate `@netba/ui/…` against the export map and reject unexpected package resolution or paths outside the source roots.
 - Evaluate [Rolldown](https://docs.rs/rolldown/latest/rolldown/) separately for shared chunks. Feed it only the validated in-memory graph, preserve entry URLs and recompute reachable assets per page. Retain the existing modular fallback for `import.meta`, non-`.js` modules and local imports with queries or fragments. Keep shared builds on Node until singleton behavior, ordering and public entry points pass.
 
-These asset-processing dependencies are candidates. Pin selected versions, review licensing, maintenance, security and upgrade cost, then measure clean build time and binary size with each feature. Prefer the standard library for paths, collections and file operations. Add JSON, SHA-256, Unicode normalization and watch dependencies only where required. Keep third-party parser and bundler types private.
+The project feature pins Oxc 0.165.1 (MIT) and Lightning CSS 1.0.0-alpha.72 (MPL-2.0). Additional build dependencies handle JSON, ordered maps, URL encoding, SHA-256, Unicode normalization and same-filesystem staging. Rerun project comparisons and browser tests before upgrades. These dependencies add no browser code.
 
 ### Incremental builds and publication
 
 Use the same in-memory plan and ownership checks for `build`, `compile`, `check` and `analyze`. Stop before writing or committing the candidate graph for checks and analysis. They create no output directories or state.
 
 1. Track entries, page results, resources, reverse dependencies and navigation links in the committed graph. Key resources by root, logical name and use. Reset affected caches and rebuild fully when settings or UI inputs change. Include both names for a move.
-2. Re-expand affected pages only. Recompute shared styles and chunks from all surviving page results. Sort logical filenames in the reference implementation’s UTF-16 code unit order. Preserve the manifest schema, asset reasons, byte counts and SHA-256 digests. Count each file once, excluding the public manifest.
+2. Re-expand affected pages only. Future shared styles and chunks will need all surviving page results. Sort logical filenames in the reference implementation’s UTF-16 code unit order. Preserve the manifest schema, asset reasons, byte counts and SHA-256 digests. Count each file once, excluding the public manifest.
 3. Reject overlapping roots, path escapes, symlinks along output paths, normalized Unicode and case collisions, and file-directory conflicts. Preserve the sibling `.<output-name>.netbaui-state.json` with format `netbaui-1`. Refuse to overwrite unowned or edited files. Retire only obsolete outputs matching the saved digest. Preserve unrelated pages in single-file mode.
 4. Stage on the same filesystem, back up and replace files, then publish the private state last. Roll back ordinary failures in reverse order. Keep failed changes pending. Commit the candidate graph only after successful publication. Require one writer per output tree. Crash recovery and concurrent filesystem mutation remain outside this guarantee.
-5. Debounce source events for 90 ms in `watch` and check for config replacement every 100 ms. Queue edits during active builds and fall back to a full scan for uncertain changes. Serve only the output under `base` in `dev`, by default at `127.0.0.1:4177`, with no injected scripts. Stop watches, timers and serving on shutdown and let active publication finish.
+5. The planned development server will debounce source events for 90 ms in `watch` and check for config replacement every 100 ms. Queue edits during active builds and fall back to a full scan for uncertain changes. Serve only the output under `base` in `dev`, by default at `127.0.0.1:4177`, with no injected scripts. Stop watches, timers and serving on shutdown and let active publication finish.
 
 ## Delivery gates
 

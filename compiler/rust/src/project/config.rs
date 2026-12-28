@@ -1,0 +1,377 @@
+use super::{
+    UI_VERSION, output,
+    paths::{self, resolve},
+};
+use crate::{
+    CompileResult, HtmlMode, HtmlOptions,
+    html::{Location, Origin},
+};
+use serde::Deserialize;
+use serde_json::{Map, Value};
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
+
+/// Paths are relative to cwd, except input, output and JSON settings, which are
+/// relative to the configuration file. Overrides use the JSON configuration keys.
+#[derive(Clone, Debug)]
+pub struct ProjectOptions {
+    pub cwd: PathBuf,
+    pub config: Option<PathBuf>,
+    pub input: Option<PathBuf>,
+    pub output: Option<PathBuf>,
+    pub ui_root: Option<PathBuf>,
+    pub overrides: Map<String, Value>,
+}
+
+impl Default for ProjectOptions {
+    fn default() -> Self {
+        Self {
+            cwd: ".".into(),
+            config: None,
+            input: None,
+            output: None,
+            ui_root: None,
+            overrides: Map::new(),
+        }
+    }
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub(super) struct Settings {
+    src: String,
+    out_dir: String,
+    pages: String,
+    layouts: String,
+    components: String,
+    assets: String,
+    pub base: String,
+    pub asset_mode: String,
+    pub minify: bool,
+    strict: bool,
+    pub manual: bool,
+    pub manifest: bool,
+    html_mode: String,
+    css_mode: String,
+    js_mode: String,
+    optimize: bool,
+    styles: Vec<String>,
+    pub modules: Vec<String>,
+    pub extra: Vec<String>,
+    depth: usize,
+    max_bytes: usize,
+    host: String,
+    port: u16,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let defaults = HtmlOptions::default();
+        Self {
+            src: "src".into(),
+            out_dir: "dist".into(),
+            pages: "pages".into(),
+            layouts: "layouts".into(),
+            components: "components".into(),
+            assets: "assets".into(),
+            base: String::new(),
+            asset_mode: "auto".into(),
+            minify: false,
+            strict: true,
+            manual: false,
+            manifest: false,
+            html_mode: "readable".into(),
+            css_mode: "full".into(),
+            js_mode: "modules".into(),
+            optimize: false,
+            styles: vec![],
+            modules: vec![],
+            extra: vec![],
+            depth: defaults.depth,
+            max_bytes: defaults.max_bytes,
+            host: "127.0.0.1".into(),
+            port: 4177,
+        }
+    }
+}
+
+#[derive(PartialEq)]
+pub(super) struct Config {
+    pub settings: Settings,
+    pub src: PathBuf,
+    pub pages: PathBuf,
+    pub out: PathBuf,
+    pub single: Option<(String, String)>,
+    pub dist: PathBuf,
+    exports: HashMap<String, String>,
+}
+
+#[derive(Deserialize, PartialEq)]
+struct UiPackage {
+    version: String,
+    exports: HashMap<String, String>,
+}
+
+impl Config {
+    pub fn load(options: ProjectOptions) -> CompileResult<Self> {
+        let at = Location::project();
+        let cwd = fs::canonicalize(&options.cwd).map_err(|e| at.error("NB5002", e.to_string()))?;
+        let file = resolve(
+            &cwd,
+            options
+                .config
+                .as_deref()
+                .unwrap_or(Path::new("netbaui.config.json")),
+        );
+        let root = file
+            .parent()
+            .ok_or_else(|| at.error("NB5002", "Invalid configuration file"))?;
+        let configured = options.config.is_some() || file.exists();
+        let source = if configured {
+            fs::read_to_string(&file)
+                .map_err(|e| at.error("NB5002", format!("Cannot read {}: {e}", file.display())))?
+        } else {
+            "{}".to_owned()
+        };
+        let origin = Rc::new(Origin {
+            file: if configured {
+                file.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into()
+            } else {
+                "project".into()
+            },
+            input: if configured {
+                Rc::from(source.as_str())
+            } else {
+                Rc::from("")
+            },
+            chain: vec![],
+        });
+        let invalid = |message: &str| {
+            let offset = source
+                .match_indices('"')
+                .find_map(|(i, _)| {
+                    let (key, tail) = source[i + 1..].split_once('"')?;
+                    (!key.is_empty() && tail.trim_start().starts_with(':') && message.contains(key))
+                        .then_some(i)
+                })
+                .unwrap_or(0);
+            Location {
+                origin: origin.clone(),
+                offset,
+            }
+            .error("NB5002", message)
+        };
+        let mut json: Map<String, Value> = serde_json::from_str(&source).map_err(|e| {
+            let offset = source
+                .split_inclusive('\n')
+                .take(e.line().saturating_sub(1))
+                .map(str::len)
+                .sum::<usize>()
+                + e.column().saturating_sub(1);
+            Location {
+                origin: origin.clone(),
+                offset,
+            }
+            .error("NB5002", format!("Cannot read JSON configuration: {e}"))
+        })?;
+        let explicit_src = options.overrides.contains_key("src");
+        json.extend(options.overrides);
+        if json.get("optimize") == Some(&Value::Bool(true)) {
+            json.entry("minify").or_insert(true.into());
+            json.entry("htmlMode").or_insert("compact".into());
+            json.entry("cssMode").or_insert("shared".into());
+        }
+        let s: Settings =
+            serde_json::from_value(Value::Object(json)).map_err(|e| invalid(&e.to_string()))?;
+        if !matches!(s.html_mode.as_str(), "readable" | "compact") {
+            return Err(invalid("Expected htmlMode readable or compact"));
+        }
+        if s.css_mode != "full" || s.js_mode != "modules" {
+            return Err(invalid(
+                "This compiler supports cssMode full and jsMode modules. Use the Node CLI for other modes",
+            ));
+        }
+        if !matches!(s.asset_mode.as_str(), "auto" | "full") {
+            return Err(invalid("assetMode must be full or auto"));
+        }
+        if !s.base.is_empty()
+            && (!s.base.starts_with('/')
+                || !s.base.ends_with('/')
+                || (s.base != "/"
+                    && s.base[1..s.base.len() - 1]
+                        .split('/')
+                        .any(|p| !identifier(p))))
+        {
+            return Err(invalid("base must be empty or a path such as /team/"));
+        }
+        for (key, list) in [
+            ("modules", &s.modules),
+            ("extra", &s.extra),
+            ("styles", &s.styles),
+        ] {
+            if list
+                .iter()
+                .any(|name| name.contains('\\') || !paths::safe_name(name))
+            {
+                return Err(invalid(&format!("Expected safe relative paths in {key}")));
+            }
+        }
+        const STYLES: &str = "foundation layout button link divider controls field card status table modal floating disclosure feedback data form advanced application pages";
+        for name in &s.styles {
+            if !crate::html::contains(STYLES, name) {
+                return Err(invalid(&format!("Unknown CSS module {name}")));
+            }
+        }
+        if !(1..=128).contains(&s.depth) || s.max_bytes == 0 || s.port == 0 || s.host.is_empty() {
+            return Err(invalid("Invalid depth, maxBytes, host or port"));
+        }
+        for (key, name) in [
+            ("src", &s.src),
+            ("outDir", &s.out_dir),
+            ("pages", &s.pages),
+            ("layouts", &s.layouts),
+            ("components", &s.components),
+            ("assets", &s.assets),
+        ] {
+            if name.trim().is_empty() || name.contains('\0') {
+                return Err(invalid(&format!("Invalid path {key}")));
+            }
+        }
+        let mut src = resolve(root, &s.src);
+        let input = options.input.map(|p| resolve(root, p));
+        if let Some(path) = &input
+            && !path.starts_with(&src)
+            && !configured
+            && !explicit_src
+        {
+            src = path
+                .parent()
+                .ok_or_else(|| invalid("Invalid input"))?
+                .to_owned();
+        }
+        let src = fs::canonicalize(src)
+            .ok()
+            .filter(|p| p.is_dir())
+            .ok_or_else(|| invalid(&format!("Missing source directory {}", s.src)))?;
+        for (key, name) in [
+            ("pages", &s.pages),
+            ("layouts", &s.layouts),
+            ("components", &s.components),
+            ("assets", &s.assets),
+        ] {
+            if !resolve(&src, name).starts_with(&src) {
+                return Err(invalid(&format!("{key} must be under src")));
+            }
+        }
+        let pages = resolve(&src, &s.pages);
+        let mut out = resolve(root, &s.out_dir);
+        let single = if let Some(path) = input {
+            let name = paths::logical(
+                path.strip_prefix(&src)
+                    .map_err(|_| invalid("Compile an HTML file inside src"))?,
+            )?;
+            if !paths::is_html(&name) {
+                return Err(invalid("Compile an HTML file inside src"));
+            }
+            let target = options
+                .output
+                .map(|p| resolve(root, p))
+                .unwrap_or_else(|| out.join(path.file_name().unwrap()));
+            let dest = paths::logical(Path::new(target.file_name().unwrap_or_default()))?;
+            if !paths::is_html(&dest) {
+                return Err(invalid("Expected -o file.html"));
+            }
+            out = target.parent().unwrap().to_owned();
+            Some((name, dest))
+        } else {
+            if options.output.is_some() {
+                return Err(invalid("Use outDir for a multi-page build"));
+            }
+            None
+        };
+        output::validate(&src, &out)?;
+        let ui = if let Some(dir) = options.ui_root {
+            resolve(&cwd, dir)
+        } else {
+            std::env::current_exe()
+                .map_err(|e| invalid(&e.to_string()))?
+                .with_file_name("ui")
+        };
+        let ui = fs::canonicalize(ui).map_err(|_| {
+            invalid("Missing UI assets. Supply --ui-root or install ui beside netbaui-rs")
+        })?;
+        let pkg: UiPackage = serde_json::from_slice(&paths::read(&ui, "package.json", &at)?)
+            .map_err(|e| invalid(&format!("Invalid UI package.json: {e}")))?;
+        if pkg.version != UI_VERSION {
+            return Err(invalid(&format!(
+                "Expected UI {UI_VERSION}, found {}",
+                pkg.version
+            )));
+        }
+        let dist = ui.join("dist");
+        if !dist.is_dir() || fs::canonicalize(&dist).ok().as_ref() != Some(&dist) {
+            return Err(invalid("Expected a built UI dist directory"));
+        }
+        output::validate(&dist, &out)?;
+        Ok(Self {
+            settings: s,
+            src,
+            pages,
+            out,
+            dist,
+            exports: pkg.exports,
+            single,
+        })
+    }
+
+    pub fn html(&self, entry: &str) -> HtmlOptions {
+        let s = &self.settings;
+        HtmlOptions {
+            cwd: self.src.clone(),
+            filename: entry.into(),
+            strict: s.strict,
+            manual: s.manual,
+            html_mode: if s.html_mode == "compact" {
+                HtmlMode::Compact
+            } else {
+                HtmlMode::Readable
+            },
+            depth: s.depth,
+            max_bytes: s.max_bytes,
+        }
+    }
+
+    pub fn library(&self, name: &str, at: &Location) -> CompileResult<String> {
+        let key = format!("./{name}");
+        let entry = self.exports.get(&key).cloned().or_else(|| {
+            let component = name.strip_prefix("components/")?;
+            if !identifier(component) {
+                return None;
+            }
+            Some(self.exports.get("./components/*")?.replace('*', component))
+        });
+        entry
+            .and_then(|s| s.strip_prefix("./dist/").map(str::to_owned))
+            .filter(|s| {
+                name != "auto"
+                    && s.ends_with(".js")
+                    && !s.contains(['*', '\\'])
+                    && paths::safe_name(s)
+            })
+            .ok_or_else(|| at.error("NB2003", format!("Use a modular @netba/ui entry: {name}")))
+    }
+}
+
+fn identifier(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+}

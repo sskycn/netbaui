@@ -1,0 +1,424 @@
+//! Optional file-based compiler. Plan all pages in memory before publishing any output.
+mod assets;
+mod config;
+mod output;
+mod paths;
+mod transform;
+
+use crate::{
+    CompileResult, Diagnostic, components, compose,
+    html::{self, Location},
+};
+use config::Config;
+pub use config::ProjectOptions;
+use indexmap::IndexMap;
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Write,
+    fs,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
+
+/// UI distribution expected by this compiler, independent of the Cargo package version.
+pub const UI_VERSION: &str = env!("NETBA_UI_VERSION");
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BuildRequest {
+    Full,
+    /// Plan and validate the complete output, including ownership, without writing.
+    Check,
+    /// All changes since the previous publication, relative to src. Include both sides of a rename.
+    Changed(Vec<PathBuf>),
+}
+
+#[derive(Debug, Serialize)]
+pub struct BuildReport {
+    pub manifest: Manifest,
+    pub rebuilt: Vec<String>,
+    pub warnings: Vec<Diagnostic>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Manifest {
+    pub version: &'static str,
+    pub pages: Vec<PageRecord>,
+    pub files: Vec<FileRecord>,
+    pub totals: Totals,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageRecord {
+    pub entry: String,
+    pub html: String,
+    pub dependencies: Vec<String>,
+    pub links: Vec<String>,
+    pub components: Vec<String>,
+    pub interactions: Vec<String>,
+    pub assets: IndexMap<String, String>,
+    pub script_free: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FileRecord {
+    pub path: String,
+    pub bytes: usize,
+    pub hash: String,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct Totals {
+    pub html: usize,
+    pub css: usize,
+    pub js: usize,
+    pub other: usize,
+}
+
+impl Manifest {
+    pub fn analyze(&self) -> String {
+        let mut usage = HashMap::new();
+        let mut count = 0;
+        let mut no_js = vec![];
+        for page in &self.pages {
+            count += page.components.len();
+            for name in page
+                .components
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+            {
+                *usage.entry(name).or_insert(0) += 1;
+            }
+            if page.script_free {
+                no_js.push(page.html.as_str());
+            }
+        }
+        let shared = usage.values().filter(|&&n| n > 1).count();
+        let Totals {
+            html,
+            css,
+            js,
+            other,
+        } = self.totals;
+        let mut text = format!(
+            "{} pages, {count} components, {shared} shared component types\nhtml {html}, css {css}, js {js}, other {other}, total {} bytes\nNo JS: {}",
+            self.pages.len(),
+            html + css + js + other,
+            no_js.join(", ")
+        );
+        for page in &self.pages {
+            write!(text, "\n{} ← {}", page.html, page.dependencies.join(", ")).unwrap();
+            for (name, why) in &page.assets {
+                write!(text, "\n  {name} ← {why}").unwrap();
+            }
+        }
+        text
+    }
+}
+
+fn digest(bytes: &[u8]) -> String {
+    let mut hash = String::with_capacity(64);
+    for byte in Sha256::digest(bytes) {
+        write!(hash, "{byte:02x}").unwrap();
+    }
+    hash
+}
+
+type Files = IndexMap<String, File>;
+#[derive(Clone)]
+struct File {
+    owner: String,
+    data: Rc<[u8]>,
+    hash: String,
+    // Transformed UI modules have a different source digest from their output.
+    ui_input: Option<String>,
+}
+impl File {
+    fn new(owner: String, data: impl Into<Rc<[u8]>>) -> Self {
+        let data = data.into();
+        let hash = digest(&data);
+        Self {
+            owner,
+            data,
+            hash,
+            ui_input: None,
+        }
+    }
+}
+
+fn unique(names: &mut Vec<String>) {
+    names.sort_by(|a, b| paths::order(a, b));
+    names.dedup();
+}
+
+struct BuiltPage {
+    record: PageRecord,
+    files: Files,
+    warnings: Vec<Diagnostic>,
+}
+
+#[derive(Default)]
+struct Graph {
+    pages: HashMap<String, Rc<BuiltPage>>,
+    users: HashMap<PathBuf, HashSet<String>>,
+    ui: HashMap<String, String>,
+}
+
+/// One independently configured project. Only successful publications replace its graph.
+pub struct Project {
+    options: ProjectOptions,
+    config: Config,
+    graph: Graph,
+    dirty: HashSet<String>,
+    full: bool,
+}
+
+impl Project {
+    pub fn open(options: ProjectOptions) -> Result<Self, Diagnostic> {
+        Config::load(options.clone())
+            .map(|config| Self {
+                config,
+                options,
+                graph: Graph::default(),
+                dirty: HashSet::new(),
+                full: true,
+            })
+            .map_err(|e| *e)
+    }
+
+    pub fn build(&mut self, request: BuildRequest) -> Result<BuildReport, Diagnostic> {
+        // Record changes before reading config so a failed build cannot lose edits.
+        if let BuildRequest::Changed(paths) = &request {
+            for path in paths {
+                let resolved = paths::resolve(&self.config.src, path);
+                let Ok(relative) = resolved.strip_prefix(&self.config.src) else {
+                    self.full = true;
+                    break;
+                };
+                if relative.as_os_str().is_empty() {
+                    self.full = true;
+                    break;
+                }
+                if let Some(users) = self.graph.users.get(relative) {
+                    self.dirty.extend(users.iter().cloned());
+                }
+            }
+        } else {
+            self.full = true;
+        }
+        let config = Config::load(self.options.clone()).map_err(|e| *e)?;
+        if self.config != config {
+            self.full = true;
+            self.config = config;
+        }
+        if !self.full {
+            for (name, hash) in &self.graph.ui {
+                // A removed UI resource might no longer be reachable in the new graph.
+                if !paths::read(&self.config.dist, name, &Location::project())
+                    .is_ok_and(|raw| digest(&raw) == *hash)
+                {
+                    self.full = true;
+                    break;
+                }
+            }
+        }
+        self.run(request == BuildRequest::Check).map_err(|e| *e)
+    }
+
+    fn entries(&self) -> CompileResult<IndexMap<String, String>> {
+        let cfg = &self.config;
+        if let Some((entry, dest)) = &cfg.single {
+            return Ok(IndexMap::from([(entry.clone(), dest.clone())]));
+        }
+        if !cfg.pages.is_dir() || fs::canonicalize(&cfg.pages).ok().as_ref() != Some(&cfg.pages) {
+            return Err(Location::project().error("NB5002", "Expected a pages directory under src"));
+        }
+        let error = |e: std::io::Error| Location::project().error("NB2001", e.to_string());
+        let mut dirs = vec![cfg.pages.clone()];
+        let mut entries = IndexMap::new();
+        while let Some(dir) = dirs.pop() {
+            for child in fs::read_dir(dir).map_err(error)? {
+                let child = child.map_err(error)?;
+                let kind = child.file_type().map_err(error)?;
+                if kind.is_dir() {
+                    dirs.push(child.path());
+                } else if kind.is_file() {
+                    let path = child.path();
+                    let name = paths::logical(path.strip_prefix(&cfg.pages).unwrap())?;
+                    if paths::is_html(&name) {
+                        entries.insert(paths::logical(path.strip_prefix(&cfg.src).unwrap())?, name);
+                    }
+                }
+            }
+        }
+        entries.sort_by(|_, a, _, b| paths::order(a, b));
+        Ok(entries)
+    }
+
+    fn compile_page(
+        &self,
+        entries: &IndexMap<String, String>,
+        entry: &str,
+        dest: &str,
+        resources: &mut HashMap<String, Rc<assets::Resource>>,
+    ) -> CompileResult<BuiltPage> {
+        let cfg = &self.config;
+        let settings = cfg.html(entry);
+        let mut deps = vec![];
+        let mut root = compose::compose(None, &settings, Some(&mut deps))?;
+        let mut names = vec![];
+        let compiled = components::expand(&mut root, &settings, Some(&mut names))?;
+        let mut page = PageRecord {
+            entry: entry.to_owned(),
+            html: dest.to_owned(),
+            components: names,
+            dependencies: deps
+                .iter()
+                .map(|path| paths::logical(path))
+                .collect::<CompileResult<_>>()?,
+            links: vec![],
+            interactions: compiled.actions.iter().map(|a| a.kind.clone()).collect(),
+            assets: IndexMap::new(),
+            script_free: true,
+        };
+        let mut generated =
+            assets::generate(cfg, entries, resources, &mut root, &compiled, &mut page)?;
+        let source = html::serialize(&root, &settings)?;
+        if generated
+            .insert(
+                dest.to_owned(),
+                File::new(format!("page:{entry}"), source.into_bytes()),
+            )
+            .is_some()
+        {
+            return Err(root
+                .at
+                .error("NB5001", format!("Asset collides with page {dest}")));
+        }
+
+        unique(&mut page.dependencies);
+        unique(&mut page.links);
+        unique(&mut page.interactions);
+        page.assets.sort_by(|a, _, b, _| paths::order(a, b));
+        Ok(BuiltPage {
+            record: page,
+            files: generated,
+            warnings: compiled.warnings,
+        })
+    }
+
+    fn run(&mut self, check: bool) -> CompileResult<BuildReport> {
+        let cfg = &self.config;
+        let entries = self.entries()?;
+        let mut files = Files::new();
+        let mut resources = HashMap::new();
+        let mut warnings = vec![];
+        let mut pages = vec![];
+        let mut rebuilt = vec![];
+        let mut next = Graph::default();
+        for (entry, dest) in &entries {
+            // Navigation links affect validation after a removal, not after a body edit.
+            let old = self.graph.pages.get(entry).filter(|p| {
+                !self.full
+                    && !self.dirty.contains(entry)
+                    && p.record.links.iter().all(|link| entries.contains_key(link))
+            });
+            let built = if let Some(old) = old {
+                old.clone()
+            } else {
+                rebuilt.push(entry.clone());
+                Rc::new(self.compile_page(&entries, entry, dest, &mut resources)?)
+            };
+            for (name, file) in &built.files {
+                if let Some(prev) = files.get(name) {
+                    if prev.owner != file.owner || prev.data != file.data {
+                        return Err(Location::project().error(
+                            "NB5001",
+                            format!("Two outputs target {name} ({}, {})", prev.owner, file.owner),
+                        ));
+                    }
+                } else {
+                    if !check && file.owner.starts_with("ui:") {
+                        let key = name.strip_prefix("_netba/").unwrap();
+                        let hash = file.ui_input.as_ref().unwrap_or(&file.hash);
+                        next.ui.insert(key.to_owned(), hash.clone());
+                    }
+                    files.insert(name.clone(), file.clone());
+                }
+            }
+            pages.push(built.record.clone());
+            warnings.extend(built.warnings.iter().cloned());
+            if !check {
+                for dep in &built.record.dependencies {
+                    // Directory removal or replacement invalidates its former descendants.
+                    for path in Path::new(dep)
+                        .ancestors()
+                        .filter(|p| !p.as_os_str().is_empty())
+                    {
+                        next.users
+                            .entry(path.into())
+                            .or_default()
+                            .insert(entry.clone());
+                    }
+                }
+                next.pages.insert(entry.clone(), built);
+            }
+        }
+        files.sort_by(|a, _, b, _| paths::order(a, b));
+        let mut totals = Totals::default();
+        let records = files
+            .iter()
+            .map(|(path, file)| {
+                let bytes = file.data.len();
+                let ext = Path::new(path)
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                match ext.as_str() {
+                    "html" | "htm" => totals.html += bytes,
+                    "css" => totals.css += bytes,
+                    "js" | "cjs" | "mjs" => totals.js += bytes,
+                    _ => totals.other += bytes,
+                }
+                FileRecord {
+                    path: path.clone(),
+                    bytes,
+                    hash: file.hash.clone(),
+                }
+            })
+            .collect();
+        let manifest = Manifest {
+            version: UI_VERSION,
+            pages,
+            files: records,
+            totals,
+        };
+        if cfg.settings.manifest {
+            let mut data = serde_json::to_vec_pretty(&manifest).unwrap();
+            data.push(b'\n');
+            if files
+                .insert(
+                    "netbaui-manifest.json".into(),
+                    File::new("manifest".into(), data),
+                )
+                .is_some()
+            {
+                return Err(Location::project().error("NB5001", "Reserved manifest path"));
+            }
+        }
+        output::publish(cfg, &files, check)?;
+        if !check {
+            self.graph = next;
+            self.full = false;
+            self.dirty.clear();
+        }
+        Ok(BuildReport {
+            manifest,
+            rebuilt,
+            warnings,
+        })
+    }
+}

@@ -12,6 +12,13 @@ mod components;
 mod compose;
 mod html;
 mod parser;
+#[cfg(feature = "project")]
+mod project;
+#[cfg(feature = "project")]
+pub use project::{
+    BuildReport, BuildRequest, FileRecord, Manifest, PageRecord, Project, ProjectOptions, Totals,
+    UI_VERSION,
+};
 
 use serde::{Serialize, Serializer};
 use std::{fmt, path::PathBuf};
@@ -100,7 +107,7 @@ fn serialize_options<S: Serializer>(
 }
 
 /// One-based source position. Columns count UTF-16 code units, as in the JS API.
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct Diagnostic {
     pub code: &'static str,
     pub severity: &'static str,
@@ -124,8 +131,8 @@ type CompileResult<T> = Result<T, Box<Diagnostic>>;
 /// Compile a document or fragment. Only local HTML directives can read files under cwd.
 /// Project HTML is trusted source code. Native scripts and event handlers are preserved.
 pub fn compile_html(source: &str, options: &HtmlOptions) -> Result<CompiledHtml, Diagnostic> {
-    let mut root = compose::compose(source, options).map_err(|e| *e)?;
-    let mut result = components::expand(&mut root, options).map_err(|e| *e)?;
+    let mut root = compose::compose(Some(source), options, None).map_err(|e| *e)?;
+    let mut result = components::expand(&mut root, options, None).map_err(|e| *e)?;
     result.html = html::serialize(&root, options).map_err(|e| *e)?;
     Ok(result)
 }
