@@ -1,4 +1,4 @@
-# Native data components · 0.8.2
+# Native data components
 
 Use Pagination for navigation alone. Enhance a native table with DataTable for local or caller-supplied pages. No script scans for `.nb-table`. A CSS-only table keeps its own behavior. See the [working examples](../examples/showcase/index.html#data-table), [Chinese quick start](../README.zh-CN.md) and [measurements](data-performance.md).
 

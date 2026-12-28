@@ -1,4 +1,4 @@
-# Compiler mappings · 0.7.2
+# Compiler mappings
 
 [Compiler guide](compiler.md) · [Native controls](components.md) · [Interactions](interactions.md) · [Data](data.md) · [Forms](forms.md) · [Advanced inputs](advanced-inputs.md) · [Applications](applications.md)
 

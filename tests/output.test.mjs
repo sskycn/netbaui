@@ -3,6 +3,18 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { bundle, transform } from 'lightningcss';
 
+test('release notes, package and API index describe the same version', () => {
+  const read = file => readFileSync(file, 'utf8');
+  const { version } = JSON.parse(read('package.json'));
+  assert.equal(JSON.parse(read('docs/public-api.json')).version, version);
+  assert.equal(read('CHANGELOG.md').match(/^## (\d+\.\d+\.\d+)$/m)?.[1], version);
+  for (const file of ['README.md', 'README.zh-CN.md', 'docs/public-api.md']) {
+    assert.equal(read(file).split(/\s+/)[2], version, file);
+    assert.ok(read(file).includes('CHANGELOG.md'), file);
+  }
+  assert.ok(read('docs/compiler.md').includes('netba-ui-' + version + '.tgz'));
+});
+
 test('CSS distribution remains self-contained and reproducible', () => {
   const outputs = readdirSync('dist').filter(file => file.endsWith('.css'));
   assert.equal(outputs.length, 4);
@@ -35,7 +47,7 @@ test('all showcase and example classes exist, resources stay local', () => {
   }
 });
 
-test('distribution has only the expected ESM and CSS files with resolvable imports', async () => {
+test('distribution has only the expected ESM, CSS and declaration files with resolvable imports', async () => {
   const files = readdirSync('dist', { recursive: true, withFileTypes: true }).filter(file => file.isFile());
   const paths = files.map(file => file.parentPath + '/' + file.name);
   const source = readdirSync('src', { recursive: true }).filter(name => name.endsWith('.js') && name !== 'auto.js');
@@ -44,7 +56,12 @@ test('distribution has only the expected ESM and CSS files with resolvable impor
     'netbaui-selection', 'netbaui-hierarchy', 'netbaui-calendar', 'netbaui-files', 'netbaui-layout', 'netbaui-pages'].flatMap(name =>
     ['.js', '.min.js'].map(suffix => 'dist/' + name + suffix));
   assert.deepEqual(modules.sort(), [...source.map(file => 'dist/' + file), ...standalone].sort());
-  assert.equal(paths.length, modules.length + 4);
+  const declarations = readdirSync('src', { recursive: true })
+    .filter(file => file.endsWith('.d.ts') && file !== 'auto.d.ts').map(file => 'dist/' + file);
+  declarations.push(...standalone.map(file => file.replace(/\.js$/, '.d.ts')));
+  const styles = paths.filter(file => file.endsWith('.css'));
+  declarations.push(...styles.map(file => file.replace(/\.css$/, '.d.css.ts')));
+  assert.deepEqual(paths.sort(), [...modules, ...styles, ...declarations].sort());
   for (const file of modules) {
     const js = readFileSync(file, 'utf8');
     assert.doesNotMatch(js, /\beval\(|new Function\(|innerHTML|insertAdjacentHTML|https?:\/\/|\bfetch\(/);

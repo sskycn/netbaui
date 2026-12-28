@@ -1,8 +1,8 @@
-# NetbaUI 0.8.2
+# NetbaUI 0.9.0
 
-[0.8.2 compatibility notes](docs/public-api.md#compatibility-in-082) · Await form patches that load a lazy path. Failed column renders now show the table error row. Date filters accept years 0001–9999. An explicit empty initial cursor clears a saved position.
+[Changes and compatibility](CHANGELOG.md) · [TypeScript guide](docs/typescript.md) · [Continuous integration](docs/development.md#continuous-integration)
 
-[0.8.0 integration review](docs/phase-8-console-integration.md) · The private package now includes an optional build CLI. Restore table criteria before the first request with `initialQuery`. Leaf-only checkbox trees report complete groups without returning group IDs.
+The private package includes declarations for all 38 controllers and both initialization modes. Import types from the same subpath as the JavaScript API. Existing CSS and JavaScript imports continue to work.
 
 [简体中文](README.zh-CN.md) · [Component showcase](examples/showcase/index.html)
 
@@ -165,7 +165,7 @@ pnpm build
 pnpm dev
 ```
 
-Open [the local showcase](http://127.0.0.1:4173/examples/showcase/). Rebuild after CSS or JavaScript edits and refresh. Run `pnpm lint` for CSS checks, `pnpm test` for the build and automated suites, or `pnpm check` for both. See [development and distribution](docs/development.md) for file sizes and individual browser commands.
+Open [the local showcase](http://127.0.0.1:4173/examples/showcase/). Rebuild after editing source files. Run `pnpm check` for lint, builds, automated tests and strict type checks against the packed archive. See [development and distribution](docs/development.md) for individual commands.
 
 ## Explore
 

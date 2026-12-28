@@ -1,0 +1,85 @@
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import assert from 'node:assert/strict';
+
+const pkg = JSON.parse(readFileSync('package.json'));
+const api = JSON.parse(readFileSync('docs/public-api.json'));
+assert.equal(api.version, pkg.version);
+const controllers = api.components.filter(item => item.export);
+
+// Compare runtime value exports, factory helpers and controller methods with the public inventory.
+const checks = [
+  'type Equal<A, B> = [A, B] extends [B, A] ? true : false;',
+  'type Check<T extends true> = T;',
+  'type Keys<T> = T extends unknown ? keyof T : never;',
+  'type Methods<T> = { [K in keyof T]-?: T[K] extends (...args: never[]) => unknown ? K : never }[keyof T];'
+];
+const union = names => names.map(name => JSON.stringify(name)).join(' | ') || 'never';
+function check(actual, names) {
+  checks.push(`type Test${checks.length} = Check<Equal<${actual}, ${union(names)}>>;`);
+}
+function entry(path, names) {
+  check(`keyof typeof import('@netba/ui/${path}')`, names);
+}
+for (const { name, entry: path, export: symbol, source, methods, staticMethods, options } of controllers) {
+  for (const specifier of new Set([path.slice(2), 'components/' + name, 'src/' + source, 'dist/' + source])) {
+    entry(specifier, [symbol]);
+  }
+  const factory = `typeof import('@netba/ui/components/${name}').${symbol}`;
+  check(`Methods<${factory}>`, staticMethods);
+  const helper = name === 'toast' ? 'success' : staticMethods[0];
+  const call = helper && name !== 'confirm' ? factory + '.' + helper : factory;
+  if (methods.length) check(`Methods<ReturnType<${call}>>`, methods);
+  if (options.length) {
+    const type = name.split('-').map(word => word[0].toUpperCase() + word.slice(1)).join('') + 'Options';
+    const module = `import('@netba/ui/components/${name}')`;
+    const keys = [`Keys<${module}.${type}>`];
+    if (name === 'pagination') keys.push(`keyof ${module}.CursorPaginationOptions`);
+    // Toast helpers supply the status and take the description as their first argument.
+    check(keys.join(' | '), options.filter(key => name !== 'toast' || !['status', 'description'].includes(key)));
+  }
+}
+entry('core', api.exports['netbaui-core.js']);
+entry('auto', api.exports['auto.js']);
+for (const [file, names] of Object.entries(api.exports)) {
+  if (file.includes('/')) continue;
+  entry('src/' + file, names);
+  if (file !== 'auto.js') entry('dist/' + file, names);
+}
+const bundles = {
+  netbaui: api.exports['auto.js'],
+  'netbaui-data': ['createTable', 'createPagination']
+};
+for (const name of ['form', 'data-form', 'repeat', 'pagination']) {
+  bundles['netbaui-' + name] = api.exports['components/' + name + '.js'];
+}
+for (const name of ['selection', 'hierarchy', 'calendar', 'files', 'layout', 'pages']) {
+  bundles['netbaui-' + name] = api.exports['netbaui-' + name + '-core.js'];
+}
+for (const [name, symbols] of Object.entries(bundles)) {
+  for (const suffix of ['.js', '.min.js']) entry('dist/' + name + suffix, symbols);
+}
+
+// Resolve only the packed files, outside the workspace and its node_modules.
+const root = mkdtempSync(join(tmpdir(), 'netbaui-types-'));
+try {
+  const installed = join(root, 'node_modules', pkg.name);
+  mkdirSync(installed, { recursive: true });
+  execFileSync('pnpm', ['pack', '--pack-destination', root], { stdio: ['ignore', 'ignore', 'inherit'] });
+  execFileSync('tar', ['-xzf', join(root, 'netba-ui-' + pkg.version + '.tgz'), '-C', installed, '--strip-components=1']);
+  for (const file of ['CHANGELOG.md', 'docs/typescript.md']) {
+    assert.deepEqual(readFileSync(join(installed, file)), readFileSync(file), file);
+  }
+  copyFileSync('tests/types/consumer.mts', join(root, 'consumer.mts'));
+  writeFileSync(join(root, 'inventory.mts'), checks.join('\n'));
+  for (const [module, resolution] of [['NodeNext', 'NodeNext'], ['ESNext', 'Bundler']]) {
+    execFileSync(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '--strict', '--noEmit',
+      '--target', 'ES2022', '--module', module, '--moduleResolution', resolution, '--noUncheckedSideEffectImports',
+      '--allowArbitraryExtensions', '--verbatimModuleSyntax', 'consumer.mts', 'inventory.mts'], { cwd: root, stdio: 'inherit' });
+    console.log(`${resolution}: ${controllers.length} controllers and ${Object.keys(bundles).length} standalone pairs passed.`);
+  }
+} finally {
+  rmSync(root, { recursive: true, force: true });
+}

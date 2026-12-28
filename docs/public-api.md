@@ -1,4 +1,6 @@
-# NetbaUI 0.8.2 API index
+# NetbaUI 0.9.0 API index
+
+[Changes and compatibility](../CHANGELOG.md) · [TypeScript usage](typescript.md)
 
 The [machine inventory](public-api.json) maps every package entry, module export, class, custom property, discovered data hook, dependency and listener site. Per-component records include top-level options, events, returns, ownership, errors, examples, tests and built size. Configuration and semantic groupings are curated. Names and sizes are checked against production files. Nested record, callback and field schemas live in the linked guides. Hook families can overlap. Internal selectors and controller adapter hooks are included for auditing and are not promises of new extension points.
 
@@ -132,24 +134,14 @@ Each table links to the component guide. The last column shows the measured stan
 | [`auth-layout`](applications.md) | Authentication presentation | `.` | .nb-auth | CSS |
 | [`result-page`](applications.md) | Result presentation | `.` | .nb-result | CSS |
 
-## Compatibility in 0.8.2
+<a id="compatibility-in-082"></a>
+<a id="compatibility-in-081"></a>
+<a id="compatibility-in-080"></a>
+<a id="compatibility-in-072"></a>
 
-- [Form setters](forms.md#population-and-state) still apply synchronous values immediately. Await a patch that loads a lazy path before reading conditions or dirty state. Only a record load establishes a new baseline during population.
-- [Table column changes](data.md#methods-and-events) return false on render failure, release partial cells and use the existing error event and retry UI.
-- [Date bounds](data.md#columns-and-processing) accept years 0001–9999. Migrate saved year-zero bounds before restoring a query. Use an omitted bound for an open range.
-- [Cursor restoration](data.md#cursor-pagination) now treats an explicit null, undefined or empty string as a request for the first batch. Omit the property to use the position from pagination.
+## Resource ownership and API conventions
 
-Package entry points, methods, CSS and browser dependencies are unchanged.
-
-## Compatibility in 0.8.1
-
-[Cursor pagination](data.md#cursor-pagination) is opt-in for remote tables and ListPage. Numbered queries and their events keep their existing shape. Standalone Pagination also accepts `mode: 'cursor'` with boolean `hasPrevious` and `hasNext` flags. No entry points or methods changed.
-
-## Compatibility in 0.8.0
-
-The only new controller option is [table initialQuery](data.md#restore-a-query). Existing setters, reset behavior and exports are unchanged. [Tree groups](advanced-inputs.md) now reflect checked descendants in leaf-only cascade mode. The [optional CLI](compiler.md#install-from-a-private-archive) runs during development. Browser dependencies are unchanged.
-
-## Compatibility in 0.7.2
+See the [release history](../CHANGELOG.md) for version-specific upgrade steps.
 
 The 38 controller exports in the tables are the recommended explicit entry points. Two more exports support declarative use. No migration or component rename is required. Within a modular graph, a second call on a live host returns the same controller. A nested constructor for that same host and factory during incomplete setup throws. Retry after the failure unwinds. Release a view before removing its host. Discard the handle after teardown, including detached methods. Recreate it to read current state.
 

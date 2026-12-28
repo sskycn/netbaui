@@ -1,0 +1,113 @@
+import '@netba/ui';
+import '@netba/ui/styles.css';
+import '@netba/ui/reset.css';
+import '@netba/ui/dist/netbaui.min.css';
+import { dialog, toast, confirm, init } from '@netba/ui/core';
+import { bindings } from '@netba/ui/auto';
+import { createTable, type TableOptions, type CursorTableOptions, type CursorQuery } from '@netba/ui/table';
+import { createPagination } from '@netba/ui/pagination';
+import { createListPage } from '@netba/ui/list-page';
+import { createForm } from '@netba/ui/form';
+import { createDataForm } from '@netba/ui/data-form';
+import { createFormPage } from '@netba/ui/form-page';
+import { createCascader } from '@netba/ui/cascader';
+import { createSelect } from '@netba/ui/components/select';
+import { createUpload } from '@netba/ui/dist/netbaui-files.min.js';
+import { createTree } from '@netba/ui/tree';
+import { createDateRangePicker } from '@netba/ui/date-range-picker';
+import { createMenu } from '@netba/ui/menu';
+import { createDashboard } from '@netba/ui/dashboard';
+
+bindings.scan(document.body);
+init('#root').destroy();
+dialog.init(document.createElement('dialog'), { modal: true }).toggle();
+toast.success('Saved').dismiss();
+const decision: boolean = await confirm({ variant: 'danger' });
+// @ts-expect-error CSS is a side-effect entry with no JS exports.
+import { createTable as rootTable } from '@netba/ui';
+// @ts-expect-error A native dialog is required.
+dialog.open(document.createElement('input'));
+
+interface Farm { id: number; name: string }
+function mount(options: TableOptions<Farm>) {
+  return createTable('#configured', options).getSelectedRows();
+}
+const farms: Farm[] = [{ id: 1, name: 'Hill' }];
+const columns = [{ field: 'name', sortable: true }];
+const table = createTable('#farms', {
+  data: farms, columns, rowKey: row => row.id, selection: 'multiple',
+  actions: [{ label: 'Open', onClick(row, button) { button.title = row.name; } }]
+});
+const selected: readonly Farm[] = table.getSelectedRows();
+const count: number = table.getState().total;
+// @ts-expect-error Records keep their declared field types.
+table.setData([{ id: '1', name: 'Hill' }]);
+// @ts-expect-error State snapshots are frozen.
+table.getState().page = 2;
+// @ts-expect-error Only ascending and descending directions are supported.
+table.setSort('name', 'up');
+// @ts-expect-error Selection needs stable keys.
+createTable('#bad', { data: farms, columns, selection: 'single' });
+// @ts-expect-error Choose exactly one source.
+createTable('#bad', { columns, data: farms, dataSource: () => ({ rows: farms, total: 1 }) });
+// @ts-expect-error Numbered remote pages need a total.
+createTable('#bad', { columns, dataSource: () => ({ rows: farms }) });
+const remote = createTable<Farm>('#remote', {
+  columns, dataSource(query, { signal }) {
+    const page: number = query.page;
+    return { rows: signal.aborted ? [] : farms, total: 1 };
+  }
+});
+const options: CursorTableOptions<Farm> = {
+  columns, pagination: { mode: 'cursor' }, initialQuery: { cursor: undefined },
+  async dataSource(query, { signal }) {
+    const cursor: string | undefined = query.cursor;
+    return { rows: farms, nextCursor: signal.aborted ? null : cursor };
+  }
+};
+const cursorTable = createTable<Farm>('#cursor', options);
+const state: CursorQuery = cursorTable.getState();
+const next: boolean = createListPage('#list', { tableInstance: cursorTable }).getState().hasNext;
+// @ts-expect-error Cursor sources do not have numbered pages.
+cursorTable.setPage(2);
+// @ts-expect-error Cursor mode requires a remote provider.
+createTable('#bad', { columns, data: farms, pagination: { mode: 'cursor' } });
+createPagination('#pages', { total: 3, onChange(detail) { detail.page.toFixed(); } });
+createPagination('#more', { mode: 'cursor', hasNext: true }).update({ hasNext: false });
+
+interface RecordValues { name: string; path: number[] }
+const path = createCascader('#path', { options: [{ id: 1 }], loadChildren: async node => [{ id: node.id + 1 }] });
+const form = createForm<RecordValues>('#form', {
+  controls: { path },
+  rules: { name: { async validate(value, values, { signal }) {
+    return !signal.aborted && !!value?.trim() || 'Enter a name';
+  } } },
+  onSubmit(values, { setErrors, formData }) {
+    if (!values.name) setErrors({ name: 'Required' });
+    formData.get('path');
+  }
+});
+await form.setValues({ path: [1, 2] });
+const name: string | undefined = form.getValue('name');
+// @ts-expect-error A path consists of numeric IDs.
+form.setValue('path', ['wrong']);
+// @ts-expect-error Unknown field.
+form.validateField('missing');
+const generated = createDataForm<RecordValues>('#editor', { fields: [{ name: 'name', required: true }] });
+createFormPage('#page', { formInstance: generated }).load({ name: 'Hill' });
+createSelect('#select', { multiple: true, options: [{ value: 1 }] }).getValue().map(String);
+createTree('#tree', { checkable: true, strategy: 'cascade' }).getPath(1);
+createUpload('#file', { upload: async (file, { onProgress }) => {
+  onProgress(50);
+  return { name: file.name };
+} }).getResults()[0].name.toUpperCase();
+// @ts-expect-error A range needs two date inputs.
+createDateRangePicker('#start', {});
+createMenu('nav', { items: [{ id: 1, label: 'Home', href: '/' }] }).setActive(1);
+createDashboard('#dashboard', { metrics: [{ label: 'Farms', value: 1 }] }).update(0, { loading: true });
+createTable<Farm>('#feed', {
+  columns, pagination: { mode: 'cursor' },
+  dataSource(query, { signal }) {
+    return { rows: farms, previousCursor: signal.aborted ? null : query.cursor };
+  }
+});

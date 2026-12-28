@@ -1,0 +1,66 @@
+# NetbaUI changes and compatibility
+
+This is the release history for the private `@netba/ui` package. Each version lists relevant changes and upgrade steps. The [API index](docs/public-api.md) describes current behavior. Earlier reviews and measurements describe their own snapshots.
+
+## 0.9.0
+
+- Added [TypeScript declarations](docs/typescript.md) for the 38 controllers, declarative initialization, automatic bindings, family entries and readable and minified bundles. The private archive includes the declarations. TypeScript is a development tool.
+- Added [continuous integration](docs/development.md#continuous-integration) for the frozen install, build, tests, public inventory and clean consumer. The type suite checks the actual package archive under NodeNext and Bundler resolution.
+- Consolidated upgrade notes here. Older review links remain available below.
+
+**Compatibility.** No runtime migration is needed from 0.8.2. The root still resolves to CSS. All 34 package mappings, browser modules, styles and optional compiler peers are unchanged. Copy only JavaScript and CSS to a static host. Keep the declaration tree when installing for TypeScript. Remove conflicting local ambient module stubs and check newly reported argument or return type errors. A declaration cannot verify the DOM or provider results at runtime.
+
+## 0.8.2
+
+- [Form patches](docs/forms.md#population-and-state) still apply synchronous values immediately. Await a lazy path before reading conditions or dirty state. Use `load` to establish a new baseline.
+- [Table column changes](docs/data.md#methods-and-events) return false on render failure, release partial cells and use the error event and retry UI.
+- [Date bounds](docs/data.md#columns-and-processing) accept years 0001–9999. Migrate saved year-zero bounds before restoring a query. Omit an endpoint for an open range.
+- [Cursor restoration](docs/data.md#cursor-pagination) treats explicit null, undefined or an empty string as a request for the first batch. Omit the property to inherit the pagination cursor.
+
+## 0.8.1
+
+[Cursor pagination](docs/data.md#cursor-pagination) is opt-in for remote tables and ListPage. Numbered queries and events retain their existing shape. Standalone Pagination accepts `mode: 'cursor'` with boolean `hasPrevious` and `hasNext` flags.
+
+## 0.8.0
+
+[Initial queries](docs/data.md#restore-a-query) restore table criteria before the first load. Existing setters and reset behavior are unchanged. Tree groups reflect checked descendants in leaf-only cascade mode. Install the three optional build peers when using the [packaged CLI](docs/compiler.md#install-from-a-private-archive). See the [Console integration review](docs/phase-8-console-integration.md).
+
+## 0.7.2
+
+[Lifecycle fixes](docs/phase-7.2-review.md) cover failed setup, teardown, nested callbacks, conditional forms and native constraints. Repeated initialization on a live host still returns the current instance. Wait for incomplete setup to unwind before retrying. Discard destroyed handles.
+
+## 0.7.1
+
+[Compiler optimizations](docs/compiler-review-0.7.1.md) add optional compact HTML, CSS selection and shared modules. [Stability fixes](docs/phase-7.1-stability.md) cover table recovery, reentrant queries, dates and cross-platform paths. Existing entry points remain available. See 0.8.2 for the current date limits.
+
+## 0.7.0
+
+Added the optional [HTML compiler](docs/compiler.md) for static output. Direct HTML, CSS and ESM consumers can continue without a build tool.
+
+## 0.6.1
+
+[Native controls and module loading](docs/phase-6.1-review.md) received lifecycle, consistency and performance fixes. No package alias, CSS class or token changes.
+
+## 0.6.0
+
+Added optional [application layouts, navigation and page helpers](docs/applications.md). Pages borrow supplied instances and release children they create.
+
+## 0.5.0
+
+Added independent [selection, hierarchy, calendar and file controls](docs/advanced-inputs.md). Register enhanced fields with their owning form. Native fields remain usable independently.
+
+## 0.4.0
+
+Added [native form enhancement, field generation and repeated groups](docs/forms.md). Native submission and typed records have different value representations.
+
+## 0.3.0
+
+Added [Table and Pagination](docs/data.md). Explicit initialization preserves plain HTML tables and CSS-only pages.
+
+## 0.2.0
+
+Added [native interactions](docs/interactions.md), explicit modules and a standalone entry with automatic binding. Choose one initialization strategy per host.
+
+## 0.1.0
+
+Introduced the [CSS foundation](docs/design-tokens.md), [basic components](docs/components.md) and [layout primitives](docs/layout.md). The global reset is opt-in.

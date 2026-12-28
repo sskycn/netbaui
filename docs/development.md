@@ -6,7 +6,7 @@ Use Node.js 22 or 24 and the pnpm version pinned in `package.json`. Run commands
 | --- | --- |
 | `pnpm install --frozen-lockfile` | Install the locked development tools |
 | `pnpm exec playwright install chromium firefox webkit` | Download the browser engines for the current platform |
-| `pnpm build` | Generate four CSS files, twenty-four standalone ESM files and the modular ESM tree, then report sizes |
+| `pnpm build` | Generate four CSS files, twenty-four standalone ESM files, modular ESM and their declarations, then report runtime sizes |
 | `pnpm dev` | Build once and serve the examples on loopback port 4173. Set PORT to change it |
 | `pnpm lint` | Parse source CSS, check naming and prohibited resources and resolve imports |
 | `pnpm test` | Build both distributions, run compiler and UI Node checks and start Playwright with temporary servers on ports 4186 and 4187 |
@@ -14,11 +14,22 @@ Use Node.js 22 or 24 and the pnpm version pinned in `package.json`. Run commands
 | `pnpm review:consumer` | Check a fresh build, standalone entries and controller methods in Chromium |
 | `pnpm review:profile` | Collect source, build, transfer and compression measurements |
 | `pnpm benchmark:review` | Run the [cross-family benchmarks](performance.md) and capture screenshots |
-| `pnpm check` | Run lint followed by the complete test pipeline |
+| `pnpm typecheck` | After building, pack the private archive and check strict TypeScript consumers in a temporary directory |
+| `pnpm check` | Run lint, the complete test pipeline and the packed type checks |
 
 Run `pnpm build` after changing source CSS or JavaScript. The preview server has no watcher. Run `pnpm build:compiler` before browser tests for the [optional compiler](compiler.md). Port 4187 serves only its generated site. Run `pnpm exec playwright test --project=firefox` to isolate one engine after building. Other project names are `chromium` and `webkit`. Browser binaries need compatible host libraries. An engine startup failure leaves its tests unverified.
 
 Use `pnpm benchmark` for the Chromium [data benchmark](data-performance.md). It starts its own loopback server on port 4198 and closes it on exit.
+
+## Continuous integration
+
+[GitHub Actions](../.github/workflows/ci.yml) runs on pull requests, pushes to main and manual dispatch. It uses Node 24, the package manager from `package.json`, a frozen install and the Linux Playwright image matching `@playwright/test`. Keep the image and dependency versions aligned. The workflow has read-only repository permissions. Failure diagnostics under `test-results/` are retained for seven days.
+
+The Playwright 1.56.1 Noble container supplies JPEG XL 0.7 while its WebKit binary links to 0.8. The [CI helper](../.github/scripts/webkit-noble.sh) verifies a pinned conda-forge archive and extracts only the required shared library inside the disposable x64 container. Recheck this step when upgrading Playwright.
+
+To reproduce with the three browsers installed, run `pnpm check`, then `pnpm review:api`, `cmp docs/public-api.json test-results/review/public-api.json` and `pnpm review:consumer`. The last command rebuilds into an empty directory, checks reproducibility and exercises static assets in Chromium. The type tests check package resolution outside this checkout, including invalid calls that must stay rejected.
+
+When changing a public contract, update the component declaration next to its source, the relevant guide, the inventory catalog and the [consumer fixture](../tests/types/consumer.mts). For a release, update the package version, README headings, API index, compiler archive example and [change history](../CHANGELOG.md). Include compatibility and any migration steps in the same version entry. Build, regenerate the inventory with `pnpm review:api`, review the diff and copy the generated JSON to `docs/public-api.json`.
 
 ## Source and distribution
 
@@ -44,7 +55,7 @@ Interactive CSS is grouped into `modal.css`, `floating.css`, `disclosure.css` an
 - `src/core/dom.js` provides host validation, snapshots, WeakMap association and native events. `overlay.js` manages dismissal and scroll ownership. `floating.js` and `position.js` place anchored panels. `messages.js` owns live regions and queues. These internal modules have no public stability guarantee.
 - `src/declarative.js` provides explicit root binding, delegation, subtree scanning and teardown. It holds weak references to instances and prunes collected references. Explicit destruction releases resources deterministically. No document observer runs by default.
 - `src/netbaui-core.js` exports the public API without scanning. The build copies it, the declarative module, the five internal modules and the 12 component modules unchanged into `dist/`. Keep their relative paths. Import a single component to limit network requests. The all-API entry loads the full module graph in a browser.
-- `src/auto.js` adds document initialization. esbuild bundles this entry twice as ES2022 browser modules. Copy **one** of `netbaui.js` or `netbaui.min.js` and a stylesheet for standalone use. No other script is required. Each standalone bundle has its own registry. Use [one entry strategy per page](interactions.md). The source is JavaScript and ships without TypeScript declarations.
+- `src/auto.js` adds document initialization. esbuild bundles this entry twice as ES2022 browser modules. Copy **one** of `netbaui.js` or `netbaui.min.js` and a stylesheet for standalone use. No other script is required. Each standalone bundle has its own registry. Use [one entry strategy per page](interactions.md). [TypeScript declarations](typescript.md) are used only by development tools.
 - Serve JavaScript as `text/javascript`, including when embedding files in Rust with `include_bytes!`. Preserve module paths when embedding the modular tree. Use HTTP for module examples. The original static HTML and CSS examples also work from disk.
 - esbuild is a pinned development dependency for ESM bundling, minification and repeatable measurements. pnpm disables its install script and installs the platform binary via optional dependencies. No third-party runtime modules ship.
 
