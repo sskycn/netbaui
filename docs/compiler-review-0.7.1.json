@@ -1,0 +1,801 @@
+{
+  "baseCommit": "4edef63839b0c43f64182ea8f47d372f71a24c42",
+  "benchmark": [
+    {
+      "version": "0.7.0",
+      "node": "v24.22.3",
+      "platform": "darwin",
+      "arch": "arm64",
+      "cpu": "Apple M4",
+      "runs": 5,
+      "results": [
+        {
+          "pages": 1,
+          "copies": 3,
+          "fullMs": 2.21,
+          "oneMs": 1.61,
+          "layoutMs": 1.44,
+          "retainedMiB": 0.07,
+          "totals": {"html": 859, "css": 39521, "js": 0, "other": 0}
+        },
+        {
+          "pages": 10,
+          "copies": 3,
+          "fullMs": 7.42,
+          "oneMs": 1.95,
+          "layoutMs": 6.11,
+          "retainedMiB": 0.11,
+          "totals": {"html": 8590, "css": 39521, "js": 0, "other": 0}
+        },
+        {
+          "pages": 100,
+          "copies": 3,
+          "fullMs": 47.49,
+          "oneMs": 5.81,
+          "layoutMs": 52.14,
+          "retainedMiB": 0.84,
+          "totals": {"html": 85990, "css": 39521, "js": 0, "other": 0}
+        },
+        {
+          "pages": 1000,
+          "copies": 3,
+          "fullMs": 394.03,
+          "oneMs": 40.62,
+          "layoutMs": 460.76,
+          "retainedMiB": 8.26,
+          "totals": {"html": 860890, "css": 39521, "js": 0, "other": 0}
+        },
+        {
+          "pages": 1,
+          "copies": 50,
+          "fullMs": 5.14,
+          "oneMs": 4.39,
+          "layoutMs": 3.21,
+          "retainedMiB": 0.33,
+          "totals": {"html": 11422, "css": 39521, "js": 0, "other": 0}
+        }
+      ],
+      "processMaxRssKiB": 230144
+    },
+    {
+      "version": "0.7.1",
+      "node": "v24.22.3",
+      "platform": "darwin",
+      "arch": "arm64",
+      "cpu": "Apple M4",
+      "runs": 5,
+      "results": [
+        {
+          "pages": 1,
+          "copies": 3,
+          "fullMs": 2.08,
+          "oneMs": 1.38,
+          "layoutMs": 1.2,
+          "retainedMiB": 0.15,
+          "totals": {"html": 859, "css": 39521, "js": 0, "other": 0}
+        },
+        {
+          "pages": 10,
+          "copies": 3,
+          "fullMs": 5.15,
+          "oneMs": 1.28,
+          "layoutMs": 4.04,
+          "retainedMiB": 0.17,
+          "totals": {"html": 8590, "css": 39521, "js": 0, "other": 0}
+        },
+        {
+          "pages": 100,
+          "copies": 3,
+          "fullMs": 31.9,
+          "oneMs": 1.89,
+          "layoutMs": 33.23,
+          "retainedMiB": 0.73,
+          "totals": {"html": 85990, "css": 39521, "js": 0, "other": 0}
+        },
+        {
+          "pages": 1000,
+          "copies": 3,
+          "fullMs": 250.3,
+          "oneMs": 8.07,
+          "layoutMs": 295.62,
+          "retainedMiB": 6.38,
+          "totals": {"html": 860890, "css": 39521, "js": 0, "other": 0}
+        },
+        {
+          "pages": 1,
+          "copies": 50,
+          "fullMs": 3.51,
+          "oneMs": 2.95,
+          "layoutMs": 1.74,
+          "retainedMiB": 0.28,
+          "totals": {"html": 11422, "css": 39521, "js": 0, "other": 0}
+        }
+      ],
+      "processMaxRssKiB": 226768
+    }
+  ],
+  "timing": [
+    {
+      "version": "0.7.0",
+      "mode": "timing",
+      "importMs": 11.068166999999999,
+      "samples": {
+        "startup": {"ms": 20.718},
+        "full": {"ms": 442.059, "cpuMs": 493.185, "pages": 1000},
+        "warmFull": {"ms": 343.005, "cpuMs": 376.7, "pages": 1000},
+        "noChange": {"ms": 38.25, "cpuMs": 42.079, "pages": 0},
+        "one": {"ms": 38.644, "cpuMs": 39.416, "pages": 1},
+        "layout": {"ms": 519.519, "cpuMs": 544.526, "pages": 1000},
+        "component": {"ms": 518.119, "cpuMs": 532.097, "pages": 1000},
+        "addAsset": {"ms": 47.602, "cpuMs": 47.605, "pages": 1},
+        "asset": {"ms": 46.04, "cpuMs": 46.867, "pages": 1},
+        "create": {"ms": 45.24, "cpuMs": 45.651, "pages": 1},
+        "rename": {"ms": 45.498, "cpuMs": 45.499, "pages": 1},
+        "delete": {"ms": 46.583, "cpuMs": 49.508, "pages": 0},
+        "recovery": {"ms": 46.545, "cpuMs": 47.679, "pages": 1},
+        "clean": {"ms": 435.453},
+        "agriFull": {"ms": 43.839, "cpuMs": 38.662, "pages": 5, "sourceBytes": 8841},
+        "agriPage": {"ms": 4.172, "cpuMs": 4.655, "pages": 1},
+        "agriLayout": {"ms": 8.843, "cpuMs": 8.896, "pages": 5},
+        "largeNavigation": {"ms": 42.974, "cpuMs": 51.334, "pages": 25},
+        "sharedAsset": {"ms": 38.339, "cpuMs": 44.749, "pages": 25}
+      },
+      "peakKiB": 262288
+    },
+    {
+      "version": "0.7.1",
+      "mode": "timing",
+      "importMs": 11.796333,
+      "samples": {
+        "startup": {"ms": 20.691},
+        "full": {"ms": 240.741, "cpuMs": 285.963, "pages": 1000},
+        "warmFull": {"ms": 141.127, "cpuMs": 168.487, "pages": 1000},
+        "noChange": {"ms": 6.053, "cpuMs": 6.054, "pages": 0},
+        "one": {"ms": 6.699, "cpuMs": 6.855, "pages": 1},
+        "layout": {"ms": 290.491, "cpuMs": 304.42, "pages": 1000},
+        "component": {"ms": 293.744, "cpuMs": 292.792, "pages": 1000},
+        "addAsset": {"ms": 7.58, "cpuMs": 8.122, "pages": 1},
+        "asset": {"ms": 6.88, "cpuMs": 7.581, "pages": 1},
+        "create": {"ms": 12.406, "cpuMs": 12.7, "pages": 1},
+        "rename": {"ms": 12.202, "cpuMs": 14.579, "pages": 1},
+        "delete": {"ms": 11.87, "cpuMs": 12.385, "pages": 0},
+        "recovery": {"ms": 12.267, "cpuMs": 14.251, "pages": 1},
+        "clean": {"ms": 240.337},
+        "agriFull": {"ms": 41.315, "cpuMs": 34.841, "pages": 5, "sourceBytes": 8841},
+        "agriPage": {"ms": 1.78, "cpuMs": 1.652, "pages": 1},
+        "agriLayout": {"ms": 5.606, "cpuMs": 5.43, "pages": 5},
+        "largeNavigation": {"ms": 15.152, "cpuMs": 22.382, "pages": 25},
+        "sharedAsset": {"ms": 8.032, "cpuMs": 10.448, "pages": 25}
+      },
+      "peakKiB": 257376
+    }
+  ],
+  "large": [
+    {
+      "version": "0.7.0",
+      "mode": "large",
+      "importMs": 12.216541,
+      "samples": {
+        "startup": {"ms": 21.149},
+        "full": {"ms": 987.836, "cpuMs": 1030.387, "pages": 5000},
+        "warmFull": {"ms": 495.937, "cpuMs": 551.183, "pages": 5000},
+        "noChange": {"ms": 193.51, "cpuMs": 199.443, "pages": 0},
+        "one": {"ms": 192.72, "cpuMs": 194.159, "pages": 1},
+        "clean": {"ms": 1001.123}
+      },
+      "peakKiB": 281472
+    },
+    {
+      "version": "0.7.1",
+      "mode": "large",
+      "importMs": 11.653832999999999,
+      "samples": {
+        "startup": {"ms": 20.871},
+        "full": {"ms": 875.575, "cpuMs": 936.158, "pages": 5000},
+        "warmFull": {"ms": 390.981, "cpuMs": 448.753, "pages": 5000},
+        "noChange": {"ms": 30.995, "cpuMs": 47.524, "pages": 0},
+        "one": {"ms": 31.248, "cpuMs": 34.657, "pages": 1},
+        "clean": {"ms": 897.741}
+      },
+      "peakKiB": 277264
+    }
+  ],
+  "watch": [
+    {
+      "version": "0.7.0",
+      "mode": "watch",
+      "importMs": 12.508334000000001,
+      "samples": {
+        "watch": {"eventMs": 0.847, "detectionAndDebounce": 93.054, "buildMs": 19.616, "totalMs": 113.02}
+      },
+      "peakKiB": 86400
+    },
+    {
+      "version": "0.7.1",
+      "mode": "watch",
+      "importMs": 12.573540999999999,
+      "samples": {
+        "watch": {"eventMs": 0.69, "detectionAndDebounce": 92.81, "buildMs": 7.13, "totalMs": 101.005}
+      },
+      "peakKiB": 85136
+    }
+  ],
+  "stress": [
+    {
+      "version": "0.7.0",
+      "mode": "stress",
+      "importMs": 11.197249999999997,
+      "checkpoints": [
+        {"i": 100, "heapUsed": 10849624, "external": 8117210, "rss": 108756992},
+        {"i": 200, "heapUsed": 10660984, "external": 11040355, "rss": 126517248},
+        {"i": 300, "heapUsed": 10678184, "external": 10122851, "rss": 126910464},
+        {"i": 400, "heapUsed": 10702072, "external": 9926243, "rss": 127074304},
+        {"i": 500, "heapUsed": 10700416, "external": 10057315, "rss": 164675584},
+        {"i": 600, "heapUsed": 10671664, "external": 6741991, "rss": 164757504},
+        {"i": 700, "heapUsed": 10645040, "external": 6702470, "rss": 164806656},
+        {"i": 800, "heapUsed": 10661648, "external": 7108195, "rss": 164839424},
+        {"i": 900, "heapUsed": 10787152, "external": 6741991, "rss": 164970496},
+        {"i": 1000, "heapUsed": 10760624, "external": 6702470, "rss": 165003264}
+      ],
+      "samples": {},
+      "peakKiB": 161136
+    },
+    {
+      "version": "0.7.1",
+      "mode": "stress",
+      "importMs": 12.072958,
+      "checkpoints": [
+        {"i": 100, "heapUsed": 11203456, "external": 5521821, "rss": 103432192, "sources": 54, "resources": 1, "pages": 50, "edges": 250, "outputs": 51},
+        {"i": 200, "heapUsed": 10830632, "external": 5652897, "rss": 112640000, "sources": 54, "resources": 1, "pages": 50, "edges": 250, "outputs": 51},
+        {"i": 300, "heapUsed": 10932760, "external": 5587361, "rss": 120487936, "sources": 54, "resources": 1, "pages": 50, "edges": 250, "outputs": 51},
+        {"i": 400, "heapUsed": 10863848, "external": 5652897, "rss": 120700928, "sources": 54, "resources": 1, "pages": 50, "edges": 250, "outputs": 51},
+        {"i": 500, "heapUsed": 10796016, "external": 5587361, "rss": 120700928, "sources": 54, "resources": 1, "pages": 50, "edges": 250, "outputs": 51},
+        {"i": 600, "heapUsed": 10905720, "external": 5587361, "rss": 123322368, "sources": 54, "resources": 1, "pages": 50, "edges": 250, "outputs": 51},
+        {"i": 700, "heapUsed": 10799552, "external": 5128609, "rss": 153944064, "sources": 54, "resources": 1, "pages": 50, "edges": 250, "outputs": 51},
+        {"i": 800, "heapUsed": 11027488, "external": 5259681, "rss": 153993216, "sources": 54, "resources": 1, "pages": 50, "edges": 250, "outputs": 51},
+        {"i": 900, "heapUsed": 10901120, "external": 5325217, "rss": 154025984, "sources": 54, "resources": 1, "pages": 50, "edges": 250, "outputs": 51},
+        {"i": 1000, "heapUsed": 10981464, "external": 4866465, "rss": 154075136, "sources": 54, "resources": 1, "pages": 50, "edges": 250, "outputs": 51}
+      ],
+      "disposed": {"sources": 0, "resources": 0, "pages": 0, "edges": 0, "outputs": 0},
+      "samples": {},
+      "peakKiB": 150464
+    }
+  ],
+  "profile": [
+    {
+      "version": "0.7.0",
+      "mode": "profile",
+      "importMs": 22.410209000000002,
+      "samples": {
+        "full": {
+          "ms": 481.542,
+          "cpuMs": 532.892,
+          "pages": 1000,
+          "io": {"scans": 1, "exists": 1, "metadata": 20041, "realpath": 7002, "reads": 1005, "readBytes": 290750, "outputReads": 0, "outputBytes": 0, "hashes": 1001, "writes": 1002, "writeBytes": 978440, "copies": 0, "mkdir": 1003, "rename": 1002, "remove": 1, "parses": 1004, "tokenizations": 1005, "parseMs": 19.63, "cloneMs": 64.62, "expandMs": 27.69, "serializeMs": 3.8, "uniqueSources": 1004, "maxParsesPerSource": 1}
+        },
+        "warmFull": {
+          "ms": 362.623,
+          "cpuMs": 397.078,
+          "pages": 1000,
+          "io": {"scans": 1, "exists": 1, "metadata": 20041, "realpath": 7002, "reads": 2007, "readBytes": 1269190, "outputReads": 1002, "outputBytes": 978440, "hashes": 2002, "writes": 0, "writeBytes": 0, "copies": 0, "mkdir": 0, "rename": 0, "remove": 0, "parses": 1004, "tokenizations": 1005, "parseMs": 13.36, "cloneMs": 64.07, "expandMs": 25.35, "serializeMs": 3.46, "uniqueSources": 1004, "maxParsesPerSource": 1}
+        },
+        "noChange": {
+          "ms": 42.198,
+          "cpuMs": 46.252,
+          "pages": 0,
+          "io": {"scans": 1, "exists": 1, "metadata": 12036, "realpath": 1, "reads": 1002, "readBytes": 978440, "outputReads": 1002, "outputBytes": 978440, "hashes": 2002, "writes": 0, "writeBytes": 0, "copies": 0, "mkdir": 0, "rename": 0, "remove": 0, "parses": 0, "tokenizations": 0, "parseMs": 0, "cloneMs": 0, "expandMs": 0, "serializeMs": 0, "uniqueSources": 0, "maxParsesPerSource": 0}
+        },
+        "one": {
+          "ms": 40.881,
+          "cpuMs": 42.745,
+          "pages": 1,
+          "io": {"scans": 1, "exists": 1, "metadata": 12044, "realpath": 8, "reads": 1003, "readBytes": 978689, "outputReads": 1002, "outputBytes": 978440, "hashes": 2002, "writes": 2, "writeBytes": 78888, "copies": 0, "mkdir": 3, "rename": 4, "remove": 1, "parses": 1, "tokenizations": 1, "parseMs": 0.05, "cloneMs": 0.09, "expandMs": 0.05, "serializeMs": 0.01, "uniqueSources": 1, "maxParsesPerSource": 1}
+        },
+        "layout": {
+          "ms": 528.45,
+          "cpuMs": 562.697,
+          "pages": 1000,
+          "io": {"scans": 1, "exists": 1, "metadata": 19037, "realpath": 7001, "reads": 1003, "readBytes": 978598, "outputReads": 1002, "outputBytes": 978440, "hashes": 2002, "writes": 1001, "writeBytes": 938919, "copies": 0, "mkdir": 1002, "rename": 2002, "remove": 1, "parses": 1, "tokenizations": 2, "parseMs": 0.1, "cloneMs": 61.54, "expandMs": 21.45, "serializeMs": 3.03, "uniqueSources": 1, "maxParsesPerSource": 1}
+        },
+        "component": {
+          "ms": 523.879,
+          "cpuMs": 539.455,
+          "pages": 1000,
+          "io": {"scans": 1, "exists": 1, "metadata": 19037, "realpath": 7001, "reads": 1003, "readBytes": 978542, "outputReads": 1002, "outputBytes": 978440, "hashes": 2002, "writes": 1001, "writeBytes": 941919, "copies": 0, "mkdir": 1002, "rename": 2002, "remove": 1, "parses": 1, "tokenizations": 1, "parseMs": 0.04, "cloneMs": 63.73, "expandMs": 20.94, "serializeMs": 3.08, "uniqueSources": 1, "maxParsesPerSource": 1}
+        },
+        "addAsset": {
+          "ms": 49.556,
+          "cpuMs": 50.534,
+          "pages": 1,
+          "io": {"scans": 1, "exists": 1, "metadata": 12051, "realpath": 3, "reads": 1004, "readBytes": 981468, "outputReads": 1002, "outputBytes": 981440, "hashes": 2003, "writes": 3, "writeBytes": 78184, "copies": 0, "mkdir": 4, "rename": 5, "remove": 1, "parses": 1, "tokenizations": 1, "parseMs": 0.04, "cloneMs": 0.02, "expandMs": 0.01, "serializeMs": 0, "uniqueSources": 1, "maxParsesPerSource": 1}
+        },
+        "asset": {
+          "ms": 47.551,
+          "cpuMs": 49.525,
+          "pages": 1,
+          "io": {"scans": 1, "exists": 1, "metadata": 12050, "realpath": 3, "reads": 1004, "readBytes": 980745, "outputReads": 1003, "outputBytes": 980733, "hashes": 2004, "writes": 2, "writeBytes": 78118, "copies": 0, "mkdir": 3, "rename": 4, "remove": 1, "parses": 0, "tokenizations": 0, "parseMs": 0, "cloneMs": 0.02, "expandMs": 0, "serializeMs": 0, "uniqueSources": 0, "maxParsesPerSource": 0}
+        },
+        "create": {
+          "ms": 48.484,
+          "cpuMs": 49.178,
+          "pages": 1,
+          "io": {"scans": 1, "exists": 1, "metadata": 12062, "realpath": 2, "reads": 1004, "readBytes": 980742, "outputReads": 1003, "outputBytes": 980739, "hashes": 2005, "writes": 2, "writeBytes": 78240, "copies": 0, "mkdir": 3, "rename": 3, "remove": 1, "parses": 1, "tokenizations": 1, "parseMs": 0.02, "cloneMs": 0.01, "expandMs": 0, "serializeMs": 0, "uniqueSources": 1, "maxParsesPerSource": 1}
+        },
+        "rename": {
+          "ms": 47.432,
+          "cpuMs": 48.214,
+          "pages": 1,
+          "io": {"scans": 1, "exists": 1, "metadata": 12074, "realpath": 2, "reads": 1005, "readBytes": 980876, "outputReads": 1004, "outputBytes": 980873, "hashes": 2006, "writes": 2, "writeBytes": 78242, "copies": 0, "mkdir": 4, "rename": 4, "remove": 1, "parses": 1, "tokenizations": 1, "parseMs": 0.02, "cloneMs": 0.01, "expandMs": 0, "serializeMs": 0, "uniqueSources": 1, "maxParsesPerSource": 1}
+        },
+        "delete": {
+          "ms": 47.188,
+          "cpuMs": 52.733,
+          "pages": 0,
+          "io": {"scans": 1, "exists": 1, "metadata": 12060, "realpath": 1, "reads": 1004, "readBytes": 980875, "outputReads": 1004, "outputBytes": 980875, "hashes": 2005, "writes": 1, "writeBytes": 78106, "copies": 0, "mkdir": 3, "rename": 3, "remove": 1, "parses": 0, "tokenizations": 0, "parseMs": 0, "cloneMs": 0, "expandMs": 0, "serializeMs": 0, "uniqueSources": 0, "maxParsesPerSource": 0}
+        },
+        "recovery": {
+          "ms": 46.69,
+          "cpuMs": 46.689,
+          "pages": 1,
+          "io": {"scans": 1, "exists": 1, "metadata": 12056, "realpath": 8, "reads": 1004, "readBytes": 980996, "outputReads": 1003, "outputBytes": 980739, "hashes": 2003, "writes": 2, "writeBytes": 78899, "copies": 0, "mkdir": 4, "rename": 5, "remove": 1, "parses": 1, "tokenizations": 1, "parseMs": 0.04, "cloneMs": 0.08, "expandMs": 0.04, "serializeMs": 0.01, "uniqueSources": 1, "maxParsesPerSource": 1}
+        },
+        "clean": {"ms": 445.687}
+      },
+      "peakKiB": 246752
+    },
+    {
+      "version": "0.7.1",
+      "mode": "profile",
+      "importMs": 11.991500000000002,
+      "samples": {
+        "full": {
+          "ms": 263.076,
+          "cpuMs": 334.872,
+          "pages": 1000,
+          "io": {"scans": 1, "exists": 3, "metadata": 3041, "realpath": 1008, "reads": 1005, "readBytes": 290750, "outputReads": 0, "outputBytes": 0, "hashes": 1001, "writes": 1002, "writeBytes": 978440, "copies": 0, "mkdir": 4, "rename": 1002, "remove": 1, "parses": 1004, "tokenizations": 1004, "parseMs": 20.75, "cloneMs": 4.13, "expandMs": 23.17, "serializeMs": 3.3, "uniqueSources": 1004, "maxParsesPerSource": 1}
+        },
+        "warmFull": {
+          "ms": 142.069,
+          "cpuMs": 162.516,
+          "pages": 1000,
+          "io": {"scans": 1, "exists": 3, "metadata": 2040, "realpath": 1008, "reads": 2007, "readBytes": 1269190, "outputReads": 1002, "outputBytes": 978440, "hashes": 2002, "writes": 0, "writeBytes": 0, "copies": 0, "mkdir": 0, "rename": 0, "remove": 0, "parses": 1004, "tokenizations": 1004, "parseMs": 12.39, "cloneMs": 4.16, "expandMs": 16.69, "serializeMs": 2.76, "uniqueSources": 1004, "maxParsesPerSource": 1}
+        },
+        "noChange": {
+          "ms": 8.868,
+          "cpuMs": 20.822,
+          "pages": 0,
+          "io": {"scans": 0, "exists": 2, "metadata": 1034, "realpath": 2, "reads": 1, "readBytes": 78029, "outputReads": 1, "outputBytes": 78029, "hashes": 0, "writes": 0, "writeBytes": 0, "copies": 0, "mkdir": 0, "rename": 0, "remove": 0, "parses": 0, "tokenizations": 0, "parseMs": 0, "cloneMs": 0, "expandMs": 0, "serializeMs": 0, "uniqueSources": 0, "maxParsesPerSource": 0}
+        },
+        "one": {
+          "ms": 7.307,
+          "cpuMs": 8.462,
+          "pages": 1,
+          "io": {"scans": 0, "exists": 2, "metadata": 1037, "realpath": 3, "reads": 3, "readBytes": 79137, "outputReads": 2, "outputBytes": 78888, "hashes": 2, "writes": 2, "writeBytes": 78888, "copies": 0, "mkdir": 3, "rename": 4, "remove": 1, "parses": 1, "tokenizations": 1, "parseMs": 0.04, "cloneMs": 0.01, "expandMs": 0.05, "serializeMs": 0.01, "uniqueSources": 1, "maxParsesPerSource": 1}
+        },
+        "layout": {
+          "ms": 297.633,
+          "cpuMs": 322.928,
+          "pages": 1000,
+          "io": {"scans": 0, "exists": 2, "metadata": 2036, "realpath": 3, "reads": 1002, "readBytes": 939077, "outputReads": 1001, "outputBytes": 938919, "hashes": 2000, "writes": 1001, "writeBytes": 938919, "copies": 0, "mkdir": 3, "rename": 2002, "remove": 1, "parses": 1, "tokenizations": 1, "parseMs": 0.07, "cloneMs": 4.28, "expandMs": 21.72, "serializeMs": 2.88, "uniqueSources": 1, "maxParsesPerSource": 1}
+        },
+        "component": {
+          "ms": 297.672,
+          "cpuMs": 314.96,
+          "pages": 1000,
+          "io": {"scans": 0, "exists": 2, "metadata": 2036, "realpath": 3, "reads": 1002, "readBytes": 939021, "outputReads": 1001, "outputBytes": 938919, "hashes": 2000, "writes": 1001, "writeBytes": 941919, "copies": 0, "mkdir": 3, "rename": 2002, "remove": 1, "parses": 1, "tokenizations": 1, "parseMs": 0.04, "cloneMs": 4.67, "expandMs": 16.17, "serializeMs": 3.16, "uniqueSources": 1, "maxParsesPerSource": 1}
+        },
+        "addAsset": {
+          "ms": 7.994,
+          "cpuMs": 10.474,
+          "pages": 1,
+          "io": {"scans": 0, "exists": 2, "metadata": 1041, "realpath": 4, "reads": 4, "readBytes": 78919, "outputReads": 2, "outputBytes": 78891, "hashes": 3, "writes": 3, "writeBytes": 78184, "copies": 0, "mkdir": 3, "rename": 5, "remove": 1, "parses": 1, "tokenizations": 1, "parseMs": 0.03, "cloneMs": 0, "expandMs": 0.02, "serializeMs": 0.01, "uniqueSources": 1, "maxParsesPerSource": 1}
+        },
+        "asset": {
+          "ms": 7.944,
+          "cpuMs": 9.161,
+          "pages": 1,
+          "io": {"scans": 0, "exists": 2, "metadata": 1038, "realpath": 3, "reads": 3, "readBytes": 78124, "outputReads": 2, "outputBytes": 78112, "hashes": 3, "writes": 2, "writeBytes": 78118, "copies": 0, "mkdir": 3, "rename": 4, "remove": 1, "parses": 0, "tokenizations": 0, "parseMs": 0, "cloneMs": 0, "expandMs": 0, "serializeMs": 0, "uniqueSources": 0, "maxParsesPerSource": 0}
+        },
+        "create": {
+          "ms": 12.416,
+          "cpuMs": 12.417,
+          "pages": 1,
+          "io": {"scans": 1, "exists": 3, "metadata": 1040, "realpath": 4, "reads": 2, "readBytes": 78109, "outputReads": 1, "outputBytes": 78106, "hashes": 1, "writes": 2, "writeBytes": 78240, "copies": 0, "mkdir": 3, "rename": 3, "remove": 1, "parses": 1, "tokenizations": 1, "parseMs": 0.02, "cloneMs": 0, "expandMs": 0, "serializeMs": 0, "uniqueSources": 1, "maxParsesPerSource": 1}
+        },
+        "rename": {
+          "ms": 12.4,
+          "cpuMs": 13.368,
+          "pages": 1,
+          "io": {"scans": 1, "exists": 3, "metadata": 1042, "realpath": 4, "reads": 3, "readBytes": 78243, "outputReads": 2, "outputBytes": 78240, "hashes": 2, "writes": 2, "writeBytes": 78242, "copies": 0, "mkdir": 3, "rename": 4, "remove": 1, "parses": 1, "tokenizations": 1, "parseMs": 0.01, "cloneMs": 0, "expandMs": 0, "serializeMs": 0, "uniqueSources": 1, "maxParsesPerSource": 1}
+        },
+        "delete": {
+          "ms": 11.787,
+          "cpuMs": 12.163,
+          "pages": 0,
+          "io": {"scans": 1, "exists": 3, "metadata": 1038, "realpath": 3, "reads": 2, "readBytes": 78242, "outputReads": 2, "outputBytes": 78242, "hashes": 1, "writes": 1, "writeBytes": 78106, "copies": 0, "mkdir": 3, "rename": 3, "remove": 1, "parses": 0, "tokenizations": 0, "parseMs": 0, "cloneMs": 0, "expandMs": 0, "serializeMs": 0, "uniqueSources": 0, "maxParsesPerSource": 0}
+        },
+        "recovery": {
+          "ms": 12.295,
+          "cpuMs": 12.695,
+          "pages": 1,
+          "io": {"scans": 1, "exists": 3, "metadata": 1039, "realpath": 4, "reads": 4, "readBytes": 78447, "outputReads": 3, "outputBytes": 78190, "hashes": 3, "writes": 2, "writeBytes": 78899, "copies": 0, "mkdir": 3, "rename": 5, "remove": 1, "parses": 1, "tokenizations": 1, "parseMs": 0.04, "cloneMs": 0.01, "expandMs": 0.05, "serializeMs": 0.01, "uniqueSources": 1, "maxParsesPerSource": 1}
+        },
+        "clean": {"ms": 236.227}
+      },
+      "peakKiB": 177600
+    }
+  ],
+  "inventory": {
+    "baseline": {
+      "site": {"files": 68, "raw": 144496, "gzip": 59578, "brotli": 50472, "html": 17243, "init": 1556, "options": 296, "elements": 341, "depth": 10, "attributes": 533, "classes": 224, "emptyRegions": 0, "js": 86531, "css": 40451, "other": 271},
+      "static/": {"files": 3, "raw": 41151, "gzip": 8752, "brotli": 7625, "html": 1630, "init": 0, "options": 0, "elements": 42, "depth": 7, "attributes": 41, "classes": 23, "emptyRegions": 0, "css": 39521},
+      "agri/": {"files": 51, "raw": 120305, "gzip": 48119, "brotli": 41209, "html": 10391, "init": 525, "options": 246, "elements": 199, "depth": 10, "attributes": 311, "classes": 138, "emptyRegions": 0, "js": 69192, "css": 40451, "other": 271},
+      "agri/devices.html": {"files": 29, "raw": 88583, "gzip": 31961, "brotli": 27964, "html": 1608, "init": 105, "options": 0, "elements": 30, "depth": 6, "attributes": 50, "classes": 20, "emptyRegions": 0, "js": 46253, "css": 40451, "other": 271},
+      "agri/farm.html": {"files": 17, "raw": 58864, "gzip": 17851, "brotli": 15422, "html": 1695, "init": 105, "options": 0, "elements": 32, "depth": 7, "attributes": 53, "classes": 22, "emptyRegions": 0, "js": 16447, "css": 40451, "other": 271},
+      "agri/farms.html": {"files": 28, "raw": 87416, "gzip": 31351, "brotli": 27468, "html": 1870, "init": 105, "options": 246, "elements": 39, "depth": 10, "attributes": 56, "classes": 23, "emptyRegions": 0, "js": 44824, "css": 40451, "other": 271},
+      "agri/index.html": {"files": 17, "raw": 60952, "gzip": 18652, "brotli": 16108, "html": 3142, "init": 105, "options": 0, "elements": 61, "depth": 10, "attributes": 82, "classes": 45, "emptyRegions": 0, "js": 17088, "css": 40451, "other": 271},
+      "agri/settings.html": {"files": 23, "raw": 76356, "gzip": 26170, "brotli": 22738, "html": 2076, "init": 105, "options": 0, "elements": 37, "depth": 8, "attributes": 70, "classes": 28, "emptyRegions": 0, "js": 33558, "css": 40451, "other": 271},
+      "index.html": {"files": 2, "raw": 40218, "gzip": 8268, "brotli": 7295, "html": 697, "init": 0, "options": 0, "elements": 17, "depth": 8, "attributes": 21, "classes": 11, "emptyRegions": 0, "css": 39521},
+      "interactive.html": {"files": 14, "raw": 59403, "gzip": 17376, "brotli": 15072, "html": 3013, "init": 1031, "options": 0, "elements": 48, "depth": 9, "attributes": 115, "classes": 34, "emptyRegions": 0, "js": 16869, "css": 39521},
+      "native.html": {"files": 2, "raw": 40278, "gzip": 8283, "brotli": 7305, "html": 757, "init": 0, "options": 0, "elements": 17, "depth": 8, "attributes": 21, "classes": 11, "emptyRegions": 0, "css": 39521},
+      "select.html": {"files": 13, "raw": 59092, "gzip": 17543, "brotli": 15307, "html": 755, "init": 0, "options": 50, "elements": 18, "depth": 7, "attributes": 24, "classes": 7, "emptyRegions": 0, "js": 18816, "css": 39521},
+      "static/about.html": {"files": 2, "raw": 40211, "gzip": 8277, "brotli": 7307, "html": 690, "init": 0, "options": 0, "elements": 18, "depth": 6, "attributes": 17, "classes": 8, "emptyRegions": 0, "css": 39521},
+      "static/index.html": {"files": 2, "raw": 40461, "gzip": 8361, "brotli": 7365, "html": 940, "init": 0, "options": 0, "elements": 24, "depth": 7, "attributes": 24, "classes": 15, "emptyRegions": 0, "css": 39521},
+      "minimal": {"files": 2, "raw": 39700, "gzip": 8035, "brotli": 7126, "html": 179, "init": 0, "options": 0, "elements": 6, "depth": 3, "attributes": 4, "classes": 1, "emptyRegions": 0, "css": 39521}
+    },
+    "full": {
+      "site": {"files": 68, "raw": 144355, "gzip": 59602, "brotli": 50489, "html": 17243, "init": 1415, "options": 296, "elements": 341, "depth": 10, "attributes": 533, "classes": 224, "emptyRegions": 0, "js": 86390, "css": 40451, "other": 271},
+      "static/": {"files": 3, "raw": 41151, "gzip": 8752, "brotli": 7625, "html": 1630, "init": 0, "options": 0, "elements": 42, "depth": 7, "attributes": 41, "classes": 23, "emptyRegions": 0, "css": 39521},
+      "agri/": {"files": 51, "raw": 120305, "gzip": 48119, "brotli": 41209, "html": 10391, "init": 525, "options": 246, "elements": 199, "depth": 10, "attributes": 311, "classes": 138, "emptyRegions": 0, "js": 69192, "css": 40451, "other": 271},
+      "agri/devices.html": {"files": 29, "raw": 88583, "gzip": 31961, "brotli": 27964, "html": 1608, "init": 105, "options": 0, "elements": 30, "depth": 6, "attributes": 50, "classes": 20, "emptyRegions": 0, "js": 46253, "css": 40451, "other": 271},
+      "agri/farm.html": {"files": 17, "raw": 58864, "gzip": 17851, "brotli": 15422, "html": 1695, "init": 105, "options": 0, "elements": 32, "depth": 7, "attributes": 53, "classes": 22, "emptyRegions": 0, "js": 16447, "css": 40451, "other": 271},
+      "agri/farms.html": {"files": 28, "raw": 87416, "gzip": 31351, "brotli": 27468, "html": 1870, "init": 105, "options": 246, "elements": 39, "depth": 10, "attributes": 56, "classes": 23, "emptyRegions": 0, "js": 44824, "css": 40451, "other": 271},
+      "agri/index.html": {"files": 17, "raw": 60952, "gzip": 18652, "brotli": 16108, "html": 3142, "init": 105, "options": 0, "elements": 61, "depth": 10, "attributes": 82, "classes": 45, "emptyRegions": 0, "js": 17088, "css": 40451, "other": 271},
+      "agri/settings.html": {"files": 23, "raw": 76356, "gzip": 26170, "brotli": 22738, "html": 2076, "init": 105, "options": 0, "elements": 37, "depth": 8, "attributes": 70, "classes": 28, "emptyRegions": 0, "js": 33558, "css": 40451, "other": 271},
+      "index.html": {"files": 2, "raw": 40218, "gzip": 8268, "brotli": 7295, "html": 697, "init": 0, "options": 0, "elements": 17, "depth": 8, "attributes": 21, "classes": 11, "emptyRegions": 0, "css": 39521},
+      "interactive.html": {"files": 14, "raw": 59262, "gzip": 17400, "brotli": 15089, "html": 3013, "init": 890, "options": 0, "elements": 48, "depth": 9, "attributes": 115, "classes": 34, "emptyRegions": 0, "js": 16728, "css": 39521},
+      "native.html": {"files": 2, "raw": 40278, "gzip": 8283, "brotli": 7305, "html": 757, "init": 0, "options": 0, "elements": 17, "depth": 8, "attributes": 21, "classes": 11, "emptyRegions": 0, "css": 39521},
+      "select.html": {"files": 13, "raw": 59092, "gzip": 17543, "brotli": 15307, "html": 755, "init": 0, "options": 50, "elements": 18, "depth": 7, "attributes": 24, "classes": 7, "emptyRegions": 0, "js": 18816, "css": 39521},
+      "static/about.html": {"files": 2, "raw": 40211, "gzip": 8277, "brotli": 7307, "html": 690, "init": 0, "options": 0, "elements": 18, "depth": 6, "attributes": 17, "classes": 8, "emptyRegions": 0, "css": 39521},
+      "static/index.html": {"files": 2, "raw": 40461, "gzip": 8361, "brotli": 7365, "html": 940, "init": 0, "options": 0, "elements": 24, "depth": 7, "attributes": 24, "classes": 15, "emptyRegions": 0, "css": 39521},
+      "minimal": {"files": 2, "raw": 39700, "gzip": 8035, "brotli": 7126, "html": 179, "init": 0, "options": 0, "elements": 6, "depth": 3, "attributes": 4, "classes": 1, "emptyRegions": 0, "css": 39521}
+    },
+    "preset": {
+      "site": {"files": 68, "raw": 143455, "gzip": 59383, "brotli": 50637, "html": 16343, "init": 1415, "options": 296, "elements": 341, "depth": 10, "attributes": 533, "classes": 224, "emptyRegions": 0, "js": 86390, "css": 40451, "other": 271},
+      "static/": {"files": 3, "raw": 41091, "gzip": 8734, "brotli": 7646, "html": 1570, "init": 0, "options": 0, "elements": 42, "depth": 7, "attributes": 41, "classes": 23, "emptyRegions": 0, "css": 39521},
+      "agri/": {"files": 51, "raw": 119796, "gzip": 48002, "brotli": 41317, "html": 9882, "init": 525, "options": 246, "elements": 199, "depth": 10, "attributes": 311, "classes": 138, "emptyRegions": 0, "js": 69192, "css": 40451, "other": 271},
+      "agri/devices.html": {"files": 29, "raw": 88499, "gzip": 31939, "brotli": 27993, "html": 1524, "init": 105, "options": 0, "elements": 30, "depth": 6, "attributes": 50, "classes": 20, "emptyRegions": 0, "js": 46253, "css": 40451, "other": 271},
+      "agri/farm.html": {"files": 17, "raw": 58774, "gzip": 17828, "brotli": 15445, "html": 1605, "init": 105, "options": 0, "elements": 32, "depth": 7, "attributes": 53, "classes": 22, "emptyRegions": 0, "js": 16447, "css": 40451, "other": 271},
+      "agri/farms.html": {"files": 28, "raw": 87320, "gzip": 31328, "brotli": 27487, "html": 1774, "init": 105, "options": 246, "elements": 39, "depth": 10, "attributes": 56, "classes": 23, "emptyRegions": 0, "js": 44824, "css": 40451, "other": 271},
+      "agri/index.html": {"files": 17, "raw": 60835, "gzip": 18634, "brotli": 16130, "html": 3025, "init": 105, "options": 0, "elements": 61, "depth": 10, "attributes": 82, "classes": 45, "emptyRegions": 0, "js": 17088, "css": 40451, "other": 271},
+      "agri/settings.html": {"files": 23, "raw": 76234, "gzip": 26139, "brotli": 22753, "html": 1954, "init": 105, "options": 0, "elements": 37, "depth": 8, "attributes": 70, "classes": 28, "emptyRegions": 0, "js": 33558, "css": 40451, "other": 271},
+      "index.html": {"files": 2, "raw": 40185, "gzip": 8257, "brotli": 7291, "html": 664, "init": 0, "options": 0, "elements": 17, "depth": 8, "attributes": 21, "classes": 11, "emptyRegions": 0, "css": 39521},
+      "interactive.html": {"files": 14, "raw": 59039, "gzip": 17360, "brotli": 15090, "html": 2790, "init": 890, "options": 0, "elements": 48, "depth": 9, "attributes": 115, "classes": 34, "emptyRegions": 0, "js": 16728, "css": 39521},
+      "native.html": {"files": 2, "raw": 40245, "gzip": 8268, "brotli": 7310, "html": 724, "init": 0, "options": 0, "elements": 17, "depth": 8, "attributes": 21, "classes": 11, "emptyRegions": 0, "css": 39521},
+      "select.html": {"files": 13, "raw": 59050, "gzip": 17525, "brotli": 15324, "html": 713, "init": 0, "options": 50, "elements": 18, "depth": 7, "attributes": 24, "classes": 7, "emptyRegions": 0, "js": 18816, "css": 39521},
+      "static/about.html": {"files": 2, "raw": 40187, "gzip": 8269, "brotli": 7316, "html": 666, "init": 0, "options": 0, "elements": 18, "depth": 6, "attributes": 17, "classes": 8, "emptyRegions": 0, "css": 39521},
+      "static/index.html": {"files": 2, "raw": 40425, "gzip": 8351, "brotli": 7377, "html": 904, "init": 0, "options": 0, "elements": 24, "depth": 7, "attributes": 24, "classes": 15, "emptyRegions": 0, "css": 39521},
+      "minimal": {"files": 2, "raw": 12495, "gzip": 3272, "brotli": 2829, "html": 175, "init": 0, "options": 0, "elements": 6, "depth": 3, "attributes": 4, "classes": 1, "emptyRegions": 0, "css": 12320}
+    },
+    "page": {
+      "site": {"files": 72, "raw": 215054, "gzip": 76180, "brotli": 65508, "html": 16315, "init": 1415, "options": 296, "elements": 341, "depth": 10, "attributes": 533, "classes": 224, "emptyRegions": 0, "js": 86390, "css": 112078, "other": 271},
+      "static/": {"files": 4, "raw": 33837, "gzip": 8803, "brotli": 7611, "html": 1566, "init": 0, "options": 0, "elements": 42, "depth": 7, "attributes": 41, "classes": 23, "emptyRegions": 0, "css": 32271},
+      "agri/": {"files": 51, "raw": 119781, "gzip": 47992, "brotli": 41324, "html": 9867, "init": 525, "options": 246, "elements": 199, "depth": 10, "attributes": 311, "classes": 138, "emptyRegions": 0, "js": 69192, "css": 40451, "other": 271},
+      "agri/devices.html": {"files": 29, "raw": 88496, "gzip": 31937, "brotli": 28000, "html": 1521, "init": 105, "options": 0, "elements": 30, "depth": 6, "attributes": 50, "classes": 20, "emptyRegions": 0, "js": 46253, "css": 40451, "other": 271},
+      "agri/farm.html": {"files": 17, "raw": 58771, "gzip": 17826, "brotli": 15452, "html": 1602, "init": 105, "options": 0, "elements": 32, "depth": 7, "attributes": 53, "classes": 22, "emptyRegions": 0, "js": 16447, "css": 40451, "other": 271},
+      "agri/farms.html": {"files": 28, "raw": 87317, "gzip": 31326, "brotli": 27484, "html": 1771, "init": 105, "options": 246, "elements": 39, "depth": 10, "attributes": 56, "classes": 23, "emptyRegions": 0, "js": 44824, "css": 40451, "other": 271},
+      "agri/index.html": {"files": 17, "raw": 60832, "gzip": 18632, "brotli": 16128, "html": 3022, "init": 105, "options": 0, "elements": 61, "depth": 10, "attributes": 82, "classes": 45, "emptyRegions": 0, "js": 17088, "css": 40451, "other": 271},
+      "agri/settings.html": {"files": 23, "raw": 76231, "gzip": 26137, "brotli": 22751, "html": 1951, "init": 105, "options": 0, "elements": 37, "depth": 8, "attributes": 70, "classes": 28, "emptyRegions": 0, "js": 33558, "css": 40451, "other": 271},
+      "index.html": {"files": 2, "raw": 17784, "gzip": 4391, "brotli": 3796, "html": 662, "init": 0, "options": 0, "elements": 17, "depth": 8, "attributes": 21, "classes": 11, "emptyRegions": 0, "css": 17122},
+      "interactive.html": {"files": 14, "raw": 41750, "gzip": 14307, "brotli": 12347, "html": 2788, "init": 890, "options": 0, "elements": 48, "depth": 9, "attributes": 115, "classes": 34, "emptyRegions": 0, "js": 16728, "css": 22234},
+      "native.html": {"files": 2, "raw": 17844, "gzip": 4403, "brotli": 3804, "html": 722, "init": 0, "options": 0, "elements": 17, "depth": 8, "attributes": 21, "classes": 11, "emptyRegions": 0, "css": 17122},
+      "select.html": {"files": 13, "raw": 59047, "gzip": 17523, "brotli": 15326, "html": 710, "init": 0, "options": 50, "elements": 18, "depth": 7, "attributes": 24, "classes": 7, "emptyRegions": 0, "js": 18816, "css": 39521},
+      "static/about.html": {"files": 2, "raw": 15824, "gzip": 4187, "brotli": 3624, "html": 664, "init": 0, "options": 0, "elements": 18, "depth": 6, "attributes": 17, "classes": 8, "emptyRegions": 0, "css": 15160},
+      "static/index.html": {"files": 2, "raw": 18013, "gzip": 4616, "brotli": 3987, "html": 902, "init": 0, "options": 0, "elements": 24, "depth": 7, "attributes": 24, "classes": 15, "emptyRegions": 0, "css": 17111},
+      "minimal": {"files": 2, "raw": 12495, "gzip": 3272, "brotli": 2829, "html": 175, "init": 0, "options": 0, "elements": 6, "depth": 3, "attributes": 4, "classes": 1, "emptyRegions": 0, "css": 12320}
+    },
+    "shared": {
+      "site": {"files": 42, "raw": 140805, "gzip": 53225, "brotli": 46215, "html": 16343, "init": 6397, "options": 152, "elements": 341, "depth": 10, "attributes": 533, "classes": 224, "emptyRegions": 0, "css": 40451, "other": 271, "js": 83740},
+      "static/": {"files": 3, "raw": 41091, "gzip": 8734, "brotli": 7646, "html": 1570, "init": 0, "options": 0, "elements": 42, "depth": 7, "attributes": 41, "classes": 23, "emptyRegions": 0, "css": 39521},
+      "agri/": {"files": 32, "raw": 118178, "gzip": 43427, "brotli": 37953, "html": 9882, "init": 1100, "options": 77, "elements": 199, "depth": 10, "attributes": 311, "classes": 138, "emptyRegions": 0, "css": 40451, "other": 271, "js": 67574},
+      "agri/devices.html": {"files": 18, "raw": 87185, "gzip": 29252, "brotli": 25988, "html": 1524, "init": 220, "options": 0, "elements": 30, "depth": 6, "attributes": 50, "classes": 20, "emptyRegions": 0, "css": 40451, "other": 271, "js": 44939},
+      "agri/farm.html": {"files": 14, "raw": 58575, "gzip": 17492, "brotli": 15285, "html": 1605, "init": 220, "options": 0, "elements": 32, "depth": 7, "attributes": 53, "classes": 22, "emptyRegions": 0, "css": 40451, "other": 271, "js": 16248},
+      "agri/farms.html": {"files": 19, "raw": 86129, "gzip": 28804, "brotli": 25577, "html": 1774, "init": 220, "options": 77, "elements": 39, "depth": 10, "attributes": 56, "classes": 23, "emptyRegions": 0, "css": 40451, "other": 271, "js": 43633},
+      "agri/index.html": {"files": 14, "raw": 60634, "gzip": 18302, "brotli": 15975, "html": 3025, "init": 220, "options": 0, "elements": 61, "depth": 10, "attributes": 82, "classes": 45, "emptyRegions": 0, "css": 40451, "other": 271, "js": 16887},
+      "agri/settings.html": {"files": 14, "raw": 75025, "gzip": 23990, "brotli": 21178, "html": 1954, "init": 220, "options": 0, "elements": 37, "depth": 8, "attributes": 70, "classes": 28, "emptyRegions": 0, "css": 40451, "other": 271, "js": 32349},
+      "index.html": {"files": 2, "raw": 40185, "gzip": 8257, "brotli": 7291, "html": 664, "init": 0, "options": 0, "elements": 17, "depth": 8, "attributes": 21, "classes": 11, "emptyRegions": 0, "css": 39521},
+      "interactive.html": {"files": 8, "raw": 58141, "gzip": 16301, "brotli": 14345, "html": 2790, "init": 5297, "options": 0, "elements": 48, "depth": 9, "attributes": 115, "classes": 34, "emptyRegions": 0, "css": 39521, "js": 15830},
+      "native.html": {"files": 2, "raw": 40245, "gzip": 8268, "brotli": 7310, "html": 724, "init": 0, "options": 0, "elements": 17, "depth": 8, "attributes": 21, "classes": 11, "emptyRegions": 0, "css": 39521},
+      "select.html": {"files": 8, "raw": 58301, "gzip": 16442, "brotli": 14636, "html": 713, "init": 0, "options": 75, "elements": 18, "depth": 7, "attributes": 24, "classes": 7, "emptyRegions": 0, "css": 39521, "js": 18067},
+      "static/about.html": {"files": 2, "raw": 40187, "gzip": 8269, "brotli": 7316, "html": 666, "init": 0, "options": 0, "elements": 18, "depth": 6, "attributes": 17, "classes": 8, "emptyRegions": 0, "css": 39521},
+      "static/index.html": {"files": 2, "raw": 40425, "gzip": 8351, "brotli": 7377, "html": 904, "init": 0, "options": 0, "elements": 24, "depth": 7, "attributes": 24, "classes": 15, "emptyRegions": 0, "css": 39521},
+      "minimal": {"files": 2, "raw": 12495, "gzip": 3272, "brotli": 2829, "html": 175, "init": 0, "options": 0, "elements": 6, "depth": 3, "attributes": 4, "classes": 1, "emptyRegions": 0, "css": 12320}
+    },
+    "guide": {
+      "site": {"files": 46, "raw": 213027, "gzip": 70088, "brotli": 61114, "html": 16938, "init": 6397, "options": 152, "elements": 341, "depth": 10, "attributes": 533, "classes": 224, "emptyRegions": 0, "css": 112078, "other": 271, "js": 83740},
+      "static/": {"files": 4, "raw": 33915, "gzip": 8816, "brotli": 7605, "html": 1644, "init": 0, "options": 0, "elements": 42, "depth": 7, "attributes": 41, "classes": 23, "emptyRegions": 0, "css": 32271},
+      "agri/": {"files": 32, "raw": 118659, "gzip": 43451, "brotli": 37978, "html": 10363, "init": 1100, "options": 77, "elements": 199, "depth": 10, "attributes": 311, "classes": 138, "emptyRegions": 0, "css": 40451, "other": 271, "js": 67574},
+      "agri/devices.html": {"files": 18, "raw": 87274, "gzip": 29259, "brotli": 25992, "html": 1613, "init": 220, "options": 0, "elements": 30, "depth": 6, "attributes": 50, "classes": 20, "emptyRegions": 0, "css": 40451, "other": 271, "js": 44939},
+      "agri/farm.html": {"files": 14, "raw": 58676, "gzip": 17493, "brotli": 15297, "html": 1706, "init": 220, "options": 0, "elements": 32, "depth": 7, "attributes": 53, "classes": 22, "emptyRegions": 0, "css": 40451, "other": 271, "js": 16248},
+      "agri/farms.html": {"files": 19, "raw": 86218, "gzip": 28811, "brotli": 25577, "html": 1863, "init": 220, "options": 77, "elements": 39, "depth": 10, "attributes": 56, "classes": 23, "emptyRegions": 0, "css": 40451, "other": 271, "js": 43633},
+      "agri/index.html": {"files": 14, "raw": 60747, "gzip": 18306, "brotli": 15981, "html": 3138, "init": 220, "options": 0, "elements": 61, "depth": 10, "attributes": 82, "classes": 45, "emptyRegions": 0, "css": 40451, "other": 271, "js": 16887},
+      "agri/settings.html": {"files": 14, "raw": 75114, "gzip": 23995, "brotli": 21181, "html": 2043, "init": 220, "options": 0, "elements": 37, "depth": 8, "attributes": 70, "classes": 28, "emptyRegions": 0, "css": 40451, "other": 271, "js": 32349},
+      "index.html": {"files": 2, "raw": 17791, "gzip": 4396, "brotli": 3797, "html": 669, "init": 0, "options": 0, "elements": 17, "depth": 8, "attributes": 21, "classes": 11, "emptyRegions": 0, "css": 17122},
+      "interactive.html": {"files": 8, "raw": 40873, "gzip": 13253, "brotli": 11610, "html": 2809, "init": 5297, "options": 0, "elements": 48, "depth": 9, "attributes": 115, "classes": 34, "emptyRegions": 0, "css": 22234, "js": 15830},
+      "native.html": {"files": 2, "raw": 17851, "gzip": 4407, "brotli": 3808, "html": 729, "init": 0, "options": 0, "elements": 17, "depth": 8, "attributes": 21, "classes": 11, "emptyRegions": 0, "css": 17122},
+      "select.html": {"files": 8, "raw": 58312, "gzip": 16445, "brotli": 14641, "html": 724, "init": 0, "options": 75, "elements": 18, "depth": 7, "attributes": 24, "classes": 7, "emptyRegions": 0, "css": 39521, "js": 18067},
+      "static/about.html": {"files": 2, "raw": 15856, "gzip": 4193, "brotli": 3616, "html": 696, "init": 0, "options": 0, "elements": 18, "depth": 6, "attributes": 17, "classes": 8, "emptyRegions": 0, "css": 15160},
+      "static/index.html": {"files": 2, "raw": 18059, "gzip": 4623, "brotli": 3989, "html": 948, "init": 0, "options": 0, "elements": 24, "depth": 7, "attributes": 24, "classes": 15, "emptyRegions": 0, "css": 17111},
+      "minimal": {"files": 2, "raw": 12502, "gzip": 3277, "brotli": 2832, "html": 182, "init": 0, "options": 0, "elements": 6, "depth": 3, "attributes": 4, "classes": 1, "emptyRegions": 0, "css": 12320}
+    }
+  },
+  "network": {
+    "baseline": {
+      "agri/index.html": {
+        "agri/index.html": {"domMs": 30.3, "modulesMs": 26.9, "wire": 66052, "requests": 17, "bytes": 60952, "js": 13},
+        "agri/farms.html": {"domMs": 11.2, "modulesMs": 8.2, "wire": 37781, "requests": 16, "bytes": 32981, "js": 15},
+        "agri/farm.html": {"domMs": 4.7, "modulesMs": 1.8, "wire": 4299, "requests": 4, "bytes": 3099, "js": 3},
+        "agri/devices.html": {"domMs": 5.3, "modulesMs": 2.3, "wire": 3688, "requests": 4, "bytes": 2488, "js": 3},
+        "agri/settings.html": {"domMs": 9, "modulesMs": 6.2, "wire": 23785, "requests": 10, "bytes": 20785, "js": 9},
+        "repeat": {"domMs": 4.5, "modulesMs": 1.8, "wire": 3442, "requests": 1, "bytes": 3142, "js": 0}
+      },
+      "interactive.html": {
+        "interactive.html": {"domMs": 11.6, "modulesMs": 7, "wire": 63603, "requests": 14, "bytes": 59403, "js": 12},
+        "repeat": {"domMs": 3.2, "modulesMs": 0.4, "wire": 3313, "requests": 1, "bytes": 3013, "js": 0}
+      },
+      "select.html": {
+        "select.html": {"domMs": 12.3, "modulesMs": 8.5, "wire": 62992, "requests": 13, "bytes": 59092, "js": 11},
+        "repeat": {"domMs": 3.1, "modulesMs": 0.7, "wire": 1055, "requests": 1, "bytes": 755, "js": 0}
+      },
+      "index.html": {
+        "index.html": {"domMs": 3.4, "modulesMs": 0, "wire": 40818, "requests": 2, "bytes": 40218, "js": 0},
+        "repeat": {"domMs": 2.4, "modulesMs": 0, "wire": 997, "requests": 1, "bytes": 697, "js": 0}
+      },
+      "native.html": {
+        "native.html": {"domMs": 3.3, "modulesMs": 0, "wire": 40878, "requests": 2, "bytes": 40278, "js": 0},
+        "repeat": {"domMs": 2.5, "modulesMs": 0, "wire": 1057, "requests": 1, "bytes": 757, "js": 0}
+      },
+      "static/index.html": {
+        "static/index.html": {"domMs": 3.4, "modulesMs": 0, "wire": 41061, "requests": 2, "bytes": 40461, "js": 0},
+        "static/about.html": {"domMs": 2.7, "modulesMs": 0, "wire": 990, "requests": 1, "bytes": 690, "js": 0},
+        "repeat": {"domMs": 2.1, "modulesMs": 0, "wire": 1240, "requests": 1, "bytes": 940, "js": 0}
+      }
+    },
+    "full": {
+      "agri/index.html": {
+        "agri/index.html": {"domMs": 27, "modulesMs": 23.3, "wire": 66052, "requests": 17, "bytes": 60952, "js": 13},
+        "agri/farms.html": {"domMs": 10.4, "modulesMs": 7.3, "wire": 37781, "requests": 16, "bytes": 32981, "js": 15},
+        "agri/farm.html": {"domMs": 4.7, "modulesMs": 1.8, "wire": 4299, "requests": 4, "bytes": 3099, "js": 3},
+        "agri/devices.html": {"domMs": 5.1, "modulesMs": 2.2, "wire": 3688, "requests": 4, "bytes": 2488, "js": 3},
+        "agri/settings.html": {"domMs": 7.5, "modulesMs": 4.8, "wire": 23785, "requests": 10, "bytes": 20785, "js": 9},
+        "repeat": {"domMs": 4.5, "modulesMs": 1.7, "wire": 3442, "requests": 1, "bytes": 3142, "js": 0}
+      },
+      "interactive.html": {
+        "interactive.html": {"domMs": 11.2, "modulesMs": 7.2, "wire": 63462, "requests": 14, "bytes": 59262, "js": 12},
+        "repeat": {"domMs": 3.3, "modulesMs": 0.4, "wire": 3313, "requests": 1, "bytes": 3013, "js": 0}
+      },
+      "select.html": {
+        "select.html": {"domMs": 12.2, "modulesMs": 8.7, "wire": 62992, "requests": 13, "bytes": 59092, "js": 11},
+        "repeat": {"domMs": 3.2, "modulesMs": 0.6, "wire": 1055, "requests": 1, "bytes": 755, "js": 0}
+      },
+      "index.html": {
+        "index.html": {"domMs": 3.3, "modulesMs": 0, "wire": 40818, "requests": 2, "bytes": 40218, "js": 0},
+        "repeat": {"domMs": 2.4, "modulesMs": 0, "wire": 997, "requests": 1, "bytes": 697, "js": 0}
+      },
+      "native.html": {
+        "native.html": {"domMs": 3.3, "modulesMs": 0, "wire": 40878, "requests": 2, "bytes": 40278, "js": 0},
+        "repeat": {"domMs": 2.4, "modulesMs": 0, "wire": 1057, "requests": 1, "bytes": 757, "js": 0}
+      },
+      "static/index.html": {
+        "static/index.html": {"domMs": 3.3, "modulesMs": 0, "wire": 41061, "requests": 2, "bytes": 40461, "js": 0},
+        "static/about.html": {"domMs": 2.7, "modulesMs": 0, "wire": 990, "requests": 1, "bytes": 690, "js": 0},
+        "repeat": {"domMs": 2.2, "modulesMs": 0, "wire": 1240, "requests": 1, "bytes": 940, "js": 0}
+      }
+    },
+    "page": {
+      "agri/index.html": {
+        "agri/index.html": {"domMs": 27, "modulesMs": 23.3, "wire": 65932, "requests": 17, "bytes": 60832, "js": 13},
+        "agri/farms.html": {"domMs": 10.5, "modulesMs": 6.9, "wire": 37682, "requests": 16, "bytes": 32882, "js": 15},
+        "agri/farm.html": {"domMs": 4.5, "modulesMs": 1.7, "wire": 4206, "requests": 4, "bytes": 3006, "js": 3},
+        "agri/devices.html": {"domMs": 5.2, "modulesMs": 2.2, "wire": 3601, "requests": 4, "bytes": 2401, "js": 3},
+        "agri/settings.html": {"domMs": 7.4, "modulesMs": 4.7, "wire": 23660, "requests": 10, "bytes": 20660, "js": 9},
+        "repeat": {"domMs": 4.1, "modulesMs": 1.6, "wire": 3322, "requests": 1, "bytes": 3022, "js": 0}
+      },
+      "interactive.html": {
+        "interactive.html": {"domMs": 11.1, "modulesMs": 7.2, "wire": 45950, "requests": 14, "bytes": 41750, "js": 12},
+        "repeat": {"domMs": 3.3, "modulesMs": 0.4, "wire": 3088, "requests": 1, "bytes": 2788, "js": 0}
+      },
+      "select.html": {
+        "select.html": {"domMs": 12.1, "modulesMs": 8.7, "wire": 62947, "requests": 13, "bytes": 59047, "js": 11},
+        "repeat": {"domMs": 3.1, "modulesMs": 0.7, "wire": 1010, "requests": 1, "bytes": 710, "js": 0}
+      },
+      "index.html": {
+        "index.html": {"domMs": 3.3, "modulesMs": 0, "wire": 18384, "requests": 2, "bytes": 17784, "js": 0},
+        "repeat": {"domMs": 2.5, "modulesMs": 0, "wire": 962, "requests": 1, "bytes": 662, "js": 0}
+      },
+      "native.html": {
+        "native.html": {"domMs": 3.1, "modulesMs": 0, "wire": 18444, "requests": 2, "bytes": 17844, "js": 0},
+        "repeat": {"domMs": 2.4, "modulesMs": 0, "wire": 1022, "requests": 1, "bytes": 722, "js": 0}
+      },
+      "static/index.html": {
+        "static/index.html": {"domMs": 3.2, "modulesMs": 0, "wire": 18613, "requests": 2, "bytes": 18013, "js": 0},
+        "static/about.html": {"domMs": 2.8, "modulesMs": 0, "wire": 16424, "requests": 2, "bytes": 15824, "js": 0},
+        "repeat": {"domMs": 2.1, "modulesMs": 0, "wire": 1202, "requests": 1, "bytes": 902, "js": 0}
+      }
+    },
+    "preset": {
+      "agri/index.html": {
+        "agri/index.html": {"domMs": 27.3, "modulesMs": 23.6, "wire": 65935, "requests": 17, "bytes": 60835, "js": 13},
+        "agri/farms.html": {"domMs": 10.9, "modulesMs": 8, "wire": 37685, "requests": 16, "bytes": 32885, "js": 15},
+        "agri/farm.html": {"domMs": 4.5, "modulesMs": 1.7, "wire": 4209, "requests": 4, "bytes": 3009, "js": 3},
+        "agri/devices.html": {"domMs": 5.3, "modulesMs": 2.4, "wire": 3604, "requests": 4, "bytes": 2404, "js": 3},
+        "agri/settings.html": {"domMs": 7.5, "modulesMs": 4.7, "wire": 23663, "requests": 10, "bytes": 20663, "js": 9},
+        "repeat": {"domMs": 4.1, "modulesMs": 1.6, "wire": 3325, "requests": 1, "bytes": 3025, "js": 0}
+      },
+      "interactive.html": {
+        "interactive.html": {"domMs": 11.7, "modulesMs": 7.6, "wire": 63239, "requests": 14, "bytes": 59039, "js": 12},
+        "repeat": {"domMs": 3.2, "modulesMs": 0.4, "wire": 3090, "requests": 1, "bytes": 2790, "js": 0}
+      },
+      "select.html": {
+        "select.html": {"domMs": 12.2, "modulesMs": 8.8, "wire": 62950, "requests": 13, "bytes": 59050, "js": 11},
+        "repeat": {"domMs": 3, "modulesMs": 0.6, "wire": 1013, "requests": 1, "bytes": 713, "js": 0}
+      },
+      "index.html": {
+        "index.html": {"domMs": 3.3, "modulesMs": 0, "wire": 40785, "requests": 2, "bytes": 40185, "js": 0},
+        "repeat": {"domMs": 2.5, "modulesMs": 0, "wire": 964, "requests": 1, "bytes": 664, "js": 0}
+      },
+      "native.html": {
+        "native.html": {"domMs": 3.3, "modulesMs": 0, "wire": 40845, "requests": 2, "bytes": 40245, "js": 0},
+        "repeat": {"domMs": 2.5, "modulesMs": 0, "wire": 1024, "requests": 1, "bytes": 724, "js": 0}
+      },
+      "static/index.html": {
+        "static/index.html": {"domMs": 3.3, "modulesMs": 0, "wire": 41025, "requests": 2, "bytes": 40425, "js": 0},
+        "static/about.html": {"domMs": 2.5, "modulesMs": 0, "wire": 966, "requests": 1, "bytes": 666, "js": 0},
+        "repeat": {"domMs": 2.1, "modulesMs": 0, "wire": 1204, "requests": 1, "bytes": 904, "js": 0}
+      }
+    },
+    "shared": {
+      "agri/index.html": {
+        "agri/index.html": {"domMs": 24.7, "modulesMs": 20.4, "wire": 64834, "requests": 14, "bytes": 60634, "js": 10},
+        "agri/farms.html": {"domMs": 6.7, "modulesMs": 3.5, "wire": 34309, "requests": 8, "bytes": 31909, "js": 7},
+        "agri/farm.html": {"domMs": 4.7, "modulesMs": 1.6, "wire": 4011, "requests": 3, "bytes": 3111, "js": 2},
+        "agri/devices.html": {"domMs": 4.4, "modulesMs": 1.5, "wire": 3596, "requests": 3, "bytes": 2696, "js": 2},
+        "agri/settings.html": {"domMs": 5.3, "modulesMs": 2.6, "wire": 20651, "requests": 3, "bytes": 19751, "js": 2},
+        "repeat": {"domMs": 4, "modulesMs": 1.4, "wire": 3325, "requests": 1, "bytes": 3025, "js": 0}
+      },
+      "interactive.html": {
+        "interactive.html": {"domMs": 9.4, "modulesMs": 5.3, "wire": 60541, "requests": 8, "bytes": 58141, "js": 6},
+        "repeat": {"domMs": 3, "modulesMs": 0.3, "wire": 3090, "requests": 1, "bytes": 2790, "js": 0}
+      },
+      "select.html": {
+        "select.html": {"domMs": 9, "modulesMs": 5.5, "wire": 60326, "requests": 7, "bytes": 58226, "js": 5},
+        "repeat": {"domMs": 3, "modulesMs": 0.4, "wire": 1013, "requests": 1, "bytes": 713, "js": 0}
+      },
+      "index.html": {
+        "index.html": {"domMs": 3.3, "modulesMs": 0, "wire": 40785, "requests": 2, "bytes": 40185, "js": 0},
+        "repeat": {"domMs": 2.5, "modulesMs": 0, "wire": 964, "requests": 1, "bytes": 664, "js": 0}
+      },
+      "native.html": {
+        "native.html": {"domMs": 3.3, "modulesMs": 0, "wire": 40845, "requests": 2, "bytes": 40245, "js": 0},
+        "repeat": {"domMs": 2.5, "modulesMs": 0, "wire": 1024, "requests": 1, "bytes": 724, "js": 0}
+      },
+      "static/index.html": {
+        "static/index.html": {"domMs": 3.3, "modulesMs": 0, "wire": 41025, "requests": 2, "bytes": 40425, "js": 0},
+        "static/about.html": {"domMs": 2.7, "modulesMs": 0, "wire": 966, "requests": 1, "bytes": 666, "js": 0},
+        "repeat": {"domMs": 2.1, "modulesMs": 0, "wire": 1204, "requests": 1, "bytes": 904, "js": 0}
+      }
+    },
+    "guide": {
+      "agri/index.html": {
+        "agri/index.html": {"domMs": 25.8, "modulesMs": 22.1, "wire": 64947, "requests": 14, "bytes": 60747, "js": 10},
+        "agri/farms.html": {"domMs": 6.9, "modulesMs": 3.7, "wire": 34398, "requests": 8, "bytes": 31998, "js": 7},
+        "agri/farm.html": {"domMs": 4.5, "modulesMs": 1.3, "wire": 4112, "requests": 3, "bytes": 3212, "js": 2},
+        "agri/devices.html": {"domMs": 4.4, "modulesMs": 1.4, "wire": 3685, "requests": 3, "bytes": 2785, "js": 2},
+        "agri/settings.html": {"domMs": 5.3, "modulesMs": 2.5, "wire": 20740, "requests": 3, "bytes": 19840, "js": 2},
+        "repeat": {"domMs": 4.1, "modulesMs": 1.5, "wire": 3438, "requests": 1, "bytes": 3138, "js": 0}
+      },
+      "interactive.html": {
+        "interactive.html": {"domMs": 9.7, "modulesMs": 5.7, "wire": 43273, "requests": 8, "bytes": 40873, "js": 6},
+        "repeat": {"domMs": 3.1, "modulesMs": 0.2, "wire": 3109, "requests": 1, "bytes": 2809, "js": 0}
+      },
+      "select.html": {
+        "select.html": {"domMs": 8.7, "modulesMs": 5.2, "wire": 60337, "requests": 7, "bytes": 58237, "js": 5},
+        "repeat": {"domMs": 3, "modulesMs": 0.3, "wire": 1024, "requests": 1, "bytes": 724, "js": 0}
+      },
+      "index.html": {
+        "index.html": {"domMs": 3.2, "modulesMs": 0, "wire": 18391, "requests": 2, "bytes": 17791, "js": 0},
+        "repeat": {"domMs": 2.4, "modulesMs": 0, "wire": 969, "requests": 1, "bytes": 669, "js": 0}
+      },
+      "native.html": {
+        "native.html": {"domMs": 3.2, "modulesMs": 0, "wire": 18451, "requests": 2, "bytes": 17851, "js": 0},
+        "repeat": {"domMs": 2.4, "modulesMs": 0, "wire": 1029, "requests": 1, "bytes": 729, "js": 0}
+      },
+      "static/index.html": {
+        "static/index.html": {"domMs": 3.1, "modulesMs": 0, "wire": 18659, "requests": 2, "bytes": 18059, "js": 0},
+        "static/about.html": {"domMs": 2.8, "modulesMs": 0, "wire": 16456, "requests": 2, "bytes": 15856, "js": 0},
+        "repeat": {"domMs": 2.1, "modulesMs": 0, "wire": 1248, "requests": 1, "bytes": 948, "js": 0}
+      }
+    }
+  },
+  "finalBenchmarkRepeat": {
+    "version": "0.7.1",
+    "node": "v24.22.3",
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M4",
+    "runs": 5,
+    "results": [
+      {
+        "pages": 1,
+        "copies": 3,
+        "fullMs": 1.92,
+        "oneMs": 1.24,
+        "layoutMs": 1.06,
+        "retainedMiB": 0.15,
+        "totals": {
+          "html": 859,
+          "css": 39521,
+          "js": 0,
+          "other": 0
+        }
+      },
+      {
+        "pages": 10,
+        "copies": 3,
+        "fullMs": 4.9,
+        "oneMs": 1.3,
+        "layoutMs": 3.72,
+        "retainedMiB": 0.17,
+        "totals": {
+          "html": 8590,
+          "css": 39521,
+          "js": 0,
+          "other": 0
+        }
+      },
+      {
+        "pages": 100,
+        "copies": 3,
+        "fullMs": 30.39,
+        "oneMs": 1.78,
+        "layoutMs": 33.19,
+        "retainedMiB": 0.73,
+        "totals": {
+          "html": 85990,
+          "css": 39521,
+          "js": 0,
+          "other": 0
+        }
+      },
+      {
+        "pages": 1000,
+        "copies": 3,
+        "fullMs": 236.78,
+        "oneMs": 7.02,
+        "layoutMs": 290.64,
+        "retainedMiB": 6.38,
+        "totals": {
+          "html": 860890,
+          "css": 39521,
+          "js": 0,
+          "other": 0
+        }
+      },
+      {
+        "pages": 1,
+        "copies": 50,
+        "fullMs": 3.64,
+        "oneMs": 2.93,
+        "layoutMs": 1.72,
+        "retainedMiB": 0.29,
+        "totals": {
+          "html": 11422,
+          "css": 39521,
+          "js": 0,
+          "other": 0
+        }
+      }
+    ],
+    "processMaxRssKiB": 226416
+  }
+}

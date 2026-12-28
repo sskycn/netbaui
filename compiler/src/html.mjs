@@ -15,11 +15,13 @@ export function inside(root, path) {
   const part = relative(root, path);
   return !isAbsolute(part) && part !== '..' && !part.startsWith('..' + sep);
 }
-export function local(root, path, at) {
+export function local(root, path, at, maxBytes) {
   if (!inside(root, path)) fail(at, 'NB2003', 'Path must stay inside src');
   let real;
   try { real = realpathSync(path); } catch { fail(at, 'NB2001', 'Missing local file ' + relative(root, path)); }
-  if (real !== path || !statSync(real).isFile()) fail(at, 'NB2003', 'Use a regular file inside src without symlinks');
+  const info = statSync(real);
+  if (real !== path || !info.isFile()) fail(at, 'NB2003', 'Use a regular file inside src without symlinks');
+  if (info.size > maxBytes) fail(at,'NB2004','Source exceeds byte limit');
   return real;
 }
 
@@ -76,10 +78,11 @@ class SourceParser extends Parser {
 function parse(origin) {
   const errors = [], wrappers = ['html','head','body'];
   const options = { sourceCodeLocationInfo: true, onParseError: e => errors.push(e) };
-  let parser = SourceParser.getFragmentParser(null, options);
+  const documentStart = /^\s*<(?:!doctype\s|(?:html|head|body)[\s>])/i.test(origin.source);
+  let parser = documentStart ? new SourceParser(options) : SourceParser.getFragmentParser(null, options);
   parser.tokenizer.write(origin.source, true);
-  const full = parser.doctype || parser.tags.some(t => wrappers.includes(t.tagName));
-  if (full) {
+  const full = documentStart || parser.doctype || parser.tags.some(t => wrappers.includes(t.tagName));
+  if (full && !documentStart) {
     errors.length = 0;
     parser = new SourceParser(options);
     parser.tokenizer.write(origin.source, true);
@@ -116,6 +119,12 @@ function parse(origin) {
   }
   // Literal examples are text, even when authored with unescaped component tags.
   walk(root, node => {
+    // Token range maps dominate retained memory. Only diagnostic coordinates
+    // are needed after validation. A literal parent reads offsets first.
+    if (node.sourceCodeLocation) {
+      const {startLine,startCol} = node.sourceCodeLocation;
+      node.sourceCodeLocation = {startLine,startCol};
+    }
     if (!['code','pre'].includes(node.tagName) && !node.parentNode?.literal) return;
     if (!node.childNodes) return;
     node.literal = true;
@@ -172,32 +181,38 @@ export function slots(node) {
   return result;
 }
 
+// Locations and inert template contents are read-only. Copy mutable nodes,
+// attributes and parent links, without cloning parse5's entire cyclic graph.
+function cloneTree(node, origin, parentNode = null) {
+  const copy = {...node, origin, parentNode};
+  if (node.attrs) copy.attrs = node.attrs.map(a => ({...a}));
+  if (node.childNodes) copy.childNodes = node.childNodes.map(child => cloneTree(child,origin,copy));
+  return copy;
+}
+
 export function compose(ctx, file, source) {
   let bytes = 0, count = 0, expansion = 0;
   function load(path, chain, at, params, outlets, literal) {
     const name = relative(ctx.src, path), route = [...chain, name];
     if (chain.includes(name)) fail(at, 'NB2002', 'Circular include: ' + route.join(' → '));
     if (chain.length >= ctx.depth || ++count > 10000) fail(at, 'NB2004', 'Too many nested or repeated fragments');
-    if (literal == null) {
-      local(ctx.src, path, at);
-      ctx.deps.add(name);
-    }
+    if (literal == null) ctx.deps.add(name);
     let cached = literal == null && ctx.cache.get(name);
     if (!cached) {
-      if (literal == null && statSync(path).size > ctx.maxBytes) fail(at, 'NB2004', 'Source exceeds byte limit');
-      const input = literal ?? readFileSync(path, 'utf8');
-      cached = { input, ast: parse({ file: name, source: input, chain: route }) };
+      const input = literal ?? readFileSync(local(ctx.src,path,at,ctx.maxBytes), 'utf8');
+      cached = { input, size:Buffer.byteLength(input), params:input.includes('{{nb:') || input.includes('&'),
+        ast: parse({ file: name, source: input, chain: route }) };
       if (literal == null) ctx.cache.set(name, cached);
     }
-    bytes += Buffer.byteLength(cached.input);
+    bytes += cached.size;
     if (bytes > ctx.maxBytes) fail(at, 'NB2004', 'Expanded sources exceed byte limit');
     const origin = { file: name, source: cached.input, chain: route };
-    const root = structuredClone(cached.ast);
+    const root = cloneTree(cached.ast, origin);
     function reserve(value) {
       expansion += Buffer.byteLength(value);
       if (expansion > ctx.maxBytes) fail(at,'NB2004','Parameter expansion exceeds byte limit');
     }
-    walk(root, node => { node.origin = origin; substitute(node, params, reserve); });
+    if (cached.params) walk(root, node => substitute(node, params, reserve));
     if (at && at.tagName !== 'nb-layout' && root.nodeName === '#document') {
       fail(at, 'NB1004', 'Includes and custom components must be fragments');
     }
@@ -264,5 +279,29 @@ export function output(root, ctx) {
   });
   const value = serialize(root);
   if (Buffer.byteLength(value) > ctx.maxBytes) fail(root, 'NB2004', 'Generated HTML exceeds byte limit');
-  return value;
+  return ctx.htmlMode === 'compact' ? compact(value,root.nodeName === '#document') : value;
+}
+
+// Operate only on HTML attribute ranges identified by parse5 in the serialized
+// document. Text nodes, inter-element whitespace and inert subtrees stay intact.
+function compact(source,document) {
+  const options = {sourceCodeLocationInfo:true};
+  const parser = document ? new Parser(options) : Parser.getFragmentParser(null,options);
+  parser.tokenizer.write(source,true);
+  const edits = [];
+  walk(document ? parser.document : parser.getFragment(), node => {
+    if (node.namespaceURI !== html.NS.HTML) return;
+    for (const {startOffset,endOffset} of Object.values(node.sourceCodeLocation?.attrs ?? {})) {
+      const raw = source.slice(startOffset,endOffset);
+      const match = /^([\w:-]+)="([a-z0-9_.:#/-]*)"$/i.exec(raw);
+      if (match) edits.push([startOffset,endOffset,match[1] + (match[2] ? '=' + match[2] : '')]);
+    }
+  });
+  let cursor = 0, result = '';
+  for (const [start,end,value] of edits.sort(([a],[b]) => a-b)) {
+    if (start < cursor) continue;
+    result += source.slice(cursor,start) + value;
+    cursor = end;
+  }
+  return result + source.slice(cursor);
 }

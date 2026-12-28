@@ -1,4 +1,4 @@
-# NetbaUI 0.7.0
+# NetbaUI 0.7.1
 
 [English](README.md) · [组件展示页](examples/showcase/index.html)
 
@@ -11,6 +11,8 @@
 ## 可选 HTML 编译器
 
 [编译器教程](docs/compiler.md)介绍了如何用 [35 个组件映射](docs/compiler-components.md)、布局、本地片段和插槽生成静态页面。依次执行 `pnpm build`、`pnpm build:compiler` 和 `pnpm netbaui dev --config compiler/examples/netbaui.config.json`，即可打开[编译示例](http://127.0.0.1:4177/)和[虚构的青禾农场应用](http://127.0.0.1:4177/agri/)。部署只需复制 `compiler/examples/site/` 内的文件。直接使用 HTML、CSS 和 ES 模块的项目可以跳过编译器。详见[性能和产物体积](docs/compiler-performance.md)。
+
+0.7.1 可按需启用紧凑 HTML、样式分组和共享 ES 模块。完成 UI 构建后，可运行 `pnpm netbaui build --config compiler/examples/netbaui.config.json --optimize --js-mode shared --out-dir "$PWD/test-results/optimized"`。详见[中文配置指南](docs/compiler-optimization.zh-CN.md)和[同机对照数据](docs/compiler-review-0.7.1.md)。
 
 ## 直接使用静态文件
 

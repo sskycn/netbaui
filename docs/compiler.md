@@ -1,8 +1,8 @@
-# Optional native component compiler · 0.7.0
+# Optional native component compiler · 0.7.1
 
 Use this build tool when shared HTML layouts, repeated controls or generated accessibility references save maintenance work. Direct consumers can keep using the [native distribution](../README.md) as before. There is no compiler import, renderer, hydration step, client router or mandatory script in the UI package.
 
-[Mappings and native output](compiler-components.md) · [Measurements](compiler-performance.md) · [Example sources](../compiler/examples/src/)
+[Mappings and native output](compiler-components.md) · [Measurements](compiler-review-0.7.1.md) · [中文配置指南](compiler-optimization.zh-CN.md) · [Example sources](../compiler/examples/src/)
 
 ## Build a two-page site
 
@@ -110,6 +110,7 @@ The defaults below can be overridden by `netbaui.config.json` or a file selected
   "src": "src", "outDir": "dist", "pages": "pages",
   "layouts": "layouts", "components": "components", "assets": "assets",
   "base": "", "assetMode": "auto", "minify": false, "manual": false,
+  "optimize": false, "htmlMode": "readable", "cssMode": "full", "jsMode": "modules", "styles": [],
   "strict": true, "manifest": false, "modules": [], "extra": [],
   "depth": 32, "maxBytes": 8388608, "host": "127.0.0.1", "port": 4177
 }
@@ -128,20 +129,20 @@ The defaults below can be overridden by `netbaui.config.json` or a file selected
 
 ## Asset and initialization rules
 
-The compiler injects the established full CSS file before author styles. Fragments get a leading link and any initialization script. Use `compileHTML` below for bare markup. Keep the normal reset opt-in. Both modes retain all scoped themes and dynamic classes. No CSS class pruning is claimed.
+By default the compiler injects the established full CSS file before author styles. Fragments get a leading link and any initialization script. Use `compileHTML` below for bare markup. Keep the normal reset opt-in. Full CSS includes all dynamic classes.
 
 - `auto` emits direct imports for recognized interactions with a page-local external ESM initializer. Multiple controls share the same native modules and instance registries. `full` uses `declarative.js` and `init(document)` for the supported declarative behaviors. Enhanced menus and application shells use their explicit factories. Pure static pages receive no initializer in either mode.
 - `manual` suppresses generated initialization. Use it if the application already owns initialization or teardown. Do not also load an automatic bundle or run a second declarative scan. Generated bindings target a document lifetime. For replaceable subtrees use manual factories and their `destroy()` methods.
 - `modules: ["select", "components/dialog"]` includes extra library entries for dynamic controls. `extra: ["assets/logo.svg", "scripts/lazy.js"]` includes project files relative to `src`. Inclusion alone does not execute a module. Add your own imports or markup.
 - Local `href`, `src`, `srcset` and `poster` resolve at the declaring file. Entry links are remapped into the page tree. Asset paths mirror their position under `src`. Queries and fragments survive. Empty base uses relative URLs. A configured prefix changes HTML references. Native imports and CSS resources remain relative to their files. Absolute web paths, URL schemes, fragment-only links and extensionless navigation routes are left to the application. No downloads. Use `base` in place of an HTML base element.
-- Use external CSS for Lightning CSS dependency analysis of `@import` and `url()`. Use external `type="module"` scripts with explicit relative filenames, `@netba/ui/…` modular entries or `@netba/options`. esbuild resolves literal module edges while keeping modules separate. `--minify` optimizes these scripts, generated code and processed styles and selects the minified UI CSS. HTML remains readable. Classic scripts, inline script/style text, computed URLs, native templates and server-generated paths require caller-managed paths and explicit assets.
+- Use external CSS for Lightning CSS dependency analysis of `@import` and `url()`. Use external `type="module"` scripts with explicit relative filenames, `@netba/ui/…` modular entries or `@netba/options`. By default esbuild resolves literal module edges while keeping modules separate. `--minify` optimizes these scripts, generated code and processed styles and selects the minified UI CSS. HTML remains readable with `--minify` alone. Classic scripts, inline script/style text, computed URLs, native templates and server-generated paths require caller-managed paths and explicit assets.
 - `@netba/options` references the current page's `*.options.js`. Use a dedicated entry script per such page to avoid conflicting rewrites of one shared file. Tables and searchable selects generate serializable options only. The application supplies data, validation, formatting, network calls, persistence and callbacks. See [farms.js](../compiler/examples/src/scripts/farms.js) and [select.js](../compiler/examples/src/scripts/select.js).
 
 ## Operation and diagnostics
 
 `--manifest` writes `netbaui-manifest.json` with relative entries, dependencies, linked pages, components, interactions, file reasons, lengths and SHA-256 hashes. Totals count each resource once and exclude the report itself. The private sibling `.dist.netbaui-state.json` records output ownership even when the public report is disabled. Keep it with the build workspace. Deploy only public files.
 
-The watcher debounces native recursive file events for 90 ms, serializes builds and queues edits that arrive during a build. It reuses pristine parsed trees, copies each before expansion and tracks HTML and transitive asset dependencies. A page edit does not re-expand its referrers. Removing an entry rechecks incoming links. New entries, renames and obsolete owned files are reconciled at publish time. Failed edits remain pending. Restart after changing configuration or rebuilding the checkout's UI distribution.
+The watcher debounces native recursive file events for 90 ms, serializes builds and queues edits that arrive during a build. It reuses pristine parsed trees, copies each before expansion and tracks HTML and transitive asset dependencies. A page edit does not re-expand its referrers. Removing an entry rechecks incoming links. New entries, renames and obsolete owned files are reconciled at publish time. Failed edits remain pending. The configuration file is also polled every 100 ms to catch atomic replacements. Changed settings reset the graph. Restart to rebind a host or port or after rebuilding the checkout’s UI distribution.
 
 Edit application sources directly. Generated files can be replaced on rebuild, and manual changes to a tracked file will block publication until resolved. The compiler checks every destination, rejects collisions and edited outputs, stages changes beside the output and restores backups on ordinary publish errors. It only removes obsolete files whose saved hash still matches. A single-file compile retains other outputs. Use a dedicated destination per project, one writer at a time. There is no transaction across a machine crash or protection against concurrent filesystem mutation. After deliberately changing owned files, preserve your changes and build to a fresh directory.
 
@@ -158,10 +159,33 @@ Source diagnostics include a relative location, severity, code, excerpt and expa
 | NB4001–NB4003 | Supply missing parameters, correct slot ownership or move values out of executable contexts. |
 | NB5001–NB5002 | Resolve ownership conflicts, path overlap or invalid configuration. |
 
-For automation, import `compileHTML(source, {cwd, filename})` or `project({cwd, config})` from `compiler/src/index.mjs`. The former returns `html`, `actions`, `options` and `warnings` without asset injection. The latter returns a configured builder. Await `build()` for a complete build, `build({check:true})` for validation or `build({changes:["pages/index.html"]})` with all changed source-relative names for incremental work. Results include `rebuilt`, `manifest` and `warnings`.
+For automation, import `compileHTML(source, {cwd, filename})` or `project({cwd, config})` from `compiler/src/index.mjs`. The former returns `html`, `actions`, `options` and `warnings` without asset injection. The latter returns a configured builder. Await `build()` for a complete build, `build({check:true})` for validation or `build({changes:["pages/index.html"]})` with all changed source-relative names for incremental work. Results include `rebuilt`, `manifest` and `warnings`. Include both old and new names for moves. If the change set is uncertain, call `build()`. Await each build before starting another. Use `stats()` for graph counts. Call `dispose()` when finished to release builder caches. A disposed builder cannot be reused.
 
 ## Deployment and dependencies
 
 Serve HTML as UTF-8, CSS as `text/css` and JS modules as `text/javascript` over HTTP. Preserve the tree and the configured base. A Rust application with `src/main.rs` beside the project's `dist` directory can embed `include_str!("../dist/index.html")` and `include_bytes!("../dist/_netba/netbaui.css")`. For interactive pages include every module and asset in the report and map its public path and MIME type. The server needs no Node installation.
 
 parse5 8.0.0 and its transitive entities 6.0.1 dependency use MIT licenses. They provide HTML5 tree construction, entity handling, token positions and serialization in the development environment. The parser-specific adapter is isolated in `compiler/src/html.mjs`. Pinning matters because upgrades can change tree recovery and token hooks. Re-run fixtures before upgrades. The existing esbuild, Lightning CSS, Node test runner and Playwright cover the rest. No compiler tooling is exported or copied into the browser graph.
+
+## Production options
+
+Start with `pnpm build` in the checkout. Test in an independent destination.
+
+```sh
+pnpm netbaui build --config compiler/examples/netbaui.config.json --optimize --js-mode shared --out-dir "$PWD/test-results/optimized"
+pnpm netbaui analyze --config compiler/examples/netbaui.config.json --optimize --css-mode page --out-dir "$PWD/test-results/by-page"
+```
+
+`--optimize` sets `minify: true`, `htmlMode: "compact"` and `cssMode: "shared"`. CLI values override explicit JSON values, which override preset defaults. `--no-optimize` disables preset defaults. `assetMode` still selects the initialization policy and `manual` still leaves initialization to the caller.
+
+| Option | Choices and impact |
+| --- | --- |
+| `--html-mode` | `readable` by default. `compact` checks serialized HTML with parse5 and shortens safe attribute spellings. Text, spaces, comments, code, scripts, templates and SVG retain their HTML meaning. This costs a second parse. |
+| `--css-mode` | `full` by default. `shared` emits one union in canonical import order for multi-page caching. `page` shares identical module sets under stable names. Try this for a landing page. Different sets duplicate common CSS across the site. Single-file compilation always scopes selected styles to that file. |
+| `--js-mode` | `modules` by default for readable paths and small invalidations. `shared` links all resolved JS entries together with esbuild, preserving public entry URLs and sharing hashed ESM chunks. This re-links the graph during incremental builds. Deploy chunks with their entries. |
+
+CSS selection uses whole modules from [the UI stylesheet](../src/netbaui.css). It follows emitted and handwritten class families, native actions and module dependencies. It always keeps foundation and application root properties, including public tokens and scoped overrides. Module selection preserves state rules, media queries and animation definitions within each file. No individual selector or variable is pruned.
+
+Scripts, event attributes, native templates, recognized templating in class names and explicit JS entries trigger a conservative full fallback. An unrecognized NetbaUI class family also forces full CSS. To take responsibility for dynamic classes, set a nonempty JSON `styles` list such as `["advanced","data","feedback"]` covering **all** modules needed by your application code. The list supplements detected classes and overrides the script/template fallback. For arbitrary runtime content, use full CSS. The accepted names are `foundation layout button link divider controls field card status table modal floating disclosure feedback data form advanced application pages`. Inspect the selected sets or fallback in `analyze`. Rebuild the checkout before using changed UI sources.
+
+For shared JS, use explicit relative imports. Graphs containing non-`.js` module paths or `import.meta` stay modular. Keep `modules` for query-bearing imports, order-sensitive side effects or code that depends on original module locations. Register dynamic entry points with `extra` or `modules`. Pure static pages still get no generated script. See [the review](compiler-review-0.7.1.md) for measured trade-offs.

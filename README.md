@@ -1,4 +1,4 @@
-# NetbaUI 0.7.0
+# NetbaUI 0.7.1
 
 [简体中文](README.zh-CN.md) · [Component showcase](examples/showcase/index.html)
 
@@ -11,6 +11,8 @@ Standard table filters accept `filter: 'boolean'`, `'text'`, `'number'` or `'dat
 ## Optional HTML compiler
 
 Use [the compiler tutorial](docs/compiler.md) to generate static pages from [35 component mappings](docs/compiler-components.md), layouts, local fragments and slots. Run `pnpm build`, then `pnpm build:compiler` and `pnpm netbaui dev --config compiler/examples/netbaui.config.json`. Open the [compiled examples](http://127.0.0.1:4177/) or the [fictional Agri application](http://127.0.0.1:4177/agri/). Only the contents of `compiler/examples/site/` are needed on a static server. Direct HTML, CSS and ESM consumers can skip this tool entirely. See [measurements and trade-offs](docs/compiler-performance.md).
+
+Version 0.7.1 adds opt-in compact HTML, stylesheet selection and shared ESM chunks. After building the UI, try `pnpm netbaui build --config compiler/examples/netbaui.config.json --optimize --js-mode shared --out-dir "$PWD/test-results/optimized"`. See the [settings](docs/compiler.md#production-options) and [paired measurements](docs/compiler-review-0.7.1.md).
 
 ## Use a static file
 

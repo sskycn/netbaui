@@ -10,6 +10,7 @@ const help = `NetbaUI optional HTML compiler
   netbaui build | check | analyze | watch | dev
   --config FILE  --src DIR  --out-dir DIR  --pages DIR  --base /path/
   --asset-mode auto|full  --minify  --manual  --manifest  --strict
+  --optimize  --html-mode readable|compact  --css-mode full|shared|page  --js-mode modules|shared
   --host HOST  --port NUMBER  --help  --version
 Use --no-minify, --no-manifest, --no-manual or --no-strict to override JSON.`;
 function init() {
@@ -34,7 +35,7 @@ async function main() {
     allowPositionals:true,allowNegative:true,options:{
       help:{...flag,short:'h'},version:{...flag,short:'v'},config:str,src:str,pages:str,'out-dir':str,
       output:{...str,short:'o'},base:str,'asset-mode':str,host:str,port:str,minify:flag,
-      manifest:flag,strict:flag,manual:flag
+      manifest:flag,strict:flag,manual:flag,optimize:flag,'html-mode':str,'css-mode':str,'js-mode':str
     }
   });
   if (values.version) return console.log(version);

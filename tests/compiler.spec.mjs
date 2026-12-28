@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-const site = 'http://127.0.0.1:4187/';
+const site = process.env.NETBA_SITE || 'http://127.0.0.1:4187/';
 const issues = new WeakMap();
 test.beforeEach(({ page }) => {
   const errors = [];

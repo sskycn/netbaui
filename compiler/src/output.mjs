@@ -4,64 +4,89 @@ import { basename, dirname, join, resolve, relative } from 'node:path';
 import { fail, inside } from './html.mjs';
 
 export const hash = data => createHash('sha256').update(data).digest('hex');
-const stat = path => lstatSync(path, { throwIfNoEntry:false });
+const stat = path => lstatSync(path, { throwIfNoEntry:false, bigint:true });
 function conflict(path) { fail(null,'NB5001','Output collision or modified file: ' + path); }
-function checkPath(file, directory = false) {
+function checkPath(file, directory = false, checked = new Set()) {
+  if (directory && checked.has(file)) return;
+  if (directory) checked.add(file);
   const info = stat(file);
   if (info && (info.isSymbolicLink() || (directory ? !info.isDirectory() : !info.isFile()))) conflict(file);
-  if (dirname(file) !== file) checkPath(dirname(file),true);
+  if (dirname(file) !== file) checkPath(dirname(file),true,checked);
+  return info;
 }
 export function validateDirectories(src, outDir) {
   if (inside(src,outDir) || inside(outDir,src)) conflict('src and outDir must be disjoint');
   checkPath(outDir,true);
 }
-export function publish(config, files, check) {
+// Only reuse a prior content check for an untouched file in this builder.
+// Full builds, checks and every replacement or retirement verify bytes.
+function unchanged(info, saved, digest) {
+  return saved && saved.digest === digest && info.dev === saved.dev && info.ino === saved.ino &&
+    info.size === saved.size && info.ctimeNs === saved.ctimeNs && info.mtimeNs === saved.mtimeNs;
+}
+function snapshot({dev, ino, size, ctimeNs, mtimeNs},digest) {
+  return {dev, ino, size, ctimeNs, mtimeNs, digest};
+}
+export function publish(config, files, check, verified) {
+  const snapshots = new Map(), checked = new Set();
   const dir = config.outDir, parent = dirname(dir);
   validateDirectories(config.src, dir);
   const state = join(parent, '.' + basename(dir) + '.netbaui-state.json');
-  checkPath(state);
+  const stateInfo = checkPath(state,false,checked);
   const owner = relative(parent, config.src);
   let previous = {};
-  if (stat(state)) {
-    const stored = JSON.parse(readFileSync(state,'utf8'));
-    if (stored.format !== 'netbaui-1' || stored.source !== owner || !stored.files) conflict(state);
+  if (stateInfo) {
+    let stored;
+    try { stored = JSON.parse(readFileSync(state,'utf8')); } catch { conflict(state); }
+    if (stored?.format !== 'netbaui-1' || stored.source !== owner || !stored.files) conflict(state);
     previous = stored.files;
   }
   const next = {}, changes = [];
   const names = [...new Set([...Object.keys(previous),...files.keys()])].sort();
-  const unique = new Set();
+  const unique = new Set(names.map(name => name.normalize().toLowerCase()));
   for (const name of names) {
     const dest = resolve(dir,name);
     const key = name.normalize().toLowerCase();
-    if (unique.has(key) || !inside(dir,dest) || name !== relative(dir,dest) || !name || name === '__proto__') conflict(name);
-    unique.add(key);
+    if (unique.size !== names.length || !inside(dir,dest) || name !== relative(dir,dest) || !name || name === '__proto__') conflict(name);
     for (let part = dirname(key); part !== '.'; part = dirname(part)) if (unique.has(part)) conflict(name);
-    checkPath(dest);
-    const existing = stat(dest);
+    const existing = checkPath(dest,false,checked);
     const old = Object.hasOwn(previous,name) ? previous[name] : null;
     const item = files.get(name);
-    if (existing && (!old || hash(readFileSync(dest)) !== old)) conflict(name);
+    if (existing) {
+      const saved = verified?.get(name);
+      const reuse = !check && old && old === item?.hash && unchanged(existing,saved,old);
+      if (!reuse && (!old || hash(readFileSync(dest)) !== old)) conflict(name);
+      if (item) snapshots.set(name,reuse ? saved : snapshot(existing,old));
+    }
     if (item) next[name] = item.hash;
     // A single-document compile must not retire unrelated pages in the same directory.
     else if (config.single) { next[name] = old; continue; }
     if (existing ? old !== item?.hash : item) changes.push({name,dest,existing,data:item?.data});
   }
-  if (check || (!changes.length && stat(state) && Object.keys(previous).length === Object.keys(next).length)) return;
+  if (check || (!changes.length && stateInfo && Object.keys(previous).length === Object.keys(next).length)) return snapshots;
   mkdirSync(parent,{recursive:true});
   const staging = mkdtempSync(join(parent,'.netbaui-stage-'));
   const applied = [];
   try {
-    changes.push({dest:state,existing:stat(state),data:JSON.stringify({format:'netbaui-1',source:owner,files:next})});
+    changes.push({dest:state,existing:stateInfo,data:JSON.stringify({format:'netbaui-1',source:owner,files:next})});
     for (const [index, change] of changes.entries()) {
       change.stage = join(staging,'next-' + index);
       change.backup = join(staging,'old-' + index);
       if (change.data != null) writeFileSync(change.stage,change.data);
     }
+    const created = new Set();
     for (const change of changes) {
-      mkdirSync(dirname(change.dest),{recursive:true});
+      const folder = dirname(change.dest);
+      if (!created.has(folder)) {
+        mkdirSync(folder,{recursive:true});
+        created.add(folder);
+      }
       if (change.existing) renameSync(change.dest,change.backup);
       applied.push(change);
-      if (change.data != null) renameSync(change.stage,change.dest);
+      if (change.data != null) {
+        renameSync(change.stage,change.dest);
+        if (change.name) snapshots.set(change.name,snapshot(stat(change.dest),next[change.name]));
+      }
     }
   } catch (error) {
     for (const c of applied.reverse()) {
@@ -72,4 +97,5 @@ export function publish(config, files, check) {
   } finally {
     rmSync(staging,{recursive:true,force:true});
   }
+  return snapshots;
 }

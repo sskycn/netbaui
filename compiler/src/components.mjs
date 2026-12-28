@@ -191,20 +191,21 @@ export function expandComponents(root, ctx) {
       const section = key => (parts.get(key) ?? []).flatMap(render);
       const title = get('title') ? [text(get('title'))] : section('header');
       const out = native(), items = [];
-      if (title.some(meaningful)) {
+      if (title.some(c => meaningful(c) && c.nodeName !== '#comment')) {
         const head = part(modal ? 'h2' : page ? 'h1' : 'header',
           drawer ? 'nb-heading nb-drawer-header' : modal || page ? 'nb-heading' : 'nb-card-header', title);
         if (modal && !get('aria-labelledby') && !get('aria-label')) set(out, 'aria-labelledby', idFor(head));
         items.push(head);
-      }
+      } else items.push(...title.filter(c => c.nodeName === '#comment'));
       const main = section('');
-      if (main.some(meaningful)) {
+      if (main.some(c => meaningful(c) && c.nodeName !== '#comment')) {
         if (drawer || name === 'card') items.push(part('div', n.tagName + '-body', main));
         else items.push(...main);
-      }
+      } else items.push(...main.filter(c => c.nodeName === '#comment'));
       const end = section(page ? 'actions' : 'footer');
-      if (end.some(meaningful)) items.push(part(page ? 'div' : 'footer', page ? 'nb-actions' :
+      if (end.some(c => meaningful(c) && c.nodeName !== '#comment')) items.push(part(page ? 'div' : 'footer', page ? 'nb-actions' :
         name === 'dialog' ? 'nb-flex' : n.tagName + '-footer', end));
+      else items.push(...end.filter(c => c.nodeName === '#comment'));
       if (modal) {
         if (!attr(out,'aria-label') && !attr(out,'aria-labelledby')) fail(n,'NB1003','Provide title or an accessible dialog name');
         if (drawer && get('placement')) set(out,'data-nb-placement',choice(n,'placement','start end top bottom'));
@@ -302,6 +303,7 @@ export function expandComponents(root, ctx) {
   render(root);
   const byId = new Map();
   walk(root, node => {
+    if (!node.tagName) return;
     if (attr(node,'id')) byId.set(attr(node,'id'),node);
     const parent = node.parentNode?.tagName;
     if (parent === 'select' && node.tagName && !['option','optgroup','hr','template','script'].includes(node.tagName)) {
@@ -327,6 +329,7 @@ export function expandComponents(root, ctx) {
     if (target.placement) set(trigger,'data-nb-placement',target.placement);
   }
   walk(root, n => {
+    if (!n.attrs?.length) return;
     for (const key of ['aria-controls','aria-labelledby','aria-describedby','for']) {
       if (key === 'for' && n.tagName !== 'label') continue;
       for (const id of attr(n,key)?.trim().split(/\s+/) ?? []) {
@@ -350,9 +353,11 @@ export function expandComponents(root, ctx) {
         owners.add(target);
       }
     }
-    const kinds = [toggle, ...['tabs','tooltip','accordion'].filter(k => attr(n,'data-nb-' + k) != null), n.enhance];
-    for (const kind of kinds.filter(Boolean)) {
-      if (!['app','menu','tabs','tooltip','accordion','dialog','drawer','collapse','dropdown','popover'].includes(kind)) continue;
+    if (!toggle && !n.enhance && !n.attrs.some(a => a.name.startsWith('data-nb-'))) return;
+    const kinds = ['tabs','tooltip','accordion'].filter(k => attr(n,'data-nb-' + k) != null);
+    if (['dialog','drawer','collapse','dropdown','popover'].includes(toggle)) kinds.unshift(toggle);
+    if (n.enhance) kinds.push(n.enhance);
+    for (const kind of kinds) {
       const action = { kind, id: idFor(n) };
       if (toggle === kind) action.target = attr(n,'data-nb-target');
       ctx.actions.push(action);
