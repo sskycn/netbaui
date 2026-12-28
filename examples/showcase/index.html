@@ -1,0 +1,766 @@
+<!doctype html>
+<html lang="en" data-nb-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Component showcase · NetbaUI</title>
+  <link rel="stylesheet" href="../../dist/netbaui.css">
+  <link rel="stylesheet" href="showcase.css">
+  <script src="showcase.js" defer></script>
+</head>
+<body class="nb-body">
+<a class="skip" href="#main">Skip to components</a>
+<header>
+  <div class="brand">
+    <a href="#main">
+      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="#2563eb"/>
+        <path d="M7 24V8h5l8 9V8h5v16h-5l-8-9v9Z" fill="white"/>
+        <path d="M12 15v9H7Z" fill="#b6d6ff"/>
+      </svg>NetbaUI
+    </a>
+    <span class="version">v0.1.0</span>
+  </div>
+  <div class="tools" hidden>
+    <div class="mode" role="group" aria-label="Theme">
+      <button type="button" value="light" title="Light" aria-label="Light" aria-pressed="true">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+      </button>
+      <button type="button" value="dark" title="Dark" aria-label="Dark" aria-pressed="false"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg></button>
+      <button type="button" value="system" title="System" aria-label="System" aria-pressed="false"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v13H3zM12 17v4m-4 0h8"/></svg></button>
+    </div>
+    <select class="nb-select" aria-label="Density" data-nb-density="normal">
+      <option value="compact">Compact</option>
+      <option value="normal" selected>Normal</option>
+      <option value="comfortable">Comfortable</option>
+    </select>
+  </div>
+  <a class="download" href="../../dist/netbaui.min.css" download><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Download CSS</a>
+</header>
+<nav aria-label="Components">
+  <h2>Foundations</h2>
+  <a href="#colors"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c5 0-2-7 5-7 6 0 5-11-5-11ZM7 12h.2M10 8h.2M15 8h.2"/></svg>Color palette</a>
+  <a href="#typography"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3M12 4v16m-4 0h8"/></svg>Typography</a>
+  <a href="#spacing"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v10m18-10v10M6 12h12M9 9l-3 3 3 3m6-6 3 3-3 3"/></svg>Spacing</a>
+  <a href="#themes"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 3v18"/></svg>Themes & density</a>
+  <h2>Components</h2>
+  <a href="#buttons"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11h-4M8 16H4V5m7 6 3 10 2-4 4-2Z"/></svg>Button</a>
+  <a href="#link"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 15l6-6m-5-1 3-3a4 4 0 0 1 6 6l-3 3m-2 2-3 3a4 4 0 0 1-6-6l3-3"/></svg>Link</a>
+  <a href="#divider"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18M12 5v3m0 8v3"/></svg>Divider</a>
+  <a href="#input"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18v12H3ZM8 9v6m-1-6h2m-2 6h2"/></svg>Input</a>
+  <a href="#textarea"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v16H3zM6 8h11M6 12h7m3 5 2-2"/></svg>Textarea</a>
+  <a href="#select"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v14H3zM9 11l3 3 3-3"/></svg>Select</a>
+  <a href="#checkbox"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4zm4 8 3 3 5-6"/></svg>Checkbox</a>
+  <a href="#radio"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Zm-6 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>Radio</a>
+  <a href="#switch"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h8a6 6 0 0 1 0 12H8A6 6 0 0 1 8 6Zm10 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0"/></svg>Switch</a>
+  <a href="#field"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h8M4 9h16v7H4zM4 20h12"/></svg>Form field</a>
+  <a href="#card"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v16H3ZM3 9h18"/></svg>Card</a>
+  <a href="#tag"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h9l9 9-8 8-10-10zM8 8h.2"/></svg>Tag</a>
+  <a href="#badge"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 5v8l-8 5-8-5V8zM9 12l2 2 4-4"/></svg>Badge</a>
+  <a href="#alert"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20ZM12 9v4m0 3v.3"/></svg>Alert</a>
+  <a href="#table"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v16H3ZM3 10h18M3 15h18M10 10v10"/></svg>Table</a>
+  <h2>Layout</h2>
+  <a href="#container"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16m16-16v16M8 8h8v8H8z"/></svg>Container</a>
+  <a href="#grid"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Grid</a>
+  <a href="#flex"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h7v14H3zm11 3h7v8h-7z"/></svg>Flex</a>
+  <a href="#stack"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v6H3zM3 14h18v6H3z"/></svg>Stack</a>
+  <h2>Resources</h2>
+  <a href="#examples"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4h7v7M20 4 10 14M9 5H4v15h15v-5"/></svg>Examples</a>
+</nav>
+<main id="main">
+  <div class="hero">
+    <div class="inner">
+      <p class="eyebrow">Design system</p>
+      <h1>Component showcase</h1>
+      <p>20 components and layout primitives built with native HTML and CSS. No JavaScript required.</p>
+      <svg class="art" aria-hidden="true" viewBox="0 0 440 240" fill="none">
+        <defs>
+          <pattern id="mesh" width="72" height="36" patternUnits="userSpaceOnUse">
+            <path d="M0 0 72 36M0 36 72 0" stroke="#6195ec" stroke-opacity=".22" stroke-width=".8"/>
+          </pattern>
+          <linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".5" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity=".55"/></linearGradient>
+          <mask id="clip"><rect width="440" height="240" fill="url(#fade)"/></mask>
+          <linearGradient id="blue" x2=".9" y2="1"><stop stop-color="#70abff"/><stop offset="1" stop-color="#1851e7"/></linearGradient>
+          <path id="sheet" d="M-89 -6 -12 -45Q0 -51 12 -45L89 -6Q101 0 89 6L12 45Q0 51 -12 45L-89 6Q-101 0 -89 -6Z"/>
+        </defs>
+        <rect width="440" height="240" fill="url(#mesh)" mask="url(#clip)"/>
+        <path d="M72 144 216 72 360 144M108 90 252 162 396 90" stroke="#75a8fa" stroke-dasharray="4 4"/>
+        <g fill="#629aff" stroke="#ebf3ff" stroke-width="2">
+          <circle cx="72" cy="144" r="4"/><circle cx="360" cy="144" r="4"/><circle cx="108" cy="90" r="4"/><circle cx="396" cy="90" r="4"/>
+        </g>
+        <g transform="translate(232 84)">
+          <use href="#sheet" y="89" fill="#2064ea" opacity=".09"/>
+          <use href="#sheet" y="76" fill="#aecbff" stroke="#90b9ff"/>
+          <use href="#sheet" y="70" fill="#edf5ff" stroke="#90b9ff"/>
+          <use href="#sheet" y="42" fill="#6da2ff" stroke="#518aff"/>
+          <use href="#sheet" y="36" fill="#b0d2ff" stroke="#619bff"/>
+          <use href="#sheet" y="7" fill="#194bce" stroke="#1443ce"/>
+          <use href="#sheet" fill="url(#blue)" stroke="#578ffc"/>
+          <path d="M-36 -2 0 -20 36 -2 0 16Z" stroke="white" stroke-width="3.5" stroke-linejoin="round"/>
+          <path d="M-36 7 0 25 36 7" stroke="white" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+      </svg>
+    </div>
+  </div>
+  <div class="inner">
+    <section id="colors">
+      <div class="section-head">
+        <h2>Color palette</h2>
+        <a href="#colors">--nb-color-*</a>
+      </div>
+      <div class="palette">
+        <div class="swatch">
+          <div class="paint" style="--sample:var(--nb-color-primary)"></div>
+          <strong>Primary</strong>
+          <code><span class="light-hex">#2563EB</span><span class="dark-hex">#92BBFF</span></code>
+        </div>
+        <div class="swatch">
+          <div class="paint" style="--sample:var(--nb-color-success)"></div>
+          <strong>Success</strong>
+          <code><span class="light-hex">#087451</span><span class="dark-hex">#6EE7B7</span></code>
+        </div>
+        <div class="swatch">
+          <div class="paint" style="--sample:var(--nb-color-warning)"></div>
+          <strong>Warning</strong>
+          <code><span class="light-hex">#914900</span><span class="dark-hex">#FFCF76</span></code>
+        </div>
+        <div class="swatch">
+          <div class="paint" style="--sample:var(--nb-color-danger)"></div>
+          <strong>Danger</strong>
+          <code><span class="light-hex">#BD2638</span><span class="dark-hex">#FF9BA8</span></code>
+        </div>
+        <div class="swatch">
+          <div class="paint" style="--sample:var(--nb-color-info)"></div>
+          <strong>Info</strong>
+          <code><span class="light-hex">#086B99</span><span class="dark-hex">#7DD3FC</span></code>
+        </div>
+      </div>
+      <div class="neutrals">
+        <span style="--sample:var(--nb-color-bg)">Background</span>
+        <span style="--sample:var(--nb-color-surface)">Surface</span>
+        <span style="--sample:var(--nb-color-border)">Border</span>
+        <span style="--sample:var(--nb-color-text-secondary)">Secondary text</span>
+        <span style="--sample:var(--nb-color-text)">Text</span>
+      </div>
+    </section>
+    <section id="buttons">
+      <div class="section-head">
+        <h2>Button</h2>
+        <a href="#buttons">.nb-button</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div class="nb-flex">
+            <button class="nb-button nb-button-primary">Primary</button>
+            <button class="nb-button nb-button-secondary">Secondary</button>
+            <button class="nb-button nb-button-outline">Outline</button>
+            <button class="nb-button nb-button-ghost">Ghost</button>
+            <button class="nb-button nb-button-danger">Danger</button>
+            <button class="nb-button" disabled>Disabled</button>
+          </div>
+          <hr class="nb-divider">
+          <div class="nb-flex">
+            <button class="nb-button nb-button-primary nb-button-sm">Small</button>
+            <button class="nb-button nb-button-primary">Medium</button>
+            <button class="nb-button nb-button-primary nb-button-lg">Large</button>
+            <button class="nb-button nb-button-icon" aria-label="Add item"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></button>
+            <button class="nb-button">Default</button>
+          </div>
+          <button class="nb-button nb-button-block">Full width</button>
+          <p class="nb-secondary nb-small">Hover, press, or use Tab to inspect interaction states.</p>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;div class="nb-flex"&gt;
+  &lt;button class="nb-button nb-button-primary"&gt;Primary&lt;/button&gt;
+  &lt;button class="nb-button nb-button-secondary"&gt;Secondary&lt;/button&gt;
+  &lt;button class="nb-button nb-button-outline"&gt;Outline&lt;/button&gt;
+  &lt;button class="nb-button nb-button-ghost"&gt;Ghost&lt;/button&gt;
+  &lt;button class="nb-button nb-button-danger"&gt;Danger&lt;/button&gt;
+  &lt;button class="nb-button" disabled&gt;Disabled&lt;/button&gt;
+&lt;/div&gt;
+&lt;hr class="nb-divider"&gt;
+&lt;div class="nb-flex"&gt;
+  &lt;button class="nb-button nb-button-primary nb-button-sm"&gt;Small&lt;/button&gt;
+  &lt;button class="nb-button nb-button-primary"&gt;Medium&lt;/button&gt;
+  &lt;button class="nb-button nb-button-primary nb-button-lg"&gt;Large&lt;/button&gt;
+  &lt;button class="nb-button nb-button-icon" aria-label="Add item"&gt;&lt;svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"&gt;&lt;path d="M5 12h14M12 5v14"/&gt;&lt;/svg&gt;&lt;/button&gt;
+  &lt;button class="nb-button"&gt;Default&lt;/button&gt;
+&lt;/div&gt;
+&lt;button class="nb-button nb-button-block"&gt;Full width&lt;/button&gt;
+&lt;p class="nb-secondary nb-small"&gt;Hover, press, or use Tab to inspect interaction states.&lt;/p&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="typography">
+      <div class="section-head">
+        <h2>Typography</h2>
+        <a href="#typography">.nb-body</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <p class="nb-heading nb-heading-lg">Page heading</p>
+          <p class="nb-heading">Section heading</p>
+          <p class="nb-heading nb-heading-sm">Subheading</p>
+          <p class="nb-body">Body text · Native controls · 原生控件</p>
+          <p class="nb-secondary">Secondary text</p>
+          <p class="nb-muted nb-small">Muted small text</p>
+          <p>Inline <code class="nb-code">display: grid</code> and tabular numbers <span class="nb-number">12,345.67</span></p>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;p class="nb-heading nb-heading-lg"&gt;Page heading&lt;/p&gt;
+&lt;p class="nb-heading"&gt;Section heading&lt;/p&gt;
+&lt;p class="nb-heading nb-heading-sm"&gt;Subheading&lt;/p&gt;
+&lt;p class="nb-body"&gt;Body text · Native controls · 原生控件&lt;/p&gt;
+&lt;p class="nb-secondary"&gt;Secondary text&lt;/p&gt;
+&lt;p class="nb-muted nb-small"&gt;Muted small text&lt;/p&gt;
+&lt;p&gt;Inline &lt;code class="nb-code"&gt;display: grid&lt;/code&gt; and tabular numbers &lt;span class="nb-number"&gt;12,345.67&lt;/span&gt;&lt;/p&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="spacing">
+      <div class="section-head">
+        <h2>Spacing</h2>
+        <a href="#spacing">--nb-space-*</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div class="nb-flex">
+            <span class="nb-flex"><span class="space" style="--step:var(--nb-space-1)"></span><code>4px</code></span>
+            <span class="nb-flex"><span class="space" style="--step:var(--nb-space-2)"></span><code>8px</code></span>
+            <span class="nb-flex"><span class="space" style="--step:var(--nb-space-3)"></span><code>12px</code></span>
+            <span class="nb-flex"><span class="space" style="--step:var(--nb-space-4)"></span><code>16px</code></span>
+            <span class="nb-flex"><span class="space" style="--step:var(--nb-space-5)"></span><code>20px</code></span>
+            <span class="nb-flex"><span class="space" style="--step:var(--nb-space-6)"></span><code>24px</code></span>
+          </div>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;div class="nb-stack" style="--nb-gap:var(--nb-space-3)"&gt;
+  &lt;p&gt;First row&lt;/p&gt;
+  &lt;p&gt;Second row&lt;/p&gt;
+&lt;/div&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="themes">
+      <div class="section-head">
+        <h2>Themes & density</h2>
+        <a href="#themes">data-nb-theme</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div class="nb-grid nb-grid-auto">
+            <div class="nb-card nb-card-body nb-stack" data-nb-theme="light">
+              <label class="nb-field">Light<input class="nb-input" value="Native controls"></label>
+              <button class="nb-button nb-button-primary">Continue</button>
+            </div>
+            <div class="nb-card nb-card-body nb-stack" data-nb-theme="dark">
+              <label class="nb-field">Dark<input class="nb-input" value="Native controls"></label>
+              <button class="nb-button nb-button-primary">Continue</button>
+            </div>
+            <div class="nb-card nb-card-body nb-stack" data-nb-theme="system">
+              <label class="nb-field">System<input class="nb-input" value="Native controls"></label>
+              <button class="nb-button nb-button-primary">Continue</button>
+            </div>
+          </div>
+          <div class="nb-flex">
+            <button class="nb-button" data-nb-density="compact">Compact</button>
+            <button class="nb-button" data-nb-density="normal">Normal</button>
+            <button class="nb-button" data-nb-density="comfortable">Comfortable</button>
+          </div>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;div class="nb-grid nb-grid-auto"&gt;
+  &lt;div class="nb-card nb-card-body nb-stack" data-nb-theme="light"&gt;
+    &lt;label class="nb-field"&gt;Light&lt;input class="nb-input" value="Native controls"&gt;&lt;/label&gt;
+    &lt;button class="nb-button nb-button-primary"&gt;Continue&lt;/button&gt;
+  &lt;/div&gt;
+  &lt;div class="nb-card nb-card-body nb-stack" data-nb-theme="dark"&gt;
+    &lt;label class="nb-field"&gt;Dark&lt;input class="nb-input" value="Native controls"&gt;&lt;/label&gt;
+    &lt;button class="nb-button nb-button-primary"&gt;Continue&lt;/button&gt;
+  &lt;/div&gt;
+  &lt;div class="nb-card nb-card-body nb-stack" data-nb-theme="system"&gt;
+    &lt;label class="nb-field"&gt;System&lt;input class="nb-input" value="Native controls"&gt;&lt;/label&gt;
+    &lt;button class="nb-button nb-button-primary"&gt;Continue&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;
+&lt;div class="nb-flex"&gt;
+  &lt;button class="nb-button" data-nb-density="compact"&gt;Compact&lt;/button&gt;
+  &lt;button class="nb-button" data-nb-density="normal"&gt;Normal&lt;/button&gt;
+  &lt;button class="nb-button" data-nb-density="comfortable"&gt;Comfortable&lt;/button&gt;
+&lt;/div&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="link">
+      <div class="section-head">
+        <h2>Link</h2>
+        <a href="#link">.nb-link</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div><a class="nb-link" href="#examples">Explore standalone examples</a></div>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;div&gt;&lt;a class="nb-link" href="#examples"&gt;Explore standalone examples&lt;/a&gt;&lt;/div&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="divider">
+      <div class="section-head">
+        <h2>Divider</h2>
+        <a href="#divider">.nb-divider</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <hr class="nb-divider">
+          <div class="nb-flex">Left<span aria-hidden="true" class="nb-divider nb-divider-vertical"></span>Right</div>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;hr class="nb-divider"&gt;
+&lt;div class="nb-flex"&gt;Left&lt;span aria-hidden="true" class="nb-divider nb-divider-vertical"&gt;&lt;/span&gt;Right&lt;/div&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="input">
+      <div class="section-head">
+        <h2>Input</h2>
+        <a href="#input">.nb-input</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div class="nb-grid nb-grid-auto">
+            <label class="nb-field">Text<input class="nb-input" type="text" placeholder="Project name"></label>
+            <label class="nb-field">Email<input class="nb-input" type="email" placeholder="you@example.com"></label>
+            <label class="nb-field">Password<input class="nb-input" type="password" placeholder="Enter password"></label>
+            <label class="nb-field">Number<input class="nb-input" type="number" value="32"></label>
+            <label class="nb-field">Search<input class="nb-input" type="search" placeholder="Search items"></label>
+            <label class="nb-field">Read-only<input class="nb-input" readonly value="Reference 104"></label>
+            <label class="nb-field">Disabled<input class="nb-input" disabled value="Unavailable"></label>
+            <label class="nb-field">Small<input class="nb-input nb-input-sm" placeholder="Small"></label>
+            <label class="nb-field">Large<input class="nb-input nb-input-lg" placeholder="Large"></label>
+          </div>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;div class="nb-grid nb-grid-auto"&gt;
+  &lt;label class="nb-field"&gt;Text&lt;input class="nb-input" type="text" placeholder="Project name"&gt;&lt;/label&gt;
+  &lt;label class="nb-field"&gt;Email&lt;input class="nb-input" type="email" placeholder="you@example.com"&gt;&lt;/label&gt;
+  &lt;label class="nb-field"&gt;Password&lt;input class="nb-input" type="password" placeholder="Enter password"&gt;&lt;/label&gt;
+  &lt;label class="nb-field"&gt;Number&lt;input class="nb-input" type="number" value="32"&gt;&lt;/label&gt;
+  &lt;label class="nb-field"&gt;Search&lt;input class="nb-input" type="search" placeholder="Search items"&gt;&lt;/label&gt;
+  &lt;label class="nb-field"&gt;Read-only&lt;input class="nb-input" readonly value="Reference 104"&gt;&lt;/label&gt;
+  &lt;label class="nb-field"&gt;Disabled&lt;input class="nb-input" disabled value="Unavailable"&gt;&lt;/label&gt;
+  &lt;label class="nb-field"&gt;Small&lt;input class="nb-input nb-input-sm" placeholder="Small"&gt;&lt;/label&gt;
+  &lt;label class="nb-field"&gt;Large&lt;input class="nb-input nb-input-lg" placeholder="Large"&gt;&lt;/label&gt;
+&lt;/div&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="textarea">
+      <div class="section-head">
+        <h2>Textarea</h2>
+        <a href="#textarea">.nb-textarea</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div class="nb-grid nb-grid-auto">
+            <label class="nb-field">Notes<textarea class="nb-textarea" rows="3" placeholder="Add notes"></textarea></label>
+            <label class="nb-field">Read-only<textarea class="nb-textarea nb-textarea-sm" rows="3" readonly>Submitted</textarea></label>
+            <label class="nb-field">Disabled<textarea class="nb-textarea nb-textarea-lg" disabled>Unavailable</textarea></label>
+            <label class="nb-field">Summary<textarea class="nb-textarea" aria-invalid="true" aria-describedby="summary-error" required></textarea>
+              <span class="nb-error" id="summary-error">Enter a summary.</span>
+            </label>
+          </div>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;div class="nb-grid nb-grid-auto"&gt;
+  &lt;label class="nb-field"&gt;Notes&lt;textarea class="nb-textarea" rows="3" placeholder="Add notes"&gt;&lt;/textarea&gt;&lt;/label&gt;
+  &lt;label class="nb-field"&gt;Read-only&lt;textarea class="nb-textarea nb-textarea-sm" rows="3" readonly&gt;Submitted&lt;/textarea&gt;&lt;/label&gt;
+  &lt;label class="nb-field"&gt;Disabled&lt;textarea class="nb-textarea nb-textarea-lg" disabled&gt;Unavailable&lt;/textarea&gt;&lt;/label&gt;
+  &lt;label class="nb-field"&gt;Summary&lt;textarea class="nb-textarea" aria-invalid="true" aria-describedby="summary-error" required&gt;&lt;/textarea&gt;
+    &lt;span class="nb-error" id="summary-error"&gt;Enter a summary.&lt;/span&gt;
+  &lt;/label&gt;
+&lt;/div&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="select">
+      <div class="section-head">
+        <h2>Select</h2>
+        <a href="#select">.nb-select</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div class="nb-grid nb-grid-auto">
+            <label class="nb-field">Size<select class="nb-select nb-select-sm"><option>Small</option><option>Medium</option></select></label>
+            <label class="nb-field">Region<select class="nb-select"><option>North</option><option>South</option></select></label>
+            <label class="nb-field">Locked<select class="nb-select nb-select-lg" disabled><option>Global</option></select></label>
+          </div>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;div class="nb-grid nb-grid-auto"&gt;
+  &lt;label class="nb-field"&gt;Size&lt;select class="nb-select nb-select-sm"&gt;&lt;option&gt;Small&lt;/option&gt;&lt;option&gt;Medium&lt;/option&gt;&lt;/select&gt;&lt;/label&gt;
+  &lt;label class="nb-field"&gt;Region&lt;select class="nb-select"&gt;&lt;option&gt;North&lt;/option&gt;&lt;option&gt;South&lt;/option&gt;&lt;/select&gt;&lt;/label&gt;
+  &lt;label class="nb-field"&gt;Locked&lt;select class="nb-select nb-select-lg" disabled&gt;&lt;option&gt;Global&lt;/option&gt;&lt;/select&gt;&lt;/label&gt;
+&lt;/div&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="checkbox">
+      <div class="section-head">
+        <h2>Checkbox</h2>
+        <a href="#checkbox">.nb-checkbox</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div class="nb-flex">
+            <label class="nb-label"><input type="checkbox" class="nb-checkbox" checked> Reports</label>
+            <label class="nb-label"><input type="checkbox" class="nb-checkbox"> Exports</label>
+            <label class="nb-label"><input type="checkbox" class="nb-checkbox" disabled> Locked</label>
+          </div>
+          <p class="nb-secondary">Mixed state is native. Set <code class="nb-code">input.indeterminate = true</code> in the host.</p>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;div class="nb-flex"&gt;
+  &lt;label class="nb-label"&gt;&lt;input type="checkbox" class="nb-checkbox" checked&gt; Reports&lt;/label&gt;
+  &lt;label class="nb-label"&gt;&lt;input type="checkbox" class="nb-checkbox"&gt; Exports&lt;/label&gt;
+  &lt;label class="nb-label"&gt;&lt;input type="checkbox" class="nb-checkbox" disabled&gt; Locked&lt;/label&gt;
+&lt;/div&gt;
+&lt;p class="nb-secondary"&gt;Mixed state is native. Set &lt;code class="nb-code"&gt;input.indeterminate = true&lt;/code&gt; in the host.&lt;/p&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="radio">
+      <div class="section-head">
+        <h2>Radio</h2>
+        <a href="#radio">.nb-radio</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div class="nb-flex" role="radiogroup" aria-label="Frequency">
+            <label class="nb-label"><input type="radio" name="frequency" class="nb-radio" checked> Daily</label>
+            <label class="nb-label"><input type="radio" name="frequency" class="nb-radio"> Weekly</label>
+            <label class="nb-label"><input type="radio" name="frequency" class="nb-radio" disabled> Monthly</label>
+          </div>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;div class="nb-flex" role="radiogroup" aria-label="Frequency"&gt;
+  &lt;label class="nb-label"&gt;&lt;input type="radio" name="frequency" class="nb-radio" checked&gt; Daily&lt;/label&gt;
+  &lt;label class="nb-label"&gt;&lt;input type="radio" name="frequency" class="nb-radio"&gt; Weekly&lt;/label&gt;
+  &lt;label class="nb-label"&gt;&lt;input type="radio" name="frequency" class="nb-radio" disabled&gt; Monthly&lt;/label&gt;
+&lt;/div&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="switch">
+      <div class="section-head">
+        <h2>Switch</h2>
+        <a href="#switch">.nb-switch</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div class="nb-flex">
+            <label class="nb-label"><input type="checkbox" class="nb-switch" role="switch" checked> Email alerts</label>
+            <label class="nb-label"><input type="checkbox" class="nb-switch" role="switch"> Quiet hours</label>
+            <label class="nb-label"><input type="checkbox" class="nb-switch" role="switch" disabled> Managed</label>
+          </div>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;div class="nb-flex"&gt;
+  &lt;label class="nb-label"&gt;&lt;input type="checkbox" class="nb-switch" role="switch" checked&gt; Email alerts&lt;/label&gt;
+  &lt;label class="nb-label"&gt;&lt;input type="checkbox" class="nb-switch" role="switch"&gt; Quiet hours&lt;/label&gt;
+  &lt;label class="nb-label"&gt;&lt;input type="checkbox" class="nb-switch" role="switch" disabled&gt; Managed&lt;/label&gt;
+&lt;/div&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="field">
+      <div class="section-head">
+        <h2>Form field</h2>
+        <a href="#field">.nb-field</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div class="nb-grid nb-grid-auto">
+            <div class="nb-field">
+              <label class="nb-label" for="name">Display name <span class="nb-required" aria-hidden="true">*</span></label>
+              <input class="nb-input" id="name" required aria-describedby="name-help">
+              <p class="nb-help" id="name-help">Required. Use your preferred name.</p>
+            </div>
+            <div class="nb-field">
+              <label class="nb-label" for="email">Email address</label>
+              <input type="email" class="nb-input" id="email" value="alex@" aria-invalid="true" aria-describedby="email-error">
+              <p class="nb-error" id="email-error">Enter a complete email address.</p>
+            </div>
+          </div>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;div class="nb-grid nb-grid-auto"&gt;
+  &lt;div class="nb-field"&gt;
+    &lt;label class="nb-label" for="name"&gt;Display name &lt;span class="nb-required" aria-hidden="true"&gt;*&lt;/span&gt;&lt;/label&gt;
+    &lt;input class="nb-input" id="name" required aria-describedby="name-help"&gt;
+    &lt;p class="nb-help" id="name-help"&gt;Required. Use your preferred name.&lt;/p&gt;
+  &lt;/div&gt;
+  &lt;div class="nb-field"&gt;
+    &lt;label class="nb-label" for="email"&gt;Email address&lt;/label&gt;
+    &lt;input type="email" class="nb-input" id="email" value="alex@" aria-invalid="true" aria-describedby="email-error"&gt;
+    &lt;p class="nb-error" id="email-error"&gt;Enter a complete email address.&lt;/p&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="card">
+      <div class="section-head">
+        <h2>Card</h2>
+        <a href="#card">.nb-card</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <article class="nb-card">
+            <h3 class="nb-card-header">Storage</h3>
+            <p class="nb-card-body">64 GB used of 100 GB</p>
+            <div class="nb-card-footer"><a class="nb-link" href="../dashboard/index.html">View dashboard</a></div>
+          </article>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;article class="nb-card"&gt;
+  &lt;h3 class="nb-card-header"&gt;Storage&lt;/h3&gt;
+  &lt;p class="nb-card-body"&gt;64 GB used of 100 GB&lt;/p&gt;
+  &lt;div class="nb-card-footer"&gt;&lt;a class="nb-link" href="../dashboard/index.html"&gt;View dashboard&lt;/a&gt;&lt;/div&gt;
+&lt;/article&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="tag">
+      <div class="section-head">
+        <h2>Tag</h2>
+        <a href="#tag">.nb-tag</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div class="nb-flex">
+            <span class="nb-tag">Neutral</span>
+            <span class="nb-tag nb-tag-primary">Primary</span>
+            <span class="nb-tag nb-tag-success">Success</span>
+            <span class="nb-tag nb-tag-warning">Warning</span>
+            <span class="nb-tag nb-tag-danger">Danger</span>
+            <span class="nb-tag nb-tag-info">Info</span>
+          </div>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;div class="nb-flex"&gt;
+  &lt;span class="nb-tag"&gt;Neutral&lt;/span&gt;
+  &lt;span class="nb-tag nb-tag-primary"&gt;Primary&lt;/span&gt;
+  &lt;span class="nb-tag nb-tag-success"&gt;Success&lt;/span&gt;
+  &lt;span class="nb-tag nb-tag-warning"&gt;Warning&lt;/span&gt;
+  &lt;span class="nb-tag nb-tag-danger"&gt;Danger&lt;/span&gt;
+  &lt;span class="nb-tag nb-tag-info"&gt;Info&lt;/span&gt;
+&lt;/div&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="badge">
+      <div class="section-head">
+        <h2>Badge</h2>
+        <a href="#badge">.nb-badge</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div class="nb-flex">
+            <span class="nb-badge">0</span>
+            <span class="nb-badge nb-badge-primary">12</span>
+            <span class="nb-badge nb-badge-success nb-badge-dot">Online</span>
+            <span class="nb-badge nb-badge-warning nb-badge-dot">Pending</span>
+            <span class="nb-badge nb-badge-danger nb-badge-dot">Offline</span>
+            <span class="nb-badge nb-badge-info nb-badge-dot">Syncing</span>
+          </div>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;div class="nb-flex"&gt;
+  &lt;span class="nb-badge"&gt;0&lt;/span&gt;
+  &lt;span class="nb-badge nb-badge-primary"&gt;12&lt;/span&gt;
+  &lt;span class="nb-badge nb-badge-success nb-badge-dot"&gt;Online&lt;/span&gt;
+  &lt;span class="nb-badge nb-badge-warning nb-badge-dot"&gt;Pending&lt;/span&gt;
+  &lt;span class="nb-badge nb-badge-danger nb-badge-dot"&gt;Offline&lt;/span&gt;
+  &lt;span class="nb-badge nb-badge-info nb-badge-dot"&gt;Syncing&lt;/span&gt;
+&lt;/div&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="alert">
+      <div class="section-head">
+        <h2>Alert</h2>
+        <a href="#alert">.nb-alert</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <p class="nb-alert nb-alert-success">Success — Changes saved.</p>
+          <p class="nb-alert nb-alert-warning">Warning — Storage is almost full.</p>
+          <p class="nb-alert nb-alert-danger">Error — Check the required fields.</p>
+          <p class="nb-alert nb-alert-info">Info — Reports refresh every hour.</p>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;p class="nb-alert nb-alert-success"&gt;Success — Changes saved.&lt;/p&gt;
+&lt;p class="nb-alert nb-alert-warning"&gt;Warning — Storage is almost full.&lt;/p&gt;
+&lt;p class="nb-alert nb-alert-danger"&gt;Error — Check the required fields.&lt;/p&gt;
+&lt;p class="nb-alert nb-alert-info"&gt;Info — Reports refresh every hour.&lt;/p&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="table">
+      <div class="section-head">
+        <h2>Table</h2>
+        <a href="#table">.nb-table</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div class="nb-table-scroll" role="region" aria-label="Device inventory" tabindex="0">
+            <table class="nb-table nb-table-bordered nb-table-striped nb-table-compact">
+              <caption>Device inventory</caption>
+              <thead><tr><th scope="col">Model</th><th scope="col">Location</th><th scope="col">Status</th><th scope="col" class="nb-number">Units</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Gateway</th><td>North</td><td>Online</td><td class="nb-number">16</td></tr>
+                <tr><th scope="row">Sensor</th><td>West</td><td>Pending</td><td class="nb-number">120</td></tr>
+                <tr><th scope="row">Relay</th><td>South</td><td>Online</td><td class="nb-number">8</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;div class="nb-table-scroll" role="region" aria-label="Device inventory" tabindex="0"&gt;
+  &lt;table class="nb-table nb-table-bordered nb-table-striped nb-table-compact"&gt;
+    &lt;caption&gt;Device inventory&lt;/caption&gt;
+    &lt;thead&gt;&lt;tr&gt;&lt;th scope="col"&gt;Model&lt;/th&gt;&lt;th scope="col"&gt;Location&lt;/th&gt;&lt;th scope="col"&gt;Status&lt;/th&gt;&lt;th scope="col" class="nb-number"&gt;Units&lt;/th&gt;&lt;/tr&gt;&lt;/thead&gt;
+    &lt;tbody&gt;
+      &lt;tr&gt;&lt;th scope="row"&gt;Gateway&lt;/th&gt;&lt;td&gt;North&lt;/td&gt;&lt;td&gt;Online&lt;/td&gt;&lt;td class="nb-number"&gt;16&lt;/td&gt;&lt;/tr&gt;
+      &lt;tr&gt;&lt;th scope="row"&gt;Sensor&lt;/th&gt;&lt;td&gt;West&lt;/td&gt;&lt;td&gt;Pending&lt;/td&gt;&lt;td class="nb-number"&gt;120&lt;/td&gt;&lt;/tr&gt;
+      &lt;tr&gt;&lt;th scope="row"&gt;Relay&lt;/th&gt;&lt;td&gt;South&lt;/td&gt;&lt;td&gt;Online&lt;/td&gt;&lt;td class="nb-number"&gt;8&lt;/td&gt;&lt;/tr&gt;
+    &lt;/tbody&gt;
+  &lt;/table&gt;
+&lt;/div&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="container">
+      <div class="section-head">
+        <h2>Container</h2>
+        <a href="#container">.nb-container</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div class="nb-container" style="--nb-container-width:20rem"><div class="tile">Constrained</div></div>
+          <div class="nb-container nb-container-fluid"><div class="tile">Fluid</div></div>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;div class="nb-container" style="--nb-container-width:20rem"&gt;&lt;div&gt;Constrained&lt;/div&gt;&lt;/div&gt;
+&lt;div class="nb-container nb-container-fluid"&gt;&lt;div&gt;Fluid&lt;/div&gt;&lt;/div&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="grid">
+      <div class="section-head">
+        <h2>Grid</h2>
+        <a href="#grid">.nb-grid</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div class="nb-grid" style="--nb-grid-columns:3">
+            <div class="tile">One</div>
+            <div class="tile">Two</div>
+            <div class="tile">Three</div>
+          </div>
+          <div class="nb-grid nb-grid-auto">
+            <div class="tile">Auto-fit</div>
+            <div class="tile">Auto-fit</div>
+          </div>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;div class="nb-grid" style="--nb-grid-columns:3"&gt;
+  &lt;div&gt;One&lt;/div&gt;
+  &lt;div&gt;Two&lt;/div&gt;
+  &lt;div&gt;Three&lt;/div&gt;
+&lt;/div&gt;
+&lt;div class="nb-grid nb-grid-auto"&gt;
+  &lt;div&gt;Auto-fit&lt;/div&gt;
+  &lt;div&gt;Auto-fit&lt;/div&gt;
+&lt;/div&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="flex">
+      <div class="section-head">
+        <h2>Flex</h2>
+        <a href="#flex">.nb-flex</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div class="nb-flex" style="--nb-justify:space-between">
+            <span class="nb-tag">Draft</span>
+            <button class="nb-button">Edit</button>
+          </div>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;div class="nb-flex" style="--nb-justify:space-between"&gt;
+  &lt;span class="nb-tag"&gt;Draft&lt;/span&gt;
+  &lt;button class="nb-button"&gt;Edit&lt;/button&gt;
+&lt;/div&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="stack">
+      <div class="section-head">
+        <h2>Stack</h2>
+        <a href="#stack">.nb-stack</a>
+      </div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div class="nb-stack" style="--nb-gap:var(--nb-space-2)">
+            <div class="tile">First</div>
+            <div class="tile">Second</div>
+          </div>
+        </div>
+        <details>
+          <summary><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg>View HTML</summary>
+          <pre><code>&lt;div class="nb-stack" style="--nb-gap:var(--nb-space-2)"&gt;
+  &lt;div&gt;First&lt;/div&gt;
+  &lt;div&gt;Second&lt;/div&gt;
+&lt;/div&gt;</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="examples">
+      <div class="section-head">
+        <h2>Examples</h2>
+      </div>
+      <div class="nb-grid nb-grid-auto">
+        <a class="nb-card nb-card-body" href="../minimal/index.html">Minimal ↗</a>
+        <a class="nb-card nb-card-body" href="../forms/index.html">Profile form ↗</a>
+        <a class="nb-card nb-card-body" href="../dashboard/index.html">Dashboard ↗</a>
+        <a class="nb-card nb-card-body" href="../agri/index.html">Agri ↗</a>
+      </div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

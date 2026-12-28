@@ -1,0 +1,21 @@
+:where(:root, [data-nb-density="normal"]) {
+  --nb-control-height-sm: 1.875rem;
+  --nb-control-height-md: 2.25rem;
+  --nb-control-height-lg: 2.75rem;
+  --nb-cell-padding: .75rem;
+  --nb-panel-padding: 1.25rem;
+}
+:where([data-nb-density="compact"]) {
+  --nb-control-height-sm: 1.625rem;
+  --nb-control-height-md: 1.875rem;
+  --nb-control-height-lg: 2.25rem;
+  --nb-cell-padding: .375rem;
+  --nb-panel-padding: .75rem;
+}
+:where([data-nb-density="comfortable"]) {
+  --nb-control-height-sm: 2.25rem;
+  --nb-control-height-md: 2.75rem;
+  --nb-control-height-lg: 3.125rem;
+  --nb-cell-padding: 1rem;
+  --nb-panel-padding: 1.5rem;
+}

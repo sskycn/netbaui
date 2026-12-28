@@ -1,0 +1,10 @@
+.nb-card {
+  border-radius: var(--nb-radius-lg);
+  background: var(--nb-color-surface);
+  border: var(--nb-border-width) solid var(--nb-color-border);
+  box-shadow: var(--nb-shadow);
+  overflow-wrap: anywhere;
+}
+.nb-card-header, .nb-card-body, .nb-card-footer { padding: var(--nb-panel-padding); }
+.nb-card-header { border-block-end: var(--nb-border-width) solid var(--nb-color-border); }
+.nb-card-footer { border-block-start: var(--nb-border-width) solid var(--nb-color-border); }

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Profile form · NetbaUI</title>
+  <link rel="stylesheet" href="../../dist/netbaui.css">
+  <link rel="stylesheet" href="../pages.css">
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack profile">
+  <div class="nb-stack intro">
+    <a class="nb-link" href="../showcase/index.html">← Component showcase</a>
+    <h1 class="nb-heading nb-heading-lg">Team profile</h1>
+    <p class="nb-secondary">Static demo. Use fictional details only. Submit validates the form and reloads this page with only the report frequency in the URL.</p>
+  </div>
+  <p id="validated" class="nb-alert nb-alert-info result">Demo submission example. No profile was saved.</p>
+  <form class="nb-card" method="get" action="#validated" autocomplete="off">
+    <h2 class="nb-card-header nb-heading nb-heading-sm">Profile details</h2>
+    <div class="nb-card-body nb-stack">
+      <div class="nb-grid" style="--nb-grid-columns:2">
+        <div class="nb-field">
+          <label class="nb-label" for="name">Display name (required)</label>
+          <input class="nb-input" id="name" required aria-describedby="name-error" placeholder="Alex Morgan">
+          <span class="nb-error" id="name-error">Enter a display name.</span>
+        </div>
+        <div class="nb-field">
+          <label class="nb-label" for="email">Email (required)</label>
+          <input class="nb-input" id="email" type="email" required placeholder="alex@example.com" aria-describedby="email-error">
+          <span class="nb-error" id="email-error">Enter a valid email address.</span>
+        </div>
+        <div class="nb-field">
+          <label class="nb-label" for="password">Demo password (required)</label>
+          <input class="nb-input" type="password" id="password" autocomplete="new-password" required minlength="8" aria-describedby="password-help password-error">
+          <span class="nb-help" id="password-help">Use at least 8 fictional characters.</span>
+          <span class="nb-error" id="password-error">Enter 8 or more characters.</span>
+        </div>
+        <label class="nb-field"><span class="nb-label">Department</span>
+          <select class="nb-select"><option>Operations</option><option>Engineering</option><option>Support</option></select>
+        </label>
+      </div>
+      <label class="nb-field"><span class="nb-label">Notes</span>
+        <textarea class="nb-textarea" rows="3" placeholder="Working hours and responsibilities"></textarea>
+      </label>
+      <hr class="nb-divider">
+      <fieldset class="nb-field">
+        <legend class="nb-label">Report frequency</legend>
+        <div class="nb-flex">
+          <label class="nb-label"><input class="nb-radio" type="radio" name="frequency" value="daily" checked> Daily</label>
+          <label class="nb-label"><input class="nb-radio" type="radio" name="frequency" value="weekly"> Weekly</label>
+        </div>
+      </fieldset>
+      <label class="nb-label"><input type="checkbox" class="nb-checkbox"> Include a PDF summary</label>
+      <label class="nb-label"><input type="checkbox" role="switch" class="nb-switch" checked> Email notifications</label>
+    </div>
+    <div class="nb-card-footer nb-flex" style="--nb-justify:end">
+      <button class="nb-button" type="reset">Cancel</button>
+      <button class="nb-button nb-button-primary" type="submit">Submit</button>
+    </div>
+  </form>
+</main>
+</body>
+</html>

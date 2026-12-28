@@ -1,0 +1,28 @@
+{
+  "name": "@netba/ui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Native CSS components and layout primitives for the Web",
+  "packageManager": "pnpm@12.4.1",
+  "type": "module",
+  "files": ["dist", "src"],
+  "style": "./dist/netbaui.css",
+  "exports": {
+    ".": "./dist/netbaui.css",
+    "./styles.css": "./dist/netbaui.css",
+    "./reset.css": "./dist/netbaui-reset.css",
+    "./src/*": "./src/*",
+    "./dist/*": "./dist/*"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "pnpm build && node scripts/serve.mjs",
+    "lint": "node scripts/lint.mjs",
+    "test": "pnpm build && node --test tests/*.test.mjs && playwright test",
+    "check": "pnpm lint && pnpm test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "lightningcss": "1.30.2"
+  }
+}

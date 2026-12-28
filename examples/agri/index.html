@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Farm overview · NetbaUI</title>
+  <link rel="stylesheet" href="../../dist/netbaui.css">
+  <link rel="stylesheet" href="../pages.css">
+  <link rel="stylesheet" href="agri.css">
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack">
+  <div class="nb-flex between">
+    <a class="nb-link" href="../showcase/index.html">← Component showcase</a>
+    <span class="nb-tag nb-tag-primary">Agri · Field operations</span>
+  </div>
+  <div class="nb-stack intro">
+    <h1 class="nb-heading nb-heading-lg">Farm overview</h1>
+    <p class="nb-secondary">Static demonstration with fictional data. Filters apply to the table only. No live connection or saved edits.</p>
+  </div>
+  <div class="nb-grid metrics">
+    <article class="nb-card nb-card-body nb-stack">
+      <h2 class="nb-heading nb-heading-sm">Farms</h2>
+      <p class="nb-heading nb-heading-lg">4</p>
+      <p class="nb-small nb-secondary">Two regions</p>
+    </article>
+    <article class="nb-card nb-card-body nb-stack">
+      <h2 class="nb-heading nb-heading-sm">Cultivated area</h2>
+      <p class="nb-heading nb-heading-lg">506 ha</p>
+      <p class="nb-small nb-secondary">Four crops</p>
+    </article>
+    <article class="nb-card nb-card-body nb-stack">
+      <h2 class="nb-heading nb-heading-sm">Devices online</h2>
+      <p class="nb-heading nb-heading-lg">86 / 89</p>
+      <p class="nb-small nb-secondary">96.6% connected</p>
+    </article>
+    <article class="nb-card nb-card-body nb-stack">
+      <h2 class="nb-heading nb-heading-sm">Needs review</h2>
+      <p class="nb-heading nb-heading-lg">2 farms</p>
+      <p class="nb-small nb-secondary">Three devices offline</p>
+    </article>
+  </div>
+  <section class="nb-card inventory" aria-label="Farms">
+    <form class="nb-card-header nb-flex filters">
+      <label class="nb-field search">Farm search (suggestions only)
+        <input type="search" class="nb-input" list="farms" placeholder="Find a farm by name">
+        <datalist id="farms">
+          <option value="Willow Creek"></option>
+          <option value="Cedar Hill"></option>
+          <option value="Meadow Bend"></option>
+          <option value="Orchard Ridge"></option>
+        </datalist>
+      </label>
+      <label class="nb-field">Region
+        <select class="nb-select"><option>All regions</option><option value="north">North</option><option value="south">South</option></select>
+      </label>
+      <label class="nb-field">Status
+        <select class="nb-select"><option>All statuses</option><option value="online">Online</option><option value="review">Needs review</option></select>
+      </label>
+      <button class="nb-button" type="reset">Clear filters</button>
+    </form>
+    <div class="nb-table-scroll" tabindex="0" role="region" aria-label="Farm overview table">
+      <table class="nb-table nb-table-striped">
+        <caption>Farm directory</caption>
+        <thead>
+          <tr>
+            <th scope="col">Farm</th>
+            <th scope="col">Region</th>
+            <th scope="col">Crop</th>
+            <th scope="col" class="nb-number">Area</th>
+            <th scope="col" class="nb-number">Devices online</th>
+            <th scope="col">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr data-zone="north" data-state="online">
+            <th scope="row">Willow Creek</th><td>North</td><td>Barley</td>
+            <td class="nb-number">128 ha</td><td class="nb-number">24 / 24</td>
+            <td><span class="nb-badge nb-badge-dot nb-badge-success">Online</span></td>
+          </tr>
+          <tr data-zone="south" data-state="review">
+            <th scope="row">Cedar Hill</th><td>South</td><td>Apples</td>
+            <td class="nb-number">76 ha</td><td class="nb-number">16 / 18</td>
+            <td><span class="nb-badge nb-badge-dot nb-badge-warning">Needs review</span></td>
+          </tr>
+          <tr data-zone="south" data-state="online">
+            <th scope="row">Meadow Bend</th><td>South</td><td>Wheat</td>
+            <td class="nb-number">210 ha</td><td class="nb-number">35 / 35</td>
+            <td><span class="nb-badge nb-badge-dot nb-badge-success">Online</span></td>
+          </tr>
+          <tr data-zone="north" data-state="review">
+            <th scope="row">Orchard Ridge</th><td>North</td><td>Pears</td>
+            <td class="nb-number">92 ha</td><td class="nb-number">11 / 12</td>
+            <td><span class="nb-badge nb-badge-dot nb-badge-warning">Needs review</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <form class="nb-card" action="#preview">
+    <h2 class="nb-card-header nb-heading nb-heading-sm">Farm information</h2>
+    <div class="nb-card-body nb-grid nb-grid-auto">
+      <label class="nb-field">Farm name<input class="nb-input" required value="Willow Creek"></label>
+      <label class="nb-field">Crop<select class="nb-select"><option>Barley</option><option>Wheat</option><option>Apples</option></select></label>
+      <label class="nb-field">Area (ha)<input class="nb-input" type="number" min="1" required value="128"></label>
+    </div>
+    <div class="nb-card-footer nb-flex">
+      <button class="nb-button nb-button-primary" type="submit">Validate sample</button>
+      <button class="nb-button" type="reset">Reset</button>
+      <p id="preview" class="nb-help">Native validation only. Submission restores the original sample.</p>
+    </div>
+  </form>
+</main>
+</body>
+</html>

@@ -1,0 +1,85 @@
+.nb-input, .nb-textarea, .nb-select {
+  inline-size: 100%;
+  --nb-control-height: var(--nb-control-height-md);
+  min-block-size: var(--nb-control-height);
+  background-color: var(--nb-color-surface);
+  border: var(--nb-border-width) solid var(--nb-color-control-border);
+  border-radius: var(--nb-radius-md);
+  padding: 0 var(--nb-space-3);
+}
+.nb-textarea {
+  resize: vertical;
+  padding-block: var(--nb-space-2);
+}
+.nb-input-sm, .nb-select-sm, .nb-textarea-sm {
+  --nb-control-height: var(--nb-control-height-sm);
+  padding-inline: var(--nb-space-2);
+  font-size: var(--nb-font-size-sm);
+}
+.nb-input-lg, .nb-select-lg, .nb-textarea-lg {
+  --nb-control-height: var(--nb-control-height-lg);
+  font-size: var(--nb-font-size-lg);
+}
+:is(.nb-input, .nb-textarea)::placeholder { color: var(--nb-color-text-secondary); opacity: 1; }
+:is(.nb-input, .nb-textarea)[readonly] { background: var(--nb-color-bg); }
+:is(.nb-input, .nb-textarea, .nb-select):enabled:is(:hover, :focus) {
+  border-color: var(--nb-color-primary);
+}
+:is(.nb-input, .nb-textarea, .nb-select):enabled:is([aria-invalid="true"], :user-invalid) {
+  border-color: var(--nb-color-danger);
+  border-inline-start-width: var(--nb-space-1);
+}
+:is(.nb-input, .nb-textarea, .nb-select):disabled {
+  color: var(--nb-color-text-disabled);
+  background-color: var(--nb-color-surface-hover);
+  border-color: var(--nb-color-border);
+}
+
+.nb-checkbox, .nb-radio, .nb-switch {
+  box-sizing: border-box;
+  margin: 0;
+  inline-size: var(--nb-space-4);
+  block-size: var(--nb-space-4);
+  vertical-align: middle;
+  accent-color: var(--nb-color-primary);
+  cursor: pointer;
+  flex: none;
+}
+.nb-checkbox:indeterminate { accent-color: var(--nb-color-primary-active); }
+
+.nb-switch {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  inline-size: 2.25rem;
+  block-size: 1.25rem;
+  padding: 2px;
+  border: var(--nb-border-width) solid transparent;
+  border-radius: 1rem;
+  background: var(--nb-color-text-secondary);
+  color: var(--nb-color-surface);
+}
+.nb-switch::before {
+  content: "";
+  block-size: 100%;
+  aspect-ratio: 1;
+  background: currentColor;
+  border-radius: 50%;
+}
+.nb-switch:checked {
+  background: var(--nb-color-primary);
+  color: var(--nb-color-on-primary);
+  justify-content: flex-end;
+}
+.nb-switch:disabled { opacity: .55; }
+
+@media (forced-colors: active) {
+  .nb-switch { border-color: ButtonText; }
+  .nb-switch::before { background: ButtonText; forced-color-adjust: none; }
+  .nb-switch:disabled { border-color: GrayText; opacity: 1; }
+}
+
+/* Keep the native picker and arrow while allowing a custom control height. */
+.nb-select:not([multiple], [size]) {
+  block-size: max(var(--nb-control-height), 1.6em);
+}

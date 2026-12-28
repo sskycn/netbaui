@@ -1,0 +1,7 @@
+:root {
+  --nb-color-primary: light-dark(#13744c, #7be3ae);
+  --nb-color-primary-hover: light-dark(#0b603e, #a4f2c8);
+  --nb-color-primary-active: light-dark(#064b31, #67cf97);
+  --nb-color-focus: light-dark(#086546, #7be3ae);
+  --nb-color-bg: light-dark(#f3f8f4, #101e1a);
+}

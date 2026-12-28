@@ -1,0 +1,14 @@
+:where([data-nb-theme="light"], [data-nb-theme="system"]) { --nb-scheme: light; }
+:where([data-nb-theme="dark"]) { --nb-scheme: dark; }
+
+@media (prefers-color-scheme: dark) {
+  :where([data-nb-theme="system"]) { --nb-scheme: dark; }
+}
+
+/* Scope native widget colors without changing an unthemed host document. */
+:where([data-nb-theme], .nb-body, .nb-heading, .nb-secondary, .nb-muted, .nb-small,
+  .nb-code, .nb-number, .nb-button, .nb-link, .nb-divider, .nb-input, .nb-textarea,
+  .nb-select, .nb-checkbox, .nb-radio, .nb-switch, .nb-field, .nb-label, .nb-help,
+  .nb-error, .nb-card, .nb-tag, .nb-badge, .nb-alert, .nb-table, .nb-table-scroll) {
+  color-scheme: var(--nb-scheme, light);
+}

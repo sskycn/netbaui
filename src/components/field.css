@@ -1,0 +1,22 @@
+.nb-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--nb-space-1);
+  align-content: start;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.nb-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nb-space-2);
+  font-weight: var(--nb-font-weight-medium);
+  min-block-size: var(--nb-space-6);
+}
+.nb-required, .nb-error { color: var(--nb-color-danger); }
+.nb-help, .nb-error {
+  margin: 0;
+  font: var(--nb-font-size-sm)/var(--nb-line-height) var(--nb-font-family);
+}
+.nb-help { color: var(--nb-color-text-secondary); }

@@ -1,0 +1,7 @@
+.nb-link {
+  color: var(--nb-color-primary);
+  text-underline-offset: .18em;
+  text-decoration: underline;
+}
+.nb-link:hover { color: var(--nb-color-primary-hover); text-decoration-thickness: 2px; }
+.nb-link:active { color: var(--nb-color-primary-active); }

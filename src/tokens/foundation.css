@@ -1,0 +1,29 @@
+:root {
+  --nb-font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --nb-font-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --nb-font-size-sm: .8125rem;
+  --nb-font-size-md: .875rem;
+  --nb-font-size-lg: 1rem;
+  --nb-font-weight-normal: 400;
+  --nb-font-weight-medium: 500;
+  --nb-font-weight-bold: 650;
+  --nb-line-height: 1.5;
+  --nb-line-heading: 1.25;
+  --nb-space-1: .25rem;
+  --nb-space-2: .5rem;
+  --nb-space-3: .75rem;
+  --nb-space-4: 1rem;
+  --nb-space-5: 1.25rem;
+  --nb-space-6: 1.5rem;
+  --nb-border-width: 1px;
+  --nb-radius-sm: .25rem;
+  --nb-radius-md: .375rem;
+  --nb-radius-lg: .625rem;
+  --nb-shadow: 0 1px 3px rgb(15 23 42 / 6%);
+  --nb-duration: 140ms;
+  --nb-easing: ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --nb-duration: 0s; }
+}

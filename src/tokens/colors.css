@@ -1,0 +1,22 @@
+:root {
+  --nb-blue-600: #2563eb;
+  --nb-slate-200: #e2e8f0;
+  --nb-slate-900: #172033;
+  --nb-color-primary: light-dark(var(--nb-blue-600), #92bbff);
+  --nb-color-primary-hover: light-dark(#1d4ed8, #b2ceff);
+  --nb-color-primary-active: light-dark(#1e40af, #77aaff);
+  --nb-color-on-primary: light-dark(white, #101828);
+  --nb-color-success: light-dark(#087451, #6ee7b7);
+  --nb-color-warning: light-dark(#914900, #ffcf76);
+  --nb-color-danger: light-dark(#bd2638, #ff9ba8);
+  --nb-color-info: light-dark(#086b99, #7dd3fc);
+  --nb-color-bg: light-dark(#f6f8fb, #101521);
+  --nb-color-surface: light-dark(white, #192233);
+  --nb-color-surface-hover: light-dark(#f0f4fa, #253248);
+  --nb-color-text: light-dark(var(--nb-slate-900), #f1f5fc);
+  --nb-color-text-secondary: light-dark(#53647b, #b4c1d5);
+  --nb-color-text-disabled: light-dark(#64748b, #97a6be);
+  --nb-color-border: light-dark(var(--nb-slate-200), #36445a);
+  --nb-color-control-border: light-dark(#77869b, #8698b4);
+  --nb-color-focus: light-dark(#1d4ed8, #a1c6ff);
+}

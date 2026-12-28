@@ -1,0 +1,71 @@
+.nb-button {
+  --nb-button-height: var(--nb-control-height-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--nb-space-2);
+  min-block-size: var(--nb-button-height);
+  padding: 0 var(--nb-space-3);
+  border: var(--nb-border-width) solid var(--nb-color-control-border);
+  border-radius: var(--nb-radius-md);
+  background: var(--nb-color-surface);
+  font-weight: var(--nb-font-weight-medium);
+  vertical-align: middle;
+  cursor: pointer;
+}
+.nb-button-secondary {
+  background: var(--nb-color-surface-hover);
+  border-color: transparent;
+}
+.nb-button-outline {
+  background: transparent;
+  color: var(--nb-color-primary);
+  border-color: currentColor;
+}
+.nb-button-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--nb-color-primary);
+}
+.nb-button:enabled:hover { background: var(--nb-color-surface-hover); }
+.nb-button:enabled:active, .nb-button-secondary:enabled:hover { background: var(--nb-color-border); }
+.nb-button-secondary:enabled:active {
+  background: color-mix(in srgb, var(--nb-color-text) 18%, var(--nb-color-surface));
+}
+.nb-button-primary, .nb-button-danger {
+  background: var(--nb-color-primary);
+  color: var(--nb-color-on-primary);
+  border-color: transparent;
+}
+.nb-button-primary:enabled:hover { background: var(--nb-color-primary-hover); }
+.nb-button-primary:enabled:active { background: var(--nb-color-primary-active); }
+.nb-button-danger {
+  background: var(--nb-color-danger);
+  color: light-dark(white, var(--nb-slate-900));
+}
+.nb-button-danger:enabled:hover {
+  background: color-mix(in srgb, var(--nb-color-danger) 88%, var(--nb-color-text));
+}
+.nb-button-danger:enabled:active {
+  background: color-mix(in srgb, var(--nb-color-danger) 76%, var(--nb-color-text));
+}
+.nb-button:disabled {
+  color: var(--nb-color-text-disabled);
+  background: var(--nb-color-bg);
+  border-color: var(--nb-color-border);
+}
+.nb-button-sm {
+  --nb-button-height: var(--nb-control-height-sm);
+  padding-inline: var(--nb-space-2);
+  font-size: var(--nb-font-size-sm);
+}
+.nb-button-lg {
+  --nb-button-height: var(--nb-control-height-lg);
+  padding-inline: var(--nb-space-4);
+  font-size: var(--nb-font-size-lg);
+}
+.nb-button-block { inline-size: 100%; }
+.nb-button-icon {
+  inline-size: var(--nb-button-height);
+  padding: 0;
+}

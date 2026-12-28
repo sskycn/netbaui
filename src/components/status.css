@@ -1,0 +1,41 @@
+.nb-tag, .nb-badge, .nb-alert {
+  --nb-tone: var(--nb-color-text-secondary);
+  background-color: color-mix(in srgb, var(--nb-tone) 8%, var(--nb-color-surface));
+  color: var(--nb-tone);
+  font-size: var(--nb-font-size-sm);
+  font-weight: var(--nb-font-weight-medium);
+}
+.nb-tag, .nb-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  gap: var(--nb-space-1);
+  min-block-size: 1.5rem;
+  padding-inline: var(--nb-space-2);
+  border-radius: var(--nb-radius-sm);
+}
+.nb-badge {
+  min-inline-size: 1.5rem;
+  border-radius: 1em;
+  font-variant-numeric: tabular-nums;
+}
+.nb-badge-dot::before {
+  content: "";
+  background: currentColor;
+  border: var(--nb-border-width) solid currentColor;
+  inline-size: .375rem;
+  block-size: .375rem;
+  border-radius: 50%;
+}
+.nb-alert {
+  padding: var(--nb-space-3) var(--nb-space-4);
+  border-inline-start: var(--nb-space-1) solid currentColor;
+  border-radius: var(--nb-radius-sm);
+  font-size: var(--nb-font-size-md);
+}
+.nb-tag-primary, .nb-badge-primary { --nb-tone: var(--nb-color-primary-active); }
+.nb-tag-info, .nb-badge-info, .nb-alert, .nb-alert-info { --nb-tone: var(--nb-color-info); }
+.nb-tag-success, .nb-badge-success, .nb-alert-success { --nb-tone: var(--nb-color-success); }
+.nb-tag-warning, .nb-badge-warning, .nb-alert-warning { --nb-tone: var(--nb-color-warning); }
+.nb-tag-danger, .nb-badge-danger, .nb-alert-danger { --nb-tone: var(--nb-color-danger); }
