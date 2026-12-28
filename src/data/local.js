@@ -27,11 +27,17 @@ export function localProcessor(fields, { caseSensitive = false, locale } = {}) {
     let result = rows;
     if (search) {
       const term = text(search);
-      result = result.filter(row => searchable.some(col => text(col.value(row) ?? '').includes(term)));
+      result = result.filter(row => {
+        for (const col of searchable) if (text(col.value(row) ?? '').includes(term)) return true;
+        return false;
+      });
     }
     const checks = Object.entries(filters).map(([field, value]) => matches(fields.get(field), value));
     if (checks.length === 1) result = result.filter(checks[0]);
-    else if (checks.length) result = result.filter(row => checks.every(test => test(row)));
+    else if (checks.length) result = result.filter(row => {
+      for (const test of checks) if (!test(row)) return false;
+      return true;
+    });
     if (sort) {
       const { value, compare } = fields.get(sort.field);
       const sign = sort.direction === 'asc' ? 1 : -1;
