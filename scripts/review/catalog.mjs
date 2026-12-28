@@ -47,7 +47,7 @@ add('loading','Busy indicator','hide','text overlay','nb:show nb:hide','loading'
 group = 'data';
 add('pagination','Page controls','getState update setPage setPageSize destroy','page pageSize pageSizes total locale labels onChange jump','nb:pagechange nb:pagesizechange','pagination page-buttons','Frozen state and boolean updates','showcase');
 add('table','Local or remote DataTable','getState refresh setData setDataSource setPage setPageSize setSearch setFilter clearFilters setSort clearSort setColumnVisible getSelectedKeys getSelectedRows clearSelection reset destroy',
-  'columns data dataSource rowKey rowNumbers selection actions search toolbar pagination caption locale labels maxHeight sticky renderEmpty retry',
+  'columns data dataSource initialQuery rowKey rowNumbers selection actions search toolbar pagination caption locale labels maxHeight sticky renderEmpty retry',
   'nb:pagechange nb:pagesizechange nb:sortchange nb:searchchange nb:filterchange nb:selectionchange nb:columnchange nb:querychange nb:load nb:error',
   'table data datatable sticky','State, selected arrays and load promises',null,'Owns rows, generated toolbar, pager and cell cleanup. Borrows table');
 group = 'form';

@@ -49,6 +49,22 @@ function setup(table, config, signal) {
   delete config.dataSource;
   const emptyQuery = () => ({ page: 1, pageSize: initial.pageSize, search: '', filters: Object.create(null), sort: null });
   let query = { ...emptyQuery(), page: paginated ? initial.page : 1 };
+  if (config.initialQuery != null) {
+    const { search = '', filters = {}, sort } = config.initialQuery;
+    if (typeof search !== 'string') throw new TypeError('Expected search text');
+    query.search = search.trim();
+    for (const [field, value] of Object.entries(filters)) {
+      const definition = fields.get(field)?.filter;
+      if (!definition) throw new TypeError('Unknown filter');
+      const next = filterValue(definition, value);
+      if (next !== undefined) query.filters[field] = next;
+    }
+    if (sort != null) {
+      validateSort(sort.field, sort.direction);
+      query.sort = { field: sort.field, direction: sort.direction };
+    }
+    delete config.initialQuery;
+  }
   let ordered, rows = [], total = 0, status = 'initial', request, generation = 0;
   const selected = new Set();
   let pager, controls;
@@ -134,8 +150,11 @@ function setup(table, config, signal) {
     query.pageSize = size;
     return load(changed ? 'pagesizechange' : 'pagechange', origin);
   }
+  function validateSort(field, direction) {
+    if (!fields.get(field)?.sortable || !['asc', 'desc'].includes(direction)) throw new TypeError('Invalid sort');
+  }
   function sort(field, direction, origin) {
-    if (field !== null && (!fields.get(field)?.sortable || !['asc', 'desc'].includes(direction))) throw new TypeError('Invalid sort');
+    if (field !== null) validateSort(field, direction);
     if ((query.sort?.field ?? null) === field && (!field || query.sort.direction === direction)) return false;
     query.sort = field === null ? null : { field, direction };
     query.page = 1;
@@ -197,6 +216,7 @@ function setup(table, config, signal) {
   });
   controls.visibility();
   controls.selection(0);
+  controls.query(query, true, true);
   if (paginated) {
     const host = document.createElement('nav');
     view.root.append(host);

@@ -539,3 +539,40 @@ test('local refresh validates changed keys and drops removed cross-page selectio
     return [state.page, state.selectedKeys, success, api.getState().status];
   })).toEqual([2, [], false, 'error']);
 });
+
+test('initial criteria restore one remote request and reset without stale controls', async ({ page }) => {
+  await fixture(page);
+  const calls = await page.evaluate(() => {
+    const calls = [];
+    const { data, ...options } = config;
+    window.api = create(node, {
+      ...options, search:true, pagination:{ page:2, pageSize:1 },
+      initialQuery:{ search:' Row ', filters:{ active:false }, sort:{ field:'name',direction:'desc' } },
+      dataSource: async query => { calls.push(query); return { rows:[data[1]], total:3 }; }
+    });
+    return calls;
+  });
+  expect(calls).toEqual([{page:2,pageSize:1,search:'Row',filters:{active:false},sort:{field:'name',direction:'desc'}}]);
+  await expect(page.getByRole('searchbox')).toHaveValue('Row');
+  await expect(page.locator('.nb-data-toolbar select')).toHaveValue('1');
+  await expect(page.locator('[aria-sort="descending"]')).toHaveCount(1);
+  await page.evaluate(() => api.reset());
+  await expect(page.getByRole('searchbox')).toHaveValue('');
+  await expect(page.locator('.nb-data-toolbar select')).toHaveValue('');
+  await page.evaluate(() => api.destroy());
+  expect(await page.evaluate(() => node.outerHTML === original)).toBe(true);
+});
+
+test('invalid initial filters and sort fail before mounting', async ({ page }) => {
+  await fixture(page);
+  expect(await page.evaluate(() => {
+    for (const initialQuery of [{ filters:{ active:0 } }, { sort:{field:'active',direction:'asc'} }]) {
+      try { create(node, { ...config, initialQuery }); return false; }
+      catch (error) { if (!(error instanceof TypeError) || node.outerHTML !== original) return false; }
+    }
+    const api = create(node, { ...config, initialQuery:{ filters:{active:true} } });
+    const count = api.getState().total;
+    api.destroy();
+    return count;
+  })).toBe(4);
+});
