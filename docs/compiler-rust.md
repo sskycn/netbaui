@@ -52,8 +52,14 @@ netbaui-rs compile src/pages/index.html -o preview/index.html
 ```
 
 - `check` and `analyze` validate the same in-memory plan and output ownership without writing. `analyze` adds dependency, component and byte totals. The manifest excludes its own size.
-- `build` discovers pages. `compile` takes one HTML input and preserves other owned outputs. Both support readable or compact HTML, full CSS, separate ES modules, `assetMode` auto or full, `manual`, `modules`, `extra`, `base` and the existing file ownership format. Use separate output directories for comparisons.
-- Use Node for CSS selection and shared JS chunks. The Rust CLI rejects unsupported modes before publication. The `--optimize` preset selects shared CSS by default. Add `--css-mode full` to use its other defaults with Rust.
+- `build` discovers pages. `compile` takes one HTML input and preserves other owned outputs. Both support readable or compact HTML, the three CSS modes, separate ES modules, `assetMode` auto or full, `manual`, `modules`, `extra`, `base` and the existing file ownership format. Use separate output directories for comparisons.
+- `--optimize` defaults to compact HTML, minification and shared CSS. Explicit config and command line settings override the preset. Use Node for `--js-mode shared`. Rust rejects that mode before writing.
+
+### Choose a stylesheet strategy
+
+The default `--css-mode full` copies the complete UI stylesheet from the distribution. For a static entry try `netbaui-rs build --css-mode page --minify --manifest`. Identical sets of modules share a file. For a multi-page site, `--css-mode shared` creates a single union across the current pages. Single-file compilation scopes either selection mode to its own page.
+
+The binary embeds the UI stylesheet sources in [import order](../src/netbaui.css) at build time. Rebuild it when customizing those sources. The [selector](../compiler/rust/src/project/styles.rs) retains entire modules, tokens, themes, density and interaction states. Scripts, templates and dynamic class expressions trigger a full fallback. If you know all classes created at runtime, declare the extra groups in JSON, for example `"styles": ["advanced", "data"]`. An unknown static `nb-` class family always selects the full sheet.
 
 ### Start a project and preview edits
 
@@ -99,12 +105,14 @@ Files and their parent directories map to dependent pages. Navigation changes ar
 
 Run `pnpm test:compiler:project` for the [portable CLI comparisons](../compiler/rust/tests/project.test.mjs), [incremental tests](../compiler/rust/tests/project.rs) and rollback test. After `pnpm build`, run `pnpm build:compiler:rust` followed by `NETBA_COMPILER_ROOT=test-results/rust-site pnpm exec playwright test tests/compiler.spec.mjs --output=test-results/rust-browser` to exercise the native site.
 
-With the example configuration at UI 0.9.1, both implementations produced 11 pages, 92 component instances, four script-free pages and 68 files excluding the manifest. The macOS arm64 Rust release executable measured 16,164,640 bytes, excluding UI assets. The tests compare page records, logical outputs, exact HTML and original assets, then verify each build's own SHA-256 digests and sizes. The Node → Rust → Node handoff uses a disposable directory. The minifiers can produce different JavaScript bytes.
+With the example configuration at UI 0.9.1, both implementations produced 11 pages, 92 component instances, four script-free pages and 68 files excluding the manifest. The macOS arm64 Rust release executable measured 16,255,120 bytes, excluding the companion UI directory. The tests compare page records, logical outputs, exact HTML and original assets, then verify each build's own SHA-256 digests and sizes. The Node → Rust → Node handoff uses a disposable directory. JavaScript bytes and generated CSS formatting may differ. Tests compare selected styles after processing both outputs with the same Lightning CSS printer.
 
 | Example output in bytes | HTML | CSS | JS | Other | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Node | 17,243 | 40,473 | 91,981 | 271 | 149,968 |
 | Rust | 17,243 | 40,473 | 90,609 | 271 | 148,596 |
+
+On the same site, per-page selection reduced the Rust index stylesheet from 39,543 to 17,176 bytes. Total CSS grew from 40,473 to 112,307 bytes because distinct sets repeat common rules. Shared CSS included the full sheet for the dynamic pages. With `--optimize`, the Rust site totaled 147,696 bytes.
 
 ## Verify compatibility
 
@@ -204,7 +212,7 @@ Commands default to readable HTML, full CSS and modular ESM. They exit 0 on succ
 
 - Separate filesystem paths, logical names with slash separators and encoded URLs. Resolve references from the declaring file. Decode once, validate containment and symlinks, then encode individual path segments. Preserve queries, fragments, Windows drive and UNC behavior and literal POSIX backslashes. Apply `base` to HTML references and keep internal CSS and ESM paths relative. Distinguish links from build dependencies. Never fetch external URLs.
 - Generate direct imports for `assetMode=auto`. Use the existing declarative entry for `full`, retaining explicit factories for enhanced menus and application layouts. Suppress generated initialization with `manual`. Still emit `*.options.js` for tables and searchable selects. Encode data as JSON. Resolve `@netba/options` per page and reject conflicting content at one output path.
-- Start with `cssMode=full` and copy the built stylesheet. Use [Lightning CSS](https://docs.rs/lightningcss/latest/lightningcss/) for project imports, resource analysis and minification. In the planned modes `page` and `shared`, select whole modules using the current 19 groups and dependencies in canonical import order. Preserve themes, density and states. Retain dynamic fallback and explicit `styles` behavior. Unknown class families always select full CSS.
+- Use [Lightning CSS](https://docs.rs/lightningcss/latest/lightningcss/) for project imports, resource analysis and minification. In `page` and `shared` modes, resolve the 19 style groups and their dependencies. Preserve the Node compiler's group bit positions for filenames and sorted group names for manifest reasons.
 - Start with `jsMode=modules`. Use [Oxc](https://docs.rs/oxc_parser/latest/oxc_parser/struct.ParserReturn.html) for parsing ESM, handling static imports, re-exports and literal dynamic imports, targeting ES2022 and minifying. Rewrite parsed specifiers only. Preserve execution order and module identity. Validate `@netba/ui/…` against the export map and reject unexpected package resolution or paths outside the source roots.
 - Evaluate [Rolldown](https://docs.rs/rolldown/latest/rolldown/) separately for shared chunks. Feed it only the validated in-memory graph, preserve entry URLs and recompute reachable assets per page. Retain the existing modular fallback for `import.meta`, non-`.js` modules and local imports with queries or fragments. Keep shared builds on Node until singleton behavior, ordering and public entry points pass.
 
@@ -215,7 +223,7 @@ The project feature pins Oxc 0.165.1 (MIT) and Lightning CSS 1.0.0-alpha.72 (MPL
 Use the same in-memory plan and ownership checks for `build`, `compile`, `check` and `analyze`. Stop before writing or committing the candidate graph for checks and analysis. They create no output directories or state.
 
 1. Track entries, page results, resources, reverse dependencies and navigation links in the committed graph. Key resources by root, logical name and use. Reset affected caches and rebuild fully when settings or UI inputs change. Include both names for a move.
-2. Re-expand affected pages only. Future shared styles and chunks will need all surviving page results. Sort logical filenames in the reference implementation’s UTF-16 code unit order. Preserve the manifest schema, asset reasons, byte counts and SHA-256 digests. Count each file once, excluding the public manifest.
+2. Re-expand affected pages only. Recompute shared style membership from all surviving pages and reuse sheets with unchanged selections and minification settings. Sort logical filenames in the reference implementation’s UTF-16 code unit order. Preserve the manifest schema, asset reasons, byte counts and SHA-256 digests. Count each file once, excluding the public manifest.
 3. Reject overlapping roots, path escapes, symlinks along output paths, normalized Unicode and case collisions, and file-directory conflicts. Preserve the sibling `.<output-name>.netbaui-state.json` with format `netbaui-1`. Refuse to overwrite unowned or edited files. Retire only obsolete outputs matching the saved digest. Preserve unrelated pages in single-file mode.
 4. Stage on the same filesystem, back up and replace files, then publish the private state last. Roll back ordinary failures in reverse order. Keep failed changes pending. Commit the candidate graph only after successful publication. Require one writer per output tree. Crash recovery and concurrent filesystem mutation remain outside this guarantee.
 5. The [CLI watcher](../compiler/rust/src/dev/mod.rs) uses notify (CC0-1.0) for native recursive events and ctrlc (MIT or Apache-2.0) for process signals. The [preview server](../compiler/rust/src/dev/preview.rs) uses tiny_http (MIT or Apache-2.0) to parse HTTP and stream files. These dependencies are optional with the project feature. The HTML core and browser assets remain independent of the server.

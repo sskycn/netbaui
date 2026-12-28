@@ -164,7 +164,7 @@ impl<'i> Visitor<'i> for CssLinks<'_> {
     }
 }
 
-pub fn css(source: &Location, minify: bool, link: &mut Link<'_>) -> CompileResult<Vec<u8>> {
+pub fn css(source: &Location, minify: bool, link: Option<&mut Link<'_>>) -> CompileResult<Vec<u8>> {
     let text = &source.origin.input;
     let mut sheet = StyleSheet::parse(
         text,
@@ -184,9 +184,20 @@ pub fn css(source: &Location, minify: bool, link: &mut Link<'_>) -> CompileResul
         }
         at.error("NB2005", e.to_string())
     })?;
-    // Local styles keep their source-relative positions in the output tree.
-    sheet.visit(&mut CssLinks { text, link })?;
-    if minify {
+    // Local styles retain their relative URLs. The embedded UI is self-contained.
+    let bundled = link.is_none();
+    if let Some(link) = link {
+        sheet.visit(&mut CssLinks { text, link })?;
+    } else {
+        sheet.visit(&mut CssLinks {
+            text,
+            link: &mut |url, _| {
+                Err(source.error("NB2005", format!("Unexpected resource in UI styles: {url}")))
+            },
+        })?;
+    }
+    // UI bundles run the declaration pass independently of printer whitespace.
+    if minify || bundled {
         sheet
             .minify(MinifyOptions::default())
             .map_err(|e| source.error("NB2005", e.to_string()))?;

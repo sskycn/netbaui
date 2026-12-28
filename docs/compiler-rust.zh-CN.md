@@ -52,8 +52,14 @@ netbaui-rs compile src/pages/index.html -o preview/index.html
 ```
 
 - `check` 和 `analyze` 在内存中生成并校验构建结果与输出归属，不写入文件。`analyze` 还会列出依赖、组件用量和体积。清单不计自身大小。
-- `build` 自动发现页面。`compile` 接受单个 HTML 文件，保留其他已管理的产物。支持可读和紧凑 HTML、完整 CSS、独立 ES 模块、`assetMode` 的 auto 和 full、`manual`、`modules`、`extra`、`base` 以及原有输出状态格式。对比两个实现时建议使用不同输出目录。
-- 按需 CSS 和共享 JS 分块继续使用 Node。Rust 遇到不支持的模式会在发布前报错。`--optimize` 默认启用共享 CSS，可以加 `--css-mode full` 使用其余预设。
+- `build` 自动发现页面。`compile` 接受单个 HTML 文件，保留其他已管理的产物。支持可读和紧凑 HTML、三种 CSS 模式、独立 ES 模块、`assetMode` 的 auto 和 full、`manual`、`modules`、`extra`、`base` 以及原有输出状态格式。对比两个实现时建议使用不同输出目录。
+- `--optimize` 默认启用紧凑 HTML、压缩和共享 CSS。配置文件和命令行显式选项可以覆盖预设。`--js-mode shared` 继续使用 Node，Rust 会在写入前拒绝该模式。
+
+### 选择样式输出方式
+
+默认的 `--css-mode full` 复制发行包里的完整 UI 样式。静态入口可试用 `netbaui-rs build --css-mode page --minify --manifest`，模块组合相同的页面共用一份文件。多页站点可用 `--css-mode shared` 合并所有有效页面的样式。编译单个文件时，两种按需模式都只考虑当前页面。
+
+构建可执行文件时，编译器按[导入顺序](../src/netbaui.css)嵌入 UI 样式源码。修改这些源码后需要重新构建编译器。[样式选择器](../compiler/rust/src/project/styles.rs)保留完整的模块规则、设计令牌、主题、密度和交互状态。遇到脚本、模板或动态类表达式时回退到完整样式。如果已知运行时会生成哪些类，可在 JSON 中声明额外分组，例如 `"styles": ["advanced", "data"]`。静态标记中出现无法识别的 `nb-` 类族时，始终使用完整样式。
 
 ### 创建项目并预览修改
 
@@ -99,12 +105,14 @@ fn main() -> Result<(), Diagnostic> {
 
 运行 `pnpm test:compiler:project` 执行[独立 CLI 对照](../compiler/rust/tests/project.test.mjs)、[增量测试](../compiler/rust/tests/project.rs)和发布回滚测试。完成 `pnpm build` 后，执行 `pnpm build:compiler:rust`，再运行 `NETBA_COMPILER_ROOT=test-results/rust-site pnpm exec playwright test tests/compiler.spec.mjs --output=test-results/rust-browser`，即可用浏览器验证 Rust 生成的站点。
 
-在 UI 0.9.1 的示例配置下，两种实现都生成 11 页、92 个组件实例、4 个无脚本页面和 68 个文件，文件数不含清单。macOS arm64 上的 Rust 发布版可执行文件为 16,164,640 字节，未计配套 UI 资源。测试核对页面记录、逻辑文件名、HTML 原文和静态资源，再按各自的实际产物核对 SHA-256 和字节数。Node → Rust → Node 的归属交接在临时目录验证。两种压缩器生成的 JS 字节可能不同。
+在 UI 0.9.1 的示例配置下，两种实现都生成 11 页、92 个组件实例、4 个无脚本页面和 68 个文件，文件数不含清单。macOS arm64 上的 Rust 发布版可执行文件为 16,255,120 字节，未计配套 UI 目录。测试核对页面记录、逻辑文件名、HTML 原文和静态资源，再按各自的实际产物核对 SHA-256 和字节数。Node → Rust → Node 的归属交接在临时目录验证。两种实现生成的 JS 字节和 CSS 格式可能不同。测试会用同一个 Lightning CSS 输出器处理双方的按需样式后再比较。
 
 | 示例产物，单位为字节 | HTML | CSS | JS | 其他 | 总计 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Node | 17,243 | 40,473 | 91,981 | 271 | 149,968 |
 | Rust | 17,243 | 40,473 | 90,609 | 271 | 148,596 |
+
+在同一示例中，按页选择使 Rust 版首页的 CSS 从 39,543 字节降至 17,176 字节。不同样式组合会重复包含公共规则，全站 CSS 从 40,473 字节增至 112,307 字节。共享模式因动态页面回退到完整样式。使用 `--optimize` 的 Rust 站点总计 147,696 字节。
 
 ## 兼容性验证
 
@@ -204,7 +212,7 @@ Rust 测试逐字节核对共享样例。[差异测试](../compiler/rust/tests/c
 
 - 分开处理操作系统路径、以 `/` 分隔的逻辑名和 URL。按声明文件解析引用，路径只解码一次，校验根目录和符号链接后再按段编码。保留查询串、片段、Windows 盘符与 UNC 的语义，以及 POSIX 文件名里的反斜杠。`base` 只改变 HTML 引用，ESM 和 CSS 内部仍用相对路径。区分入口链接和资源依赖，外部 URL 不下载。
 - `assetMode=auto` 生成按需导入，`full` 使用现有声明式入口，增强型应用布局和菜单保留显式工厂。`manual` 只抑制自动初始化。表格和可搜索选择框仍生成 `*.options.js`。导出值用 JSON 编码，禁止把参数当代码。含 `@netba/options` 的模块按页面解析，避免跨页复用错误配置。不同内容落到同一文件时报告冲突。
-- 先支持 `cssMode=full`，直接复制已构建的样式。用 [Lightning CSS](https://docs.rs/lightningcss/latest/lightningcss/) 分析项目 CSS 的 `@import` 和 `url()`，并处理压缩。后续 `page`、`shared` 按当前 19 组及依赖关系选择完整模块，按源码导入顺序生成，保留主题、密度和状态。遇到动态内容沿用保守回退及 `styles` 规则。未知类族始终回退完整 CSS。
+- 用 [Lightning CSS](https://docs.rs/lightningcss/latest/lightningcss/) 分析项目 CSS 的 `@import` 和 `url()`，并处理压缩。`page` 和 `shared` 根据 19 个分组及依赖关系选择模块。文件名的分组位序和清单中分组名称的排序与 Node 一致。
 - 先支持 `jsMode=modules`。用 [Oxc](https://docs.rs/oxc_parser/latest/oxc_parser/struct.ParserReturn.html) 解析 ESM 导入、再导出及字面量动态导入，执行 ES2022 转换与压缩。只修改已解析的模块说明符，保留模块身份及执行顺序。保留 `@netba/ui/…` 导出校验，拒绝意外的包解析和路径越界。
 - 计划单独验证 [Rolldown](https://docs.rs/rolldown/latest/rolldown/) 的共享打包。仅允许读取已校验的内存资源图，保持入口 URL，重新计算每页可达文件。含 `import.meta`、非 `.js` 模块或带查询串和片段的本地导入时，沿用现有模块回退。普通共享图若不能维持单例、顺序或入口契约，继续使用 Node 处理该模式。
 
@@ -215,7 +223,7 @@ Rust 测试逐字节核对共享样例。[差异测试](../compiler/rust/tests/c
 `build`、`compile`、`check`、`analyze` 共用一条生成路径。先在内存中生成候选图和文件集，再核对输出归属。检查和分析到此结束，不创建目录、写清单或提交候选图。
 
 1. 已提交图保存入口、页面结果、资源、依赖反向索引和导航链接。资源按根目录、逻辑名和用途区分。配置或 UI 资源改变时丢弃不再适用的缓存，完整重建。路径重命名同时处理新旧名称。
-2. 变更只展开受影响的页面。后续实现共享样式和分块时，需要合并全部有效页面的结果。按现有 JS 的 UTF-16 码元顺序排列逻辑文件名，清单保留现有字段、归属原因、字节数和 SHA-256。统计时每个资源只计一次，排除清单本身。
+2. 变更只展开受影响的页面。共享样式根据仍有效的全部页面重新计算，分组和压缩设置未变时复用已生成的样式。按现有 JS 的 UTF-16 码元顺序排列逻辑文件名，清单保留现有字段、归属原因、字节数和 SHA-256。统计时每个资源只计一次，排除清单本身。
 3. 校验输入输出不重叠、路径不越界、目标及父目录无符号链接，检查大小写、Unicode 规范化及文件与目录冲突。读取相邻的 `.<outDir 名称>.netbaui-state.json`，保留 `netbaui-1` 格式。拒绝覆盖无归属或手工改动的文件。只清理内容仍匹配旧摘要的过期文件。单文件编译保留其他页面。
 4. 在同一文件系统暂存，备份后替换，最后写私有状态。普通写入失败按逆序回滚，构建失败保留待处理变更。成功后才提交新图。每个目录仅允许一个写入方，不承诺跨进程并发或断电事务。
 5. [命令行监听器](../compiler/rust/src/dev/mod.rs) 使用 notify（CC0-1.0）递归监听原生文件事件，使用 ctrlc（MIT 或 Apache-2.0）处理进程信号。[预览服务](../compiler/rust/src/dev/preview.rs) 使用 tiny_http（MIT 或 Apache-2.0）解析 HTTP 并传输文件。这些依赖随可选的 `project` 功能启用，不进入 HTML 核心和浏览器产物。

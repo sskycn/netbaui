@@ -14,6 +14,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { transform } from 'lightningcss';
 import { analyze, project, version } from '../../src/index.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -75,6 +76,12 @@ async function compare(f,cli=[],settings={}) {
   assert.deepEqual(native.files.map(file=>file.path),node.files.map(file=>file.path));
   for (const {path} of node.files) {
     if (/\.[cm]?js$/.test(path) && (settings.minify!==false || !/\.(init|options)\.js$/.test(path))) continue;
+    if (path.startsWith('_netba/styles-') && !path.startsWith('_netba/styles-all.')) {
+      // Normalize formatting and declaration order with one printer on both sides.
+      const normalize = dir => transform({code:readFileSync(f.path(dir+'/'+path)),minify:true}).code;
+      assert.deepEqual(normalize('dist'),normalize('reference'),path);
+      continue;
+    }
     if (path.endsWith('.css') && !path.startsWith('_netba/')) continue;
     assert.deepEqual(readFileSync(f.path('dist/'+path)),readFileSync(f.path('reference/'+path)),path);
   }
@@ -212,10 +219,10 @@ test('preflight protects unmanaged, edited, stale and symlinked outputs',()=>{
 test('invalid settings, conflicts and module diagnostics fail before writing',()=>{
   const f=fixture();
   f.src('pages/a.html','<nb-button>Save</nb-button>');
-  for (const args of [['--css-mode','page'],['--js-mode','shared'],['--optimize'],['--base','/../'],['--other']]) {
+  for (const args of [['--css-mode','unknown'],['--js-mode','shared'],['--base','/../'],['--other']]) {
     f.run(['build',...args],/NB5002/);
   }
-  for (const value of ['{','{"manual":"0"}','{"extra":["../x"]}','{"unknown":false}','{"maxBytes":0}']){
+  for (const value of ['{','{"manual":"0"}','{"extra":["../x"]}','{"unknown":false}','{"maxBytes":0}','{"styles":["bogus"]}']){
     f.put('netbaui.config.json',value);
     f.run(['build'],/netbaui\.config\.json:\d+:\d+ error NB5002/);
   }
@@ -506,4 +513,99 @@ test('watch queues edits during publication and finishes a publication on shutdo
   assert.match(f.read('dist/10.html'),/Second/);
   assert.ok(!readdirSync(f.cwd).some(name=>name.startsWith('.netbaui-stage-')));
   compareClean(f);
+});
+
+test('per-page CSS matches all 19 Node groups and their transitive dependencies',async () => {
+  const f = fixture();
+  const mappings = JSON.parse(readFileSync(join(root,'compiler/tests/mappings.json'),'utf8'));
+  for (const [name,{source}] of Object.entries(mappings)) f.src('pages/components/'+name+'.html',source);
+  const stems = [
+    'code','grid','button-primary','link','divider','checkbox','field','card','tag','table','dialog',
+    'tooltip','accordion','toast','data','form','tree','menu','form-footer'
+  ];
+  for (const stem of stems) f.src('pages/'+stem+'.html','<div class="nb-'+stem+'"></div>');
+  f.src('pages/button.html','<nb-button>Save</nb-button>');
+  f.src('pages/help.html','<nb-tooltip text="Tip">?</nb-tooltip>');
+  f.src('pages/loader.html','<div data-nb-loading></div>');
+  f.src('pages/nav.html','<button data-nb-sidebar-toggle>Menu</button>');
+  for (const [name,source] of [
+    ['script','<script>console.log(1)</script>'],['template','<template></template>'],
+    ['unknown','<span class="nb-external"></span>'],['inline','<button onclick="save()">Save</button>'],
+    ['dynamic','<div class="{{ custom }}"></div>']
+  ]) f.src('pages/'+name+'.html',source);
+  const page = await compare(f,['--css-mode','page'],{cssMode:'page',minify:false});
+  const style = name => Object.keys(page.pages.find(p=>p.html===name+'.html').assets).find(s=>s.endsWith('.css'));
+  assert.equal(style('button'),style('button-primary'));
+  for (const name of ['script','template','unknown','inline','dynamic']) {
+    assert.equal(style(name),'_netba/styles-all.css');
+  }
+  const button = f.read('dist/'+style('button'));
+  for (const token of ['--nb-color-primary','data-nb-density','data-nb-theme','forced-colors',':focus-visible',':disabled']) {
+    assert.ok(button.includes(token),token);
+  }
+  assert.doesNotMatch(button,/\.nb-tree/);
+  assert.match(f.read('dist/'+style('help')),/\.nb-tooltip/);
+  f.put('netbaui.config.json','{"cssMode":"page","styles":["advanced","data"]}');
+  const explicit = await compare(f,['--minify'],{minify:true});
+  const asset = name => Object.keys(explicit.pages.find(p=>p.html===name+'.html').assets)[0];
+  assert.equal(asset('unknown'),'_netba/styles-all.min.css');
+  assert.notEqual(asset('script'),asset('unknown'));
+  const css = f.read('dist/'+asset('script'));
+  for (const cls of ['.nb-tree','.nb-upload','.nb-pagination','.nb-popover','.nb-loading']) assert.ok(css.includes(cls));
+});
+
+test('example CSS modes, single-page scope and optimize preset follow Node configuration',async () => {
+  const f = fixture();
+  cpSync(join(root,'compiler/examples/src'),f.path('src'),{recursive:true});
+  for (const minify of [false,true]) {
+    await compare(f,['--css-mode','page',minify?'--minify':'--no-minify'],{cssMode:'page',minify});
+  }
+  const shared = await compare(f,['--optimize'],{optimize:true});
+  assert.equal(shared.files.filter(file=>file.path.startsWith('_netba/styles-')).length,1);
+  assert.equal(f.read('dist/_netba/styles-shared.min.css'),readFileSync(join(ui,'dist/netbaui.min.css'),'utf8'));
+  f.put('netbaui.config.json','{"optimize":true,"minify":false,"htmlMode":"readable"}');
+  await compare(f,[],{minify:false});
+  assert.match(f.read('dist/index.html'),/href="_netba\/styles-shared\.css"/);
+  await compare(f,['--no-optimize'],{optimize:false,minify:false});
+  assert.match(f.read('dist/index.html'),/href="_netba\/netbaui\.css"/);
+  f.run(['compile','src/pages/index.html','--css-mode','shared','-o','single/preview.html']);
+  assert.match(f.read('single/preview.html'),/href="_netba\/styles-(?!shared)[a-z0-9]+\.css"/);
+});
+
+test('shared CSS unions include untouched pages, shrink on removal and preserve output ownership',watchTest,async t => {
+  const f = fixture();
+  f.src('pages/a.html','<nb-button>Save</nb-button>');
+  f.src('pages/b.html','<nb-divider></nb-divider>');
+  f.put('netbaui.config.json','{"cssMode":"shared"}');
+  await compare(f,[],{minify:false});
+  const path = '_netba/styles-shared.css';
+  const css = () => f.read('dist/'+path);
+  const initial = css();
+  // The foundation theme mentions .nb-divider even without its component rules.
+  assert.match(initial,/\.nb-divider-vertical/);
+  assert.doesNotMatch(initial,/\.nb-tree/);
+  const proc = start(t,f,'watch','--manifest');
+  await proc.next(/^Verified 2 pages, compiled 2/);
+  f.src('pages/a.html','<nb-tooltip text="Help">?</nb-tooltip>');
+  await proc.next(/^Verified 2 pages, compiled 1/);
+  compareClean(f);
+  assert.match(css(),/\.nb-tooltip/);
+  assert.match(css(),/\.nb-divider-vertical/);
+  rmSync(f.path('src/pages/b.html'));
+  await proc.next(/^Verified 1 pages, compiled 0/);
+  compareClean(f);
+  assert.doesNotMatch(css(),/\.nb-divider-vertical/);
+  f.src('pages/c.html','<div class="nb-unknown"></div>');
+  await proc.next(/^Verified 2 pages, compiled 1/);
+  compareClean(f);
+  assert.equal(css(),readFileSync(join(ui,'dist/netbaui.css'),'utf8'));
+  await proc.stop('SIGTERM');
+  f.put('dist/'+path,'user edit');
+  f.run(['build'],/NB5001/);
+  assert.equal(css(),'user edit');
+  const collision = fixture();
+  collision.src('pages/index.html','<link rel="stylesheet" href="../'+path+'">');
+  collision.src(path,'body{}');
+  collision.run(['build','--css-mode','shared'],/NB5001/);
+  assert.ok(!existsSync(collision.path('dist')));
 });

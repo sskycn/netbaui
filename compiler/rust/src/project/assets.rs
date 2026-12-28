@@ -1,4 +1,4 @@
-use super::{Config, File, Files, PageRecord, paths, transform};
+use super::{Config, File, Files, PageRecord, paths, styles::Selection, transform};
 use crate::{
     CompileResult, CompiledHtml,
     html::{Location, Node, Origin},
@@ -237,7 +237,7 @@ fn load(
     let output = if task.module {
         transform::javascript(&source, cfg.settings.minify, &mut link)?
     } else {
-        transform::css(&source, cfg.settings.minify, &mut link)?
+        transform::css(&source, cfg.settings.minify, Some(&mut link))?
     };
     let mut file = File::new(owner.into(), output);
     if task.ui {
@@ -276,7 +276,7 @@ pub(super) fn generate(
     root: &mut Node,
     compiled: &CompiledHtml,
     page: &mut PageRecord,
-) -> CompileResult<Files> {
+) -> CompileResult<(Files, Option<Selection>)> {
     let mut files = Files::new();
     let mut pending = Queue::default();
     let mut injected = vec![];
@@ -336,6 +336,7 @@ pub(super) fn generate(
             .any(|ext| name.ends_with(ext));
         pending.request(name, false, module, "explicit asset", &root.at)?;
     }
+    let selection = Selection::collect(cfg, root, compiled)?;
     root.visit(&mut |node| {
         if node.tag == "base" {
             return Err(node
@@ -379,18 +380,23 @@ pub(super) fn generate(
         }
         Ok(())
     })?;
-    let css = if s.minify {
-        "netbaui.min.css"
+    let style = if let Some(used) = selection {
+        let path = used.path(cfg);
+        page.assets.insert(path.clone(), used.reason());
+        path
     } else {
-        "netbaui.css"
+        pending.request(
+            if s.minify {
+                "netbaui.min.css"
+            } else {
+                "netbaui.css"
+            },
+            true,
+            false,
+            "full CSS for scoped, native and dynamically rendered classes",
+            &root.at,
+        )?
     };
-    let style = pending.request(
-        css,
-        true,
-        false,
-        "full CSS for scoped, native and dynamically rendered classes",
-        &root.at,
-    )?;
     injected.insert(
         0,
         root.element(
@@ -461,5 +467,5 @@ pub(super) fn generate(
         }
         page.assets.insert(dest, task.why);
     }
-    Ok(files)
+    Ok((files, selection))
 }

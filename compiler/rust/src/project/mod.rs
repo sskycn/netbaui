@@ -3,6 +3,7 @@ mod assets;
 mod config;
 mod output;
 mod paths;
+mod styles;
 mod transform;
 
 use crate::{
@@ -156,6 +157,7 @@ fn unique(names: &mut Vec<String>) {
 struct BuiltPage {
     record: PageRecord,
     files: Files,
+    styles: Option<styles::Selection>,
     warnings: Vec<Diagnostic>,
 }
 
@@ -164,6 +166,7 @@ struct Graph {
     pages: HashMap<String, Rc<BuiltPage>>,
     users: HashMap<PathBuf, HashSet<String>>,
     ui: HashMap<String, String>,
+    styles: HashMap<(styles::Selection, bool), File>,
 }
 
 /// Resolved paths and preview settings for tools observing a project.
@@ -308,7 +311,7 @@ impl Project {
             assets: IndexMap::new(),
             script_free: true,
         };
-        let mut generated =
+        let (mut generated, styles) =
             assets::generate(cfg, entries, resources, &mut root, &compiled, &mut page)?;
         let source = html::serialize(&root, &settings)?;
         if generated
@@ -330,6 +333,7 @@ impl Project {
         Ok(BuiltPage {
             record: page,
             files: generated,
+            styles,
             warnings: compiled.warnings,
         })
     }
@@ -343,6 +347,7 @@ impl Project {
         let mut pages = vec![];
         let mut rebuilt = vec![];
         let mut next = Graph::default();
+        let mut sheets = IndexMap::<String, styles::Selection>::new();
         for (entry, dest) in &entries {
             // Navigation links affect validation after a removal, not after a body edit.
             let old = self.graph.pages.get(entry).filter(|p| {
@@ -373,6 +378,12 @@ impl Project {
                     files.insert(name.clone(), file.clone());
                 }
             }
+            if let Some(selection) = built.styles {
+                sheets
+                    .entry(selection.path(cfg))
+                    .or_default()
+                    .merge(selection);
+            }
             pages.push(built.record.clone());
             warnings.extend(built.warnings.iter().cloned());
             if !check {
@@ -390,6 +401,17 @@ impl Project {
                 }
                 next.pages.insert(entry.clone(), built);
             }
+        }
+        // Combine surviving pages too. Removing a page may shrink a shared sheet.
+        for (path, selection) in sheets {
+            let key = (selection, cfg.settings.minify);
+            let sheet = selection.render(cfg, self.graph.styles.get(&key))?;
+            if files.insert(path.clone(), sheet.clone()).is_some() {
+                return Err(
+                    Location::project().error("NB5001", format!("Asset collides with CSS {path}"))
+                );
+            }
+            next.styles.insert(key, sheet);
         }
         files.sort_by(|a, _, b, _| paths::order(a, b));
         let mut totals = Totals::default();

@@ -56,10 +56,10 @@ pub(super) struct Settings {
     pub manual: bool,
     pub manifest: bool,
     html_mode: String,
-    css_mode: String,
+    pub css_mode: String,
     js_mode: String,
     optimize: bool,
-    styles: Vec<String>,
+    pub styles: Vec<String>,
     pub modules: Vec<String>,
     pub extra: Vec<String>,
     depth: usize,
@@ -194,9 +194,12 @@ impl Config {
         if !matches!(s.html_mode.as_str(), "readable" | "compact") {
             return Err(invalid("Expected htmlMode readable or compact"));
         }
-        if s.css_mode != "full" || s.js_mode != "modules" {
+        if !matches!(s.css_mode.as_str(), "full" | "page" | "shared") {
+            return Err(invalid("Expected cssMode full, shared or page"));
+        }
+        if s.js_mode != "modules" {
             return Err(invalid(
-                "This compiler supports cssMode full and jsMode modules. Use the Node CLI for other modes",
+                "Expected jsMode modules. Use the Node CLI for shared JS chunks",
             ));
         }
         if !matches!(s.asset_mode.as_str(), "auto" | "full") {
@@ -224,9 +227,8 @@ impl Config {
                 return Err(invalid(&format!("Expected safe relative paths in {key}")));
             }
         }
-        const STYLES: &str = "foundation layout button link divider controls field card status table modal floating disclosure feedback data form advanced application pages";
         for name in &s.styles {
-            if !crate::html::contains(STYLES, name) {
+            if !super::styles::known(name) {
                 return Err(invalid(&format!("Unknown CSS module {name}")));
             }
         }

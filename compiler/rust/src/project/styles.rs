@@ -1,0 +1,244 @@
+//! Select whole UI modules. Preserve states, themes and the original cascade.
+use super::{Config, File, paths, transform};
+use crate::{
+    CompileResult, CompiledHtml,
+    html::{Location, Node, Origin},
+};
+use std::{collections::HashMap, rc::Rc, sync::LazyLock};
+
+// Bit positions follow src/netbaui.css and the Node compiler's public filenames.
+const SOURCES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/styles.rs"));
+const FAMILIES: &[(&str, &str)] = &[
+    (
+        "foundation",
+        "body heading secondary muted small code number",
+    ),
+    ("layout", "container grid flex stack"),
+    ("button", "button"),
+    ("link", "link"),
+    ("divider", "divider"),
+    ("controls", "input textarea select checkbox radio switch"),
+    ("field", "field label required help error"),
+    ("card", "card"),
+    ("status", "badge tag alert"),
+    ("table", "table"),
+    ("modal", "dialog drawer confirm"),
+    ("floating", "tooltip dropdown popover"),
+    ("disclosure", "tabs collapse accordion"),
+    ("feedback", "loading messages message notification toast"),
+    ("data", "data datatable pagination sticky page-buttons"),
+    ("form", "form"),
+    (
+        "advanced",
+        "calendar cascader choice combobox date drop file image input-source multiselect option options preview time tree upload",
+    ),
+    ("application", "app sidebar menu brand breadcrumb skip"),
+    (
+        "pages",
+        "page actions auth dashboard descriptions master metric panel result separator settings split statistic status toolbar trend form-footer",
+    ),
+];
+
+static OWNERS: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
+    FAMILIES
+        .iter()
+        .flat_map(|&(group, names)| {
+            names
+                .split_ascii_whitespace()
+                .map(move |stem| (stem, group))
+        })
+        .collect()
+});
+
+pub fn known(group: &str) -> bool {
+    SOURCES.iter().any(|&(name, _)| group == name)
+}
+
+fn bit(group: &str) -> u32 {
+    1 << SOURCES
+        .iter()
+        .position(|&(name, _)| group == name)
+        .expect("known UI module")
+}
+
+fn base36(mut bits: u32) -> String {
+    let mut digits = Vec::new();
+    while bits > 0 {
+        digits.push(char::from_digit(bits % 36, 36).unwrap());
+        bits /= 36;
+    }
+    digits.into_iter().rev().collect()
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct Selection(u32);
+
+impl Selection {
+    const ALL: Self = Self(u32::MAX);
+
+    pub fn merge(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
+
+    fn add(&mut self, group: &str) {
+        let flag = bit(group);
+        if self.0 & flag != 0 {
+            return;
+        }
+        self.0 |= flag;
+        let dependencies = match group {
+            "field" => "form",
+            "modal" => "layout",
+            "data" => "table button controls field floating layout status feedback",
+            "advanced" => "button controls field floating layout modal status",
+            "pages" => "application",
+            "feedback" => "button",
+            "form" => "field controls",
+            "application" => "pages",
+            _ => "",
+        };
+        for name in dependencies.split_ascii_whitespace() {
+            self.add(name);
+        }
+    }
+
+    fn class(&mut self, mut stem: &str) {
+        loop {
+            if let Some(name) = OWNERS.get(stem) {
+                self.add(name);
+                return;
+            }
+            let Some((prefix, _)) = stem.rsplit_once('-') else {
+                *self = Self::ALL;
+                return;
+            };
+            stem = prefix;
+        }
+    }
+
+    pub fn collect(
+        cfg: &Config,
+        root: &mut Node,
+        page: &CompiledHtml,
+    ) -> CompileResult<Option<Self>> {
+        let s = &cfg.settings;
+        if s.css_mode == "full" {
+            return Ok(None);
+        }
+        let mut used = Self::default();
+        used.add("foundation");
+        for name in &s.styles {
+            used.add(name);
+        }
+        for action in &page.actions {
+            match action.kind.as_str() {
+                "app" => {
+                    used.add("modal");
+                    used.add("button");
+                }
+                "dialog" | "drawer" => used.add("modal"),
+                "tooltip" | "popover" | "dropdown" => used.add("floating"),
+                "accordion" | "tabs" | "collapse" => used.add("disclosure"),
+                _ => (),
+            }
+        }
+        let mut dynamic = !s.modules.is_empty()
+            || s.extra
+                .iter()
+                .any(|file| matches!(file.rsplit_once('.'), Some((_, "js" | "mjs" | "cjs"))));
+        root.visit(&mut |node| {
+            let classes = node.attr("class").unwrap_or_default();
+            dynamic |= matches!(node.tag.as_str(), "script" | "template")
+                || node
+                    .attrs
+                    .iter()
+                    .any(|(key, _)| key.get(..2).is_some_and(|s| s.eq_ignore_ascii_case("on")))
+                || classes.contains("{{")
+                || classes.contains("{%");
+            if node.has("data-nb-sidebar-toggle") {
+                used.add("pages");
+            }
+            if node.has("data-nb-loading") {
+                used.add("feedback");
+            }
+            for stem in classes
+                .split_whitespace()
+                .filter_map(|c| c.strip_prefix("nb-"))
+            {
+                used.class(stem);
+            }
+            Ok(())
+        })?;
+        // Include application root variables without pulling in the optional page layouts.
+        used.0 |= bit("application");
+        if dynamic && s.styles.is_empty() {
+            used = Self::ALL;
+        }
+        Ok(Some(used))
+    }
+
+    pub fn path(self, cfg: &Config) -> String {
+        let key = if cfg.settings.css_mode == "shared" && cfg.single.is_none() {
+            "shared".into()
+        } else if self == Self::ALL {
+            "all".into()
+        } else {
+            base36(self.0)
+        };
+        let suffix = if cfg.settings.minify { ".min" } else { "" };
+        format!("_netba/styles-{key}{suffix}.css")
+    }
+
+    pub fn reason(self) -> String {
+        if self == Self::ALL {
+            return "full CSS fallback for dynamic markup".into();
+        }
+        let mut names: Vec<_> = SOURCES
+            .iter()
+            .filter_map(|&(name, _)| (self.0 & bit(name) != 0).then_some(name))
+            .collect();
+        names.sort_unstable();
+        format!("CSS modules: {}", names.join(", "))
+    }
+
+    pub fn render(self, cfg: &Config, previous: Option<&File>) -> CompileResult<File> {
+        let minify = cfg.settings.minify;
+        if self == Self::ALL {
+            let name = if minify {
+                "netbaui.min.css"
+            } else {
+                "netbaui.css"
+            };
+            return Ok(File::new(
+                "css:*".into(),
+                paths::read(&cfg.dist, name, &Location::project())?,
+            ));
+        }
+        if let Some(file) = previous {
+            return Ok(file.clone());
+        }
+        let mut text = String::new();
+        for &(name, css) in SOURCES {
+            if self.0 & bit(name) != 0 {
+                text.push_str(css);
+                text.push('\n');
+            }
+        }
+        let source = Location {
+            offset: 0,
+            origin: Rc::new(Origin {
+                file: "netbaui.css".into(),
+                input: text.into(),
+                chain: vec![],
+            }),
+        };
+        let bytes = transform::css(&source, minify, None)?;
+        Ok(File::new(format!("css:{}", self.0), bytes))
+    }
+}
+
+#[test]
+fn source_order_matches_class_groups() {
+    assert!(SOURCES.len() < u32::BITS as usize);
+    assert!(SOURCES.iter().map(|s| s.0).eq(FAMILIES.iter().map(|s| s.0)));
+}
