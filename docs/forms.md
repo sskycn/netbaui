@@ -1,5 +1,7 @@
 # Native forms
 
+A pending field check survives edits to unrelated fields. Declare dependencies for rules that read other fields. Record replacement, reset and teardown invalidate old checks. Use `repeat.load(records)` for a complete set of repeated rows. It discovers fields once after preparing all rows.
+
 The browser owns the controls, focus, autocomplete and submission format. Start with the [CSS controls](components.md). Enhance individual connected forms only when the application needs typed data, validation, baselines or callbacks.
 
 ```html

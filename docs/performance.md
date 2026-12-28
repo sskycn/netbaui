@@ -1,6 +1,6 @@
 # Performance measurements
 
-See the [0.7.1 stability review](phase-7.1-stability.md) for current query, pagination, compiler and distribution measurements.
+See the [0.7.2 lifecycle review](phase-7.2-review.md) for current measurements and the [0.7.1 stability review](phase-7.1-stability.md) for earlier query, pagination, compiler and distribution results.
 
 ## Phase 6.1 measurements
 

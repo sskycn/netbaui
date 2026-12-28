@@ -1,5 +1,7 @@
 # Advanced inputs
 
+Destroy the controller before replacing the host. Release any saved methods and references to generated targets. A call through an obsolete handle can return false. Recreate the controller to read new values. Pass the supplied abort signal to remote providers. Multiple selections keep standard option rows mounted, while custom renderers can redraw them.
+
 Use the original [CSS controls](components.md) for ordinary inputs. Enhance only connected elements that need additional behavior. The package root is still CSS. The twelve constructors below provide fourteen capabilities. Multiple and remote selection are options on the same select.
 
 | Package entry under `@netba/ui/` | Export | Host | Value |
