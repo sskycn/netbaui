@@ -27,6 +27,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.3
+      # Firefox checks that HOME belongs to the user launching the browser.
+      - name: Use the container user's home for pnpm and Playwright
+        run: echo 'HOME=/root' >> "$GITHUB_ENV"
       - name: Install locked development tools
         run: |
           npm install --global "$(node -p 'require("./package.json").packageManager')"
