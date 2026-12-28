@@ -215,27 +215,31 @@ test('a pager listener can supersede the user action before its change callback'
 
 test('paging a large filtered and sorted dataset never reruns the query', async ({ page }) => {
   const result = await page.evaluate(async () => {
-    let filtered = 0, compared = 0;
+    let filtered = 0, compared = 0, values = 0;
     const records = Array.from({length:10000}, (_,i) => ({ id:i, name:String(i) }));
     const api = start({ data:records, columns:[{ ...column,
+      value(row) { values++; return row.name; },
       compare(a,b) { compared++; return Number(a)-Number(b); },
       filter:{ type:'text', predicate(value) { filtered++; return Number(value)%2 === 0; } }
     }] });
     await api.setFilter('name','even');
     await api.setSort('name','desc');
     const before = [filtered,compared];
+    const beforePaging = values;
     for (let i=2;i<=101;i++) api.setPage(i);
     api.setPageSize(2);
     const after = [filtered,compared];
+    const rendered = values - beforePaging;
     const sorted = read(api);
     api.clearSort();
     const unsorted = read(api);
     api.clearFilters();
-    return { before, after, sorted, unsorted, all:read(api) };
+    return { before, after, rendered, sorted, unsorted, all:read(api) };
   });
   expect(result.before[0]).toEqual(20000);
   expect(result.before[1]).toBeGreaterThan(0);
   expect(result.after).toEqual(result.before);
+  expect(result.rendered).toBe(102); // 100 single rows and one two-row page.
   expect(result.sorted).toMatchObject({ total:5000, rows:['9998','9996'] });
   expect(result.unsorted.rows).toEqual(['0','2']);
   expect(result.all).toMatchObject({ total:10000, rows:['0','1'] });
@@ -254,4 +258,71 @@ test('an invalid refreshed dataset stays invalid on paging until corrected', asy
   });
   expect(result).toMatchObject({ failed:false, retry:false, state:{status:'error'},
     final:{status:'ready', total:3, rows:['B']} });
+});
+
+test('rapid remote queries cannot replace a newer error or a recreated local table', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const api = start({ selection:'multiple' });
+    const calls = [], events = [];
+    for (const type of ['load','error','selectionchange']) table.addEventListener('nb:'+type, () => events.push(type));
+    const requests = [api.setDataSource((query,{signal}) => new Promise((resolve,reject) => {
+      calls.push({query,signal,resolve,reject});
+    }))];
+    for (const text of ['A','B','C']) requests.push(api.setSearch(text));
+    calls[3].reject(Error('newest failure'));
+    await requests[3];
+    for (const call of calls.slice(0,3)) call.resolve({rows:data.slice(0,1),total:1});
+    const outcomes = await Promise.all(requests);
+    const error = read(api);
+    const late = api.refresh();
+    api.destroy();
+    api.destroy();
+    const local = start({ selection:'multiple' });
+    table.querySelector('tbody input').click();
+    calls[4].resolve({rows:data.slice(2),total:1});
+    await late;
+    const state = read(local);
+    local.destroy();
+    api.clearSelection();
+    return { error, state, events, outcomes, aborted:calls.map(c=>c.signal.aborted), original:table.textContent };
+  });
+  expect(result.error).toMatchObject({ status:'error', search:'C', mode:'remote' });
+  expect(result.outcomes).toEqual([false,false,false,false]);
+  expect(result.aborted).toEqual([true,true,true,false,true]);
+  expect(result.events).toEqual(['error','load','selectionchange']);
+  expect(result.state).toMatchObject({ rows:['A'], mode:'local', total:3, selectedKeys:[1] });
+  expect(result.original).toBe('Original');
+});
+
+test('local mutation, reset and replacement recover independently from query and cell errors', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    let fail = false;
+    const api = start({ columns:[{ ...column, format(value) {
+      if (fail) throw Error('cell');
+      return value;
+    } }] });
+    const states = [];
+    for (const recover of [()=>api.refresh(),()=>api.reset(),()=>api.setData(data.slice(1))]) {
+      fail = true;
+      await api.setSearch('B');
+      states.push(read(api));
+      fail = false;
+      await recover();
+      states.push(read(api));
+      api.setSearch('');
+    }
+    await api.setData(data);
+    await api.setPage(3);
+    data.pop();
+    await api.refresh();
+    const shrunk = read(api);
+    await api.setData([]);
+    return { states, shrunk, empty:read(api) };
+  });
+  expect(result.states.map(s=>s.status)).toEqual(['error','ready','error','ready','error','ready']);
+  expect(result.states[1]).toMatchObject({search:'B', rows:['B']});
+  expect(result.states[3]).toMatchObject({search:'', rows:['A']});
+  expect(result.states[5]).toMatchObject({search:'', total:2, rows:['B']});
+  expect(result.shrunk).toMatchObject({page:2,total:2,rows:['B']});
+  expect(result.empty).toMatchObject({page:1,total:0,status:'empty'});
 });

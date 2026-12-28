@@ -167,8 +167,10 @@ test('text scaling and viewport reflow at 200%', async ({ page }) => {
 });
 
 test('text, boundary and focus contrast in both themes', async ({ page }) => {
-  await visit(page, 'showcase');
+  // Apply the preference before first paint so WebKit never samples a
+  // partly transitioned button when measuring foreground/background contrast.
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await visit(page, 'showcase');
   for (const theme of ['light', 'dark']) {
     const failures = await page.evaluate(scheme => {
       document.documentElement.dataset.nbTheme = scheme;
