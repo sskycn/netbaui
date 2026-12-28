@@ -18,6 +18,7 @@ export const createTree = handle('*', (host, options, signal) => {
   const expanded = new Set();
   const selected = new Set();
   const mixed = new Set();
+  const complete = new Set(); // Read-only group state in leaf-only cascade mode.
   let revision = 0;
   let rows = [], active, query = '', initial, disabled = Boolean(config.disabled);
   const getValues = () => [...selected].filter(key => nodes.has(key)).map(key => nodes.get(key).id);
@@ -39,21 +40,22 @@ export const createTree = handle('*', (host, options, signal) => {
     for (const key of selected) if (!nodes.has(key)) selected.delete(key);
     if (!cascade) return;
     mixed.clear();
+    complete.clear();
     for (const node of [...nodes.values()].reverse()) {
       if (node.disabled || !node.children.length) continue;
       const children = node.children.filter(child => !child.disabled);
       if (!children.length) continue;
-      const all = children.every(child => selected.has(child.key));
-      if (all && selectable(node)) selected.add(node.key);
+      const all = children.every(child => selected.has(child.key) || complete.has(child.key));
+      if (all) (selectable(node) ? selected : complete).add(node.key);
       else {
         selected.delete(node.key);
-        if (children.some(child => selected.has(child.key) || mixed.has(child.key))) mixed.add(node.key);
+        if (children.some(child => selected.has(child.key) || complete.has(child.key) || mixed.has(child.key))) mixed.add(node.key);
       }
     }
   }
   function paint(row, node) {
     const attr = config.checkable ? 'aria-checked' : 'aria-selected';
-    const state = mixed.has(node.key) ? 'mixed' : String(selected.has(node.key));
+    const state = mixed.has(node.key) ? 'mixed' : String(selected.has(node.key) || complete.has(node.key));
     if (row.getAttribute(attr) === state) return;
     row.setAttribute(attr, state);
     if (config.checkable) row.children[1].textContent = state === 'mixed' ? '−' : state === 'true' ? '✓' : '';

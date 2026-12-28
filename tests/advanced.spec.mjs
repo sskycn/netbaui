@@ -672,3 +672,32 @@ test('async form population accepts the resolved path without absorbing edits el
     return [changes, api.getValues(), api.isDirty()];
   })).toEqual([{ note:'edited' },{ path:['a','b'], note:'original' },false]);
 });
+
+test('leaf-only cascade reports full groups without granting parent values', async ({page}) => {
+  await page.goto('/examples/minimal/');
+  await page.evaluate(async () => {
+    const {createTree} = await import('/dist/components/tree.js');
+    const root = document.createElement('div');
+    document.body.replaceChildren(root);
+    const nodes = [{id:'root',label:'Root', children:[
+      {id:'a',label:'A',children:[{id:1,label:'First'},{id:2,label:'Second'}]},
+      {id:3,label:'Third'}
+    ]}];
+    window.tree = createTree(root,{nodes, leafOnly:true, strategy:'cascade', checkable:true,
+      expanded:['root','a'], value:[1,2]});
+  });
+  const group = page.getByRole('treeitem',{name:'A',exact:true});
+  const root = page.getByRole('treeitem',{name:'Root'});
+  await expect(group).toHaveAttribute('aria-checked','true');
+  await expect(root).toHaveAttribute('aria-checked','mixed');
+  await group.click();
+  expect(await page.evaluate(() => tree.getValues())).toEqual([1,2]);
+  await page.getByRole('treeitem',{name:'Third'}).click();
+  await expect(root).toHaveAttribute('aria-checked','true');
+  await page.evaluate(() => tree.search('First'));
+  await page.getByRole('treeitem',{name:'First'}).click();
+  await expect(group).toHaveAttribute('aria-checked','mixed');
+  expect(await page.evaluate(() => tree.getValues())).toEqual([2,3]);
+  await page.evaluate(() => tree.destroy());
+  await expect(root).toHaveCount(0);
+});
