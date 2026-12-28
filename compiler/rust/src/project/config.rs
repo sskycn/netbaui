@@ -64,8 +64,8 @@ pub(super) struct Settings {
     pub extra: Vec<String>,
     depth: usize,
     max_bytes: usize,
-    host: String,
-    port: u16,
+    pub host: String,
+    pub port: u16,
 }
 
 impl Default for Settings {
@@ -101,6 +101,7 @@ impl Default for Settings {
 
 #[derive(PartialEq)]
 pub(super) struct Config {
+    pub file: PathBuf,
     pub settings: Settings,
     pub src: PathBuf,
     pub pages: PathBuf,
@@ -321,6 +322,7 @@ impl Config {
         }
         output::validate(&dist, &out)?;
         Ok(Self {
+            file,
             settings: s,
             src,
             pages,

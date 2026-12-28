@@ -1,12 +1,16 @@
 // Execute the native binary with an empty PATH from a consumer outside the checkout.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import {
   copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
-  readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync
+  readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync
 } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
+import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -35,7 +39,7 @@ function fixture() {
   const src = (name,data) => put('src/'+name,data);
   const read = name => readFileSync(path(name),'utf8');
   const run = (args,error) => {
-    const result = spawnSync(binary,args,{cwd,encoding:'utf8',env:{...process.env,PATH:''}});
+    const result = spawnSync(binary,args,{cwd,encoding:'utf8',env:{...process.env,PATH:''},timeout:15000,killSignal:'SIGKILL'});
     assert.equal(result.status,error ? 1 : 0,args.join(' ')+'\n'+(result.error || result.stderr));
     if (error) assert.match(result.stderr,error);
     return result.stdout+result.stderr;
@@ -261,4 +265,245 @@ test('case-only renames transfer managed outputs between Node and Rust', async (
   renameSync(f.path('src/pages/Farm.html'), f.path('src/pages/farm.html'));
   f.run(['build'], /NB5001/);
   assert.equal(f.read('dist/Farm.html'), 'external edit');
+});
+
+test('init matches Node and refuses existing directories, files and dangling links',async () => {
+  const f = fixture(), reference = fixture();
+  const cli = join(root,'compiler/src/cli.mjs');
+  const result = spawnSync(process.execPath,[cli,'init'],{cwd:reference.cwd,encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr);
+  f.run(['init','--ui-root','absent']);
+  for (const file of ['netbaui.config.json','src/pages/index.html']) {
+    assert.equal(f.read(file),reference.read(file));
+  }
+  f.run(['init'],/NB5001/);
+  await compare(f);
+  for (const name of ['src','netbaui.config.json']) {
+    const occupied = fixture();
+    occupied.put(name,'keep');
+    occupied.run(['init'],/NB5001/);
+    assert.deepEqual(readdirSync(occupied.cwd),[name]);
+    assert.equal(occupied.read(name),'keep');
+    if (process.platform !== 'win32') {
+      const link = fixture();
+      symlinkSync('absent',link.path(name));
+      link.run(['init'],/NB5001/);
+      assert.deepEqual(readdirSync(link.cwd),[name]);
+    }
+  }
+  for (const args of [['init','-o','x'],['watch','x'],['dev','-o','dir'],['dev','--port','0']]) {
+    f.run(args,/NB5002/);
+  }
+});
+
+function start(t,f,...args) {
+  const child = spawn(binary,args,{cwd:f.cwd,env:{...process.env,PATH:''},stdio:['ignore','pipe','pipe']});
+  const closed = once(child,'close');
+  const lines = [];
+  for (const input of [child.stdout,child.stderr]) {
+    createInterface({input}).on('line',line => lines.push(line));
+  }
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await closed;
+  });
+  let cursor = 0;
+  async function next(pattern) {
+    const end = Date.now()+6000;
+    while (Date.now()<end && child.exitCode===null && child.signalCode===null) {
+      while (cursor<lines.length) {
+        const line = lines[cursor++];
+        if (pattern.test(line)) return line;
+      }
+      await delay(15);
+    }
+    assert.fail('Waiting for '+pattern+'\n'+lines.join('\n'));
+  }
+  async function stop(signal) {
+    assert.ok(child.kill(signal));
+    assert.deepEqual(await closed,[0,null],lines.join('\n'));
+  }
+  return {lines,next,stop};
+}
+
+// Compare every file, including the manifest, with a new build in a fresh directory.
+function compareClean(f,dir='dist',args=[]) {
+  const clean = mkdtempSync(f.path('fresh-'));
+  f.run(['build','--manifest',...args,'--out-dir',clean]);
+  const actual = f.manifest(dir);
+  verify(f.path(dir),actual);
+  for (const path of ['netbaui-manifest.json',...actual.files.map(file=>file.path)]) {
+    assert.deepEqual(readFileSync(f.path(dir+'/'+path)),readFileSync(join(clean,path)),path);
+  }
+}
+
+const watchTest = {timeout:30000,skip:process.platform==='win32' && 'requires POSIX process signals'};
+
+test('watch coalesces edits, tracks dependencies, retires entries and recovers from errors',watchTest,async t => {
+  const f = fixture();
+  f.src('pages/a.html','<nb-include src="../parts/common.html"></nb-include>');
+  f.src('pages/b.html','<nb-include src="../parts/common.html"></nb-include>');
+  f.src('pages/team/c.html','C');
+  f.src('parts/common.html','First');
+  const proc = start(t,f,'watch','--manifest');
+  async function built(count,rebuilt) {
+    await proc.next(new RegExp('^Verified '+count+' pages, compiled '+rebuilt+'$'));
+    compareClean(f);
+  }
+  await built(3,3);
+  for (let i=0;i<20;i++) f.src('parts/common.html','Update '+i);
+  await built(3,2);
+  assert.match(f.read('dist/a.html'),/Update 19/);
+  await delay(220);
+  assert.equal(proc.lines.filter(s=>s.startsWith('Verified')).length,2,proc.lines.join('\n'));
+  f.put('swap','Replaced');
+  renameSync(f.path('swap'),f.path('src/pages/team/c.html'));
+  await built(3,1);
+  f.src('pages/a.html','<nb-invalid></nb-invalid>');
+  f.src('pages/b.html','Pending');
+  await proc.next(/NB1001/);
+  assert.match(f.read('dist/b.html'),/Update 19/);
+  f.src('pages/a.html','Fixed');
+  await built(3,2);
+  renameSync(f.path('src/pages/team'),f.path('src/pages/moved'));
+  await built(3,1);
+  assert.ok(!existsSync(f.path('dist/team/c.html')));
+  f.src('pages/moved/c.html','Edited inside moved directory');
+  await built(3,1);
+  rmSync(f.path('src/pages/b.html'));
+  await built(2,0);
+  f.src('pages/more.html','More');
+  await built(3,1);
+  renameSync(f.path('src'),f.path('previous'));
+  await proc.next(/NB5002/);
+  f.src('pages/more.html','New tree');
+  await built(1,1);
+  f.src('pages/more.html','Edit after root replacement');
+  await built(1,1);
+  await proc.stop('SIGTERM');
+  const before = f.read('dist/more.html');
+  f.src('pages/more.html','After shutdown');
+  await delay(200);
+  assert.equal(f.read('dist/more.html'),before);
+});
+
+async function listen(port=0) {
+  const socket = createServer();
+  socket.listen(port,'127.0.0.1');
+  await once(socket,'listening');
+  return socket;
+}
+
+test('dev serves the published base, switches roots on config replacement and releases its port',watchTest,async t => {
+  const f = fixture();
+  const socket = await listen();
+  const port = socket.address().port;
+  const origin = 'http://127.0.0.1:'+port;
+  f.src('pages/index.html','Hello');
+  f.src('pages/guide/index.html','<nb-tooltip text="Help">?</nb-tooltip>');
+  f.src('pages/茶 #.html','Tea');
+  const config = 'netbaui.config.json';
+  const replace = data => {
+    f.put('next.json',data);
+    renameSync(f.path('next.json'),f.path(config));
+  };
+  replace('{"base":"/demo/"}');
+  const args = ['dev','--port',String(port),'--manifest'];
+  try {
+    f.run(args,/Cannot listen/);
+    assert.ok(!existsSync(f.path('dist')));
+  } finally {
+    await new Promise(resolve=>socket.close(resolve));
+  }
+  const proc = start(t,f,...args);
+  assert.equal(await proc.next(/^http:/),origin+'/demo/');
+  await proc.next(/^Verified 3 pages/);
+  compareClean(f);
+  const get = (path,method='GET')=>fetch(origin+path,{method,signal:AbortSignal.timeout(3000)});
+  for (const [path,file,type] of [
+    ['/demo/','index.html','text/html'],
+    ['/demo/guide/','guide/index.html','text/html'],
+    ['/demo/guide/index.init.js?cache=1','guide/index.init.js','text/javascript'],
+    ['/demo/_netba/netbaui.css','_netba/netbaui.css','text/css'],
+    ['/demo/'+encodeURIComponent('茶 #.html'),'茶 #.html','text/html'],
+    ['/demo/netbaui-manifest.json','netbaui-manifest.json','application/json']
+  ]) {
+    const response = await get(path);
+    assert.equal(response.status,200,path);
+    assert.equal(response.headers.get('content-type'),type);
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    assert.equal(await response.text(),f.read('dist/'+file));
+  }
+  const head = await get('/demo/','HEAD');
+  assert.equal(head.status,200);
+  assert.equal(await head.text(),'');
+  assert.equal((await get('/demo/','POST')).status,405);
+  symlinkSync(f.path('src/pages'),f.path('dist/linked'));
+  for (const path of ['/','/demo','/demo/linked/index.html','/demo/%2E%2E%2fnetbaui.config.json',
+    '/demo//index.html','/demo/%00','/demo/%FF','/demo/%zz','/demo/.dist.netbaui-state.json',
+    '/src/pages/index.html','/demo/src/pages/index.html']) {
+    assert.equal((await get(path)).status,404,path);
+  }
+  rmSync(f.path('dist/linked'));
+  replace('{\n  "cssMode":"bad"\n}');
+  await proc.next(/netbaui\.config\.json:2:3 error NB5002/);
+  assert.equal(await (await get('/demo/')).text(),f.read('dist/index.html'));
+  f.put('new/pages/index.html','<nb-wrong></nb-wrong>');
+  replace('{"base":"/next/","src":"new","outDir":"site"}');
+  await proc.next(/NB1001/);
+  assert.equal((await get('/demo/')).status,200);
+  assert.equal((await get('/next/')).status,404);
+  f.put('new/pages/index.html','Next');
+  await proc.next(/^Verified 1 pages, compiled 1/);
+  compareClean(f,'site');
+  assert.equal((await get('/demo/')).status,404);
+  assert.match(await (await get('/next/')).text(),/Next/);
+  f.put('new/pages/index.html','New source edit');
+  await proc.next(/^Verified 1 pages, compiled 1/);
+  assert.match(await (await get('/next/')).text(),/New source edit/);
+  compareClean(f,'site');
+  rmSync(f.path(config));
+  await proc.next(/^Verified 3 pages/);
+  compareClean(f);
+  assert.equal((await get('/')).status,200);
+  await proc.stop('SIGINT');
+  const released = await listen(port);
+  await new Promise(resolve=>released.close(resolve));
+});
+
+test('watch queues edits during publication and finishes a publication on shutdown',watchTest,async t => {
+  const f = fixture();
+  const page = '<nb-include src="../layout.html"></nb-include>';
+  f.src('layout.html','First');
+  for (let i=0;i<300;i++) f.src('pages/'+i+'.html',page);
+  // The sibling staging directory appears only once the build has read all inputs.
+  function staging() {
+    const events = watch(f.cwd);
+    t.after(()=>events.close());
+    return new Promise(resolve=>events.on('change',(_,name)=>{
+      if (name?.startsWith('.netbaui-stage-')) {
+        events.close();
+        resolve();
+      }
+    }));
+  }
+  const proc = start(t,f,'watch','--manifest');
+  await proc.next(/^Verified 300 pages, compiled 300$/);
+  compareClean(f);
+  // Trigger a known full-page edit after startup, separate from fixture creation.
+  const first = staging();
+  f.src('layout.html','Updated');
+  await first;
+  f.src('pages/20.html','Queued');
+  await proc.next(/^Verified 300 pages, compiled 300$/);
+  await proc.next(/^Verified 300 pages, compiled 1$/);
+  assert.match(f.read('dist/20.html'),/Queued/);
+  compareClean(f);
+  const last = staging();
+  f.src('layout.html','Second');
+  await last;
+  await proc.stop('SIGTERM');
+  assert.match(f.read('dist/10.html'),/Second/);
+  assert.ok(!readdirSync(f.cwd).some(name=>name.startsWith('.netbaui-stage-')));
+  compareClean(f);
 });

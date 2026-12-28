@@ -16,8 +16,8 @@ mod parser;
 mod project;
 #[cfg(feature = "project")]
 pub use project::{
-    BuildReport, BuildRequest, FileRecord, Manifest, PageRecord, Project, ProjectOptions, Totals,
-    UI_VERSION,
+    BuildReport, BuildRequest, FileRecord, Manifest, PageRecord, Project, ProjectConfig,
+    ProjectOptions, Totals, UI_VERSION,
 };
 
 use serde::{Serialize, Serializer};

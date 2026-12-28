@@ -53,11 +53,27 @@ netbaui-rs compile src/pages/index.html -o preview/index.html
 
 - `check` 和 `analyze` 在内存中生成并校验构建结果与输出归属，不写入文件。`analyze` 还会列出依赖、组件用量和体积。清单不计自身大小。
 - `build` 自动发现页面。`compile` 接受单个 HTML 文件，保留其他已管理的产物。支持可读和紧凑 HTML、完整 CSS、独立 ES 模块、`assetMode` 的 auto 和 full、`manual`、`modules`、`extra`、`base` 以及原有输出状态格式。对比两个实现时建议使用不同输出目录。
-- `init`、`watch`、`dev`、按需 CSS 和共享 JS 分块继续使用 Node。Rust 遇到不支持的模式会在发布前报错。`--optimize` 默认启用共享 CSS，可以加 `--css-mode full` 使用其余预设。
+- 按需 CSS 和共享 JS 分块继续使用 Node。Rust 遇到不支持的模式会在发布前报错。`--optimize` 默认启用共享 CSS，可以加 `--css-mode full` 使用其余预设。
+
+### 创建项目并预览修改
+
+按上文准备好独立安装包后，在新项目目录执行以下命令。
+
+```sh
+netbaui-rs init
+netbaui-rs dev --base /demo/
+```
+
+打开[本地预览](http://127.0.0.1:4177/demo/)，编辑 `src/pages/index.html`，构建完成后刷新页面。按 Ctrl+C 停止。如果已有服务器提供静态文件，改用 `netbaui-rs watch`。
+
+- `init` 生成与 Node 相同的起始页面和配置，无需加载 UI 资源。如果已有 `src` 或 `netbaui.config.json`，包括悬空符号链接，命令会拒绝覆盖。
+- 两个常驻命令启动后立即构建，合并 90 毫秒内的源码事件，每 100 毫秒检查一次配置，支持原子替换和切换源码目录。构建期间收到的修改进入下一批。源码或配置编辑出错时，修复并保存即可重试。启动前需要有效配置和已有的源码目录。
+- `dev` 默认监听 `127.0.0.1:4177`，可用 `--host` 和 `--port` 覆盖。更换地址或端口需要重启。`base` 和 `outDir` 在构建成功后生效。服务只通过 GET 和 HEAD 提供该目录下的普通文件，禁用缓存，不注入刷新脚本。请将私有文件放在输出目录之外，预览服务仅供本地开发。
+- 按 Ctrl+C 或在 Unix 上发送 SIGTERM，程序会在当前发布完成后退出。使用其他编译器写入同一目录前，请先停止监听。
 
 ### Rust 增量构建
 
-在进程中复用同一个 `Project` 实例。传入上次成功发布后的所有变更，路径相对于 `src`，重命名时同时传入新旧路径。项目构建会校验原文件，允许仅更改文件名的大小写。如果两个名称同时存在或原产物被手动修改，构建会在写入前报错。命令行每次执行一次构建。下面的示例假设在已构建 UI 资源的仓库根目录执行。
+在进程中复用同一个 `Project` 实例。传入上次成功发布后的所有变更，路径相对于 `src`，重命名时同时传入新旧路径。项目构建会校验原文件，允许仅更改文件名的大小写。如果两个名称同时存在或原产物被手动修改，构建会在写入前报错。`Project::config()` 提供最近一次有效配置的文件路径、源码与输出目录、访问前缀、主机和端口。下面的示例假设在已构建 UI 资源的仓库根目录执行。
 
 ```rust
 use netbaui_compiler::{BuildRequest, Diagnostic, Project, ProjectOptions};
@@ -83,12 +99,12 @@ fn main() -> Result<(), Diagnostic> {
 
 运行 `pnpm test:compiler:project` 执行[独立 CLI 对照](../compiler/rust/tests/project.test.mjs)、[增量测试](../compiler/rust/tests/project.rs)和发布回滚测试。完成 `pnpm build` 后，执行 `pnpm build:compiler:rust`，再运行 `NETBA_COMPILER_ROOT=test-results/rust-site pnpm exec playwright test tests/compiler.spec.mjs --output=test-results/rust-browser`，即可用浏览器验证 Rust 生成的站点。
 
-在 UI 0.9.0 的示例配置下，两种实现都生成 11 页、92 个组件实例、4 个无脚本页面和 68 个文件，文件数不含清单。macOS arm64 上的 Rust 发布版可执行文件为 15,458,064 字节，未计配套 UI 资源。测试核对页面记录、逻辑文件名、HTML 原文和静态资源，再按各自的实际产物核对 SHA-256 和字节数。Node → Rust → Node 的归属交接在临时目录验证。两种压缩器生成的 JS 字节可能不同。
+在 UI 0.9.1 的示例配置下，两种实现都生成 11 页、92 个组件实例、4 个无脚本页面和 68 个文件，文件数不含清单。macOS arm64 上的 Rust 发布版可执行文件为 16,164,640 字节，未计配套 UI 资源。测试核对页面记录、逻辑文件名、HTML 原文和静态资源，再按各自的实际产物核对 SHA-256 和字节数。Node → Rust → Node 的归属交接在临时目录验证。两种压缩器生成的 JS 字节可能不同。
 
 | 示例产物，单位为字节 | HTML | CSS | JS | 其他 | 总计 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Node | 17,243 | 40,473 | 91,777 | 271 | 149,764 |
-| Rust | 17,243 | 40,473 | 90,409 | 271 | 148,396 |
+| Node | 17,243 | 40,473 | 91,981 | 271 | 149,968 |
+| Rust | 17,243 | 40,473 | 90,609 | 271 | 148,596 |
 
 ## 兼容性验证
 
@@ -202,7 +218,7 @@ Rust 测试逐字节核对共享样例。[差异测试](../compiler/rust/tests/c
 2. 变更只展开受影响的页面。后续实现共享样式和分块时，需要合并全部有效页面的结果。按现有 JS 的 UTF-16 码元顺序排列逻辑文件名，清单保留现有字段、归属原因、字节数和 SHA-256。统计时每个资源只计一次，排除清单本身。
 3. 校验输入输出不重叠、路径不越界、目标及父目录无符号链接，检查大小写、Unicode 规范化及文件与目录冲突。读取相邻的 `.<outDir 名称>.netbaui-state.json`，保留 `netbaui-1` 格式。拒绝覆盖无归属或手工改动的文件。只清理内容仍匹配旧摘要的过期文件。单文件编译保留其他页面。
 4. 在同一文件系统暂存，备份后替换，最后写私有状态。普通写入失败按逆序回滚，构建失败保留待处理变更。成功后才提交新图。每个目录仅允许一个写入方，不承诺跨进程并发或断电事务。
-5. 计划让 `watch` 以 90 ms 合并源码事件，单独每 100 ms 检查配置文件替换。编译期间新事件进入下一批，无法确认变更范围时全量构建。`dev` 默认只在 `127.0.0.1:4177` 提供输出目录，遵守 `base`，禁止路径逃逸和脚本注入。退出时停止监听、计时和服务，等待当前发布结束。
+5. [命令行监听器](../compiler/rust/src/dev/mod.rs) 使用 notify（CC0-1.0）递归监听原生文件事件，使用 ctrlc（MIT 或 Apache-2.0）处理进程信号。[预览服务](../compiler/rust/src/dev/preview.rs) 使用 tiny_http（MIT 或 Apache-2.0）解析 HTTP 并传输文件。这些依赖随可选的 `project` 功能启用，不进入 HTML 核心和浏览器产物。
 
 ## 迁移顺序和验收
 

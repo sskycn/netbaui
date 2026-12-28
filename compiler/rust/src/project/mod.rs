@@ -166,6 +166,18 @@ struct Graph {
     ui: HashMap<String, String>,
 }
 
+/// Resolved paths and preview settings for tools observing a project.
+/// The config file path is available even when using implicit defaults.
+#[derive(Debug)]
+pub struct ProjectConfig<'a> {
+    pub file: &'a Path,
+    pub src: &'a Path,
+    pub out_dir: &'a Path,
+    pub base: &'a str,
+    pub host: &'a str,
+    pub port: u16,
+}
+
 /// One independently configured project. Only successful publications replace its graph.
 pub struct Project {
     options: ProjectOptions,
@@ -176,6 +188,19 @@ pub struct Project {
 }
 
 impl Project {
+    /// The latest valid configuration. A valid configuration may still have build errors.
+    pub fn config(&self) -> ProjectConfig<'_> {
+        let cfg = &self.config;
+        ProjectConfig {
+            file: &cfg.file,
+            src: &cfg.src,
+            out_dir: &cfg.out,
+            base: &cfg.settings.base,
+            host: &cfg.settings.host,
+            port: cfg.settings.port,
+        }
+    }
+
     pub fn open(options: ProjectOptions) -> Result<Self, Diagnostic> {
         Config::load(options.clone())
             .map(|config| Self {

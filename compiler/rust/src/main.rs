@@ -1,15 +1,79 @@
-use netbaui_compiler::{BuildRequest, Project, ProjectOptions, UI_VERSION};
+mod dev;
+
+use netbaui_compiler::{BuildReport, BuildRequest, Project, ProjectOptions, UI_VERSION};
 use serde_json::Value;
-use std::{env, process::ExitCode};
+use std::{
+    env, fs,
+    io::{self, Write},
+    process::ExitCode,
+};
 
 const HELP: &str = "NetbaUI Rust HTML compiler
+  netbaui-rs init
   netbaui-rs compile src/index.html -o dist/index.html
-  netbaui-rs build | check | analyze
+  netbaui-rs build | check | analyze | watch | dev
   --ui-root DIR  --config FILE  --src DIR  --pages DIR  --out-dir DIR  --base /path/
   --asset-mode auto|full  --html-mode readable|compact  --css-mode full  --js-mode modules
-  --minify  --manual  --strict  --manifest  --help  --version
+  --minify  --manual  --strict  --manifest  --host HOST  --port NUMBER  --help  --version
 Use --no-minify, --no-manifest, --no-manual or --no-strict to override JSON.
-Use the Node CLI for shared bundles, selected CSS, init, watch or dev.";
+Use the Node CLI for shared bundles and selected CSS.";
+
+fn init() -> Result<(), String> {
+    const CONFIG: &str = "netbaui.config.json";
+    const PAGE: &str = "src/pages/index.html";
+    const SETTINGS: &str = r#"{
+  "src": "src",
+  "pages": "pages",
+  "outDir": "dist"
+}
+"#;
+    const INDEX: &str = r#"<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Welcome</title></head>
+<body><nb-card title="Welcome"><nb-button variant="primary">Start</nb-button></nb-card></body></html>
+"#;
+    // Check dangling links too. Create each file exclusively even after preflight.
+    for name in ["src", CONFIG] {
+        match fs::symlink_metadata(name) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            _ => return Err(format!("NB5001 Refusing to replace {name}")),
+        }
+    }
+    fn write(name: &str, data: &str) -> io::Result<()> {
+        let mut file = fs::File::create_new(name)?;
+        if let Err(e) = file.write_all(data.as_bytes()) {
+            drop(file);
+            let _ = fs::remove_file(name);
+            return Err(e);
+        }
+        Ok(())
+    }
+    let failure = |e| format!("NB5001 Cannot initialize project: {e}");
+    fs::create_dir("src").map_err(failure)?;
+    if let Err(e) = fs::create_dir("src/pages")
+        .and_then(|_| write(PAGE, INDEX))
+        .and_then(|_| {
+            write(CONFIG, SETTINGS).inspect_err(|_| {
+                let _ = fs::remove_file(PAGE);
+            })
+        })
+    {
+        let _ = fs::remove_dir("src/pages");
+        let _ = fs::remove_dir("src");
+        return Err(failure(e));
+    }
+    Ok(())
+}
+
+fn report(result: &BuildReport) {
+    for warning in &result.warnings {
+        eprintln!("{warning}");
+    }
+    println!(
+        "Verified {} pages, compiled {}",
+        result.manifest.pages.len(),
+        result.rebuilt.len()
+    );
+}
 
 fn run() -> Result<(), String> {
     let mut options = ProjectOptions::default();
@@ -81,6 +145,11 @@ fn run() -> Result<(), String> {
         return Ok(());
     };
     let request = match command {
+        "init" if positional.len() == 1 && options.output.is_none() => return init(),
+        "watch" | "dev" if positional.len() == 1 && options.output.is_none() => {
+            let project = Project::open(options).map_err(|e| e.to_string())?;
+            return dev::run(project, command == "dev");
+        }
         "compile" if positional.len() == 2 => {
             options.input = Some((&positional[1]).into());
             BuildRequest::Full
@@ -92,14 +161,7 @@ fn run() -> Result<(), String> {
     let result = Project::open(options)
         .and_then(|mut project| project.build(request))
         .map_err(|e| e.to_string())?;
-    for warning in result.warnings {
-        eprintln!("{warning}");
-    }
-    println!(
-        "Verified {} pages, compiled {}",
-        result.manifest.pages.len(),
-        result.rebuilt.len()
-    );
+    report(&result);
     if command == "analyze" {
         println!("{}", result.manifest.analyze());
     }

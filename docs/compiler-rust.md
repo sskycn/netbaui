@@ -53,11 +53,27 @@ netbaui-rs compile src/pages/index.html -o preview/index.html
 
 - `check` and `analyze` validate the same in-memory plan and output ownership without writing. `analyze` adds dependency, component and byte totals. The manifest excludes its own size.
 - `build` discovers pages. `compile` takes one HTML input and preserves other owned outputs. Both support readable or compact HTML, full CSS, separate ES modules, `assetMode` auto or full, `manual`, `modules`, `extra`, `base` and the existing file ownership format. Use separate output directories for comparisons.
-- Use Node for `init`, `watch`, `dev`, CSS selection and shared JS chunks. The Rust CLI rejects unsupported modes before publication. The `--optimize` preset selects shared CSS by default. Add `--css-mode full` to use its other defaults with Rust.
+- Use Node for CSS selection and shared JS chunks. The Rust CLI rejects unsupported modes before publication. The `--optimize` preset selects shared CSS by default. Add `--css-mode full` to use its other defaults with Rust.
+
+### Start a project and preview edits
+
+Run these commands in a new project directory with the standalone installation above.
+
+```sh
+netbaui-rs init
+netbaui-rs dev --base /demo/
+```
+
+Open [the local preview](http://127.0.0.1:4177/demo/), edit `src/pages/index.html` and refresh after the next build. Press Ctrl+C to stop. Use `netbaui-rs watch` instead of `dev` when another server already serves the output.
+
+- `init` creates the same starter page and JSON as Node without loading UI assets. It refuses an existing `src` or `netbaui.config.json`, including dangling symlinks.
+- Both long-running commands build immediately, merge source events for 90 ms and check the config path every 100 ms. They observe replacements and source directory changes. Edits arriving during a build queue for the next build. Correct source errors or invalid config edits and save again. Startup requires a valid configuration and an existing source directory.
+- `dev` binds to `127.0.0.1:4177` by default. Use `--host` and `--port` to override it. Restart to change the listener. The server follows `base` and `outDir` after successful builds. It serves regular files under that directory via GET and HEAD with caching disabled and no reload script. Keep private files outside the output and use this server only for local development.
+- Ctrl+C or SIGTERM on Unix lets an active publication finish before exit. Stop the watcher before writing to the same output with another compiler.
 
 ### Incremental Rust builds
 
-Keep one `Project` alive. A change list includes all edits since publication, relative to `src`, with both paths for a rename. Project builds accept a case-only filename change after checking the retired file. Simultaneous case aliases and edited destinations still fail preflight. The CLI performs one build per invocation. The example below assumes a checkout with built UI assets and the example sources.
+Keep one `Project` alive. A change list includes all edits since publication, relative to `src`, with both paths for a rename. Project builds accept a case-only filename change after checking the retired file. Simultaneous case aliases and edited destinations still fail preflight. `Project::config()` exposes the latest valid config path, source and output directories, base, host and port. The example below assumes a checkout with built UI assets and the example sources.
 
 ```rust
 use netbaui_compiler::{BuildRequest, Diagnostic, Project, ProjectOptions};
@@ -83,12 +99,12 @@ Files and their parent directories map to dependent pages. Navigation changes ar
 
 Run `pnpm test:compiler:project` for the [portable CLI comparisons](../compiler/rust/tests/project.test.mjs), [incremental tests](../compiler/rust/tests/project.rs) and rollback test. After `pnpm build`, run `pnpm build:compiler:rust` followed by `NETBA_COMPILER_ROOT=test-results/rust-site pnpm exec playwright test tests/compiler.spec.mjs --output=test-results/rust-browser` to exercise the native site.
 
-With the example configuration at UI 0.9.0, both implementations produced 11 pages, 92 component instances, four script-free pages and 68 files excluding the manifest. The macOS arm64 Rust release executable measured 15,458,064 bytes, excluding UI assets. The tests compare page records, logical outputs, exact HTML and original assets, then verify each build's own SHA-256 digests and sizes. The Node → Rust → Node handoff uses a disposable directory. The minifiers can produce different JavaScript bytes.
+With the example configuration at UI 0.9.1, both implementations produced 11 pages, 92 component instances, four script-free pages and 68 files excluding the manifest. The macOS arm64 Rust release executable measured 16,164,640 bytes, excluding UI assets. The tests compare page records, logical outputs, exact HTML and original assets, then verify each build's own SHA-256 digests and sizes. The Node → Rust → Node handoff uses a disposable directory. The minifiers can produce different JavaScript bytes.
 
 | Example output in bytes | HTML | CSS | JS | Other | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Node | 17,243 | 40,473 | 91,777 | 271 | 149,764 |
-| Rust | 17,243 | 40,473 | 90,409 | 271 | 148,396 |
+| Node | 17,243 | 40,473 | 91,981 | 271 | 149,968 |
+| Rust | 17,243 | 40,473 | 90,609 | 271 | 148,596 |
 
 ## Verify compatibility
 
@@ -202,7 +218,7 @@ Use the same in-memory plan and ownership checks for `build`, `compile`, `check`
 2. Re-expand affected pages only. Future shared styles and chunks will need all surviving page results. Sort logical filenames in the reference implementation’s UTF-16 code unit order. Preserve the manifest schema, asset reasons, byte counts and SHA-256 digests. Count each file once, excluding the public manifest.
 3. Reject overlapping roots, path escapes, symlinks along output paths, normalized Unicode and case collisions, and file-directory conflicts. Preserve the sibling `.<output-name>.netbaui-state.json` with format `netbaui-1`. Refuse to overwrite unowned or edited files. Retire only obsolete outputs matching the saved digest. Preserve unrelated pages in single-file mode.
 4. Stage on the same filesystem, back up and replace files, then publish the private state last. Roll back ordinary failures in reverse order. Keep failed changes pending. Commit the candidate graph only after successful publication. Require one writer per output tree. Crash recovery and concurrent filesystem mutation remain outside this guarantee.
-5. The planned development server will debounce source events for 90 ms in `watch` and check for config replacement every 100 ms. Queue edits during active builds and fall back to a full scan for uncertain changes. Serve only the output under `base` in `dev`, by default at `127.0.0.1:4177`, with no injected scripts. Stop watches, timers and serving on shutdown and let active publication finish.
+5. The [CLI watcher](../compiler/rust/src/dev/mod.rs) uses notify (CC0-1.0) for native recursive events and ctrlc (MIT or Apache-2.0) for process signals. The [preview server](../compiler/rust/src/dev/preview.rs) uses tiny_http (MIT or Apache-2.0) to parse HTTP and stream files. These dependencies are optional with the project feature. The HTML core and browser assets remain independent of the server.
 
 ## Delivery gates
 
