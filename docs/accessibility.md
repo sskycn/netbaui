@@ -43,3 +43,11 @@ Use explicit labels and a separate field wrapper. Searchable selection keeps foc
 A tree uses roving focus, levels, expansion, checked or selected state and mixed checks. Arrow keys navigate without selecting. Provide a descriptive tree label and avoid interactive descendants inside custom row renderers. The calendar supports arrow navigation, Home, End and page keys. Day labels use full localized dates. Keep the native date and time controls for direct entry.
 
 Always offer the file picker alongside the drop area. Report upload progress only when known, supply meaningful image descriptions and retain Escape and focus return for preview dialogs. Test target languages, forced colors, reduced motion, native picker differences and screen readers on the intended devices. See [interaction details](advanced-inputs.md).
+
+## Application navigation and pages
+
+Put a .nb-skip link before the shell and give the main destination an ID and tabindex="-1". Give navigation landmarks distinct accessible names. Keep a single page h1, choose heading level 2 for nested page helpers and label account and notification buttons. Native links support browser navigation. Ordinary nav and toolbar groups use normal Tab behavior. On macOS, keyboard navigation preferences may skip links until enabled.
+
+Use disclosure buttons with aria-expanded and aria-controls for groups. Active links use aria-current="page". Keep a reachable toggle outside the sidebar. Collapse removes invisible links from focus order. The mobile drawer alone contains focus, supports Escape, and restores focus after dismissal. Give the splitter a contextual label. The separator supports arrow keys, Shift for larger changes, Home and End. Avoid essential information conveyed by color, icon, hover or chart shape alone. Supply text values and accessible chart descriptions.
+
+Test narrow containers, long translated headings, zoom, dark surfaces and reduced motion. Sticky controls should be short. Disable stickiness if custom header or footer content wraps beyond available space. Keep settings anchors and forms mounted while editing. [Examples and API](applications.md) · [Coverage](layout-performance.md)

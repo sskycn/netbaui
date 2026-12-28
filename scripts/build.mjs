@@ -42,7 +42,7 @@ for (const minify of [false, true]) {
   measure(file, code);
 
   // Measure each entry with all transitive imports, independently of auto.js.
-  const families = ['selection', 'hierarchy', 'calendar', 'files'];
+  const families = ['selection', 'hierarchy', 'calendar', 'files', 'layout', 'pages'];
   for (const name of ['data', 'pagination', 'form', 'data-form', 'repeat', ...families]) {
     const entry = name === 'data' ? {
       stdin: { contents: "export { createTable } from './src/components/table.js'; export { createPagination } from './src/components/pagination.js';", resolveDir: process.cwd() }

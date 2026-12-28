@@ -15,3 +15,5 @@
 @import "./components/data.css";
 @import "./components/form.css";
 @import "./components/advanced.css";
+@import "./layouts/application.css";
+@import "./layouts/pages.css";

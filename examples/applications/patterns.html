@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Application patterns · NetbaUI</title>
+<link rel="stylesheet" href="../../dist/netbaui.min.css">
+<body class="nb-body">
+<a class="nb-skip" href="#main">Skip to content</a>
+<main class="nb-container nb-page" id="main">
+  <header class="nb-page-header"><h1 class="nb-heading">Application patterns</h1>
+    <div class="nb-actions"><a class="nb-link" href="agri/index.html">Agri</a><a class="nb-link" href="admin/index.html">Atlas</a></div>
+  </header>
+  <div class="nb-app" data-nb-height="content" data-nb-layout="sidebar">
+    <aside class="nb-sidebar"><nav class="nb-menu" aria-label="Pages"><a class="nb-menu-item" href="index.html">Side navigation</a></nav></aside>
+    <div class="nb-app-content">Sidebar layout</div>
+  </div>
+  <div class="nb-app" data-nb-height="content" data-nb-theme="dark">
+    <header class="nb-app-header"><strong class="nb-brand">Header</strong><a class="nb-link" href="admin/users.html">Users</a></header>
+    <div class="nb-app-content">Header layout · dark</div>
+  </div>
+  <div class="nb-app" data-nb-height="content" data-nb-density="compact" id="mixed">
+    <header class="nb-app-header"><button class="nb-button" data-nb-sidebar-toggle>Navigation</button>Mixed layout</header>
+    <aside class="nb-sidebar"><nav class="nb-menu" aria-label="Reports"><a class="nb-menu-item" href="agri/plots.html">Plots</a></nav></aside>
+    <div class="nb-app-content">Use the button to collapse or open the menu.</div>
+  </div>
+  <div class="nb-app" data-nb-height="content"><div class="nb-app-content">Minimal layout</div></div>
+  <h2 class="nb-heading">Split pane</h2>
+  <p>Drag the divider or focus it and press the arrow keys. Narrow panes stack.</p>
+  <div class="nb-split"><div class="nb-card nb-card-body">List</div><div class="nb-card nb-card-body">Details</div></div>
+  <div class="nb-dashboard-grid" id="results"></div>
+  <nav class="nb-toolbar" aria-label="More patterns">
+    <a class="nb-link" href="agri/farms.html">List and form</a><a class="nb-link" href="agri/farm.html">Detail</a>
+    <a class="nb-link" href="admin/index.html">Dashboard</a><a class="nb-link" href="admin/settings.html">Settings</a>
+    <a class="nb-link" href="admin/organizations.html">Master detail</a><a class="nb-link" href="admin/login.html">Sign in</a>
+    <a class="nb-link" href="admin/403.html">Denied</a><a class="nb-link" href="admin/404.html">Not found</a>
+  </nav>
+</main>
+<script type="module" src="patterns.js"></script>
+</body>
+</html>

@@ -26,7 +26,7 @@ test('all showcase and example classes exist, resources stay local', () => {
     if (!/\.(html|css)$/.test(file)) continue;
     const content = readFileSync('examples/' + file, 'utf8');
     assert.doesNotMatch(content, /(?:src|href)="(?:https?:)?\/\/|@import|url\(https?:/i);
-    if (!/^(showcase|users|farms|settings|data|form-system|advanced)\//.test(file)) assert.doesNotMatch(content, /<script/i);
+    if (!/^(showcase|users|farms|settings|data|form-system|advanced|applications)\//.test(file)) assert.doesNotMatch(content, /<script/i);
     for (const [, names] of content.matchAll(/class="([^"]+)"/g)) {
       for (const name of names.split(/\s+/)) {
         if (name.startsWith('nb-')) assert.ok(classes.has('.' + name), name);
@@ -41,7 +41,7 @@ test('distribution has only the expected ESM and CSS files with resolvable impor
   const source = readdirSync('src', { recursive: true }).filter(name => name.endsWith('.js') && name !== 'auto.js');
   const modules = paths.filter(file => file.endsWith('.js'));
   const standalone = ['netbaui', 'netbaui-data', 'netbaui-pagination', 'netbaui-form', 'netbaui-data-form', 'netbaui-repeat',
-    'netbaui-selection', 'netbaui-hierarchy', 'netbaui-calendar', 'netbaui-files'].flatMap(name =>
+    'netbaui-selection', 'netbaui-hierarchy', 'netbaui-calendar', 'netbaui-files', 'netbaui-layout', 'netbaui-pages'].flatMap(name =>
     ['.js', '.min.js'].map(suffix => 'dist/' + name + suffix));
   assert.deepEqual(modules.sort(), [...source.map(file => 'dist/' + file), ...standalone].sort());
   assert.equal(paths.length, modules.length + 4);
@@ -120,5 +120,26 @@ test('advanced entry points keep four independently deployable families', async 
   }
   for (const name of ['netbaui', 'netbaui-form', 'netbaui-data']) {
     assert.doesNotMatch(readFileSync('dist/' + name + '.js', 'utf8'), /src\/advanced\/|createSelect\b|createDatePicker|createUpload\b/);
+  }
+});
+
+test('layout and page entries resolve independently with no unrequested families', async () => {
+  const layout = ['app-layout', 'menu', 'breadcrumb', 'master-detail', 'split-pane'];
+  const pages = ['list-page', 'detail-page', 'form-page', 'dashboard'];
+  const { build } = await import('esbuild');
+  for (const name of [...layout, ...pages]) {
+    const api = 'create' + name.split('-').map(word => word[0].toUpperCase() + word.slice(1)).join('');
+    const entry = await import('@netba/ui/' + name);
+    const family = layout.includes(name) ? 'layout' : 'pages';
+    assert.equal(typeof entry[api], 'function');
+    assert.equal(entry[api], (await import('../dist/netbaui-' + family + '-core.js'))[api]);
+    assert.equal(typeof (await import('../dist/netbaui-' + family + '.min.js'))[api], 'function');
+    const { metafile } = await build({ entryPoints: ['dist/components/' + name + '.js'], format: 'esm',
+      bundle: true, write: false, metafile: true });
+    const imports = Object.keys(metafile.inputs).join(' ');
+    assert.doesNotMatch(imports, /advanced\/|upload\.js|select\.js/);
+    if (name !== 'form-page') assert.doesNotMatch(imports, /form\/|form\.js/);
+    if (name !== 'list-page') assert.doesNotMatch(imports, /data\/|table\.js/);
+    if (layout.includes(name)) assert.doesNotMatch(imports, /-page\.js|dashboard\.js/);
   }
 });

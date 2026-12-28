@@ -6,7 +6,7 @@ Use Node.js 22 or 24 and the pnpm version pinned in `package.json`. Run commands
 | --- | --- |
 | `pnpm install --frozen-lockfile` | Install the locked development tools |
 | `pnpm exec playwright install chromium firefox webkit` | Download the browser engines for the current platform |
-| `pnpm build` | Generate four CSS files, twenty standalone ESM files and the modular ESM tree, then report sizes |
+| `pnpm build` | Generate four CSS files, twenty-four standalone ESM files and the modular ESM tree, then report sizes |
 | `pnpm dev` | Build once and serve the examples on loopback port 4173. Set PORT to change it |
 | `pnpm lint` | Parse source CSS, check naming and prohibited resources and resolve imports |
 | `pnpm test` | Build, run Node distribution checks and start Playwright with its own temporary server on port 4186 |
@@ -114,3 +114,9 @@ A second build into an empty directory matched all 25 files byte for byte. The C
 The skips are the Chromium-only forced colors check. Timings are single observations of the 1,000-cycle loop with instrumentation, excluding the concurrent confirmations. They vary by host and load. Each run observed 1,000 open and close events apiece, 12 canceled confirmations, no extra DOM nodes, no remaining modal or scroll lock and zero tracked listeners, timers, frames and observers after teardown.
 
 The layout tests check all four widths before and after dismissal. Representative Chromium screenshots were reviewed for the farm menu, user drawer, settings confirmation and showcase popover. Native screen reader output, physical touch devices and browser toolbar zoom remain manual verification tasks.
+
+## Phase 6 modules
+
+The [application guide](applications.md) includes a static consumer and a management workflow. CSS lives in `src/layouts/application.css` and `src/layouts/pages.css`. The two ESM barrels `src/netbaui-layout-core.js` and `src/netbaui-pages-core.js` are optional. The automatic entry remains unchanged. Run `pnpm benchmark:layout` for the [distribution and performance measurements](layout-performance.md), including single-entry costs. Rebuild before `pnpm exec playwright test tests/layout.spec.mjs`.
+
+The example apps share shell.js, demo.css, records.js, dashboard.js, directory.js and settings.js. Agri adds farm CRUD in directory.js and record views in detail.js. Atlas adds organizations.js and static auth and result layouts. Each page keeps its own landmark HTML and normal fallback links so navigation works before enhancement. Repeated shell markup, menu paths and page metadata are candidates for optional build-time includes. No client router is involved.

@@ -1,4 +1,4 @@
-# NetbaUI 0.5.0
+# NetbaUI 0.6.0
 
 [English](README.md) · [组件展示页](examples/showcase/index.html)
 
@@ -128,6 +128,19 @@ export function unmount() {
 
 - [组件与 API](docs/advanced-inputs.md) · [分发与性能](docs/input-performance.md) · `pnpm benchmark:inputs`
 - [高级选择](examples/advanced/select/index.html) · [组织树](examples/advanced/tree/index.html) · [日期时间](examples/advanced/calendar/index.html) · [文件管理](examples/advanced/files/index.html) · [农业设备](examples/advanced/agri/index.html) · [授权配置示例](examples/advanced/console/index.html)
+
+## 应用布局与页面
+
+使用 [纯 CSS 布局](docs/layout.md)，按需启用导航、响应式抽屉与可调整分栏。ListPage 和 FormPage 复用已有表格和表单 API。支持独立模块和单文件构建，根包仍导出 CSS。
+
+```js
+import { createAppLayout } from '@netba/ui/app-layout';
+const shell = createAppLayout('#app', { mobileDrawer: true });
+// On unmount, call shell.destroy().
+```
+
+- [静态管理页与列表编辑教程](docs/applications.md) · [分发和性能](docs/layout-performance.md) · `pnpm benchmark:layout`
+- [原生布局](examples/applications/index.html) · [响应式示例](examples/applications/patterns.html) · [Agri 农业管理](examples/applications/agri/index.html) · [Atlas 管理后台](examples/applications/admin/index.html)
 
 ## 开发和验证
 

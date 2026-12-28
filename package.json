@@ -1,6 +1,6 @@
 {
   "name": "@netba/ui",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "Native CSS components, layouts and optional browser interactions, data tables and forms",
   "packageManager": "pnpm@12.4.1",
@@ -35,7 +35,16 @@
     "./date-time-picker": "./dist/components/date-time-picker.js",
     "./upload": "./dist/components/upload.js",
     "./image-upload": "./dist/components/image-upload.js",
-    "./image-preview": "./dist/components/image-preview.js"
+    "./image-preview": "./dist/components/image-preview.js",
+    "./app-layout": "./dist/components/app-layout.js",
+    "./menu": "./dist/components/menu.js",
+    "./breadcrumb": "./dist/components/breadcrumb.js",
+    "./master-detail": "./dist/components/master-detail.js",
+    "./split-pane": "./dist/components/split-pane.js",
+    "./list-page": "./dist/components/list-page.js",
+    "./detail-page": "./dist/components/detail-page.js",
+    "./form-page": "./dist/components/form-page.js",
+    "./dashboard": "./dist/components/dashboard.js"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -45,7 +54,8 @@
     "benchmark": "pnpm build && node scripts/benchmark.mjs",
     "test": "pnpm build && node --test tests/*.test.mjs && playwright test",
     "check": "pnpm lint && pnpm test",
-    "benchmark:inputs": "pnpm build && node scripts/benchmark-inputs.mjs"
+    "benchmark:inputs": "pnpm build && node scripts/benchmark-inputs.mjs",
+    "benchmark:layout": "pnpm build && node scripts/benchmark-layout.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.56.1",

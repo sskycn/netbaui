@@ -1,4 +1,4 @@
-# NetbaUI 0.5.0
+# NetbaUI 0.6.0
 
 [简体中文](README.zh-CN.md) · [Component showcase](examples/showcase/index.html)
 
@@ -126,6 +126,19 @@ Load selection, hierarchy, calendar and file components independently. Single, m
 
 - [Components and API](docs/advanced-inputs.md) · [Distribution and performance](docs/input-performance.md) · `pnpm benchmark:inputs`
 - [Selection](examples/advanced/select/index.html) · [Organization tree](examples/advanced/tree/index.html) · [Date and time](examples/advanced/calendar/index.html) · [File management](examples/advanced/files/index.html) · [Agri devices](examples/advanced/agri/index.html) · [Access assignment](examples/advanced/console/index.html)
+
+## Application layouts and pages
+
+Use [CSS-only layouts](docs/layout.md) with optional navigation, responsive drawers and split panes. ListPage and FormPage reuse the original table and form APIs. Choose modular entries or standalone bundles. The root package export remains CSS.
+
+```js
+import { createAppLayout } from '@netba/ui/app-layout';
+const shell = createAppLayout('#app', { mobileDrawer: true });
+// On unmount, call shell.destroy().
+```
+
+- [Static administration page and list-to-form tutorial](docs/applications.md) · [Distribution and benchmarks](docs/layout-performance.md) · `pnpm benchmark:layout`
+- [Native shell](examples/applications/index.html) · [Responsive patterns](examples/applications/patterns.html) · [Agri](examples/applications/agri/index.html) · [Atlas administration](examples/applications/admin/index.html)
 
 ## Develop and verify
 

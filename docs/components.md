@@ -105,3 +105,9 @@ See [native forms](forms.md) for the value matrix, validation, events, repeated 
 See [advanced inputs](advanced-inputs.md) for Select, MultiSelect, RemoteSelect, AutoComplete, Tree, TreeSelect, Cascader, DatePicker, DateRangePicker, TimePicker, DateTimePicker, Upload, ImageUpload and ImagePreview. The [showcase](../examples/showcase/index.html#advanced) includes live controls and the CSS hooks.
 
 Scope theme and density on a parent. The component stylesheet inherits `--nb-color-surface`, `--nb-color-primary`, `--nb-color-control-border`, `--nb-control-height-md`, spacing, radii and focus tokens. Override `.nb-options` and `.nb-tree` for visible list height, `.nb-calendar` for calendar width and `.nb-preview-stage img` for preview bounds. Keep the original control and its label in the document.
+
+## Application and page components
+
+Use [CSS layouts](layout.md) for AppLayout, Header, Sidebar, Menu, Breadcrumb, PageHeader, Toolbar, DashboardGrid, DashboardPanel, MetricCard, Statistic, Trend, StatusList, QuickActions, SettingsPage, MasterDetail, SplitPane, AuthLayout and ResultPage. The [application guide](applications.md) covers optional behaviors, the ListPage, DetailPage, FormPage and DashboardPage helpers, integration with native forms and tables, cleanup and a complete list-to-editor workflow.
+
+Explore the [responsive patterns](../examples/applications/patterns.html), [Agri](../examples/applications/agri/index.html) and [Atlas](../examples/applications/admin/index.html). All are standalone HTML documents using local production assets.
