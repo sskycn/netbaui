@@ -30,12 +30,12 @@ export function same(a, b) {
 }
 
 function read(control, parse) {
-  const value = raw(control);
-  if (control.type === 'file') return control.multiple ? value : value[0] ?? null;
   if (control instanceof HTMLSelectElement) {
     const selected = Array.from(control.selectedOptions).filter(enabled).map(option => option.value);
     return control.multiple ? selected : selected[0] ?? '';
   }
+  const value = raw(control);
+  if (control.type === 'file') return control.multiple ? value : value[0] ?? null;
   if (parse) {
     const parsed = parse(value, control);
     if (typeof parsed === 'number' && (!Number.isFinite(parsed) || Math.abs(parsed) > Number.MAX_SAFE_INTEGER)) {
@@ -53,13 +53,19 @@ function read(control, parse) {
 }
 
 export function extract(group, parse) {
+  if (group.length === 1) {
+    const [node] = group;
+    if (!enabled(node)) return undefined;
+    if (node.type === 'radio') return node.checked ? node.value : null;
+    return read(node, parse);
+  }
   const active = group.filter(enabled);
   if (!active.length) return undefined;
   if (group.every(node => node.type === 'radio')) return active.find(node => node.checked)?.value ?? null;
   if (group.length > 1 && group.every(node => node.type === 'checkbox')) {
     return active.filter(node => node.checked).map(node => node.value);
   }
-  return group.length === 1 ? read(active[0], parse) : active.map(node => read(node, parse));
+  return active.map(node => read(node, parse));
 }
 
 export function assign(control, value) {

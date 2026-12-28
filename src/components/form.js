@@ -18,7 +18,6 @@ function setup(form, config, signal) {
   const pendingLoads = new Map();
   for (const [name, adapter] of adapters) {
     if (adapter.element?.form !== form || adapter.element.name !== name) throw new TypeError('Control name or owner mismatch');
-    adapter.own?.();
   }
   const view = presentation(form, fields, config.summary, messages, adapters);
   const checks = validation(fields, config, view, snapshot, live);
@@ -63,8 +62,10 @@ function setup(form, config, signal) {
     for (const group of fields.values()) if (changed(group)) return true;
     return false;
   }
-  function notify() {
-    const next = isDirty();
+  function notify(affected) {
+    // A changed group proves dirtiness. Only a possible return to pristine
+    // needs to inspect other controls, including unannounced native edits.
+    const next = affected?.some(name => changed(fields.get(name))) || isDirty();
     if (dirty !== next) {
       dirty = next;
       emit(form, 'dirtychange', { dirty });
@@ -122,8 +123,9 @@ function setup(form, config, signal) {
       pendingLoads.delete(name);
       for (const node of fields.get(name)) observed.set(node, raw(node));
     }
-    notify();
-    checks.interaction(affected, trigger);
+    const current = revision;
+    notify(affected);
+    if (current === revision && live()) checks.interaction(affected, trigger);
   }
   function replace(record, reset = false) {
     clearTimeout(resetTimer);
@@ -166,7 +168,7 @@ function setup(form, config, signal) {
     sync();
     observe(true);
     notify();
-    if (reset) emit(form, 'formreset');
+    if (reset && live()) emit(form, 'formreset');
     if (loading.length) return Promise.all(loading);
   }
   function patch(record) {
@@ -215,9 +217,10 @@ function setup(form, config, signal) {
   async function validate(name) {
     const start = revision;
     const data = validatedSnapshot();
-    if (!data) return false;
-    const valid = await checks.validate(name === undefined ? [...fields.keys()] : [name], data);
-    return start === revision && live() && valid && (name !== undefined || view.valid());
+    if (!data || start !== revision || !live()) return false;
+    const valid = await checks.validate(name === undefined ? [...fields.keys()] : [name], data, () => start === revision);
+    // Field jobs already track their own cancellation and declared dependencies.
+    return live() && valid && (name !== undefined || start === revision && view.valid());
   }
 
   const native = HTMLFormElement.prototype;
@@ -269,7 +272,7 @@ function setup(form, config, signal) {
       if (bypass) { checks.cancel(); view.clear(); }
       else view.clear([]);
       const data = validatedSnapshot();
-      if (!data) return false;
+      if (!data || !current()) return false;
       // Direct DOM edits may happen without input or change events.
       const sent = Array.from(observed.keys(), node => [node, raw(node)]);
       const unchanged = () => sent.every(([node, value]) => node.form === form && same(raw(node), value));
@@ -282,7 +285,7 @@ function setup(form, config, signal) {
         button.disabled = true;
       }
       if (!bypass) {
-        const valid = await checks.validate([...fields.keys()], data);
+        const valid = await checks.validate([...fields.keys()], data, current);
         if (!current()) return false;
         const other = items.find(node => !node.name && node.willValidate && !node.validity.valid);
         if (other) {
@@ -321,7 +324,7 @@ function setup(form, config, signal) {
         finish();
         if (live()) {
           if (!submitted) view.report(true);
-          emit(form, submitted ? 'submitsuccess' : 'submiterror');
+          if (live() && !submission) emit(form, submitted ? 'submitsuccess' : 'submiterror');
         }
       }
     }
@@ -347,7 +350,13 @@ function setup(form, config, signal) {
     return result ?? Promise.resolve(false);
   }
 
-  refreshFields();
+  try {
+    refreshFields();
+    for (const adapter of adapters.values()) adapter.own?.();
+  } catch (error) {
+    conditional.reset();
+    throw error;
+  }
   if (callback) form.setAttribute('novalidate', '');
   for (const type of ['input', 'change', 'blur', 'compositionstart', 'compositionend']) {
     document.addEventListener(type, interact, { capture: true, signal });

@@ -1,9 +1,10 @@
-import { create, identify, registry } from '../core/dom.js';
+import { create, identify } from '../core/dom.js';
+import { handle } from '../core/handle.js';
 import { render } from '../form/render.js';
 
-export const createRepeat = registry('*', (host, { form, fields, legend = 'Item' }) => {
+export const createRepeat = handle('*', (host, { form, fields, legend = 'Item' }, signal) => {
   const groups = new Map();
-  function add(record = {}) {
+  function build(record = {}) {
     const group = create('fieldset', 'nb-field');
     const id = identify(group);
     group.append(create('legend', 'nb-label', legend));
@@ -16,10 +17,15 @@ export const createRepeat = registry('*', (host, { form, fields, legend = 'Item'
       const defaultValue = Object.hasOwn(record, key) ? record[key] : field.defaultValue;
       group.append(render({ ...field, defaultValue }, name));
     }
-    groups.set(id, { group, names });
-    host.append(group);
+    return { id, group, names };
+  }
+  function add(record) {
+    const item = build(record);
+    if (signal.aborted) return false;
+    groups.set(item.id, item);
+    host.append(item.group);
     form.refreshFields();
-    return id;
+    return item.id;
   }
   function remove(id) {
     if (!groups.has(id)) return false;
@@ -28,19 +34,28 @@ export const createRepeat = registry('*', (host, { form, fields, legend = 'Item'
     form.refreshFields();
     return true;
   }
-  function clear() {
+  function replace(items) {
     for (const { group } of groups.values()) group.remove();
     groups.clear();
+    for (const item of items) {
+      groups.set(item.id, item);
+      host.append(item.group);
+    }
     form.refreshFields();
   }
   return {
-    add, remove, clear,
-    load(records) { clear(); return records.map(add); },
+    add, remove, clear: () => replace([]),
+    load(records) {
+      const items = records.map(build);
+      if (signal.aborted) return false;
+      replace(items);
+      return items.map(item => item.id);
+    },
     getValues() {
       return Array.from(groups.values(), ({ names }) => Object.fromEntries(
         Array.from(names, ([key, name]) => [key, form.getValue(name)]).filter(([, value]) => value !== undefined)
       ));
     },
-    destroy: clear
+    destroy: () => replace([])
   };
-}).init;
+});

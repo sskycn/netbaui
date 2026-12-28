@@ -63,6 +63,7 @@ export function validation(fields, config, view, snapshot, live) {
     const adapter = config.controls && Object.hasOwn(config.controls, name) && config.controls[name];
     if (adapter?.validate) {
       const result = adapter.validate();
+      if (!live()) return false;
       if (result !== true) {
         view.show(name, result);
         return false;
@@ -144,8 +145,9 @@ export function validation(fields, config, view, snapshot, live) {
     for (const [name, reason] of targets) check(name, reason, () => data ??= snapshot());
   }
 
-  async function validate(names, values) {
-    const result = await Promise.all(names.map(name => check(name, 'submit', () => values)));
+  async function validate(names, values, current = live) {
+    const data = () => values;
+    const result = await Promise.all(names.map(name => current() && check(name, 'submit', data)));
     return result.every(Boolean);
   }
   return { cancel, validate, interaction, pending: () => jobs.size > 0 };
