@@ -92,7 +92,7 @@ export const createTree = handle('*', (host, options, signal) => {
     // Static disclosure changes only one contiguous range of descendants.
     // Lazy updates, custom labels, searches and focus recovery need a full pass.
     const retained = rows.includes(active);
-    const at = retained && changed && !query && !config.render && !config.loadChildren
+    const at = retained && changed && branch(changed) && !query && !config.render && !config.loadChildren
       ? previous.indexOf(changed) : -1;
     if (!retained) active = rows[0];
     const fragment = document.createDocumentFragment();

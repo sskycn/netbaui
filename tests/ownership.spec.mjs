@@ -341,3 +341,23 @@ test('host classes retain later edits and preserve empty, absent and original at
     return [original,classes()];
   })).toEqual([[null,'','old  tree','nb-page'],['app','app','old tree app','nb-page app']]);
 });
+
+test.describe('touch navigation', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('tapping a branch exposes leaves without disclosure controls', async ({ page }) => {
+    await page.evaluate(async () => {
+      const { createTree } = await component('tree');
+      window.tree = createTree(make('div'), {
+        leafOnly: true, nodes: [{ id: 1, label: 'Group', children: [{ id: 2, label: 'Leaf' }] }]
+      });
+    });
+    await page.getByRole('treeitem', { name: /Group/ }).tap();
+    const leaf = page.getByRole('treeitem', { name: /Leaf/ });
+    await leaf.tap();
+    await page.evaluate(() => window.tree.collapse(2));
+    await expect(leaf).toHaveAttribute('aria-selected', 'true');
+    await expect(leaf).not.toHaveAttribute('aria-expanded', /.+/);
+    await expect(leaf.locator('.nb-tree-toggle')).toBeEmpty();
+  });
+});
