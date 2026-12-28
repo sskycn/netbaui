@@ -1,5 +1,11 @@
 # Performance measurements
 
+## Declarations and integration checks in 0.9.0
+
+The 96 JavaScript files and four CSS files in `dist/` matched the 0.8.2 SHA-256 checksums. The 69 compiler example files matched after accounting for the version in `netbaui-manifest.json`. The 77 declaration files add 35,455 uncompressed bytes to `dist/`. The local private archive grew from 391,129 to 417,517 bytes, including source declarations and documentation. Browser requests and runtime dependencies are unchanged.
+
+The Rocky Linux 10.3 x64 test host used the isolated Playwright 1.56.1 Noble environment described below. The CI helper supplied the verified WebKit library. The frozen install and `pnpm check` passed lint, both builds, 66 compiler tests, 20 other Node tests and the strict NodeNext and Bundler consumers. Chromium 141.0.7390.37 passed 206 tests. Firefox 142.0.1 and WebKit 26.0 passed 205 each and skipped the Chromium-only forced-colors case. The inventory comparison passed. The framework-free consumer reproduced 177 distribution files and exercised all 24 standalone entries and 38 controller contracts.
+
 ## Form and table fixes in 0.8.2
 
 Standalone files from `pnpm build` on Node 24.22.3. Each row includes its own shared code. The unchanged minified stylesheet and automatic interactions still use 7,891 and 7,823 gzip bytes respectively.

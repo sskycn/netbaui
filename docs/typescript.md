@@ -1,0 +1,35 @@
+# TypeScript consumers
+
+Build the checkout before linking it, or install the [private archive](compiler.md#install-from-a-private-archive). The declarations ship with the package. No compiler peers or extra type package are needed for UI imports. Use a browser project with DOM libraries. The package root is a stylesheet. Import JavaScript from an explicit subpath.
+
+```ts
+import '@netba/ui/styles.css';
+import { createTable, type CursorTableOptions } from '@netba/ui/table';
+
+interface Farm { id: number; name: string }
+
+export function mount(table: HTMLTableElement, load: CursorTableOptions<Farm>['dataSource']) {
+  const farms = createTable<Farm>(table, {
+    columns: [{ field: 'name' }],
+    pagination: { mode: 'cursor' },
+    dataSource: load
+  });
+  return () => farms.destroy();
+}
+```
+
+Use a CSS-aware build for the stylesheet import. A native ESM application can link the CSS in HTML instead. For strict checking of side-effect CSS imports, enable `allowArbitraryExtensions`. The archive tests use TypeScript 5.9.3, ES2022, strict mode and one of these pairs.
+
+| Project | module | moduleResolution |
+|---|---|---|
+| ESM package with `"type": "module"` or an `.mts` consumer | NodeNext | NodeNext |
+| Bundled browser application | ESNext | Bundler |
+
+## Choosing types
+
+- `@netba/ui/core` supplies the 12 interaction APIs and `init`. `@netba/ui/auto` also initializes the document and exposes `bindings`. Import a single interaction through `@netba/ui/components/dialog` or another component path.
+- For separately declared table options use `PageTableOptions<Row>` or `CursorTableOptions<Row>` to give provider callbacks the correct query shape. A page result requires `total`. A cursor result can include `nextCursor` and `previousCursor`. A local table accepts `data`. A remote table accepts `dataSource`. Read frozen state while the controller is live.
+- Supply the field model explicitly to `createForm<T>` or `createDataForm<T>`. Values are partial because disabled or absent fields can be omitted. Await lazy patches, validation and submission. The caller is responsible for matching the model to native values and parsers.
+- Use `import type` for interfaces. Package exports resolve declarations beside the corresponding ESM files. This includes component aliases, public source modules, family entries and the 12 standalone pairs under `dist/`. Keep the relative declaration tree intact for type checking. Static serving requires only the runtime assets.
+
+Declarations describe live handles. After `destroy()`, discard the handle and any detached methods. A stale call can return false. Selectors, numeric limits, uniqueness and supplied data are validated at runtime where supported. Internal helper paths, the optional CLI implementation and legacy TypeScript module resolution are outside the typed API. See the [public index](public-api.md) and [upgrade notes](../CHANGELOG.md).

@@ -178,6 +178,9 @@ importers:
       parse5:
         specifier: 8.0.0
         version: 8.0.0
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
 
 packages:
 
@@ -447,6 +450,11 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
+  typescript@5.9.3:
+    resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
+    engines: {node: '>=14.17'}
+    hasBin: true
+
 snapshots:
 
   '@esbuild/aix-ppc64@0.25.12':
@@ -627,3 +635,5 @@ snapshots:
       playwright-core: 1.56.1
     optionalDependencies:
       fsevents: 2.3.2
+
+  typescript@5.9.3: {}

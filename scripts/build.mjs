@@ -20,13 +20,14 @@ for (const [name, filename] of Object.entries({
     }
     const file = 'dist/' + name + (minify ? '.min.css' : '.css');
     writeFileSync(file, code);
+    writeFileSync(file.replace(/\.css$/, '.d.css.ts'), 'export {};\n');
     measure(file, code);
   }
 }
 
 // Keep the module graph intact so that all imports share the same registries.
 for (const file of readdirSync('src', { recursive: true })) {
-  if (!file.endsWith('.js') || file === 'auto.js') continue;
+  if (!/\.(js|d\.ts)$/.test(file) || file === 'auto.js' || file === 'auto.d.ts') continue;
   mkdirSync(dirname('dist/' + file), { recursive: true });
   copyFileSync('src/' + file, 'dist/' + file);
 }
@@ -40,6 +41,16 @@ for (const family of ['selection', 'hierarchy', 'calendar', 'files', 'layout', '
   entries['netbaui-' + family] = 'src/netbaui-' + family + '-core.js';
 }
 const data = "export { createTable } from './src/components/table.js'; export { createPagination } from './src/components/pagination.js';";
+// Standalone bundles expose the same API as their modular entries.
+for (const [name, entry] of Object.entries({ ...entries, 'netbaui-data': null })) {
+  const target = 'dist/' + name + '.d.ts';
+  if (entry === 'src/auto.js') copyFileSync('src/auto.d.ts', target);
+  else {
+    const modules = entry ? [entry] : ['src/components/table.js', 'src/components/pagination.js'];
+    writeFileSync(target, modules.map(file => "export * from './" + file.slice(4) + "';\n").join(''));
+  }
+  writeFileSync('dist/' + name + '.min.d.ts', "export * from './" + name + ".js';\n");
+}
 const shared = readdirSync('src/core').sort().map(file => "export * from './src/core/" + file + "';").join('\n');
 for (const minify of [false, true]) {
   const options = { bundle: true, format: 'esm', target: 'es2022', write: false, minify };

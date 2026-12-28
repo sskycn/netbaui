@@ -1,8 +1,8 @@
-# NetbaUI 0.8.2
+# NetbaUI 0.9.0
 
-[0.8.2 兼容性说明](docs/public-api.md#compatibility-in-082) · 局部回填懒加载级联字段时，可用 `await form.setValue(name, path)` 或 `await form.setValues(patch)` 等待字段联动和修改状态更新。切换列时渲染失败会显示表格错误行，可重试。日期筛选只接受 0001 至 9999 年。省略 `initialQuery.cursor` 时沿用 `pagination.cursor`，显式传入 `null`、`undefined` 或空字符串会从首批开始。
+[版本变更与兼容性](CHANGELOG.md) · [TypeScript 使用指南](docs/typescript.md) · [持续集成](docs/development.md#continuous-integration)
 
-[0.8.0 实际接入记录](docs/phase-8-console-integration.md) · 私有包增加可选构建命令。表格可通过 `initialQuery` 在首次请求前恢复查询。仅选叶子的复选树能准确显示分组全选状态，返回值只包含叶子。
+私有包已为全部 38 个控制器、手动初始化和自动绑定入口提供类型声明。升级时保留现有 CSS 和 JavaScript 导入路径即可。TypeScript 项目可从组件子路径导入类型，例如 `import type { CursorTableOptions } from '@netba/ui/table'`。使用 NodeNext 或 Bundler 解析模块。若启用样式副作用导入检查，请同时开启 `allowArbitraryExtensions`。静态部署仍只需浏览器资源。
 
 [English](README.md) · [组件展示页](examples/showcase/index.html)
 
@@ -167,7 +167,7 @@ pnpm build
 pnpm dev
 ```
 
-打开[本地展示页](http://127.0.0.1:4173/examples/showcase/)。修改 CSS 或 JavaScript 源码后重新构建并刷新页面。`pnpm lint` 检查 CSS，`pnpm test` 构建并执行自动化测试，`pnpm check` 执行两者。产物大小和单浏览器测试命令见[开发与分发](docs/development.md)。
+打开[本地展示页](http://127.0.0.1:4173/examples/showcase/)。修改源码后重新构建并刷新页面。运行 `pnpm check` 执行 CSS 检查、构建、自动化测试和私有包的严格类型检查。各项命令见[开发与分发](docs/development.md)。
 
 ## 参考资料
 

@@ -15,7 +15,7 @@ try {
   cpSync(resolve(root, 'src'), dir + '/src', { recursive: true });
   execFileSync(process.execPath, [resolve(root, 'scripts/build.mjs')], { cwd: dir });
   rmSync(dir + '/src', { recursive: true });
-  const files = path => readdirSync(path, { recursive: true }).filter(file => /\.(css|js)$/.test(file)).sort();
+  const files = path => readdirSync(path, { recursive: true }).filter(file => /\.(css|js|ts)$/.test(file)).sort();
   const assets = files(dir + '/dist');
   assert.deepEqual(assets, files(root + '/dist'));
   for (const file of assets) assert.deepEqual(readFileSync(dir + '/dist/' + file), readFileSync(root + '/dist/' + file), file);

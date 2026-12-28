@@ -41,7 +41,7 @@
     "commands": ["init","compile","build","check","analyze","watch","dev"],
     "options": ["asset-mode","base","config","css-mode","help","host","html-mode","js-mode","manifest","manual","minify","no-manifest","no-manual","no-minify","no-strict","optimize","out-dir","pages","port","src","strict","version","output"]
   },
-  "version": "0.8.2",
+  "version": "0.9.0",
   "metrics": {
     "components": 66,
     "controllers": 38,
@@ -2314,5 +2314,5 @@
     "netbaui-selection-core.js": []
   },
   "utilities": ["advanced/calendar.js","advanced/choices.js","advanced/control.js","advanced/dates.js","advanced/forest.js","advanced/panel.js","advanced/select-shell.js","advanced/shared.js","advanced/time.js","advanced/upload.js","auto.js","core/dom.js","core/floating.js","core/handle.js","core/messages.js","core/overlay.js","core/position.js","data/controls.js","data/local.js","data/query.js","data/view.js","declarative.js","form/errors.js","form/fields.js","form/render.js","form/validation.js","layouts/link.js","layouts/page.js"],
-  "development": ["benchmark-forms.mjs","benchmark-inputs.mjs","benchmark-layout.mjs","benchmark.mjs","build.mjs","lint.mjs","review/benchmark.mjs","review/catalog.mjs","review/consumer.mjs","review/date-filter.mjs","review/inventory.mjs","review/lifecycle.mjs","review/profile.mjs","review/query-stability.mjs","review/scenarios.mjs","serve.mjs"]
+  "development": ["benchmark-forms.mjs","benchmark-inputs.mjs","benchmark-layout.mjs","benchmark.mjs","build.mjs","check-types.mjs","lint.mjs","review/benchmark.mjs","review/catalog.mjs","review/consumer.mjs","review/date-filter.mjs","review/inventory.mjs","review/lifecycle.mjs","review/profile.mjs","review/query-stability.mjs","review/scenarios.mjs","serve.mjs"]
 }
