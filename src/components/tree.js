@@ -1,5 +1,5 @@
 import { create, emit, registry, remember } from '../core/dom.js';
-import { content } from '../advanced/shared.js';
+import { content } from '../advanced/control.js';
 import { branch, forest } from '../advanced/forest.js';
 
 export const createTree = registry('*', (host, options, signal) => {
@@ -49,11 +49,24 @@ export const createTree = registry('*', (host, options, signal) => {
       }
     }
   }
+  function paint(row, node) {
+    const attr = config.checkable ? 'aria-checked' : 'aria-selected';
+    const state = mixed.has(node.key) ? 'mixed' : String(selected.has(node.key));
+    if (row.getAttribute(attr) === state) return;
+    row.setAttribute(attr, state);
+    if (config.checkable) row.children[1].textContent = state === 'mixed' ? '−' : state === 'true' ? '✓' : '';
+  }
+  function syncSelection() {
+    if (signal.aborted) return;
+    // Custom renderers may depend on selection outside the tree.
+    if (config.render) return render();
+    if (cascade) reconcile();
+    rows.forEach((node, i) => paint(host.children[i], node));
+  }
   function render() {
     if (signal.aborted) return;
     const focused = host.contains(document.activeElement);
-    if (cascade) reconcile();
-    else for (const key of selected) if (!nodes.has(key)) selected.delete(key);
+    reconcile();
     const matches = new Set();
     if (query) {
       for (let node of nodes.values()) {
@@ -81,29 +94,20 @@ export const createTree = registry('*', (host, options, signal) => {
       row.setAttribute('aria-level', node.depth);
       row.setAttribute('aria-disabled', String(disabled || node.disabled));
       if (branch(node)) row.setAttribute('aria-expanded', String(open));
-      row.setAttribute(config.checkable ? 'aria-checked' : 'aria-selected',
-        mixed.has(node.key) ? 'mixed' : String(selected.has(node.key)));
       row.style.paddingInlineStart = Math.min(8, node.depth - 1) * 1.05 + .4 + 'rem';
       const icon = create('span', 'nb-tree-toggle', branch(node) ? open ? '▾' : '▸' : '');
       icon.setAttribute('aria-hidden','true');
       row.append(icon);
       if (config.checkable) {
-        const mark = create('span','nb-tree-mark', mixed.has(node.key) ? '−' : selected.has(node.key) ? '✓' : '');
+        const mark = create('span','nb-tree-mark');
         mark.setAttribute('aria-hidden','true');
         row.append(mark);
       }
+      paint(row, node);
       const label = create('span','');
       content(label, config.render?.(node.raw) ?? node.label);
       row.append(label);
       if (model.busy(node) || node.error) row.append(create('small','nb-secondary', node.error ? 'Retry' : 'Loading…'));
-      row.onclick = event => {
-        if (disabled || node.disabled) return;
-        active = node;
-        row.focus();
-        if (node.error) model.load(node, true);
-        else if (branch(node) && (event.target === icon || !selectable(node))) toggle(node);
-        else choose(node);
-      };
       fragment.append(row);
     }
     if (!rows.length) fragment.append(create('div','nb-help','No matches'));
@@ -144,10 +148,19 @@ export const createTree = registry('*', (host, options, signal) => {
       selected.clear();
     }
     propagate(node, checked);
-    render();
+    syncSelection();
     emit(host, 'selectionchange', { values: getValues() });
     config.onChange?.(getValue());
   }
+  host.addEventListener('click', event => {
+    const row = event.target.closest('.nb-tree-item');
+    const node = rows[Array.prototype.indexOf.call(host.children, row)];
+    if (!node || disabled || node.disabled) return;
+    row.focus();
+    if (node.error) model.load(node, true);
+    else if (branch(node) && (event.target === row.firstChild || !selectable(node))) toggle(node);
+    else choose(node);
+  }, { signal });
   host.addEventListener('keydown', event => {
     if (!active || disabled || event.isComposing) return;
     const i = rows.indexOf(active);
@@ -176,9 +189,13 @@ export const createTree = registry('*', (host, options, signal) => {
   }, { signal });
   host.addEventListener('focusin', event => {
     const node = rows[Array.prototype.indexOf.call(host.children, event.target)];
-    if (node) active = node;
+    if (!node || disabled || node === active) return;
+    const previous = host.children[rows.indexOf(active)];
+    if (previous) previous.tabIndex = -1;
+    event.target.tabIndex = 0;
+    active = node;
   }, { signal });
-  function setValue(value) {
+  function assign(value) {
     selected.clear();
     for (const id of value == null ? [] : [value].flat()) {
       const node = nodes.get(String(id));
@@ -186,13 +203,17 @@ export const createTree = registry('*', (host, options, signal) => {
       propagate(node, true);
       if (!multiple) break;
     }
-    render();
+  }
+  function setValue(value) {
+    assign(value);
+    syncSelection();
   }
   function initialize(value) {
     query = '';
     expanded.clear();
     for (const id of config.expanded ?? []) expanded.add(String(id));
-    setValue(value);
+    assign(value);
+    render();
     initial = getValue();
     for (const key of expanded) if (nodes.get(key)?.lazy) expand(key);
   }
@@ -206,8 +227,8 @@ export const createTree = registry('*', (host, options, signal) => {
     refresh: id => model.load(nodes.get(String(id)), true),
     setDisabled(value) { disabled = Boolean(value); if (disabled) model.cancelAll(); render(); },
     update(patch) {
-      const data = patch.nodes ?? ('context' in patch && config.context !== patch.context ? [] : config.nodes);
-      model.replace(data ?? []);
+      const data = patch.nodes ?? patch.options ?? ('context' in patch && config.context !== patch.context ? [] : config.nodes ?? config.options);
+      model.replace(data ?? [], patch);
       Object.assign(config, patch, { nodes: data });
       initialize(patch.value ?? patch.selected);
     },

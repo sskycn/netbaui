@@ -10,6 +10,10 @@ Use Node.js 22 or 24 and the pnpm version pinned in `package.json`. Run commands
 | `pnpm dev` | Build once and serve the examples on loopback port 4173. Set PORT to change it |
 | `pnpm lint` | Parse source CSS, check naming and prohibited resources and resolve imports |
 | `pnpm test` | Build, run Node distribution checks and start Playwright with its own temporary server on port 4186 |
+| `pnpm review:api` | Inventory modules and contracts after building |
+| `pnpm review:consumer` | Check a fresh build, standalone entries and controller methods in Chromium |
+| `pnpm review:profile` | Collect source, build, transfer and compression measurements |
+| `pnpm benchmark:review` | Run the [cross-family benchmarks](performance.md) and capture screenshots |
 | `pnpm check` | Run lint followed by the complete test pipeline |
 
 Run `pnpm build` after changing source CSS or JavaScript. The preview server has no watcher. Run `pnpm exec playwright test --project=firefox` to isolate one engine after building. Other project names are `chromium` and `webkit`. Browser binaries need compatible host libraries. An engine startup failure leaves its tests unverified.

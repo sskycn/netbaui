@@ -63,7 +63,8 @@ export function filterValue(filter, value) {
 export function columnsFor(columns) {
   if (!Array.isArray(columns)) throw new TypeError('Expected columns');
   const fields = new Map();
-  for (const col of columns) {
+  for (let col of columns) {
+    if (typeof col.filter === 'string' && col.filter) col = { ...col, filter: { type: col.filter } };
     const { field, value, align, filter } = col;
     if (typeof field !== 'string' || !field.trim() || fields.has(field) ||
         align && !['start', 'center', 'end'].includes(align)) throw new TypeError('Invalid column');

@@ -1,5 +1,5 @@
 import { create, registry } from '../core/dom.js';
-import { button } from '../advanced/shared.js';
+import { button } from '../advanced/control.js';
 import { dialog } from './dialog.js';
 
 export const createImagePreview = registry('*', (host, config, signal) => {
@@ -43,7 +43,7 @@ export const createImagePreview = registry('*', (host, config, signal) => {
     else image.onerror();
   }
   function move(step) {
-    if (images.length < 2) return;
+    if (signal.aborted || !modal.open || images.length < 2) return;
     index = (index + step + images.length) % images.length;
     show();
   }
@@ -62,7 +62,7 @@ export const createImagePreview = registry('*', (host, config, signal) => {
   modal.addEventListener('nb:close', release, { signal });
   return {
     open, close: () => view.close(), next: () => move(1), previous: () => move(-1),
-    update(options) { view.close(); release(); images = options.images ?? []; },
+    update(options) { if (signal.aborted) return; view.close(); release(); images = options.images ?? []; },
     destroy() { release(); images = []; view.destroy(); modal.remove(); }
   };
 }).init;

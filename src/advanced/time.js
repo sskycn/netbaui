@@ -1,6 +1,6 @@
 import { remember } from '../core/dom.js';
 import { validLocal } from './dates.js';
-import { button, notify } from './shared.js';
+import { button, notify } from './control.js';
 
 export function time(input, config, signal) {
   const restore = remember(input, 'min','max','step');

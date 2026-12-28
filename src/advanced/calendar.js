@@ -1,5 +1,6 @@
 import { create, element, remember } from '../core/dom.js';
-import { button, notify, panel } from './shared.js';
+import { button, notify } from './control.js';
+import { panel } from './panel.js';
 import { localToday, parseDay, permitted, shift, shortcut, validRange } from './dates.js';
 
 export function picker(start, config, signal, range = false) {

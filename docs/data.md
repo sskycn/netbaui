@@ -83,7 +83,7 @@ const columns = [
   { field: 'owner', title: 'Owner', value: r => r.owner?.name, searchable: true },
   { field: 'area', title: 'Area', width: '9rem', align: 'end', sortable: true,
     filter: { type: 'number' }, format: n => n == null ? '—' : n + ' ha' },
-  { field: 'active', title: 'Status', filter: { type: 'boolean' },
+  { field: 'active', title: 'Status', filter: 'boolean',
     render(value, row, onCleanup) {
       const badge = document.createElement('span');
       badge.className = 'nb-tag';
@@ -99,7 +99,7 @@ Local mode retains the caller's array and row references. Processing never write
 
 - Search examines only fields marked searchable, including hidden fields. It compares underlying values using a trimmed literal substring, case-insensitively by default. Enable the input with `search: true` or `search: { enabled: true, placeholder: 'Find', debounce: 250, caseSensitive: true }`. Default delay is 250 ms. Enter commits a finished composition. An empty string clears search. With no searchable fields a nonempty local search has no matches.
 - Sortable header buttons cycle ascending, descending and unsorted. The active th exposes aria-sort. Default comparisons handle numbers, booleans, Date instances and Intl.Collator text. Use a consistent value type per column. Null and undefined stay last in either direction. Equal values keep their original order. Clearing sort restores source order.
-- Filter types are `text`, `boolean`, `select`, `number` and `date`. Controls commit on change. Exact select choices use `options: [{ label: 'Active', value: true }]`. Values may be strings, finite numbers or booleans. Empty select strings, false and 0 remain distinct. Clear with null or undefined. Text filters trim and clear on blank input. All filters combine with AND.
+- Use `filter: 'text'`, `'boolean'`, `'number'` or `'date'` for standard filters. These are equivalent to the existing object form such as `filter: { type: 'boolean' }`. Use the object form for a predicate or a `select` with options. Controls commit on change. Exact select choices use `options: [{ label: 'Active', value: true }]`. Values may be strings, finite numbers or booleans. Empty select strings, false and 0 remain distinct. Clear with null or undefined. Text filters trim and clear on blank input. All filters combine with AND.
 - Range values use `{ min, max }` with either endpoint optional and inclusive. Omit both to clear. Bounds must be ordered finite numbers or valid YYYY-MM-DD strings. Use canonical calendar strings in date columns. Comparison is lexical, with no timezone conversion. An optional `filter.predicate(value, wanted, row)` overrides the local test after input validation.
 - Display formatting never changes search, filter or sort values. Locale controls number formatting and text comparison. The application defines equivalent remote semantics.
 

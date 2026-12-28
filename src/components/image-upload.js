@@ -1,5 +1,5 @@
 import { create } from '../core/dom.js';
-import { button, control } from '../advanced/shared.js';
+import { button, control } from '../advanced/control.js';
 import { uploader } from '../advanced/upload.js';
 import { createImagePreview } from './image-preview.js';
 
@@ -32,7 +32,6 @@ export const createImageUpload = control('input[type=file]', (input, config, sig
     images = [...items];
     strip.replaceChildren(...images.map(thumbnail));
   }
-  update(config.images ?? []);
   const gallery = {
     add(entry) {
       const item = { src: URL.createObjectURL(entry.file), alt: entry.file.name };
@@ -48,7 +47,14 @@ export const createImageUpload = control('input[type=file]', (input, config, sig
     destroy() { preview.destroy(); strip.remove(); images = []; }
   };
   config.accept ??= 'image/*';
-  const upload = uploader(input, config, signal, gallery);
+  let upload;
+  try {
+    update(config.images ?? []);
+    upload = uploader(input, config, signal, gallery);
+  } catch (error) {
+    gallery.destroy();
+    throw error;
+  }
   return {
     ...upload,
     getBaseline: () => [...images],

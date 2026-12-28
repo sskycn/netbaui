@@ -1,5 +1,5 @@
 import { create, emit, remember } from '../core/dom.js';
-import { button, notify } from './shared.js';
+import { button, notify } from './control.js';
 
 export function uploader(input, config, signal, gallery) {
   const concurrency = config.concurrency ?? 3;

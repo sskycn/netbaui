@@ -5,21 +5,27 @@ export const createDashboard = page((host, config, signal, add) => {
   const grid = add(create('div', 'nb-dashboard-grid'));
   const format = new Intl.NumberFormat(config.locale, config.numberFormat);
   const entries = new Map();
+  function text(node, value) {
+    const next = String(value ?? '');
+    if (node.textContent !== next) node.textContent = next;
+  }
   function update(id, patch) {
     const row = entries.get(id);
     if (signal.aborted || !row) return false;
     const value = { ...row.metric, ...patch };
     row.metric = value;
     const { label, unit, trend, status, loading, description } = value;
-    row.label.textContent = label;
-    row.stat.textContent = loading ? config.loadingLabel ?? 'Loading…' :
+    text(row.label, label);
+    text(row.stat, loading ? config.loadingLabel ?? 'Loading…' :
       value.value == null ? config.emptyLabel ?? '—' :
-        (typeof value.value === 'number' ? format.format(value.value) : String(value.value)) + (unit ? ' ' + unit : '');
-    row.card.setAttribute('aria-busy', String(Boolean(loading)));
-    row.trend.textContent = loading || trend == null ? '' : String(trend);
-    row.trend.className = 'nb-trend';
-    if (['success', 'warning', 'danger', 'info'].includes(status)) row.trend.classList.add('nb-badge', 'nb-badge-' + status);
-    row.description.textContent = description ?? '';
+        (typeof value.value === 'number' ? format.format(value.value) : String(value.value)) + (unit ? ' ' + unit : ''));
+    const busy = String(Boolean(loading));
+    if (row.card.getAttribute('aria-busy') !== busy) row.card.setAttribute('aria-busy', busy);
+    text(row.trend, loading ? '' : trend);
+    const classes = ['success', 'warning', 'danger', 'info'].includes(status)
+      ? 'nb-trend nb-badge nb-badge-' + status : 'nb-trend';
+    if (row.trend.className !== classes) row.trend.className = classes;
+    text(row.description, description);
     return true;
   }
   for (const [i, metric] of (config.metrics || []).entries()) {

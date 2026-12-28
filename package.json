@@ -1,6 +1,6 @@
 {
   "name": "@netba/ui",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "description": "Native CSS components, layouts and optional browser interactions, data tables and forms",
   "packageManager": "pnpm@12.4.1",
@@ -50,6 +50,10 @@
     "build": "node scripts/build.mjs",
     "dev": "pnpm build && node scripts/serve.mjs",
     "lint": "node scripts/lint.mjs",
+    "review:consumer": "node scripts/review/consumer.mjs",
+    "review:api": "node scripts/review/inventory.mjs",
+    "review:profile": "node scripts/review/profile.mjs",
+    "benchmark:review": "node scripts/review/benchmark.mjs",
     "benchmark:forms": "pnpm build && node scripts/benchmark-forms.mjs",
     "benchmark": "pnpm build && node scripts/benchmark.mjs",
     "test": "pnpm build && node --test tests/*.test.mjs && playwright test",

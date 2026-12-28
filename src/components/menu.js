@@ -90,6 +90,8 @@ export const createMenu = registry('nav', (host, config, signal) => {
     const row = index.get(id);
     if (signal.aborted || id != null && (!row || row.disabled || row.children || row.panel)) return false;
     if (row?.parent) expand(row.parent.item.id);
+    if (row && active === id && row.node.getAttribute('aria-current') === 'page' &&
+        path(row.parent).every(parent => parent.node.hasAttribute('data-nb-active'))) return true;
     for (const old of path(index.get(active))) {
       old.node.removeAttribute('aria-current');
       old.node.removeAttribute('data-nb-active');

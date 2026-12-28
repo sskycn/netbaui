@@ -1,6 +1,7 @@
 import { create } from '../core/dom.js';
 import { branch, forest } from '../advanced/forest.js';
-import { button, control, notify, selectShell } from '../advanced/shared.js';
+import { button, control, notify } from '../advanced/control.js';
+import { selectShell } from '../advanced/select-shell.js';
 
 export const createCascader = control('select', (host, config, signal) => {
   const model = forest(config, signal, render);
@@ -99,7 +100,7 @@ export const createCascader = control('select', (host, config, signal) => {
       render();
     },
     update(patch) {
-      model.replace(patch.options ?? []);
+      model.replace(patch.options ?? [], patch);
       Object.assign(config, patch);
       initial = patch.value ?? [];
       return setValue(initial);

@@ -17,7 +17,8 @@ select.nb-input-source {
   gap: var(--nb-space-2);
   overflow-wrap: anywhere;
 }
-.nb-combobox:empty, .nb-multiselect:empty, .nb-image-upload:empty { display: none; }
+:is(.nb-combobox, .nb-multiselect, .nb-image-upload, .nb-file-list):empty,
+.nb-upload :is(.nb-help, .nb-flex):empty { display: none; }
 .nb-combobox > input, .nb-tree-select > button:first-child {
   flex: 1 1 0;
   min-inline-size: 0;
@@ -87,7 +88,6 @@ select.nb-input-source {
   color: var(--nb-color-text-secondary);
   text-align: center;
 }
-.nb-file-list:empty, .nb-upload :is(.nb-help,.nb-flex):empty { display: none; }
 .nb-file-list { list-style: none; margin: 0; padding: 0; }
 .nb-file { padding-block: var(--nb-space-3); border-block-end: 1px solid var(--nb-color-border); }
 .nb-file .nb-stack { flex: 1 1 10rem; gap: 0; }
@@ -105,4 +105,4 @@ select.nb-input-source {
   }
 }
 :is(.nb-choice-panel,.nb-upload) [hidden] { display: none; }
-.nb-tree-select > [aria-invalid="true"], .nb-cascader > [aria-invalid="true"] { border-color: var(--nb-color-danger); }
+:is(.nb-tree-select, .nb-cascader) > [aria-invalid="true"] { border-color: var(--nb-color-danger); }

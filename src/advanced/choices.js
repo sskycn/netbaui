@@ -1,5 +1,7 @@
 import { create, identify, remember } from '../core/dom.js';
-import { button, content, notify, panel, requestSlot, selectShell } from './shared.js';
+import { button, content, notify } from './control.js';
+import { panel, requestSlot } from './panel.js';
+import { selectShell } from './select-shell.js';
 
 function nativeOptions(select) {
   return Array.from(select.options, option => ({
@@ -68,7 +70,8 @@ export function choices(host, config, signal) {
   if (config.placeholder) input.placeholder = config.placeholder;
   const request = requestSlot(signal);
   const resolver = requestSlot(signal);
-  let selected = new Map(), results = new Map(), visible = [], index = -1;
+  const results = new Map();
+  let selected = new Map(), visible = [], index = -1;
   let search = '', page = 0, failedPage = 0, hasMore = false, busy = false, timer, composing = false;
   const pageSize = config.pageSize ?? (config.dataSource ? 20 : 50);
   const limit = config.maxResults ?? 500;
@@ -116,9 +119,9 @@ export function choices(host, config, signal) {
       if (value === '') continue;
       const id = key(value);
       const item = source.get(id) ?? results.get(id) ?? selected.get(id);
-      if (item) next.set(id, item);
+      if (item && (!item.unresolved || !config.resolveValues)) next.set(id, item);
       else if (config.dataSource || config.resolveValues || preserve) {
-        next.set(id, { id, value, label: id });
+        next.set(id, { id, value, label: id, unresolved: true });
         missing.push(value);
       }
       if (!multiple && next.size) break;
@@ -128,7 +131,7 @@ export function choices(host, config, signal) {
     if (missing.length && config.resolveValues) resolver.run(
       context => config.resolveValues(missing, context),
       items => {
-        for (const [id, item] of normalize(items)) if (selected.has(id)) selected.set(id, item);
+        for (const [id, item] of normalize(items)) if (selected.get(id)?.unresolved) selected.set(id, item);
         display();
       }, () => {}
     );
@@ -204,9 +207,15 @@ export function choices(host, config, signal) {
     if (busy || !layer.active() || (number > 1 && !hasMore)) return;
     failedPage = 0;
     if (!config.dataSource) {
-      const matches = [...source.values()].filter(item => item.label.toLowerCase().includes(search.toLowerCase()));
-      results = new Map(matches.slice(0, number * pageSize).map(item => [item.id, item]));
-      hasMore = matches.length > results.size;
+      const term = search.toLowerCase();
+      const end = number * pageSize;
+      results.clear();
+      hasMore = false;
+      for (const item of source.values()) {
+        if (term && !item.label.toLowerCase().includes(term)) continue;
+        if (results.size >= end) { hasMore = true; break; }
+        results.set(item.id, item);
+      }
       page = number;
       render();
       return;
@@ -302,7 +311,14 @@ export function choices(host, config, signal) {
     clearTimeout(timer);
     assign(value);
   }
-  assign(initial);
+  try {
+    assign(initial);
+  } catch (error) {
+    shell?.destroy();
+    root.remove();
+    restore();
+    throw error;
+  }
   initial = getValue();
   return {
     target: input, getValue, setValue, clear: () => setValue(null), reset: () => setValue(initial),

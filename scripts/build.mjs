@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { dirname } from 'node:path';
+import { dirname, relative } from 'node:path';
 import { mkdirSync, writeFileSync, copyFileSync, readdirSync } from 'node:fs';
 import { gzipSync, brotliCompressSync } from 'node:zlib';
 import { bundle } from 'lightningcss';
@@ -31,33 +31,32 @@ for (const file of readdirSync('src', { recursive: true })) {
   copyFileSync('src/' + file, 'dist/' + file);
 }
 
+// Batch independent entry points without splitting or sharing standalone chunks.
+const entries = { netbaui: 'src/auto.js' };
+for (const name of ['pagination', 'form', 'data-form', 'repeat']) {
+  entries['netbaui-' + name] = 'src/components/' + name + '.js';
+}
+for (const family of ['selection', 'hierarchy', 'calendar', 'files', 'layout', 'pages']) {
+  entries['netbaui-' + family] = 'src/netbaui-' + family + '-core.js';
+}
+const data = "export { createTable } from './src/components/table.js'; export { createPagination } from './src/components/pagination.js';";
+const shared = readdirSync('src/core').sort().map(file => "export * from './src/core/" + file + "';").join('\n');
 for (const minify of [false, true]) {
-  const { outputFiles } = await build({
-    entryPoints: ['src/auto.js'], bundle: true, format: 'esm', target: 'es2022',
-    write: false, minify
-  });
-  const file = minify ? 'dist/netbaui.min.js' : 'dist/netbaui.js';
-  const code = outputFiles[0].contents;
-  writeFileSync(file, code);
-  measure(file, code);
-
-  // Measure each entry with all transitive imports, independently of auto.js.
-  const families = ['selection', 'hierarchy', 'calendar', 'files', 'layout', 'pages'];
-  for (const name of ['data', 'pagination', 'form', 'data-form', 'repeat', ...families]) {
-    const entry = name === 'data' ? {
-      stdin: { contents: "export { createTable } from './src/components/table.js'; export { createPagination } from './src/components/pagination.js';", resolveDir: process.cwd() }
-    } : { entryPoints: [families.includes(name) ? 'src/netbaui-' + name + '-core.js' : 'src/components/' + name + '.js'] };
-    const result = await build({ ...entry, bundle: true, format: 'esm', target: 'es2022', write: false, minify });
-    const path = 'dist/netbaui-' + name + (minify ? '.min.js' : '.js');
-    writeFileSync(path, result.outputFiles[0].contents);
-    measure(path, result.outputFiles[0].contents);
+  const options = { bundle: true, format: 'esm', target: 'es2022', write: false, minify };
+  const suffix = minify ? '.min.js' : '.js';
+  const { outputFiles } = await build({ ...options, entryPoints: entries, outdir: 'dist', outExtension: { '.js': suffix } });
+  for (const file of outputFiles) {
+    writeFileSync(file.path, file.contents);
+    measure(relative(process.cwd(), file.path), file.contents);
   }
-
-  // Measure shared modules as a single transfer without shipping a second bundle.
-  const source = readdirSync('src/core').sort().map(file => "export * from './src/core/" + file + "';").join('\n');
-  const shared = await build({
-    stdin: { contents: source, resolveDir: process.cwd() },
-    bundle: true, format: 'esm', target: 'es2022', write: false, minify
-  });
-  measure(minify ? 'shared (minified)' : 'shared (readable)', shared.outputFiles[0].contents);
+  for (const [name, contents] of Object.entries({ data, shared })) {
+    const result = await build({ ...options, stdin: { contents, resolveDir: process.cwd() } });
+    const code = result.outputFiles[0].contents;
+    if (name === 'shared') measure(minify ? 'shared (minified)' : 'shared (readable)', code);
+    else {
+      const path = 'dist/netbaui-data' + suffix;
+      writeFileSync(path, code);
+      measure(path, code);
+    }
+  }
 }

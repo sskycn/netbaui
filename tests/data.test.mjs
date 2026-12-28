@@ -70,3 +70,14 @@ test('row and column identities are explicit', () => {
   assert.throws(() => columnsFor([{ field: 'a' }, { field: 'a' }]));
   assert.throws(() => columnsFor([{ field: 'a', visible: false }]));
 });
+
+test('simple filters normalize like object filters without mutating columns', () => {
+  for (const type of ['boolean', 'text', 'number', 'date']) {
+    const column = Object.freeze({ field: 'a', filter: type });
+    const normalized = columnsFor([column]).get('a');
+    assert.deepEqual(normalized.filter, { type });
+    assert.equal(column.filter, type);
+  }
+  assert.throws(() => columnsFor([{ field: 'a', filter: 'select' }]), /Invalid options/);
+  assert.throws(() => columnsFor([{ field: 'a', filter: 'unknown' }]), /Invalid filter/);
+});

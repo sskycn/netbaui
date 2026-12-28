@@ -1,8 +1,12 @@
-# NetbaUI 0.6.0
+# NetbaUI 0.6.1
 
 [English](README.md) · [组件展示页](examples/showcase/index.html)
 
 原有 16 个原生 HTML 组件和 4 个布局基元只需 CSS 即可使用。另有 12 个可选原生交互组件和两个独立的数据组件 DataTable、Pagination。可按需增强原生表单、生成字段或添加重复组。无需运行时依赖、外部字体、全局重置样式、框架或特定服务器。本地包为私有包，尚未发布。
+
+[API 索引](docs/public-api.md) · [0.6.1 审查与兼容性](docs/phase-6.1-review.md) · [实测数据](docs/performance.md)
+
+表格标准筛选可写成 `filter: 'boolean'`、`'text'`、`'number'` 或 `'date'`。原有对象配置继续可用。指定选项或自定义筛选函数时使用对象配置。
 
 ## 直接使用静态文件
 

@@ -1,5 +1,7 @@
 import { create } from '../core/dom.js';
-import { button, control, notify, panel, requestSlot, selectShell } from '../advanced/shared.js';
+import { button, control, notify } from '../advanced/control.js';
+import { panel, requestSlot } from '../advanced/panel.js';
+import { selectShell } from '../advanced/select-shell.js';
 import { createTree } from './tree.js';
 
 export const createTreeSelect = control('select', (host, config, signal) => {
@@ -14,8 +16,6 @@ export const createTreeSelect = control('select', (host, config, signal) => {
     if (changed) notify(host);
     trigger.focus();
   }, 'Clear selection');
-  const shell = selectShell(host, trigger, multiple, signal);
-  const name = trigger.getAttribute('aria-label');
   const popup = create('div','nb-popover nb-choice-panel');
   const search = create('input','nb-input');
   search.placeholder = 'Search tree';
@@ -23,11 +23,21 @@ export const createTreeSelect = control('select', (host, config, signal) => {
   const container = create('div','');
   popup.append(search, container);
   root.append(trigger, clear, popup);
+  const shell = selectShell(host, trigger, multiple, signal);
+  const name = trigger.getAttribute('aria-label');
   host.after(root);
   const layer = panel(trigger, popup, signal);
   const resolver = requestSlot(signal);
   const chosen = new Map();
-  const tree = createTree(container, { ...config, multiple, checkable: multiple, onChange(value) {
+  let tree;
+  try {
+    tree = createTree(container, { ...config, multiple, checkable: multiple, onChange });
+  } catch (error) {
+    shell.destroy();
+    root.remove();
+    throw error;
+  }
+  function onChange(value) {
     resolver.cancel();
     const unknown = [...chosen.values()].filter(item => !tree.getPath(item.value).length);
     chosen.clear();
@@ -36,7 +46,7 @@ export const createTreeSelect = control('select', (host, config, signal) => {
     display();
     if (!multiple) layer.close();
     notify(host);
-  } });
+  }
   function add(value, path) {
     chosen.set(String(value), { value: path.at(-1)?.id ?? value,
       label: path.length ? path.map(node => node.label).join(' / ') : String(value) });
@@ -92,8 +102,8 @@ export const createTreeSelect = control('select', (host, config, signal) => {
     reset: () => setValue(initial), clear: () => setValue(null),
     update(patch) {
       resolver.cancel();
-      Object.assign(config, patch);
       tree.update(patch);
+      Object.assign(config, patch);
       setValue(patch.value);
       initial = getValue();
     },

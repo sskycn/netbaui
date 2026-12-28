@@ -2,8 +2,7 @@ export function forest(config, signal, redraw) {
   const nodes = new Map();
   const roots = [];
   const tasks = new Map();
-  const identify = raw => config.getId ? config.getId(raw) : raw.id ?? raw.value;
-  function build(data, parent, replacing = new Set()) {
+  function build(data, parent, replacing, settings = config) {
     const additions = new Map(), top = [];
     const stack = [];
     function push(items, owner, siblings) {
@@ -13,15 +12,15 @@ export function forest(config, signal, redraw) {
     push(data, parent, top);
     while (stack.length) {
       const [raw, owner, siblings] = stack.pop();
-      const id = identify(raw);
+      const id = settings.getId ? settings.getId(raw) : raw.id ?? raw.value;
       if (typeof id !== 'string' && !Number.isSafeInteger(id)) throw new TypeError('Invalid node ID');
       const key = String(id);
-      if (additions.has(key) || nodes.has(key) && !replacing.has(key)) throw new TypeError('Duplicate or cyclic tree ID');
+      if (additions.has(key) || parent && nodes.has(key) && !replacing.has(key)) throw new TypeError('Duplicate or cyclic tree ID');
       const node = {
         raw, id, key, parent: owner, children: [], depth: owner ? owner.depth + 1 : 1,
-        label: String(config.getLabel ? config.getLabel(raw) : raw.label ?? id),
+        label: String(settings.getLabel ? settings.getLabel(raw) : raw.label ?? id),
         disabled: Boolean(raw.disabled),
-        lazy: Boolean(config.loadChildren && !raw.children && raw.hasChildren !== false && raw.leaf !== true)
+        lazy: Boolean(settings.loadChildren && !raw.children && raw.hasChildren !== false && raw.leaf !== true)
       };
       additions.set(key, node);
       siblings.push(node);
@@ -38,8 +37,8 @@ export function forest(config, signal, redraw) {
     for (const node of tasks.keys()) cancel(node);
   }
   signal.addEventListener('abort', cancelAll, { once: true });
-  function replace(data) {
-    const next = build(data, null, new Set(nodes.keys()));
+  function replace(data, patch) {
+    const next = build(data, null, null, patch ? { ...config, ...patch } : config);
     cancelAll();
     nodes.clear();
     roots.length = 0;

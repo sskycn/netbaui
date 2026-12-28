@@ -14,15 +14,16 @@ const page = createListPage(main, {
   table: {
     rowKey: 'id', data: rows, search: { placeholder: text('输入名称或分组', 'Search by name or group') },
     pagination: { pageSize: 5, pageSizes: [5, 10, 20] }, toolbar: { columns: true }, selection: 'multiple',
-    labels: agri ? { search: '搜索', refresh: '刷新', clear: '清除筛选', actions: '操作', columns: '列', all: '全部',
-      noResults: '没有匹配的记录', empty: '暂无记录', selected: '已选', clearSelection: '取消选择' } : {},
+    labels: { yes: state(true), no: state(false), ...(agri && {
+      search: '搜索', refresh: '刷新', clear: '清除筛选', actions: '操作', columns: '列', all: '全部',
+      noResults: '没有匹配的记录', empty: '暂无记录', selected: '已选', clearSelection: '取消选择'
+    }) },
     columns: [
       { field: 'name', title: text('名称', 'Name'), searchable: true, sortable: true,
         render: (name, row) => details ? anchor(name, (farms ? 'farm' : 'device') + '.html?id=' + row.id) : name },
       { field: 'group', title: group[key], searchable: true, sortable: true },
       ...(farms ? [{ field: 'area', title: '面积 (ha)', sortable: true }] : []),
-      { field: 'active', title: text('状态', 'Status'), render: badge,
-        filter: { type: 'select', options: [true, false].map(value => ({ value, label: state(value) })) } }
+      { field: 'active', title: text('状态', 'Status'), render: badge, filter: 'boolean' }
     ],
     actions: farms ? [{ label: '编辑', onClick: edit }, { label: '删除', variant: 'danger', async onClick(row) {
       if (await confirm({ title: '删除农场？', message: row.name, confirmText: '删除', cancelText: '取消', variant: 'danger' })) {
@@ -54,15 +55,13 @@ function edit(record) {
         { name: 'active', label: '正常运营', type: 'checkbox', defaultValue: true }
       ],
       onSubmit(values) {
-        const row = { ...values, area: Number(values.area), id: record?.id ?? Math.max(0, ...rows.map(item => item.id)) + 1 };
+        const row = { ...values, id: record?.id ?? Math.max(0, ...rows.map(item => item.id)) + 1 };
         persist(record ? rows.map(item => item === record ? row : item) : [row, ...rows]);
         return true;
       }
     }
   });
-  panel.addEventListener('nb:submitsuccess', () => {
-    if (editor.form.getState().submitted) modal.close();
-  });
+  panel.addEventListener('nb:submitsuccess', () => modal.close());
   panel.addEventListener('nb:close', () => { editor.destroy(); modal.destroy(); panel.remove(); }, { once: true });
   modal.open();
 }

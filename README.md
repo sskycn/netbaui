@@ -1,8 +1,12 @@
-# NetbaUI 0.6.0
+# NetbaUI 0.6.1
 
 [简体中文](README.zh-CN.md) · [Component showcase](examples/showcase/index.html)
 
 The original 16 HTML components and four layout primitives work with CSS alone. Add 12 optional native interactions and two independent data components, DataTable and Pagination. Enhance native forms, generate controls or add repeated groups independently. No runtime dependencies, external fonts, mandatory reset, framework or special server are required. The local package is private and unpublished.
+
+[API index](docs/public-api.md) · [0.6.1 review and compatibility](docs/phase-6.1-review.md) · [Measurements](docs/performance.md)
+
+Standard table filters accept `filter: 'boolean'`, `'text'`, `'number'` or `'date'`. Object filters continue to work. Use an object for select choices and custom predicates.
 
 ## Use a static file
 

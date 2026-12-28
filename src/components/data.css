@@ -11,7 +11,7 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-3);
 }
-.nb-data-toolbar, .nb-pagination, .nb-page-buttons, .nb-page-buttons > span, .nb-pagination label {
+.nb-data-toolbar, .nb-pagination, .nb-page-buttons, .nb-pagination label {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -65,7 +65,7 @@
   gap: var(--nb-space-2) var(--nb-space-4);
 }
 .nb-pagination > .nb-secondary { margin-inline-end: auto; overflow-wrap: anywhere; }
-.nb-page-buttons, .nb-page-buttons > span { gap: var(--nb-space-1); }
+.nb-page-buttons { gap: var(--nb-space-1); }
 .nb-page-buttons > span { display: contents; }
 .nb-page-buttons .nb-button { min-inline-size: var(--nb-control-height-sm); padding-inline: var(--nb-space-1); }
 .nb-page-buttons > button { font-size: var(--nb-font-size-lg); }

@@ -1,4 +1,5 @@
-import { emit, registry, remember } from '../core/dom.js';
+import { handle } from '../core/handle.js';
+import { emit, remember } from '../core/dom.js';
 import { assign, conditions, controls, discover, enabled, extract, populate, raw, same } from '../form/fields.js';
 import { presentation } from '../form/errors.js';
 import { nativeError, validation } from '../form/validation.js';
@@ -14,6 +15,7 @@ function setup(form, config, signal) {
   const live = () => !signal.aborted && form.isConnected;
   const adapters = new Map(Object.entries(config.controls ?? {}));
   const accepted = new Map();
+  const pendingLoads = new Map();
   for (const [name, adapter] of adapters) {
     if (adapter.element?.form !== form || adapter.element.name !== name) throw new TypeError('Control name or owner mismatch');
     adapter.own?.();
@@ -96,6 +98,7 @@ function setup(form, config, signal) {
     const next = discover(form);
     for (const [name, group] of fields) {
       if (!same(group, next.get(name))) {
+        pendingLoads.delete(name);
         touched.delete(name);
         view.clear([name]);
       }
@@ -116,6 +119,7 @@ function setup(form, config, signal) {
     invalidate(affected);
     view.clear(affected);
     for (const name of affected) {
+      pendingLoads.delete(name);
       for (const node of fields.get(name)) observed.set(node, raw(node));
     }
     notify();
@@ -127,6 +131,7 @@ function setup(form, config, signal) {
     view.clear();
     touched.clear();
     submitted = false;
+    pendingLoads.clear();
     const loading = [];
     for (const [name, group] of fields) {
       const adapter = adapters.get(name);
@@ -135,18 +140,24 @@ function setup(form, config, signal) {
         const result = adapter.setValue(value);
         if (result === false) adapter.clear();
         // A lazy path can finish after unrelated fields have been edited.
-        if (result?.then) loading.push(result.then(ok => {
-          if (!ok || !live() || !fields.has(name)) return;
-          accepted.set(name, adapter.getValue());
-          for (const node of group) {
-            const current = raw(node);
-            baseline.set(node, current);
-            observed.set(node, current);
-          }
-          conditional.update();
-          sync();
-          notify();
-        }));
+        if (result?.then) {
+          const token = {};
+          pendingLoads.set(name, token);
+          loading.push(Promise.resolve(result).then(ok => {
+            if (!ok || !live() || pendingLoads.get(name) !== token) return;
+            accepted.set(name, adapter.getValue());
+            for (const node of group) {
+              const current = raw(node);
+              baseline.set(node, current);
+              observed.set(node, current);
+            }
+            conditional.update();
+            sync();
+            notify();
+          }).finally(() => {
+            if (pendingLoads.get(name) === token) pendingLoads.delete(name);
+          }));
+        }
       } else if (reset) {
         for (const node of group) assign(node, baseline.get(node));
       } else populate(group, Object.hasOwn(record, name) ? record[name] : null);
@@ -349,7 +360,7 @@ function setup(form, config, signal) {
     getFormData: submitter => new FormData(form, submitter),
     setValue: (name, value) => patch({ [name]: value }), setValues: patch,
     load: record => replace(record), reset, clear: () => replace({}),
-    accept() { invalidate(); observe(true); notify(); },
+    accept() { pendingLoads.clear(); invalidate(); observe(true); notify(); },
     isDirty, isSubmitting: () => Boolean(submission), isValidating: checks.pending,
     getState() {
       const invalid = !view.valid() || controls(form).some(node => nativeError(node, messages));
@@ -371,6 +382,7 @@ function setup(form, config, signal) {
       if (callback) restore();
       for (const adapter of adapters.values()) adapter.destroy();
       adapters.clear();
+      pendingLoads.clear();
       accepted.clear();
       baseline.clear();
       observed.clear();
@@ -380,14 +392,4 @@ function setup(form, config, signal) {
   };
 }
 
-export const createForm = registry('form', (form, config, signal) => {
-  let api = setup(form, config, signal);
-  const handle = {};
-  for (const name of Object.keys(api)) handle[name] = (...args) => api ? api[name](...args) : false;
-  handle.destroy = () => {
-    const instance = api;
-    api = null;
-    instance.destroy();
-  };
-  return handle;
-}).init;
+export const createForm = handle('form', setup);

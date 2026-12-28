@@ -1,4 +1,5 @@
-import { delay, emit, registry } from '../core/dom.js';
+import { handle } from '../core/handle.js';
+import { delay, emit } from '../core/dom.js';
 import { createPagination } from './pagination.js';
 import { checkRows, columnsFor, filterValue, integer, pageOptions, pages, snapshot } from '../data/query.js';
 import { localPage, localProcessor } from '../data/local.js';
@@ -307,19 +308,7 @@ function setup(table, config, signal) {
 }
 
 // Register before the initial load so synchronous callbacks see the same instance.
-const { init } = registry('table', (table, config, signal) => {
-  let api = setup(table, config, signal);
-  const handle = {};
-  for (const name of Object.keys(api)) {
-    handle[name] = (...args) => api ? api[name](...args) : false;
-  }
-  handle.destroy = () => {
-    const current = api;
-    api = null;
-    current.destroy();
-  };
-  return handle;
-});
+const init = handle('table', setup);
 
 const started = new WeakSet();
 export function createTable(target, config) {

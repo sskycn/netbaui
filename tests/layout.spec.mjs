@@ -176,6 +176,7 @@ test.describe('compositions', () => {
       document.body.append(before, host);
       let count = 0, pending, resolve;
       const columns = [{ field: 'id', title: 'Identifier' }];
+      const loaded = new Promise(done => host.addEventListener('nb:load', done, { once: true }));
       const instance = createListPage(host, { title: 'Jobs', before, after: 'End',
         table: { columns, rowKey: 'id', search: {}, dataSource(query, { signal }) {
           count++;
@@ -183,7 +184,7 @@ test.describe('compositions', () => {
           pending = signal;
           return new Promise(done => { resolve = done; });
         } } });
-      await new Promise(done => setTimeout(done, 20));
+      await loaded;
       const heading = host.querySelector('h1');
       const result = [count, instance.getState().total, instance === createListPage(host)];
       instance.refresh();
@@ -242,11 +243,15 @@ test.describe('compositions', () => {
     await page.goto(root + 'agri/farms.html');
     await page.getByText('新增农场').click();
     const form = page.locator('dialog[open] form');
+    await form.getByText('保存').click();
+    await expect(form.locator('[name=name]')).toHaveAttribute('aria-invalid', 'true');
     await form.locator('[name=name]').fill('青石岭');
     await form.locator('[name=group]').fill('桐庐');
     await form.locator('[name=area]').fill('0');
     await form.getByText('保存').click();
     await expect(form).toHaveCount(0);
+    await expect(page.getByText('本地记录已更新')).toBeVisible();
+    expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('example.farms'))[0].area)).toBe(0);
     await page.getByText('青石岭').click();
     await expect(page.locator('dd', { hasText: /^0$/ })).toBeVisible();
     await page.getByText('返回列表').click();

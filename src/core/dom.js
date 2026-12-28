@@ -56,7 +56,13 @@ export function registry(selector, setup) {
     const host = element(target, selector);
     if (entries.has(host)) return entries.get(host);
     const controller = new AbortController();
-    const instance = setup(host, options(config), controller.signal);
+    let instance;
+    try {
+      instance = setup(host, options(config), controller.signal);
+    } catch (error) {
+      controller.abort();
+      throw error;
+    }
     const dispose = instance.destroy;
     instance.destroy = () => {
       if (controller.signal.aborted) return;

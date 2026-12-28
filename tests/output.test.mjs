@@ -143,3 +143,18 @@ test('layout and page entries resolve independently with no unrequested families
     if (layout.includes(name)) assert.doesNotMatch(imports, /-page\.js|dashboard\.js/);
   }
 });
+
+test('native time, file and tree imports do not pull in panel positioning', async () => {
+  const { build } = await import('esbuild');
+  for (const name of ['tree','cascader','upload','image-upload','image-preview','time-picker','date-time-picker']) {
+    const { metafile } = await build({ entryPoints: ['dist/components/' + name + '.js'], format: 'esm',
+      bundle: true, write: false, metafile: true });
+    assert.doesNotMatch(Object.keys(metafile.inputs).join(' '), /core\/(floating|position)\.js/);
+  }
+  const { metafile } = await build({ entryPoints: ['dist/components/date-picker.js'], format: 'esm',
+    bundle: true, write: false, metafile: true });
+  assert.doesNotMatch(Object.keys(metafile.inputs).join(' '), /select-shell/);
+  const legacy = await import('../dist/advanced/shared.js');
+  const control = await import('../dist/advanced/control.js');
+  for (const name of ['button','content','control','notify']) assert.equal(legacy[name], control[name]);
+});
