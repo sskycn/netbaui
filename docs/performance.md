@@ -1,4 +1,8 @@
-# Phase 6.1 measurements
+# Performance measurements
+
+See the [0.7.1 stability review](phase-7.1-stability.md) for current query, pagination, compiler and distribution measurements.
+
+## Phase 6.1 measurements
 
 The left value is the clean 0.6.0 working tree at `0ece37c`. The right value is 0.6.1. See the [engineering review](phase-6.1-review.md) for test results, limitations and ownership.
 
