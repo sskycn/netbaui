@@ -361,3 +361,31 @@ test.describe('touch navigation', () => {
     await expect(leaf.locator('.nb-tree-toggle')).toBeEmpty();
   });
 });
+
+test('field teardown restores only native constraints still owned by the controller', async ({ page }) => {
+  expect(await page.evaluate(async () => {
+    const { createDateRangePicker } = await component('date-range-picker');
+    const { createTimePicker } = await component('time-picker');
+    const { createUpload } = await component('upload');
+    const start = make('input'), end = make('input'), time = make('input'), file = make('input');
+    start.type = end.type = 'date';
+    start.setAttribute('min', '');
+    const range = createDateRangePicker(start, { end, min:'2024-01-01' });
+    range.setDisabled(true);
+    start.min = '2024-04-01';
+    end.max = '2024-05-01';
+    range.destroy();
+    time.type = 'time';
+    time.setAttribute('step', '');
+    const clock = createTimePicker(time, { seconds:true, max:'15:00' });
+    time.max = '16:00';
+    clock.destroy();
+    file.type = 'file';
+    const upload = createUpload(file, { multiple:true, accept:'image/*' });
+    file.accept = 'text/plain';
+    file.setAttribute('aria-describedby', 'help');
+    upload.destroy();
+    return [start.min, end.hasAttribute('min'), end.max, start.disabled, end.disabled,
+      time.getAttribute('step'), time.max, file.multiple, file.accept, file.getAttribute('aria-describedby')];
+  })).toEqual(['2024-04-01',false,'2024-05-01',false,false,'','16:00',false,'text/plain','help']);
+});

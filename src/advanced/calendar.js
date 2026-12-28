@@ -1,5 +1,5 @@
-import { create, element, remember } from '../core/dom.js';
-import { button, notify } from './control.js';
+import { create, element } from '../core/dom.js';
+import { button, constraints, notify } from './control.js';
 import { panel } from './panel.js';
 import { localToday, parseDay, permitted, shift, shortcut, validRange } from './dates.js';
 
@@ -19,11 +19,6 @@ export function picker(start, config, signal, range = false) {
   const weekday = format({ weekday: 'short' });
   const full = format({ dateStyle: 'full' });
   if ('value' in config && !valid(config.value)) throw new RangeError('Invalid initial date');
-  const undo = inputs.map(input => remember(input, 'min','max','disabled'));
-  for (const input of inputs) {
-    if (config.min) input.min = config.min;
-    if (config.max) input.max = config.max;
-  }
   const root = create('div', range ? 'nb-date-range' : 'nb-date-picker');
   const popup = create('div','nb-popover nb-calendar');
   popup.setAttribute('role','dialog');
@@ -55,6 +50,7 @@ export function picker(start, config, signal, range = false) {
   popup.append(nav, grid, status, foot);
   root.append(trigger, popup);
   if (config.clearable !== false) root.append(clear);
+  const undo = inputs.map(input => constraints(input, { min: config.min || null, max: config.max || null }));
   (end ?? start).after(root);
   let cursor, draft, initial, writing = false;
   const errors = new Map();
@@ -183,7 +179,6 @@ export function picker(start, config, signal, range = false) {
   return {
     range, inputs, getValue, setValue, open, close: layer.close, sync, validate,
     clear: () => setValue(null), reset: () => setValue(initial),
-    setDisabled(value) { inputs.forEach(input => { input.disabled = Boolean(value); }); sync(); },
     destroy
   };
 }

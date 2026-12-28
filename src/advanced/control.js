@@ -20,10 +20,22 @@ export function content(host, value) {
   else host.textContent = String(value);
 }
 
+// Restore only properties written by this control and still carrying its value.
+export function constraints(input, values) {
+  const undo = [];
+  for (const [key, value] of Object.entries(values)) {
+    if (value == null) continue;
+    const restore = remember(input, key);
+    input[key] = value;
+    const written = input.getAttribute(key);
+    undo.push(() => { if (input.getAttribute(key) === written) restore(); });
+  }
+  return () => undo.forEach(restore => restore());
+}
+
 export function control(selector, setup) {
   return handle(selector, (node, config, signal) => {
-    const restore = remember(node, 'disabled');
-    let disabled;
+    let disabled, restore;
     const api = setup(node, { ...config }, signal);
     const target = api.target ?? node;
     if (node.form) {
@@ -38,10 +50,19 @@ export function control(selector, setup) {
     }
     return {
       element: node, target, focus: () => target.focus(),
-      setDisabled(value) { node.disabled = disabled = Boolean(value); api.sync?.(); },
+      setDisabled(value) {
+        const inputs = api.inputs ?? [node];
+        restore ??= inputs.map(input => remember(input, 'disabled'));
+        disabled = Boolean(value);
+        inputs.forEach(input => { input.disabled = disabled; });
+        api.sync?.();
+      },
       ...api,
       own() { api.owned = true; },
-      destroy() { api.destroy(); if (node.disabled === disabled) restore(); }
+      destroy() {
+        api.destroy();
+        restore?.forEach((undo, i) => { if ((api.inputs?.[i] ?? node).disabled === disabled) undo(); });
+      }
     };
   });
 }

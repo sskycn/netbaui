@@ -1,12 +1,12 @@
-import { create, emit, remember } from '../core/dom.js';
-import { button, notify } from './control.js';
+import { create, emit } from '../core/dom.js';
+import { button, constraints, notify } from './control.js';
 
 export function uploader(input, config, signal, gallery) {
   const concurrency = config.concurrency ?? 3;
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new RangeError('Invalid concurrency');
-  const restore = remember(input, 'accept','multiple','aria-describedby');
-  if (config.multiple != null) input.multiple = config.multiple;
-  if (config.accept) input.accept = [config.accept].flat().join(',');
+  const restore = constraints(input, {
+    multiple: config.multiple, accept: config.accept ? [config.accept].flat().join(',') : null
+  });
   const root = create('div','nb-upload');
   const drop = create('div','nb-drop', 'Drop files here or use the file picker');
   const list = create('ul','nb-file-list');

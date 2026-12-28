@@ -1,11 +1,9 @@
-import { remember } from '../core/dom.js';
 import { validLocal } from './dates.js';
-import { button, notify } from './control.js';
+import { button, constraints, notify } from './control.js';
 
 export function time(input, config, signal) {
-  const restore = remember(input, 'min','max','step');
   if (config.seconds && !config.step) config.step = 1;
-  for (const key of ['min','max','step']) if (config[key] != null) input[key] = config[key];
+  const restore = constraints(input, { min: config.min, max: config.max, step: config.step });
   const getValue = () => input.value || null;
   const setValue = value => {
     if (value == null) { input.value = ''; return true; }
