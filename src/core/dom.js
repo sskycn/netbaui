@@ -54,13 +54,17 @@ export function registry(selector, setup) {
   const entries = new WeakMap();
   function init(target, config = {}) {
     const host = element(target, selector);
-    if (entries.has(host)) return entries.get(host);
+    const existing = entries.get(host);
+    if (existing) return existing;
+    if (existing === null) throw new Error('Component initialization already in progress');
+    entries.set(host, null);
     const controller = new AbortController();
     let instance;
     try {
       instance = setup(host, options(config), controller.signal);
     } catch (error) {
       controller.abort();
+      entries.delete(host);
       throw error;
     }
     const dispose = instance.destroy;

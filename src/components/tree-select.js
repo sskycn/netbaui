@@ -13,7 +13,7 @@ export const createTreeSelect = control('select', (host, config, signal) => {
   const clear = button('×', () => {
     const changed = chosen.size;
     setValue(null);
-    if (changed) notify(host);
+    if (changed) notify(host, signal);
     trigger.focus();
   }, 'Clear selection');
   const popup = create('div','nb-popover nb-choice-panel');
@@ -30,13 +30,6 @@ export const createTreeSelect = control('select', (host, config, signal) => {
   const resolver = requestSlot(signal);
   const chosen = new Map();
   let tree;
-  try {
-    tree = createTree(container, { ...config, multiple, checkable: multiple, onChange });
-  } catch (error) {
-    shell.destroy();
-    root.remove();
-    throw error;
-  }
   function onChange(value) {
     resolver.cancel();
     const unknown = [...chosen.values()].filter(item => !tree.getPath(item.value).length);
@@ -45,7 +38,7 @@ export const createTreeSelect = control('select', (host, config, signal) => {
     for (const id of [value].flat()) add(id, tree.getPath(id));
     display();
     if (!multiple) layer.close();
-    notify(host);
+    notify(host, signal);
   }
   function add(value, path) {
     chosen.set(String(value), { value: path.at(-1)?.id ?? value,
@@ -94,9 +87,17 @@ export const createTreeSelect = control('select', (host, config, signal) => {
   }
   search.oninput = () => tree.search(search.value);
   search.onkeydown = e => { if (e.key === 'ArrowDown') { e.preventDefault(); tree.focus(); } };
-  setValue(initial);
-  initial = getValue();
-  sync();
+  try {
+    tree = createTree(container, { ...config, multiple, checkable: multiple, onChange });
+    setValue(initial);
+    initial = getValue();
+    sync();
+  } catch (error) {
+    tree?.destroy();
+    shell.destroy();
+    root.remove();
+    throw error;
+  }
   return {
     target: trigger, getValue, setValue, open, close: layer.close, sync,
     reset: () => setValue(initial), clear: () => setValue(null),
@@ -104,9 +105,19 @@ export const createTreeSelect = control('select', (host, config, signal) => {
       resolver.cancel();
       tree.update(patch);
       Object.assign(config, patch);
+      // The child tree owns the current hierarchy.
+      delete config.nodes;
+      delete config.options;
       setValue(patch.value);
       initial = getValue();
     },
-    destroy() { tree.destroy(); root.remove(); shell.destroy(); chosen.clear(); }
+    destroy() {
+      trigger.onclick = null;
+      tree.destroy();
+      root.replaceChildren();
+      root.remove();
+      shell.destroy();
+      chosen.clear();
+    }
   };
 });

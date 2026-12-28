@@ -20,7 +20,7 @@ export function time(input, config, signal) {
   if ('value' in config && !setValue(config.value)) { restore(); throw new RangeError('Invalid initial value'); }
   const initial = getValue();
   const clear = button('Clear', () => {
-    if (input.value && !input.readOnly && !input.matches(':disabled')) { setValue(null); notify(input); }
+    if (input.value && !input.readOnly && !input.matches(':disabled')) { setValue(null); notify(input, signal); }
   });
   clear.classList.add('nb-time-picker');
   if (config.clearable !== false) input.after(clear);

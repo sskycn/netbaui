@@ -1,8 +1,9 @@
-import { create, emit, registry, remember } from '../core/dom.js';
+import { create, emit, remember } from '../core/dom.js';
+import { handle } from '../core/handle.js';
 import { content } from '../advanced/control.js';
 import { branch, forest } from '../advanced/forest.js';
 
-export const createTree = registry('*', (host, options, signal) => {
+export const createTree = handle('*', (host, options, signal) => {
   const config = { ...options };
   const multiple = Boolean(config.multiple || config.checkable);
   const cascade = config.checkable && config.strategy === 'cascade';
@@ -17,6 +18,7 @@ export const createTree = registry('*', (host, options, signal) => {
   const expanded = new Set();
   const selected = new Set();
   const mixed = new Set();
+  let revision = 0;
   let rows = [], active, query = '', initial, disabled = Boolean(config.disabled);
   const getValues = () => [...selected].filter(key => nodes.has(key)).map(key => nodes.get(key).id);
   const getValue = () => multiple ? getValues() : getValues()[0] ?? null;
@@ -63,17 +65,20 @@ export const createTree = registry('*', (host, options, signal) => {
     if (cascade) reconcile();
     rows.forEach((node, i) => paint(host.children[i], node));
   }
-  function render() {
+  function render(changed) {
     if (signal.aborted) return;
+    const current = ++revision;
     const focused = host.contains(document.activeElement);
     reconcile();
-    const matches = new Set();
+    let matches;
     if (query) {
+      matches = new Set();
       for (let node of nodes.values()) {
         if (!node.label.toLowerCase().includes(query)) continue;
         while (node && !matches.has(node)) { matches.add(node); node = node.parent; }
       }
     }
+    const previous = rows;
     rows = [];
     const stack = [...roots].reverse();
     while (stack.length) {
@@ -84,9 +89,16 @@ export const createTree = registry('*', (host, options, signal) => {
         for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
       }
     }
-    if (!rows.includes(active)) active = rows[0];
+    // Static disclosure changes only one contiguous range of descendants.
+    // Lazy updates, custom labels, searches and focus recovery need a full pass.
+    const retained = rows.includes(active);
+    const at = retained && changed && !query && !config.render && !config.loadChildren
+      ? previous.indexOf(changed) : -1;
+    if (!retained) active = rows[0];
     const fragment = document.createDocumentFragment();
-    for (const node of rows) {
+    for (let i = at + 1; i < rows.length; i++) {
+      const node = rows[i];
+      if (at >= 0 && node.depth <= changed.depth) break;
       const row = create('div','nb-tree-item');
       const open = expanded.has(node.key) || Boolean(query && node.children.length);
       row.tabIndex = active === node && !disabled ? 0 : -1;
@@ -105,10 +117,21 @@ export const createTree = registry('*', (host, options, signal) => {
       }
       paint(row, node);
       const label = create('span','');
-      content(label, config.render?.(node.raw) ?? node.label);
+      const output = config.render?.(node.raw) ?? node.label;
+      if (signal.aborted || current !== revision) return;
+      content(label, output);
       row.append(label);
       if (model.busy(node) || node.error) row.append(create('small','nb-secondary', node.error ? 'Retry' : 'Loading…'));
       fragment.append(row);
+    }
+    if (at >= 0) {
+      const parent = host.children[at];
+      const open = expanded.has(changed.key);
+      parent.setAttribute('aria-expanded', String(open));
+      parent.firstChild.textContent = open ? '▾' : '▸';
+      for (let i = at + 1; previous[i]?.depth > changed.depth; i++) parent.nextSibling.remove();
+      parent.after(fragment);
+      return;
     }
     if (!rows.length) fragment.append(create('div','nb-help','No matches'));
     host.replaceChildren(fragment);
@@ -129,7 +152,7 @@ export const createTree = registry('*', (host, options, signal) => {
     if (!node || !branch(node) || node.disabled || disabled) return false;
     expanded.add(node.key);
     if (node.lazy && !model.busy(node)) return model.load(node);
-    render();
+    render(node);
     return true;
   }
   function collapse(id) {
@@ -137,7 +160,7 @@ export const createTree = registry('*', (host, options, signal) => {
     if (!node) return;
     expanded.delete(node.key);
     model.cancel(node);
-    render();
+    render(node);
   }
   function toggle(node) { return expanded.has(node.key) ? collapse(node.id) : expand(node.id); }
   function choose(node) {
@@ -149,8 +172,10 @@ export const createTree = registry('*', (host, options, signal) => {
     }
     propagate(node, checked);
     syncSelection();
+    if (signal.aborted) return;
+    const current = revision;
     emit(host, 'selectionchange', { values: getValues() });
-    config.onChange?.(getValue());
+    if (!signal.aborted && current === revision) config.onChange?.(getValue());
   }
   host.addEventListener('click', event => {
     const row = event.target.closest('.nb-tree-item');
@@ -217,7 +242,19 @@ export const createTree = registry('*', (host, options, signal) => {
     initial = getValue();
     for (const key of expanded) if (nodes.get(key)?.lazy) expand(key);
   }
-  initialize(config.value ?? config.selected);
+  function destroy() {
+    host.replaceChildren(...original);
+    restore();
+    nodes.clear();
+    roots.length = rows.length = 0;
+    active = null;
+  }
+  try {
+    initialize(config.value ?? config.selected);
+  } catch (error) {
+    destroy();
+    throw error;
+  }
   return {
     getValue, getValues, setValue, setValues: setValue, expand, collapse,
     clear: () => setValue(null), reset: () => setValue(initial),
@@ -228,16 +265,12 @@ export const createTree = registry('*', (host, options, signal) => {
     setDisabled(value) { disabled = Boolean(value); if (disabled) model.cancelAll(); render(); },
     update(patch) {
       const data = patch.nodes ?? patch.options ?? ('context' in patch && config.context !== patch.context ? [] : config.nodes ?? config.options);
-      model.replace(data ?? [], patch);
+      if (!model.replace(data ?? [], patch)) return;
       Object.assign(config, patch, { nodes: data });
+      // Keep a single dataset even when the caller switches between aliases.
+      delete config.options;
       initialize(patch.value ?? patch.selected);
     },
-    destroy() {
-      host.replaceChildren(...original);
-      restore();
-      nodes.clear();
-      roots.length = rows.length = 0;
-      active = null;
-    }
+    destroy
   };
-}).init;
+});

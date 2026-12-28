@@ -2,7 +2,11 @@ import { create, identify, remember } from '../core/dom.js';
 
 // The named select remains the only successful control. A proxy presents its values.
 export function selectShell(select, target, multiple, signal) {
-  const restore = remember(select, 'multiple', 'class', 'tabindex', 'aria-hidden');
+  const restoreMultiple = remember(select, 'multiple');
+  const restoreTab = remember(select, 'tabindex');
+  const restoreHidden = remember(select, 'aria-hidden');
+  const added = !select.classList.contains('nb-input-source');
+  const hadClass = select.hasAttribute('class');
   const original = Array.from(select.childNodes);
   const label = Array.from(select.labels, node => {
     const copy = node.cloneNode(true);
@@ -50,7 +54,11 @@ export function selectShell(select, target, multiple, signal) {
   function destroy() {
     clearFeedback();
     const selected = new Set(Array.from(select.selectedOptions, item => item.value));
-    restore();
+    if (select.multiple === multiple) restoreMultiple();
+    if (select.tabIndex === -1) restoreTab();
+    if (select.getAttribute('aria-hidden') === 'true') restoreHidden();
+    if (added) select.classList.remove('nb-input-source');
+    if (!hadClass && !select.classList.length) select.removeAttribute('class');
     select.replaceChildren(...original);
     select.selectedIndex = -1;
     for (const option of select.options) option.selected = selected.has(option.value);

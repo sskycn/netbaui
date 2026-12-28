@@ -1,11 +1,14 @@
 import { registry } from './dom.js';
 
-// Detached table and form methods must release setup state and return false after teardown.
+// Keep public fields intact. Detached methods release setup state on teardown.
 export function handle(selector, setup) {
   return registry(selector, (host, config, signal) => {
     let api = setup(host, config, signal);
     const methods = {};
-    for (const key of Object.keys(api)) methods[key] = (...args) => api ? api[key](...args) : false;
+    for (const key of Object.keys(api)) {
+      if (typeof api[key] !== 'function') methods[key] = api[key];
+      else methods[key] = (...args) => api && !signal.aborted ? api[key](...args) : false;
+    }
     methods.destroy = () => {
       const current = api;
       api = null;

@@ -19,11 +19,14 @@ export const createDetailPage = page((host, config, signal, add) => {
       fields.push({ field, value });
     }
   }
+  let revision = 0;
   function setData(record = {}) {
     if (signal.aborted) return;
+    const current = ++revision;
     for (const { field, value } of fields) {
       const raw = field.get ? field.get(record) : Object.hasOwn(record, field.field) ? record[field.field] : null;
       const result = field.format ? field.format(raw, record) : raw;
+      if (current !== revision || signal.aborted) return;
       value.replaceChildren(result instanceof Node ? result :
         result == null || result === '' ? config.placeholder ?? '—' : String(result));
     }

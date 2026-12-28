@@ -36,6 +36,7 @@ export function choices(host, config, signal) {
     return options;
   }
   let source = normalize(config.options ?? (free ? [] : nativeOptions(host)));
+  delete config.options;
   let initial = config.value ?? (free ? host.value : Array.from(host.selectedOptions, item => item.value));
   const input = free ? host : create('input', 'nb-input');
   const restore = remember(input, 'role', 'aria-autocomplete', 'aria-activedescendant', 'placeholder');
@@ -130,8 +131,10 @@ export function choices(host, config, signal) {
     display();
     if (missing.length && config.resolveValues) resolver.run(
       context => config.resolveValues(missing, context),
-      items => {
-        for (const [id, item] of normalize(items)) if (selected.get(id)?.unresolved) selected.set(id, item);
+      (items, current) => {
+        const resolved = normalize(items);
+        if (!current()) return;
+        for (const [id, item] of resolved) if (selected.get(id)?.unresolved) selected.set(id, item);
         display();
       }, () => {}
     );
@@ -143,8 +146,12 @@ export function choices(host, config, signal) {
     resolver.cancel();
     selected = next;
     display();
-    notify(host);
-    render();
+    notify(host, signal);
+    if (signal.aborted || selected !== next) return;
+    if (config.render) return render();
+    // Selection does not change the result list. Keep its nodes and scroll position.
+    for (let i = 0; i < visible.length; i++) paint(list.children[i], visible[i]);
+    activate(-1);
   }
   function choose(item) {
     if (!item || item.disabled || selected.get(item.id)?.disabled || locked()) return;
@@ -153,7 +160,7 @@ export function choices(host, config, signal) {
       if (input.value !== item.label) {
         input.value = item.label;
         committing = true;
-        try { notify(host); } finally { committing = false; }
+        try { notify(host, signal); } finally { committing = false; }
       }
       return;
     }
@@ -172,26 +179,32 @@ export function choices(host, config, signal) {
     input.setAttribute('aria-activedescendant', option.id);
     option.scrollIntoView({ block: 'nearest' });
   }
+  function paint(option, item) {
+    const checked = selected.has(item.id);
+    const disabled = item.disabled || (!checked && multiple && selected.size >= config.maxSelections);
+    if (option.getAttribute('aria-disabled') !== String(disabled)) option.setAttribute('aria-disabled', String(disabled));
+    if (option.getAttribute('aria-selected') === String(checked)) return;
+    option.setAttribute('aria-selected', String(checked));
+    if (checked) {
+      const mark = create('span', '', ' ✓');
+      mark.setAttribute('aria-hidden', 'true');
+      option.append(mark);
+    } else if (option.lastChild?.hasAttribute('aria-hidden')) option.lastChild.remove();
+  }
   function render() {
-    visible = [...results.values()];
+    const items = visible = [...results.values()];
     const fragment = document.createDocumentFragment();
     for (const item of visible) {
       const option = create('div', 'nb-option');
       option.setAttribute('role', 'option');
       identify(option);
-      const checked = selected.has(item.id);
-      option.setAttribute('aria-selected', String(checked));
-      const disabled = item.disabled || (!checked && multiple && selected.size >= config.maxSelections);
-      option.setAttribute('aria-disabled', String(disabled));
       if (item.group) option.append(create('small', 'nb-secondary', item.group + ' · '));
       const text = create('span', '');
-      content(text, config.render?.(item.raw) ?? item.label);
+      const output = config.render?.(item.raw) ?? item.label;
+      if (signal.aborted || items !== visible) return;
+      content(text, output);
       option.append(text);
-      if (checked) {
-        const mark = create('span', '', ' ✓');
-        mark.setAttribute('aria-hidden', 'true');
-        option.append(mark);
-      }
+      paint(option, item);
       option.onclick = () => { choose(selected.get(item.id) ?? item); input.focus(); };
       fragment.append(option);
     }
@@ -223,8 +236,9 @@ export function choices(host, config, signal) {
     busy = true;
     render();
     const query = { search, page: number, pageSize };
-    return request.run(context => config.dataSource(query, context), response => {
+    return request.run(context => config.dataSource(query, context), (response, current) => {
       const items = normalize(response.options);
+      if (!current()) return;
       for (const [id, item] of items) {
         if (results.size >= limit) break;
         if (!results.has(id)) results.set(id, item);
@@ -336,11 +350,26 @@ export function choices(host, config, signal) {
       request.cancel();
       resolver.cancel();
       results.clear();
+      visible = [];
+      list.replaceChildren();
       Object.assign(config, patch);
-      if (patch.options || changed) source = normalize(patch.options ?? []);
+      if (patch.options || changed) {
+        source = normalize(patch.options ?? []);
+        delete config.options;
+      }
       if (changed) { selected.clear(); initial = patch.value ?? null; }
       assign('value' in patch ? patch.value : changed ? null : value, true);
     },
-    destroy() { clearTimeout(timer); shell?.destroy(); root.remove(); restore(); selected.clear(); results.clear(); source.clear(); }
+    destroy() {
+      clearTimeout(timer);
+      shell?.destroy();
+      root.remove();
+      if (!free) input.remove();
+      restore();
+      visible = [];
+      selected.clear();
+      results.clear();
+      source.clear();
+    }
   };
 }

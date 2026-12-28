@@ -95,7 +95,7 @@ export function picker(start, config, signal, range = false) {
     layer.close();
     setValue(value);
     writing = true;
-    try { inputs.forEach((input, i) => { if (before[i] !== input.value) notify(input); }); }
+    try { inputs.forEach((input, i) => { if (before[i] !== input.value) notify(input, signal); }); }
     finally { writing = false; }
   }
   function choose(day) {
@@ -111,6 +111,7 @@ export function picker(start, config, signal, range = false) {
     const date = parseDay(month);
     heading.textContent = title.format(date);
     const offset = (date.getUTCDay() - first + 7) % 7;
+    const currentDay = today();
     const fragment = document.createDocumentFragment();
     for (let i = 0; i < 7; i++) {
       fragment.append(create('small','nb-secondary', weekday.format(parseDay(shift('2023-01-01', first + i)))));
@@ -125,7 +126,7 @@ export function picker(start, config, signal, range = false) {
       item.setAttribute('aria-disabled', String(!permitted(day, config)));
       item.setAttribute('aria-pressed', String(range ? day === draft.start || day === draft.end : day === start.value));
       if (range && day > draft.start && day < draft.end) item.dataset.inside = '';
-      if (day === today()) item.setAttribute('aria-current','date');
+      if (day === currentDay) item.setAttribute('aria-current','date');
       fragment.append(item);
     }
     grid.replaceChildren(fragment);
@@ -162,19 +163,27 @@ export function picker(start, config, signal, range = false) {
     input.addEventListener('input', () => { if (!writing) sync(); }, { signal });
     input.addEventListener('change', () => { if (!writing) sync(); }, { signal });
   }
-  if ('value' in config) setValue(config.value);
-  initial = getValue();
-  sync();
+  function destroy() {
+    for (const input of inputs) {
+      if (input.validity.customError && input.validationMessage === errors.get(input)) input.setCustomValidity('');
+    }
+    undo.forEach(fn => fn());
+    root.remove();
+  }
+  const before = inputs.map(input => input.value);
+  try {
+    if ('value' in config) setValue(config.value);
+    initial = getValue();
+    sync();
+  } catch (error) {
+    destroy();
+    inputs.forEach((input, i) => { input.value = before[i]; });
+    throw error;
+  }
   return {
     range, inputs, getValue, setValue, open, close: layer.close, sync, validate,
     clear: () => setValue(null), reset: () => setValue(initial),
     setDisabled(value) { inputs.forEach(input => { input.disabled = Boolean(value); }); sync(); },
-    destroy() {
-      for (const input of inputs) {
-        if (input.validity.customError && input.validationMessage === errors.get(input)) input.setCustomValidity('');
-      }
-      undo.forEach(fn => fn());
-      root.remove();
-    }
+    destroy
   };
 }

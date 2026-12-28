@@ -50,7 +50,7 @@ export const createCascader = control('select', (host, config, signal) => {
   }
   function changed(previous) {
     const next = getValue();
-    if (previous.length !== next.length || previous.some((value, i) => next[i] !== value)) notify(host);
+    if (previous.length !== next.length || previous.some((value, i) => next[i] !== value)) notify(host, signal);
   }
   async function loadChoice(node) {
     const version = revision;
@@ -70,6 +70,7 @@ export const createCascader = control('select', (host, config, signal) => {
   function setValue(values) {
     const version = ++revision;
     model.cancelAll();
+    if (signal.aborted || version !== revision) return false;
     path = [];
     const ids = Array.isArray(values) ? values : [];
     function descend(items) {
@@ -100,11 +101,20 @@ export const createCascader = control('select', (host, config, signal) => {
       render();
     },
     update(patch) {
-      model.replace(patch.options ?? [], patch);
+      if (!model.replace(patch.options ?? [], patch)) return false;
       Object.assign(config, patch);
+      delete config.nodes;
+      delete config.options;
       initial = patch.value ?? [];
       return setValue(initial);
     },
-    destroy() { root.remove(); shell.destroy(); model.nodes.clear(); path = []; }
+    destroy() {
+      first.onchange = null;
+      root.replaceChildren();
+      root.remove();
+      shell.destroy();
+      model.nodes.clear();
+      model.roots.length = path.length = 0;
+    }
   };
 });

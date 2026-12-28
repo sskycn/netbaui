@@ -25,7 +25,7 @@ export const createSplitPane = registry('.nb-split', (host, config, signal) => {
   handle.setAttribute('aria-orientation', vertical ? 'horizontal' : 'vertical');
   host.dataset.nbDirection = vertical ? 'vertical' : 'horizontal';
   second.before(handle);
-  let preferred = ratio, low, high, total, current, drag, sign;
+  let preferred = ratio, low, high, total, current, written, drag, sign;
   const getSizes = () => Object.freeze({ start: current ?? 0, end: total - (current ?? 0), stacked: handle.hidden });
   function apply(value, notify = true) {
     if (signal.aborted || handle.hidden || !Number.isFinite(value)) return;
@@ -33,7 +33,8 @@ export const createSplitPane = registry('.nb-split', (host, config, signal) => {
     if (notify && total) preferred = next / total;
     if (current === next) return;
     current = next;
-    style.setProperty('--nb-pane-size', next + 'px');
+    written = next + 'px';
+    style.setProperty('--nb-pane-size', written);
     handle.setAttribute('aria-valuenow', String(next));
     if (notify) emit(host, 'paneresize', getSizes());
   }
@@ -95,7 +96,9 @@ export const createSplitPane = registry('.nb-split', (host, config, signal) => {
       observer.disconnect();
       finish();
       handle.remove();
-      style.setProperty('--nb-pane-size', original, priority);
+      if (style.getPropertyValue('--nb-pane-size') === written) {
+        style.setProperty('--nb-pane-size', original, priority);
+      }
       if (!hadStyle && !style.length) host.removeAttribute('style');
       restoreId();
       restore();

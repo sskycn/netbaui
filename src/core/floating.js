@@ -64,6 +64,7 @@ export function popup(anchor, config, signal, menu) {
     }
     if (navigation) navigation.focus(source === 'up');
     else focus(node.querySelector('[autofocus]'));
+    if (signal.aborted || !release) return false;
     emit(node, 'open', detail(source));
     return true;
   }

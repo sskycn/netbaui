@@ -38,14 +38,16 @@ export function requestSlot(signal) {
     old?.abort();
   }
   async function run(work, success, failure) {
-    cancel();
     if (signal.aborted) return false;
+    const previous = current;
     const task = current = new AbortController();
+    previous?.abort();
+    if (current !== task) return false;
     try {
       const data = await work({ signal: task.signal });
       if (current !== task || signal.aborted) return false;
-      success(data);
-      return true;
+      success(data, () => current === task && !signal.aborted);
+      return current === task;
     } catch {
       if (current === task && !signal.aborted) failure();
       return false;

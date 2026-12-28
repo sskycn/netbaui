@@ -9,7 +9,7 @@ export const createMasterDetail = registry('.nb-master-detail', (host, config, s
     host.toggleAttribute('data-nb-selected', id != null);
   }
   function back() {
-    if (signal.aborted || config.onBack?.(selected) === false) return;
+    if (signal.aborted || config.onBack?.(selected) === false || signal.aborted) return;
     select(null);
     host.querySelector('[data-nb-master] :is([tabindex="0"], [aria-current], button, a[href])')?.focus();
   }

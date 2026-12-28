@@ -2,6 +2,7 @@ export function forest(config, signal, redraw) {
   const nodes = new Map();
   const roots = [];
   const tasks = new Map();
+  let revision = 0;
   function build(data, parent, replacing, settings = config) {
     const additions = new Map(), top = [];
     const stack = [];
@@ -34,27 +35,36 @@ export function forest(config, signal, redraw) {
     task?.abort();
   }
   function cancelAll() {
-    for (const node of tasks.keys()) cancel(node);
+    const pending = [...tasks.values()];
+    tasks.clear();
+    for (const task of pending) task.abort();
   }
   signal.addEventListener('abort', cancelAll, { once: true });
   function replace(data, patch) {
+    const current = ++revision;
     const next = build(data, null, null, patch ? { ...config, ...patch } : config);
+    if (current !== revision || signal.aborted) return false;
     cancelAll();
+    if (current !== revision || signal.aborted) return false;
     nodes.clear();
     roots.length = 0;
     for (const node of next.top) roots.push(node);
     for (const [key, item] of next.additions) nodes.set(key, item);
+    return true;
   }
   async function load(node, refresh = false) {
     if (!node || !config.loadChildren || signal.aborted || !refresh && (!node.lazy || tasks.has(node))) return false;
-    cancel(node);
+    const previous = tasks.get(node);
     const task = new AbortController();
     tasks.set(node, task);
+    previous?.abort();
+    if (tasks.get(node) !== task) return false;
     node.error = false;
-    redraw();
     try {
-      const items = await config.loadChildren(node.raw, { signal: task.signal });
+      redraw();
       if (tasks.get(node) !== task) return false;
+      const items = await config.loadChildren(node.raw, { signal: task.signal });
+      if (tasks.get(node) !== task || nodes.get(node.key) !== node) return false;
       const old = new Set();
       const stack = [...node.children];
       while (stack.length) {
@@ -63,7 +73,12 @@ export function forest(config, signal, redraw) {
         for (const next of child.children) stack.push(next);
       }
       const next = build(items, node, old);
-      for (const key of old) { cancel(nodes.get(key)); nodes.delete(key); }
+      if (tasks.get(node) !== task) return false;
+      for (const key of old) {
+        cancel(nodes.get(key));
+        if (tasks.get(node) !== task) return false;
+        nodes.delete(key);
+      }
       for (const [key, item] of next.additions) nodes.set(key, item);
       node.children = next.top;
       node.lazy = false;

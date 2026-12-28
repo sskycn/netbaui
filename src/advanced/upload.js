@@ -26,8 +26,9 @@ export function uploader(input, config, signal, gallery) {
   const pending = () => [...entries.values()].some(item => ['queued','uploading'].includes(item.state));
   function state() {
     startButton.disabled = disabled() || ![...entries.values()].some(item => item.state === 'selected');
-    cancelButton.disabled = !pending();
-    root.setAttribute('aria-busy', String(pending()));
+    const busy = pending();
+    cancelButton.disabled = !busy;
+    root.setAttribute('aria-busy', String(busy));
   }
   function paint(item) {
     item.label.textContent = item.state;
@@ -109,7 +110,7 @@ export function uploader(input, config, signal, gallery) {
     const index = queue.indexOf(item);
     if (index >= 0) queue.splice(index,1);
     task?.abort();
-    transition(item, 'cancelled');
+    if (entries.has(id) && item.state !== 'cancelled') transition(item, 'cancelled');
     return true;
   }
   function cancelAll() { for (const id of entries.keys()) cancel(id); }
@@ -141,24 +142,26 @@ export function uploader(input, config, signal, gallery) {
     state();
     if (change) {
       writing = true;
-      try { notify(input); } finally { writing = false; }
+      try { notify(input, signal); } finally { writing = false; }
     }
   }
   function discard(item) {
     cancel(item.id);
+    if (!entries.delete(item.id)) return;
     gallery?.remove(item);
-    entries.delete(item.id);
     item.row.remove();
+    item.file = item.result = null;
   }
   function remove(id) {
     const item = entries.get(id);
     if (!item || disabled()) return false;
     discard(item);
-    write(true);
+    if (!signal.aborted) write(true);
     return true;
   }
   function clear() {
     for (const item of entries.values()) discard(item);
+    if (signal.aborted) return;
     input.value = '';
     status.textContent = '';
     state();
@@ -182,6 +185,7 @@ export function uploader(input, config, signal, gallery) {
     let count = 0;
     for (const file of files) {
       const issue = check(file);
+      if (signal.aborted) return false;
       if (issue) { errors.push(file.name + ' · ' + issue); continue; }
       if ((input.multiple ? entries.size : count) >= (input.multiple ? config.maxFiles ?? Infinity : 1)) {
         errors.push('File count limit reached');
