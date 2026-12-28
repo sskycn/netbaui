@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Station assignment · NetbaUI</title>
+  <link rel="stylesheet" href="../../../dist/netbaui.min.css">
+  <link rel="stylesheet" href="../demo.css">
+  <script type="module" src="demo.js"></script>
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack">
+  <nav class="nb-flex" aria-label="Examples">
+    <a class="nb-link" href="../../showcase/#advanced">← NetbaUI</a>
+    <span class="nb-tag nb-tag-primary">Local demo</span>
+  </nav>
+  <header>
+    <h1 class="nb-heading nb-heading-lg">Station assignment</h1>
+    <p class="nb-secondary">Search by farm, add monitoring tags or type a custom location. Remote search uses a local simulation.</p>
+  </header>
+  <div class="nb-card nb-card-body nb-stack">
+    <div class="nb-form nb-form-columns">
+      <div class="nb-field"><label for="group" class="nb-label">Station group</label>
+        <select id="group" class="nb-select"><optgroup label="Sites"><option value="0">Field team</option><option>Lab</option><option disabled>Archived</option></optgroup></select>
+      </div>
+      <div class="nb-field"><label for="remote" class="nb-label">Remote farm</label>
+        <select id="remote" class="nb-select"></select>
+        <p class="nb-help">Use the failure switch to try a retry.</p>
+      </div>
+      <div class="nb-field wide"><label for="tags" class="nb-label">Monitoring tags</label>
+        <select id="tags" class="nb-select" multiple></select>
+      </div>
+      <div class="nb-field wide"><label for="place" class="nb-label">Location or other text</label>
+        <input id="place" class="nb-input" placeholder="Start typing a location">
+      </div>
+      <div class="nb-flex actions wide">
+        <button class="nb-button" id="restore">Restore selection</button>
+        <label><input type="checkbox" class="nb-checkbox" id="fail"> Fail next search</label>
+      </div>
+    </div>
+  </div>
+</main>
+
+</body>
+</html>

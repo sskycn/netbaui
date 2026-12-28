@@ -1,4 +1,4 @@
-# NetbaUI 0.4.0
+# NetbaUI 0.5.0
 
 [简体中文](README.zh-CN.md) · [Component showcase](examples/showcase/index.html)
 
@@ -107,6 +107,25 @@ Use `getValues()` for typed output and `getFormData()` for the browser format. P
 
 - [Form guide](docs/forms.md) · [Performance and verification](docs/form-performance.md)
 - [Basic form](examples/form-system/basic/index.html) · [Farm editor](examples/form-system/agri/index.html) · [Team member](examples/form-system/users/index.html) · [Table CRUD](examples/form-system/crud/index.html) · [Generator](examples/form-system/generator/index.html) · [Async validation](examples/form-system/async/index.html)
+
+## Advanced inputs and selection
+
+Load selection, hierarchy, calendar and file components independently. Single, multiple and remote selection share `createSelect`. Register instances with the form through `controls`. File selection stays local by default. Applications supply any transfer adapter.
+
+```html
+<label for="site">Site</label>
+<select class="nb-select" name="site" id="site">
+  <option value="0">Orchard</option>
+  <option value="1">Meadow</option>
+</select>
+<script type="module">
+  import { createSelect } from './dist/components/select.js';
+  const site = createSelect('#site', { searchable: true, clearable: true });
+</script>
+```
+
+- [Components and API](docs/advanced-inputs.md) · [Distribution and performance](docs/input-performance.md) · `pnpm benchmark:inputs`
+- [Selection](examples/advanced/select/index.html) · [Organization tree](examples/advanced/tree/index.html) · [Date and time](examples/advanced/calendar/index.html) · [File management](examples/advanced/files/index.html) · [Agri devices](examples/advanced/agri/index.html) · [Access assignment](examples/advanced/console/index.html)
 
 ## Develop and verify
 

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Organization resources · NetbaUI</title>
+  <link rel="stylesheet" href="../../../dist/netbaui.min.css">
+  <link rel="stylesheet" href="../demo.css">
+  <script type="module" src="demo.js"></script>
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack">
+  <nav class="nb-flex" aria-label="Examples">
+    <a class="nb-link" href="../../showcase/#advanced">← NetbaUI</a>
+    <span class="nb-tag nb-tag-primary">Local demo</span>
+  </nav>
+  <header>
+    <h1 class="nb-heading nb-heading-lg">Organization resources</h1>
+    <p class="nb-secondary">Compare checking strategies. Expand West office to load a team on demand.</p>
+  </header>
+  <div class="nb-card nb-card-body nb-stack">
+    <div class="nb-form nb-form-columns">
+      <label class="nb-field wide">Search loaded resources<input class="nb-input" id="search" type="search"></label>
+      <section class="nb-stack"><h2 class="nb-heading">Independent</h2><div id="independent"></div></section>
+      <section class="nb-stack"><h2 class="nb-heading">Cascade</h2><div id="cascade"></div></section>
+      <div class="nb-field"><label for="team" class="nb-label">Resource</label><select id="team" class="nb-select"></select></div>
+      <div class="nb-field"><label for="path" class="nb-label">Resource path</label><select id="path" class="nb-select"></select></div>
+      <output class="wide"></output>
+    </div>
+  </div>
+</main>
+
+</body>
+</html>

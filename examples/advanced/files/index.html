@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Site attachments · NetbaUI</title>
+  <link rel="stylesheet" href="../../../dist/netbaui.min.css">
+  <link rel="stylesheet" href="../demo.css">
+  <script type="module" src="demo.js"></script>
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack">
+  <nav class="nb-flex" aria-label="Examples">
+    <a class="nb-link" href="../../showcase/#advanced">← NetbaUI</a>
+    <span class="nb-tag nb-tag-primary">Local demo</span>
+  </nav>
+  <header>
+    <h1 class="nb-heading nb-heading-lg">Site attachments</h1>
+    <p class="nb-secondary">All progress is simulated locally. No files leave this page. The first document fails once so you can retry.</p>
+  </header>
+  <div class="nb-card nb-card-body nb-stack">
+    <div class="nb-field">
+      <label class="nb-label" for="docs">Documents · up to five files</label>
+      <input id="docs" type="file" multiple>
+    </div>
+    <button class="nb-button" id="sample">Add sample documents</button>
+    <div class="nb-field">
+      <label class="nb-label" for="photos">Site images</label>
+      <input id="photos" type="file" multiple accept="image/*">
+    </div>
+    <div class="nb-flex">
+      <button class="nb-button" id="images">Add sample images</button>
+      <button class="nb-button nb-button-primary" id="preview">Preview gallery</button>
+    </div>
+  </div>
+</main>
+
+</body>
+</html>

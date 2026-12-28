@@ -26,7 +26,7 @@ test('all showcase and example classes exist, resources stay local', () => {
     if (!/\.(html|css)$/.test(file)) continue;
     const content = readFileSync('examples/' + file, 'utf8');
     assert.doesNotMatch(content, /(?:src|href)="(?:https?:)?\/\/|@import|url\(https?:/i);
-    if (!/^(showcase|users|farms|settings|data|form-system)\//.test(file)) assert.doesNotMatch(content, /<script/i);
+    if (!/^(showcase|users|farms|settings|data|form-system|advanced)\//.test(file)) assert.doesNotMatch(content, /<script/i);
     for (const [, names] of content.matchAll(/class="([^"]+)"/g)) {
       for (const name of names.split(/\s+/)) {
         if (name.startsWith('nb-')) assert.ok(classes.has('.' + name), name);
@@ -40,7 +40,8 @@ test('distribution has only the expected ESM and CSS files with resolvable impor
   const paths = files.map(file => file.parentPath + '/' + file.name);
   const source = readdirSync('src', { recursive: true }).filter(name => name.endsWith('.js') && name !== 'auto.js');
   const modules = paths.filter(file => file.endsWith('.js'));
-  const standalone = ['netbaui', 'netbaui-data', 'netbaui-pagination', 'netbaui-form', 'netbaui-data-form', 'netbaui-repeat'].flatMap(name =>
+  const standalone = ['netbaui', 'netbaui-data', 'netbaui-pagination', 'netbaui-form', 'netbaui-data-form', 'netbaui-repeat',
+    'netbaui-selection', 'netbaui-hierarchy', 'netbaui-calendar', 'netbaui-files'].flatMap(name =>
     ['.js', '.min.js'].map(suffix => 'dist/' + name + suffix));
   assert.deepEqual(modules.sort(), [...source.map(file => 'dist/' + file), ...standalone].sort());
   assert.equal(paths.length, modules.length + 4);
@@ -82,4 +83,42 @@ test('form entry points are independent and preserve CSS and interaction contrac
   }
   assert.doesNotMatch(readFileSync('dist/netbaui-form.js', 'utf8'), /createDataForm|createRepeat|src\/form\/render/);
   assert.doesNotMatch(readFileSync('dist/netbaui.js', 'utf8'), /createForm|createDataForm|createRepeat/);
+});
+test('advanced entry points keep four independently deployable families', async () => {
+  const families = {
+    "selection": {
+      "select": "createSelect",
+      "auto-complete": "createAutoComplete"
+    },
+    "hierarchy": {
+      "tree": "createTree",
+      "tree-select": "createTreeSelect",
+      "cascader": "createCascader"
+    },
+    "calendar": {
+      "date-picker": "createDatePicker",
+      "date-range-picker": "createDateRangePicker",
+      "time-picker": "createTimePicker",
+      "date-time-picker": "createDateTimePicker"
+    },
+    "files": {
+      "upload": "createUpload",
+      "image-upload": "createImageUpload",
+      "image-preview": "createImagePreview"
+    }
+  };
+  for (const [name, entries] of Object.entries(families)) {
+    for (const [path, fn] of Object.entries(entries)) {
+      const entry = await import('@netba/ui/' + path);
+      assert.equal(entry[fn], (await import('@netba/ui/components/' + path))[fn]);
+      assert.equal(entry[fn], (await import('../dist/netbaui-' + name + '-core.js'))[fn]);
+    }
+    for (const suffix of ['.js','.min.js']) {
+      const module = await import('../dist/netbaui-' + name + suffix);
+      assert.deepEqual(Object.keys(module).sort(), Object.values(entries).sort());
+    }
+  }
+  for (const name of ['netbaui', 'netbaui-form', 'netbaui-data']) {
+    assert.doesNotMatch(readFileSync('dist/' + name + '.js', 'utf8'), /src\/advanced\/|createSelect\b|createDatePicker|createUpload\b/);
+  }
 });

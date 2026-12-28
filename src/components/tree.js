@@ -1,0 +1,222 @@
+import { create, emit, registry, remember } from '../core/dom.js';
+import { content } from '../advanced/shared.js';
+import { branch, forest } from '../advanced/forest.js';
+
+export const createTree = registry('*', (host, options, signal) => {
+  const config = { ...options };
+  const multiple = Boolean(config.multiple || config.checkable);
+  const cascade = config.checkable && config.strategy === 'cascade';
+  const model = forest(config, signal, render);
+  const { nodes, roots } = model;
+  const original = [...host.childNodes];
+  const restore = remember(host, 'role','class','aria-multiselectable','aria-label','aria-disabled','tabindex');
+  host.classList.add('nb-tree');
+  host.setAttribute('role', 'tree');
+  host.setAttribute('aria-label', config.label ?? host.getAttribute('aria-label') ?? 'Tree');
+  host.setAttribute('aria-multiselectable', String(multiple));
+  const expanded = new Set();
+  const selected = new Set();
+  const mixed = new Set();
+  let rows = [], active, query = '', initial, disabled = Boolean(config.disabled);
+  const getValues = () => [...selected].filter(key => nodes.has(key)).map(key => nodes.get(key).id);
+  const getValue = () => multiple ? getValues() : getValues()[0] ?? null;
+  const selectable = node => node && !node.disabled && (!config.leafOnly || !branch(node));
+  function propagate(node, checked) {
+    const stack = [node];
+    while (stack.length) {
+      const current = stack.pop();
+      if (current.disabled) continue;
+      if (selectable(current)) {
+        if (checked) selected.add(current.key);
+        else selected.delete(current.key);
+      }
+      if (cascade) for (const child of current.children) stack.push(child);
+    }
+  }
+  function reconcile() {
+    for (const key of selected) if (!nodes.has(key)) selected.delete(key);
+    if (!cascade) return;
+    mixed.clear();
+    for (const node of [...nodes.values()].reverse()) {
+      if (node.disabled || !node.children.length) continue;
+      const children = node.children.filter(child => !child.disabled);
+      if (!children.length) continue;
+      const all = children.every(child => selected.has(child.key));
+      if (all && selectable(node)) selected.add(node.key);
+      else {
+        selected.delete(node.key);
+        if (children.some(child => selected.has(child.key) || mixed.has(child.key))) mixed.add(node.key);
+      }
+    }
+  }
+  function render() {
+    if (signal.aborted) return;
+    const focused = host.contains(document.activeElement);
+    if (cascade) reconcile();
+    else for (const key of selected) if (!nodes.has(key)) selected.delete(key);
+    const matches = new Set();
+    if (query) {
+      for (let node of nodes.values()) {
+        if (!node.label.toLowerCase().includes(query)) continue;
+        while (node && !matches.has(node)) { matches.add(node); node = node.parent; }
+      }
+    }
+    rows = [];
+    const stack = [...roots].reverse();
+    while (stack.length) {
+      const node = stack.pop();
+      if (query && !matches.has(node)) continue;
+      rows.push(node);
+      if (query || expanded.has(node.key)) {
+        for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
+      }
+    }
+    if (!rows.includes(active)) active = rows[0];
+    const fragment = document.createDocumentFragment();
+    for (const node of rows) {
+      const row = create('div','nb-tree-item');
+      const open = expanded.has(node.key) || Boolean(query && node.children.length);
+      row.tabIndex = active === node && !disabled ? 0 : -1;
+      row.setAttribute('role','treeitem');
+      row.setAttribute('aria-level', node.depth);
+      row.setAttribute('aria-disabled', String(disabled || node.disabled));
+      if (branch(node)) row.setAttribute('aria-expanded', String(open));
+      row.setAttribute(config.checkable ? 'aria-checked' : 'aria-selected',
+        mixed.has(node.key) ? 'mixed' : String(selected.has(node.key)));
+      row.style.paddingInlineStart = Math.min(8, node.depth - 1) * 1.05 + .4 + 'rem';
+      const icon = create('span', 'nb-tree-toggle', branch(node) ? open ? '▾' : '▸' : '');
+      icon.setAttribute('aria-hidden','true');
+      row.append(icon);
+      if (config.checkable) {
+        const mark = create('span','nb-tree-mark', mixed.has(node.key) ? '−' : selected.has(node.key) ? '✓' : '');
+        mark.setAttribute('aria-hidden','true');
+        row.append(mark);
+      }
+      const label = create('span','');
+      content(label, config.render?.(node.raw) ?? node.label);
+      row.append(label);
+      if (model.busy(node) || node.error) row.append(create('small','nb-secondary', node.error ? 'Retry' : 'Loading…'));
+      row.onclick = event => {
+        if (disabled || node.disabled) return;
+        active = node;
+        row.focus();
+        if (node.error) model.load(node, true);
+        else if (branch(node) && (event.target === icon || !selectable(node))) toggle(node);
+        else choose(node);
+      };
+      fragment.append(row);
+    }
+    if (!rows.length) fragment.append(create('div','nb-help','No matches'));
+    host.replaceChildren(fragment);
+    host.setAttribute('aria-disabled', String(disabled));
+    if (focused && active) focusRow(active);
+  }
+  function focusRow(node) {
+    if (!node || disabled) return;
+    const previous = host.children[rows.indexOf(active)];
+    if (previous) previous.tabIndex = -1;
+    active = node;
+    const row = host.children[rows.indexOf(node)];
+    row.tabIndex = 0;
+    row.focus();
+  }
+  function expand(id) {
+    const node = nodes.get(String(id));
+    if (!node || !branch(node) || node.disabled || disabled) return false;
+    expanded.add(node.key);
+    if (node.lazy && !model.busy(node)) return model.load(node);
+    render();
+    return true;
+  }
+  function collapse(id) {
+    const node = nodes.get(String(id));
+    if (!node) return;
+    expanded.delete(node.key);
+    model.cancel(node);
+    render();
+  }
+  function toggle(node) { return expanded.has(node.key) ? collapse(node.id) : expand(node.id); }
+  function choose(node) {
+    if (!selectable(node)) return;
+    const checked = !selected.has(node.key);
+    if (!multiple) {
+      if (!checked) return;
+      selected.clear();
+    }
+    propagate(node, checked);
+    render();
+    emit(host, 'selectionchange', { values: getValues() });
+    config.onChange?.(getValue());
+  }
+  host.addEventListener('keydown', event => {
+    if (!active || disabled || event.isComposing) return;
+    const i = rows.indexOf(active);
+    switch (event.key) {
+      case 'ArrowUp': focusRow(rows[i - 1]); break;
+      case 'ArrowDown': focusRow(rows[i + 1]); break;
+      case 'Home': focusRow(rows[0]); break;
+      case 'End': focusRow(rows.at(-1)); break;
+      case 'ArrowRight':
+        if (expanded.has(active.key) && !active.error) focusRow(active.children.find(child => rows.includes(child)));
+        else expand(active.id);
+        break;
+      case 'ArrowLeft':
+        if (expanded.has(active.key)) collapse(active.id);
+        else focusRow(active.parent);
+        break;
+      case 'Enter': case ' ':
+        if (active.disabled) break;
+        if (active.error) model.load(active, true);
+        else if (selectable(active)) choose(active);
+        else toggle(active);
+        break;
+      default: return;
+    }
+    event.preventDefault();
+  }, { signal });
+  host.addEventListener('focusin', event => {
+    const node = rows[Array.prototype.indexOf.call(host.children, event.target)];
+    if (node) active = node;
+  }, { signal });
+  function setValue(value) {
+    selected.clear();
+    for (const id of value == null ? [] : [value].flat()) {
+      const node = nodes.get(String(id));
+      if (!selectable(node)) continue;
+      propagate(node, true);
+      if (!multiple) break;
+    }
+    render();
+  }
+  function initialize(value) {
+    query = '';
+    expanded.clear();
+    for (const id of config.expanded ?? []) expanded.add(String(id));
+    setValue(value);
+    initial = getValue();
+    for (const key of expanded) if (nodes.get(key)?.lazy) expand(key);
+  }
+  initialize(config.value ?? config.selected);
+  return {
+    getValue, getValues, setValue, setValues: setValue, expand, collapse,
+    clear: () => setValue(null), reset: () => setValue(initial),
+    search(text) { query = String(text).trim().toLowerCase(); render(); },
+    focus: () => focusRow(active),
+    getPath: id => model.path(nodes.get(String(id))).map(node => ({ id: node.id, label: node.label })),
+    refresh: id => model.load(nodes.get(String(id)), true),
+    setDisabled(value) { disabled = Boolean(value); if (disabled) model.cancelAll(); render(); },
+    update(patch) {
+      const data = patch.nodes ?? ('context' in patch && config.context !== patch.context ? [] : config.nodes);
+      model.replace(data ?? []);
+      Object.assign(config, patch, { nodes: data });
+      initialize(patch.value ?? patch.selected);
+    },
+    destroy() {
+      host.replaceChildren(...original);
+      restore();
+      nodes.clear();
+      roots.length = rows.length = 0;
+      active = null;
+    }
+  };
+}).init;

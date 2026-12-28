@@ -35,3 +35,11 @@ Give every control a visible label. Prefer a separate `label[for]` inside `.nb-f
 [Form enhancement](forms.md) appends error IDs to existing `aria-describedby` references and restores the previous `aria-invalid` and descriptions after correction or teardown. Field errors have no live role during typing. Set `summary: true` for an alert on failed submission. The first editable invalid field receives focus, with the summary as a fallback. Reveal any application-controlled collapsed regions before requesting focus. Custom messages and summaries need localization.
 
 The controller uses `aria-busy` during checks and callback submission. Keep user feedback visible when an operation takes time. Preserve keyboard access, native autocomplete, paste and a visible focus outline. Test Enter, cancelable reset, logical tab order, zoom, forced colors, reduced motion and announcements with the assistive technology used by your audience.
+
+## Advanced controls
+
+Use explicit labels and a separate field wrapper. Searchable selection keeps focus on the combobox and exposes active option, selected state and expansion through ARIA. Enter commits an option, Escape dismisses and Backspace on an empty multiselect search removes the last enabled item. Use named tag buttons for individual removal. Native required feedback follows the visible input.
+
+A tree uses roving focus, levels, expansion, checked or selected state and mixed checks. Arrow keys navigate without selecting. Provide a descriptive tree label and avoid interactive descendants inside custom row renderers. The calendar supports arrow navigation, Home, End and page keys. Day labels use full localized dates. Keep the native date and time controls for direct entry.
+
+Always offer the file picker alongside the drop area. Report upload progress only when known, supply meaningful image descriptions and retain Escape and focus return for preview dialogs. Test target languages, forced colors, reduced motion, native picker differences and screen readers on the intended devices. See [interaction details](advanced-inputs.md).

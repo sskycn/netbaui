@@ -1,6 +1,6 @@
 {
   "name": "@netba/ui",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Native CSS components, layouts and optional browser interactions, data tables and forms",
   "packageManager": "pnpm@12.4.1",
@@ -23,7 +23,19 @@
     "./pagination": "./dist/components/pagination.js",
     "./core": "./dist/netbaui-core.js",
     "./auto": "./dist/netbaui.js",
-    "./components/*": "./dist/components/*.js"
+    "./components/*": "./dist/components/*.js",
+    "./select": "./dist/components/select.js",
+    "./auto-complete": "./dist/components/auto-complete.js",
+    "./tree": "./dist/components/tree.js",
+    "./tree-select": "./dist/components/tree-select.js",
+    "./cascader": "./dist/components/cascader.js",
+    "./date-picker": "./dist/components/date-picker.js",
+    "./date-range-picker": "./dist/components/date-range-picker.js",
+    "./time-picker": "./dist/components/time-picker.js",
+    "./date-time-picker": "./dist/components/date-time-picker.js",
+    "./upload": "./dist/components/upload.js",
+    "./image-upload": "./dist/components/image-upload.js",
+    "./image-preview": "./dist/components/image-preview.js"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -32,7 +44,8 @@
     "benchmark:forms": "pnpm build && node scripts/benchmark-forms.mjs",
     "benchmark": "pnpm build && node scripts/benchmark.mjs",
     "test": "pnpm build && node --test tests/*.test.mjs && playwright test",
-    "check": "pnpm lint && pnpm test"
+    "check": "pnpm lint && pnpm test",
+    "benchmark:inputs": "pnpm build && node scripts/benchmark-inputs.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.56.1",

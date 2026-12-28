@@ -1,0 +1,10 @@
+main.nb-container { --nb-container-width: 60rem; padding-block: clamp(1rem, 5vw, 3rem); }
+main nav { justify-content: space-between; }
+main header, output, .nb-card { overflow-wrap: anywhere; }
+header p { margin: var(--nb-space-2) 0 0; }
+.wide { grid-column: 1 / -1; }
+.actions { padding-block-start: var(--nb-space-4); border-block-start: 1px solid var(--nb-color-border); }
+.nb-field input[type=file] { max-inline-size: 100%; }
+.record { max-inline-size: 16rem; }
+.nb-drawer .nb-stack { padding: var(--nb-space-4); }
+section h2 { margin-block: 0; }

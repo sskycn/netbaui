@@ -12,7 +12,13 @@ function setup(form, config, signal) {
   const parsers = new Map(Object.entries(config.parse ?? {}));
   const messages = config.messages ?? {};
   const live = () => !signal.aborted && form.isConnected;
-  const view = presentation(form, fields, config.summary, messages);
+  const adapters = new Map(Object.entries(config.controls ?? {}));
+  const accepted = new Map();
+  for (const [name, adapter] of adapters) {
+    if (adapter.element?.form !== form || adapter.element.name !== name) throw new TypeError('Control name or owner mismatch');
+    adapter.own?.();
+  }
+  const view = presentation(form, fields, config.summary, messages, adapters);
   const checks = validation(fields, config, view, snapshot, live);
   const conditional = conditions(fields, config.conditions, () => snapshot(true));
   let dirty = false;
@@ -21,6 +27,10 @@ function setup(form, config, signal) {
   let revision = 0;
 
   function getValue(name) {
+    const adapter = adapters.get(name);
+    if (adapter && !adapter.range && fields.has(name)) {
+      return enabled(adapter.element) ? adapter.getValue() : undefined;
+    }
     return extract(fields.get(name) ?? [], parsers.get(name));
   }
   function changed(group) {
@@ -58,7 +68,13 @@ function setup(form, config, signal) {
       emit(form, 'dirtychange', { dirty });
     }
   }
+  function sync() {
+    for (const adapter of adapters.values()) adapter.sync?.();
+  }
   function observe(accept = false) {
+    for (const [name, adapter] of adapters) {
+      if (accept || !accepted.has(name)) accepted.set(name, adapter.getBaseline ? adapter.getBaseline() : adapter.getValue());
+    }
     for (const group of fields.values()) {
       for (const node of group) {
         const value = raw(node);
@@ -88,12 +104,15 @@ function setup(form, config, signal) {
     observed.clear();
     for (const [name, group] of next) fields.set(name, group);
     conditional.update();
+    sync();
     observe();
     for (const node of baseline.keys()) if (!observed.has(node)) baseline.delete(node);
     notify();
   }
   function edit(names, trigger) {
-    const affected = [...new Set([...names, ...conditional.update()])];
+    const conditionalNames = conditional.update();
+    if (conditionalNames.length || trigger === 'api') sync();
+    const affected = [...new Set([...names, ...conditionalNames])];
     invalidate(affected);
     view.clear(affected);
     for (const name of affected) {
@@ -108,19 +127,44 @@ function setup(form, config, signal) {
     view.clear();
     touched.clear();
     submitted = false;
+    const loading = [];
     for (const [name, group] of fields) {
-      if (reset) {
+      const adapter = adapters.get(name);
+      if (adapter && !adapter.range) {
+        const value = reset ? accepted.get(name) : Object.hasOwn(record, name) ? record[name] : null;
+        const result = adapter.setValue(value);
+        if (result === false) adapter.clear();
+        // A lazy path can finish after unrelated fields have been edited.
+        if (result?.then) loading.push(result.then(ok => {
+          if (!ok || !live() || !fields.has(name)) return;
+          accepted.set(name, adapter.getValue());
+          for (const node of group) {
+            const current = raw(node);
+            baseline.set(node, current);
+            observed.set(node, current);
+          }
+          conditional.update();
+          sync();
+          notify();
+        }));
+      } else if (reset) {
         for (const node of group) assign(node, baseline.get(node));
       } else populate(group, Object.hasOwn(record, name) ? record[name] : null);
     }
     conditional.update();
+    sync();
     observe(true);
     notify();
     if (reset) emit(form, 'formreset');
+    if (loading.length) return Promise.all(loading);
   }
   function patch(record) {
     const names = Object.keys(record).filter(name => fields.has(name));
-    for (const name of names) populate(fields.get(name), record[name]);
+    for (const name of names) {
+      const adapter = adapters.get(name);
+      if (adapter && !adapter.range) adapter.setValue(record[name]);
+      else populate(fields.get(name), record[name]);
+    }
     if (names.length) edit(names, 'api');
   }
 
@@ -276,7 +320,7 @@ function setup(form, config, signal) {
     if (replay) { replayEvent = event; return; }
     if (event.defaultPrevented || event.target !== form) return;
     const bypass = (callback ? skip : form.hasAttribute('novalidate')) || event.submitter?.formNoValidate;
-    if (!callback && (bypass || !Object.keys(config.rules ?? {}).length)) {
+    if (!callback && (bypass || (!adapters.size && !Object.keys(config.rules ?? {}).length))) {
       result = Promise.resolve().then(() => !event.defaultPrevented);
       return;
     }
@@ -325,6 +369,9 @@ function setup(form, config, signal) {
       conditional.reset();
       view.clear();
       if (callback) restore();
+      for (const adapter of adapters.values()) adapter.destroy();
+      adapters.clear();
+      accepted.clear();
       baseline.clear();
       observed.clear();
       fields.clear();

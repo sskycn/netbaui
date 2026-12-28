@@ -1,7 +1,7 @@
 import { create, identify, remember } from '../core/dom.js';
 import { enabled } from './fields.js';
 
-export function presentation(form, fields, summary, messages) {
+export function presentation(form, fields, summary, messages, adapters) {
   const errors = new Map();
   const server = new Set();
   const nodes = new Map();
@@ -31,7 +31,8 @@ export function presentation(form, fields, summary, messages) {
     if (!group.length) return;
     const error = create('p', 'nb-error', message);
     const id = identify(error);
-    const undo = group.map(node => {
+    const targets = adapters.get(name)?.target ? [adapters.get(name).target] : group;
+    const undo = targets.map(node => {
       const restore = remember(node, 'aria-invalid', 'aria-describedby');
       node.setAttribute('aria-invalid', 'true');
       node.setAttribute('aria-describedby', [node.getAttribute('aria-describedby'), id].filter(Boolean).join(' '));
@@ -52,6 +53,8 @@ export function presentation(form, fields, summary, messages) {
     const list = [...general];
     for (const [name, group] of fields) {
       if (!errors.has(name)) continue;
+      const adapter = adapters.get(name);
+      if (!first && adapter && enabled(adapter.element) && adapter.target.getClientRects().length) first = adapter.target;
       first ??= group.find(node => enabled(node) && !node.readOnly && node.type !== 'hidden' && node.getClientRects().length);
       if (summary || !nodes.has(name)) list.push(errors.get(name));
     }

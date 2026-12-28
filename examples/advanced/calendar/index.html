@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Maintenance window · NetbaUI</title>
+  <link rel="stylesheet" href="../../../dist/netbaui.min.css">
+  <link rel="stylesheet" href="../demo.css">
+  <script type="module" src="demo.js"></script>
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack">
+  <nav class="nb-flex" aria-label="Examples">
+    <a class="nb-link" href="../../showcase/#advanced">← NetbaUI</a>
+    <span class="nb-tag nb-tag-primary">Local demo</span>
+  </nav>
+  <header>
+    <h1 class="nb-heading nb-heading-lg">Maintenance window</h1>
+    <p class="nb-secondary">Choose a workday in 2026. The range shortcuts use 18 June 2026 as their reference date.</p>
+  </header>
+  <div class="nb-card nb-card-body nb-stack">
+    <form class="nb-form nb-form-columns">
+      <div class="nb-field wide"><label class="nb-label" for="date">Service date</label>
+        <input class="nb-input" type="date" name="day" id="date">
+        <p class="nb-help">Weekends are unavailable. Calendar labels use French.</p>
+      </div>
+      <div class="nb-field"><label class="nb-label" for="start">Start</label><input type="date" name="start" id="start" class="nb-input"></div>
+      <div class="nb-field"><label class="nb-label" for="end">End</label><input type="date" name="end" id="end" class="nb-input"></div>
+      <div class="nb-field"><label class="nb-label" for="time">Opening time</label><input type="time" class="nb-input" id="time"></div>
+      <div class="nb-field"><label class="nb-label" for="local">Local appointment</label><input type="datetime-local" class="nb-input" id="local"></div>
+      <output class="wide"></output>
+    </form>
+  </div>
+</main>
+
+</body>
+</html>

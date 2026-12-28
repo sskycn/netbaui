@@ -1,4 +1,4 @@
-# NetbaUI 0.4.0
+# NetbaUI 0.5.0
 
 [English](README.md) · [组件展示页](examples/showcase/index.html)
 
@@ -109,6 +109,25 @@ export function unmount() {
 
 - [表单指南](docs/forms.md) · [性能与验证](docs/form-performance.md)
 - [基础表单](examples/form-system/basic/index.html) · [农场档案](examples/form-system/agri/index.html) · [用户管理](examples/form-system/users/index.html) · [表格增删改查](examples/form-system/crud/index.html) · [生成器](examples/form-system/generator/index.html) · [异步校验](examples/form-system/async/index.html)
+
+## 高级输入与选择
+
+按需使用选择、树、日期时间和文件四组组件。单选、多选、远程检索共用 `createSelect`。原生表单通过 `controls` 显式接管组件。上传默认只选择本地文件，传输由调用方提供的适配器负责。
+
+```html
+<label for="site">站点</label>
+<select class="nb-select" name="site" id="site">
+  <option value="0">果园</option>
+  <option value="1">草地</option>
+</select>
+<script type="module">
+  import { createSelect } from './dist/components/select.js';
+  const site = createSelect('#site', { searchable: true, clearable: true });
+</script>
+```
+
+- [组件与 API](docs/advanced-inputs.md) · [分发与性能](docs/input-performance.md) · `pnpm benchmark:inputs`
+- [高级选择](examples/advanced/select/index.html) · [组织树](examples/advanced/tree/index.html) · [日期时间](examples/advanced/calendar/index.html) · [文件管理](examples/advanced/files/index.html) · [农业设备](examples/advanced/agri/index.html) · [授权配置示例](examples/advanced/console/index.html)
 
 ## 开发和验证
 

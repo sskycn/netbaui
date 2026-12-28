@@ -1,0 +1,88 @@
+export function forest(config, signal, redraw) {
+  const nodes = new Map();
+  const roots = [];
+  const tasks = new Map();
+  const identify = raw => config.getId ? config.getId(raw) : raw.id ?? raw.value;
+  function build(data, parent, replacing = new Set()) {
+    const additions = new Map(), top = [];
+    const stack = [];
+    function push(items, owner, siblings) {
+      if (!Array.isArray(items)) throw new TypeError('Expected an array of nodes');
+      for (let i = items.length - 1; i >= 0; i--) stack.push([items[i], owner, siblings]);
+    }
+    push(data, parent, top);
+    while (stack.length) {
+      const [raw, owner, siblings] = stack.pop();
+      const id = identify(raw);
+      if (typeof id !== 'string' && !Number.isSafeInteger(id)) throw new TypeError('Invalid node ID');
+      const key = String(id);
+      if (additions.has(key) || nodes.has(key) && !replacing.has(key)) throw new TypeError('Duplicate or cyclic tree ID');
+      const node = {
+        raw, id, key, parent: owner, children: [], depth: owner ? owner.depth + 1 : 1,
+        label: String(config.getLabel ? config.getLabel(raw) : raw.label ?? id),
+        disabled: Boolean(raw.disabled),
+        lazy: Boolean(config.loadChildren && !raw.children && raw.hasChildren !== false && raw.leaf !== true)
+      };
+      additions.set(key, node);
+      siblings.push(node);
+      if (raw.children) push(raw.children, node, node.children);
+    }
+    return { additions, top };
+  }
+  function cancel(node) {
+    const task = tasks.get(node);
+    tasks.delete(node);
+    task?.abort();
+  }
+  function cancelAll() {
+    for (const node of tasks.keys()) cancel(node);
+  }
+  signal.addEventListener('abort', cancelAll, { once: true });
+  function replace(data) {
+    const next = build(data, null, new Set(nodes.keys()));
+    cancelAll();
+    nodes.clear();
+    roots.length = 0;
+    for (const node of next.top) roots.push(node);
+    for (const [key, item] of next.additions) nodes.set(key, item);
+  }
+  async function load(node, refresh = false) {
+    if (!node || !config.loadChildren || signal.aborted || !refresh && (!node.lazy || tasks.has(node))) return false;
+    cancel(node);
+    const task = new AbortController();
+    tasks.set(node, task);
+    node.error = false;
+    redraw();
+    try {
+      const items = await config.loadChildren(node.raw, { signal: task.signal });
+      if (tasks.get(node) !== task) return false;
+      const old = new Set();
+      const stack = [...node.children];
+      while (stack.length) {
+        const child = stack.pop();
+        old.add(child.key);
+        for (const next of child.children) stack.push(next);
+      }
+      const next = build(items, node, old);
+      for (const key of old) { cancel(nodes.get(key)); nodes.delete(key); }
+      for (const [key, item] of next.additions) nodes.set(key, item);
+      node.children = next.top;
+      node.lazy = false;
+      return true;
+    } catch {
+      if (tasks.get(node) === task) node.error = true;
+      return false;
+    } finally {
+      if (tasks.get(node) === task) { tasks.delete(node); redraw(); }
+    }
+  }
+  function path(node) {
+    const result = [];
+    while (node) { result.push(node); node = node.parent; }
+    return result.reverse();
+  }
+  replace(config.nodes ?? config.options ?? []);
+  return { nodes, roots, path, replace, load, cancel, cancelAll, busy: node => tasks.has(node) };
+}
+
+export const branch = node => Boolean(node.lazy || node.children.length);

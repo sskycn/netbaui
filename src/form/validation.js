@@ -60,6 +60,14 @@ export function validation(fields, config, view, snapshot, live) {
         return false;
       }
     }
+    const adapter = config.controls && Object.hasOwn(config.controls, name) && config.controls[name];
+    if (adapter?.validate) {
+      const result = adapter.validate();
+      if (result !== true) {
+        view.show(name, result);
+        return false;
+      }
+    }
     if (!selected.length) {
       if (trigger === 'submit' || !rules.has(name)) view.show(name, '');
       return !view.errors.has(name);

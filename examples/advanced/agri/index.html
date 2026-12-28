@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>设备档案 · NetbaUI</title>
+  <link rel="stylesheet" href="../../../dist/netbaui.min.css">
+  <link rel="stylesheet" href="../demo.css">
+  <script type="module" src="demo.js"></script>
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack">
+  <nav class="nb-flex" aria-label="示例">
+    <a class="nb-link" href="../../showcase/#advanced">← NetbaUI</a>
+    <span class="nb-tag nb-tag-primary">本地示例</span>
+  </nav>
+  <header>
+    <h1 class="nb-heading nb-heading-lg">设备档案</h1>
+    <p class="nb-secondary">切换虚构记录，编辑设备与维护计划。图片上传仅在本地模拟，保存前请等待上传成功。</p>
+  </header>
+  <div class="nb-card nb-card-body nb-stack">
+    <div class="nb-flex">
+      <select class="nb-select record" id="records" aria-label="设备档案"></select>
+      <button class="nb-button" id="new">新建设备</button>
+      <output></output>
+    </div>
+    <form class="nb-form nb-form-columns" id="device">
+      <label class="nb-field">设备名称<input name="device" class="nb-input" required></label>
+      <div class="nb-field"><label class="nb-label" for="farm">所属农场</label><select id="farm" name="farm" class="nb-select" required></select></div>
+      <div class="nb-field"><label class="nb-label" for="plot">地块</label><select id="plot" name="plot" class="nb-select" required></select></div>
+      <div class="nb-field"><label class="nb-label" for="category">设备分类</label><select id="category" name="category" class="nb-select" required></select></div>
+      <div class="nb-field wide"><label class="nb-label" for="tags">监测项目</label><select id="tags" name="tags" class="nb-select" multiple></select></div>
+      <div class="nb-field"><label for="installed" class="nb-label">安装日期</label><input type="date" id="installed" name="installed" class="nb-input"></div>
+      <div class="nb-field"><label for="time" class="nb-label">运行时间</label><input type="time" id="time" name="time" class="nb-input"></div>
+      <div class="nb-field"><label for="start" class="nb-label">维护开始</label><input type="date" id="start" name="start" class="nb-input"></div>
+      <div class="nb-field"><label for="end" class="nb-label">维护结束</label><input type="date" id="end" name="end" class="nb-input"></div>
+      <div class="nb-field wide"><label for="image" class="nb-label">设备照片</label><input type="file" id="image" name="image" accept="image/*"></div>
+      <div class="nb-flex actions wide"><button class="nb-button nb-button-primary">保存设备</button><button class="nb-button" type="reset">重置</button></div>
+    </form>
+  </div>
+</main>
+
+</body>
+</html>

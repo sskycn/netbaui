@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Access assignment · NetbaUI</title>
+  <link rel="stylesheet" href="../../../dist/netbaui.min.css">
+  <link rel="stylesheet" href="../demo.css">
+  <script type="module" src="demo.js"></script>
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack">
+  <nav class="nb-flex" aria-label="Examples">
+    <a class="nb-link" href="../../showcase/#advanced">← NetbaUI</a>
+    <span class="nb-tag nb-tag-primary">Local demo</span>
+  </nav>
+  <header>
+    <h1 class="nb-heading nb-heading-lg">Access assignment</h1>
+    <p class="nb-secondary">Review fictional assignments. Checking a folder never grants access to its children. This example makes no authorization decisions.</p>
+  </header>
+  <div class="nb-card nb-card-body nb-stack">
+    <div class="nb-form nb-form-columns">
+      <div class="nb-field"><label for="member" class="nb-label">Member</label><select class="nb-select" id="member"></select></div>
+      <div class="nb-field"><label for="roles" class="nb-label">Roles</label><select class="nb-select" multiple id="roles"></select></div>
+      <section class="nb-stack"><h2 class="nb-heading">Organization</h2><div id="org"></div></section>
+      <section class="nb-stack"><h2 class="nb-heading">Independent permissions</h2><div id="permissions"></div></section>
+      <div class="nb-field"><label class="nb-label" for="start">Effective from</label><input class="nb-input" id="start" type="date"></div>
+      <div class="nb-field"><label class="nb-label" for="end">Effective until</label><input class="nb-input" id="end" type="date"></div>
+      <output class="nb-card nb-card-body wide"></output>
+    </div>
+  </div>
+</main>
+
+</body>
+</html>
