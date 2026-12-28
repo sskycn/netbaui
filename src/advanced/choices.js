@@ -150,7 +150,7 @@ export function choices(host, config, signal) {
     if (signal.aborted || selected !== next) return;
     if (config.render) return render();
     // Selection does not change the result list. Keep its nodes and scroll position.
-    for (let i = 0; i < visible.length; i++) paint(list.children[i], visible[i]);
+    for (let i = 0; i < visible.length; i++) paint(list.children[i], visible[i], true);
     activate(-1);
   }
   function choose(item) {
@@ -179,17 +179,17 @@ export function choices(host, config, signal) {
     input.setAttribute('aria-activedescendant', option.id);
     option.scrollIntoView({ block: 'nearest' });
   }
-  function paint(option, item) {
+  function paint(option, item, mounted = false) {
     const checked = selected.has(item.id);
     const disabled = item.disabled || (!checked && multiple && selected.size >= config.maxSelections);
-    if (option.getAttribute('aria-disabled') !== String(disabled)) option.setAttribute('aria-disabled', String(disabled));
-    if (option.getAttribute('aria-selected') === String(checked)) return;
+    if (!mounted || option.getAttribute('aria-disabled') !== String(disabled)) option.setAttribute('aria-disabled', String(disabled));
+    if (mounted && option.getAttribute('aria-selected') === String(checked)) return;
     option.setAttribute('aria-selected', String(checked));
     if (checked) {
       const mark = create('span', '', ' ✓');
       mark.setAttribute('aria-hidden', 'true');
       option.append(mark);
-    } else if (option.lastChild?.hasAttribute('aria-hidden')) option.lastChild.remove();
+    } else if (mounted) option.lastChild.remove();
   }
   function render() {
     const items = visible = [...results.values()];
