@@ -89,6 +89,7 @@ export const createPagination = registry('*', (host, config, signal) => {
   }
 
   const getState = () => Object.freeze({ page, pageSize: size, total, pageCount: count });
+  let revision = 0;
   function update(patch, source = 'api') {
     if (signal.aborted) return false;
     options(patch);
@@ -100,15 +101,16 @@ export const createPagination = registry('*', (host, config, signal) => {
     const target = Math.max(1, Math.min(max, requested));
     const moved = page !== target;
     if (!moved && !changedSize && total === newTotal) return false;
+    const current = ++revision;
     size = newSize;
     total = newTotal;
     page = target;
     count = max;
     render();
-    if (source !== 'sync' && (changedSize || moved)) {
+    if (!signal.aborted && current === revision && source !== 'sync' && (changedSize || moved)) {
       const detail = Object.freeze({ ...getState(), source });
       emit(host, changedSize ? 'pagesizechange' : 'pagechange', detail);
-      config.onChange?.(detail);
+      if (!signal.aborted && current === revision) config.onChange?.(detail);
     }
     return true;
   }

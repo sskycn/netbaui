@@ -798,8 +798,8 @@
       "staticMethods": [],
       "source": "components/pagination.js",
       "dependencies": ["core/dom.js","data/query.js"],
-      "directBytes": 5866,
-      "gzipBundle": 2247,
+      "directBytes": 6006,
+      "gzipBundle": 2269,
       "errors": "Invalid numbers or options throw. No-op updates return false."
     },
     {
@@ -826,8 +826,8 @@
       "staticMethods": [],
       "source": "components/table.js",
       "dependencies": ["components/dropdown.js","components/loading.js","components/pagination.js","components/popover.js","core/dom.js","core/floating.js","core/handle.js","core/overlay.js","core/position.js","data/controls.js","data/local.js","data/query.js","data/view.js"],
-      "directBytes": 13997,
-      "gzipBundle": 12165,
+      "directBytes": 15239,
+      "gzipBundle": 12397,
       "errors": "Invalid data or options throw. Remote errors use retry UI."
     },
     {
@@ -1449,7 +1449,7 @@
       "source": "components/list-page.js",
       "dependencies": ["components/dropdown.js","components/loading.js","components/pagination.js","components/popover.js","components/table.js","core/dom.js","core/floating.js","core/handle.js","core/overlay.js","core/position.js","data/controls.js","data/local.js","data/query.js","data/view.js","layouts/link.js","layouts/page.js"],
       "directBytes": 689,
-      "gzipBundle": 12828,
+      "gzipBundle": 13068,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {

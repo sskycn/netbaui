@@ -71,41 +71,51 @@ function setup(table, config, signal) {
     return true;
   }
   function select(id, checked) {
-    if (selection.mode === 'single') selected.clear();
+    const current = generation;
+    const changes = [];
     for (const row of rows) {
       const value = key(row);
       if ((id === null || value === id) && !selection.disabled?.(row)) {
-        if (checked) selected.add(value);
-        else selected.delete(value);
+        changes.push(value);
       }
+      if (current !== generation) return;
+    }
+    if (selection.mode === 'single') selected.clear();
+    for (const value of changes) {
+      if (checked) selected.add(value);
+      else selected.delete(value);
     }
     selectionChanged('user');
   }
   function syncPager() {
     pager?.update({ total, page: query.page, pageSize: query.pageSize }, { silent: true });
   }
-  function render() {
+  function render(valid) {
     if (rows.length) {
       view.render(rows, (query.page - 1) * query.pageSize + 1, key, selected);
-      view.announce(total);
+      if (valid()) view.announce(total);
     } else view.message(status, snapshot(query));
   }
-  function show(result, origin, available) {
+  function show(result, origin, valid, available) {
+    if (!valid()) return false;
+    const before = selected.size;
+    if (before) {
+      const loaded = selection.crossPage ? available : new Set(result.rows.map(key));
+      const disabled = selection.disabled ? result.rows.filter(row => selection.disabled(row)).map(key) : [];
+      if (!valid()) return false;
+      if (loaded) for (const id of selected) if (!loaded.has(id)) selected.delete(id);
+      for (const id of disabled) selected.delete(id);
+    }
     rows = result.rows;
     total = result.total;
     query.page = result.page;
     status = rows.length ? 'ready' : query.search || Object.keys(query.filters).length ? 'noResults' : 'empty';
-    const before = selected.size;
-    if (before) {
-      if (!selection.crossPage || available) {
-        const loaded = selection.crossPage ? available : new Set(rows.map(key));
-        for (const id of selected) if (!loaded.has(id)) selected.delete(id);
-      }
-      for (const record of rows) if (selection.disabled?.(record)) selected.delete(key(record));
-    }
     syncPager();
-    render();
+    if (!valid()) return false;
+    render(valid);
+    if (!valid()) return false;
     if (before !== selected.size) selectionChanged(origin);
+    if (!valid()) return false;
     notify('load', origin);
     return true;
   }
@@ -115,7 +125,9 @@ function setup(table, config, signal) {
     integer(page, Number.MIN_SAFE_INTEGER);
     if (!paginated) return false;
     const changed = size !== query.pageSize;
-    const max = source && !total && status === 'loading' ? Number.MAX_SAFE_INTEGER : pages(total, size);
+    // A local query in progress or recovering from an error has no known bound yet.
+    const pending = source ? !total && status === 'loading' : !ordered;
+    const max = pending ? Number.MAX_SAFE_INTEGER : pages(total, size);
     page = changed ? 1 : Math.min(max, Math.max(1, page));
     if (!changed && query.page === page) return false;
     query.page = page;
@@ -170,9 +182,10 @@ function setup(table, config, signal) {
     col.visible = state;
     controls.visibility();
     view.headings(query.sort);
-    if (rows.length) render();
+    const current = generation;
+    if (rows.length) render(() => current === generation);
     else view.resize();
-    notify('columnchange', origin);
+    if (current === generation) notify('columnchange', origin);
     return true;
   }
 
@@ -197,7 +210,6 @@ function setup(table, config, signal) {
   function reset(origin, replace = false) {
     query = emptyQuery();
     if (!replace) [...fields.values()].forEach((col, i) => { col.visible = initialVisible[i]; });
-    ordered = null;
     controls.visibility();
     return load(replace ? 'dataset' : 'reset', origin);
   }
@@ -206,6 +218,8 @@ function setup(table, config, signal) {
     if (signal.aborted) return false;
     const id = ++generation;
     const valid = () => generation === id && !signal.aborted;
+    // Invalidate before abort handlers and synchronous change listeners can page.
+    if (name !== 'pagechange' && name !== 'pagesizechange') ordered = null;
     request?.abort();
     if (!valid()) return false;
     const replacing = name === 'dataset' || name === 'reset';
@@ -220,7 +234,9 @@ function setup(table, config, signal) {
       rows = [];
       status = refresh ? 'refreshing' : 'loading';
       syncPager();
+      if (!valid()) return false;
       view.message(status, snapshot(query));
+      if (!valid()) return false;
     }
     if (wasSelected !== selected.size) selectionChanged(origin);
     if (!valid()) return false;
@@ -232,10 +248,14 @@ function setup(table, config, signal) {
     if (!valid()) return false;
     try {
       if (!source) {
-        const available = !name && status !== 'initial' ? checkRows(data, key) : null;
-        if (!ordered || !['pagechange', 'pagesizechange'].includes(name)) ordered = process(data, query);
-        const result = paginated ? localPage(ordered, query) : { rows: ordered, page: 1, total: ordered.length };
-        return show(result, origin, available);
+        const recheck = status === 'error' || (!name && status !== 'initial');
+        const available = recheck ? checkRows(data, key) : null;
+        if (!valid()) return false;
+        const candidate = ordered ?? process(data, query);
+        if (!valid()) return false;
+        ordered = candidate;
+        const result = paginated ? localPage(candidate, query) : { rows: candidate, page: 1, total: candidate.length };
+        return show(result, origin, valid, available);
       }
       for (let attempt = 0; attempt < 2; attempt++) {
         request = new AbortController();
@@ -249,6 +269,7 @@ function setup(table, config, signal) {
           query.page = last;
           total = result.total;
           syncPager();
+          if (!valid()) return false;
           notify('querychange', 'correction');
           if (!valid()) return false;
           continue;
@@ -256,14 +277,18 @@ function setup(table, config, signal) {
         const remaining = result.total - (current.page - 1) * current.pageSize;
         if (result.rows.length !== Math.min(current.pageSize, remaining)) throw new RangeError('Inconsistent page');
         checkRows(result.rows, key);
-        return show({ rows: result.rows.slice(), total: result.total, page: current.page }, origin);
+        return show({ rows: result.rows.slice(), total: result.total, page: current.page }, origin, valid);
       }
     } catch {
       if (!valid()) return false;
+      ordered = null;
       rows = [];
       status = 'error';
+      if (!source) query.page = Math.min(query.page, pages(total, query.pageSize));
+      syncPager();
+      if (!valid()) return false;
       view.message(status, snapshot(query));
-      notify('error', origin);
+      if (valid()) notify('error', origin);
       return false;
     } finally {
       if (valid()) request = null;
@@ -272,7 +297,9 @@ function setup(table, config, signal) {
   return {
     getState, refresh: () => load(null, 'api'),
     setData(next) {
+      const current = generation;
       checkRows(next, key);
+      if (current !== generation) return Promise.resolve(false);
       source = null;
       data = next;
       return reset('api', true);

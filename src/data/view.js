@@ -89,7 +89,7 @@ export function tableView(table, config, fields, selection, labels, signal, onSo
   }
   const span = () => [...row.cells].filter(th => !th.hidden).length;
   const callbacks = new WeakMap();
-  let entries = [], cleanup = [], busy, retryButton;
+  let entries = [], cleanup = [], retryButton;
   function sync(selected) {
     let enabled = 0, checked = 0;
     for (const { input, key } of entries) {
@@ -104,33 +104,42 @@ export function tableView(table, config, fields, selection, labels, signal, onSo
       all.disabled = !enabled;
     }
   }
+  function dispose(fn) {
+    try { fn(); } catch (error) { console.error('Cell cleanup failed', error); }
+  }
   function clear() {
+    // Retire the old callbacks before running them. A callback can synchronously
+    // start another render, which then owns the body and its own cleanup list.
+    const previous = cleanup;
+    const current = cleanup = [];
+    const valid = () => current === cleanup;
     const active = body.contains(document.activeElement);
-    busy?.hide();
-    busy = retryButton = null;
-    table.removeAttribute('aria-busy');
-    for (const dispose of cleanup.splice(0)) {
-      try { dispose(); } catch (error) { console.error('Cell cleanup failed', error); }
-    }
     entries = [];
-    body.replaceChildren();
-    if (active && !signal.aborted) focus(scroll);
+    retryButton = null;
+    table.removeAttribute('aria-busy');
+    for (const fn of previous) dispose(fn);
+    if (valid()) body.replaceChildren();
+    if (valid() && active && !signal.aborted) focus(scroll);
+    function onCleanup(fn) {
+      if (typeof fn !== 'function') throw new TypeError('Expected cleanup callback');
+      if (valid()) current.push(fn);
+      else dispose(fn);
+    }
+    return { valid, onCleanup };
   }
   function content(cell, output) {
     if (output instanceof Node) cell.append(output);
     else cell.textContent = output == null ? labels.missing : String(output);
   }
-  function onCleanup(fn) {
-    if (typeof fn !== 'function') throw new TypeError('Expected cleanup callback');
-    cleanup.push(fn);
-  }
   function render(rows, first, keyOf, selected) {
-    clear();
+    const { valid, onCleanup } = clear();
+    if (!valid()) return;
     const fragment = document.createDocumentFragment();
     const menus = [];
     for (const [index, record] of rows.entries()) {
       const tr = create('tr', '');
       const key = keyOf?.(record);
+      if (!valid()) return;
       const entry = { record, key };
       entries.push(entry);
       if (selection) {
@@ -138,6 +147,7 @@ export function tableView(table, config, fields, selection, labels, signal, onSo
         const input = check(labels.select + ' ' + key, single);
         if (single) input.name = radioGroup;
         input.disabled = !!selection.disabled?.(record);
+        if (!valid()) return;
         entry.input = input;
         tr.insertCell().append(input);
       }
@@ -147,11 +157,16 @@ export function tableView(table, config, fields, selection, labels, signal, onSo
         const cell = tr.insertCell();
         if (col.align) cell.style.textAlign = col.align;
         const value = col.value(record);
-        if (col.render) content(cell, col.render(value, record, onCleanup));
-        else {
+        if (!valid()) return;
+        if (col.render) {
+          const output = col.render(value, record, onCleanup);
+          if (!valid()) return;
+          content(cell, output);
+        } else {
           const text = col.format ? col.format(value, record) : typeof value === 'number' ? format(value) : value;
           cell.textContent = text == null ? labels.missing : String(text);
         }
+        if (!valid()) return;
       }
       if (actions.length) {
         const cell = tr.insertCell();
@@ -175,9 +190,11 @@ export function tableView(table, config, fields, selection, labels, signal, onSo
           menus.push([trigger, target]);
         }
       }
+      if (!valid()) return;
       fragment.append(tr);
     }
     body.append(fragment);
+    if (!valid()) return;
     for (const [trigger, target] of menus) {
       const menu = dropdown.init(trigger, { target, placement: 'bottom-end' });
       onCleanup(menu.destroy);
@@ -199,7 +216,8 @@ export function tableView(table, config, fields, selection, labels, signal, onSo
   }, { signal });
 
   function message(state, query) {
-    clear();
+    const { valid, onCleanup } = clear();
+    if (!valid()) return;
     sync(new Set());
     const cell = body.insertRow().insertCell();
     cell.colSpan = span();
@@ -215,12 +233,16 @@ export function tableView(table, config, fields, selection, labels, signal, onSo
     resetPosition();
     if (state === 'loading' || state === 'refreshing') {
       table.setAttribute('aria-busy', 'true');
-      busy = loading.show(message, { text: labels[state] });
       status.textContent = '';
+      onCleanup(loading.show(message, { text: labels[state] }).hide);
       return;
     }
-    if (state !== 'error' && config.renderEmpty) content(message, config.renderEmpty(state, query, onCleanup));
-    else message.textContent = labels[state];
+    if (state !== 'error' && config.renderEmpty) {
+      const output = config.renderEmpty(state, query, onCleanup);
+      if (!valid()) return;
+      content(message, output);
+    } else message.textContent = labels[state];
+    if (!valid()) return;
     status.textContent = labels[state];
     if (state === 'error' && config.retry !== false) {
       retryButton = button(labels.retry);
