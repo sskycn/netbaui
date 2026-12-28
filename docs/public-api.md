@@ -1,4 +1,4 @@
-# NetbaUI 0.6.1 API index
+# NetbaUI 0.7.1 API index
 
 The [machine inventory](public-api.json) maps every package entry, module export, class, custom property, discovered data hook, dependency and listener site. Per-component records include top-level options, events, returns, ownership, errors, examples, tests and built size. Configuration and semantic groupings are curated. Names and sizes are checked against production files. Nested record, callback and field schemas live in the linked guides. Hook families can overlap. Internal selectors and controller adapter hooks are included for auditing and are not promises of new extension points.
 
@@ -78,8 +78,8 @@ Each table links to the component guide. The last column shows the measured stan
 
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
-| [`createPagination`](data.md) | Page controls | `./pagination` | getState, update, setPage, setPageSize, destroy | 2247 |
-| [`createTable`](data.md) | Local or remote DataTable | `./table` | getState, refresh, setData, setDataSource, setPage, setPageSize, setSearch, setFilter, clearFilters, setSort, clearSort, setColumnVisible, getSelectedKeys, getSelectedRows, clearSelection, reset, destroy | 12165 |
+| [`createPagination`](data.md) | Page controls | `./pagination` | getState, update, setPage, setPageSize, destroy | 2268 |
+| [`createTable`](data.md) | Local or remote DataTable | `./table` | getState, refresh, setData, setDataSource, setPage, setPageSize, setSearch, setFilter, clearFilters, setSort, clearSort, setColumnVisible, getSelectedKeys, getSelectedRows, clearSelection, reset, destroy | 12507 |
 
 ### Forms
 
@@ -124,7 +124,7 @@ Each table links to the component guide. The last column shows the measured stan
 
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
-| [`createListPage`](applications.md) | Table composition | `./list-page` | refresh, getState, destroy | 12828 |
+| [`createListPage`](applications.md) | Table composition | `./list-page` | refresh, getState, destroy | 13173 |
 | [`createDetailPage`](applications.md) | Read-only descriptions | `./detail-page` | setData, destroy | 1474 |
 | [`createFormPage`](applications.md) | Editing workflow | `./form-page` | load, reset, isDirty, getState, destroy | 7976 |
 | [`createDashboard`](applications.md) | Metrics and statistics | `./dashboard` | update, destroy | 1654 |

@@ -1,4 +1,4 @@
-import { pages } from './query.js';
+import { pages, validDate } from './query.js';
 
 // Keep the filtered ordering for page changes. Rows belong to the caller.
 export function localProcessor(fields, { caseSensitive = false, locale } = {}) {
@@ -16,7 +16,7 @@ export function localProcessor(fields, { caseSensitive = false, locale } = {}) {
       const { min, max } = wanted;
       return row => {
         const v = value(row);
-        return (filter.type === 'number' ? Number.isFinite(v) : typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) &&
+        return (filter.type === 'number' ? Number.isFinite(v) : validDate(v)) &&
           (min == null || v >= min) && (max == null || v <= max);
       };
     }
@@ -30,7 +30,8 @@ export function localProcessor(fields, { caseSensitive = false, locale } = {}) {
       result = result.filter(row => searchable.some(col => text(col.value(row) ?? '').includes(term)));
     }
     const checks = Object.entries(filters).map(([field, value]) => matches(fields.get(field), value));
-    if (checks.length) result = result.filter(row => checks.every(test => test(row)));
+    if (checks.length === 1) result = result.filter(checks[0]);
+    else if (checks.length) result = result.filter(row => checks.every(test => test(row)));
     if (sort) {
       const { value, compare } = fields.get(sort.field);
       const sign = sort.direction === 'asc' ? 1 : -1;

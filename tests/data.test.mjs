@@ -81,3 +81,37 @@ test('simple filters normalize like object filters without mutating columns', ()
   assert.throws(() => columnsFor([{ field: 'a', filter: 'select' }]), /Invalid options/);
   assert.throws(() => columnsFor([{ field: 'a', filter: 'unknown' }]), /Invalid filter/);
 });
+
+test('standard date ranges validate bounds and rows against the same Gregorian calendar', () => {
+  const valid = ['0000-02-29','2000-02-29','2024-02-29','2025-02-28','2026-01-01',
+    '2026-04-30','2026-12-31','9999-12-31'];
+  const invalid = ['1900-02-29','2100-02-29','2025-02-29','2026-02-30','2026-02-31','2026-04-31',
+    '2026-06-31','2026-09-31','2026-11-31','2026-00-01','2026-13-01','2026-01-00','2026-01-32',
+    '2026-1-1','2026/01/01','abc','',20260101,{},new String('2026-01-01')];
+  const values = [...valid,...invalid,null,undefined].map(day => ({day}));
+  const range = bounds => filterValue({type:'date'},bounds);
+  const match = bounds => processRows(values,{...query,filters:{day:range(bounds)}}).map(r=>r.day);
+  for (const value of invalid) {
+    assert.throws(()=>range({min:value}), RangeError);
+    assert.throws(()=>range({max:value}), RangeError);
+  }
+  assert.equal(range({min:null,max:undefined}),undefined);
+  assert.throws(()=>range({min:valid[3],max:valid[2]}),RangeError);
+  assert.deepEqual(match({min:valid[0]}),valid);
+  assert.deepEqual(match({max:valid.at(-1)}),valid);
+  for (const value of valid) assert.deepEqual(match({min:value,max:value}),[value]);
+  assert.deepEqual(match({min:'2023-12-31',max:'2026-04-30'}),valid.slice(2,6));
+  const custom = localProcessor(columnsFor([{field:'day',filter:{type:'date',predicate:v=>v==='2025-02-29'}}]));
+  assert.deepEqual(custom(values,{...query,filters:{day:range({min:'2026-01-01'})}}),[{day:'2025-02-29'}]);
+});
+
+test('every month end over a 400-year Gregorian cycle agrees with UTC round trips', () => {
+  const input = [];
+  for (let year=1800;year<2200;year++) for (let month=1;month<=12;month++) {
+    for (let d=28;d<=31;d++) input.push({day:year+'-'+String(month).padStart(2,'0')+'-'+d});
+  }
+  const expected = input.filter(({day})=>new Date(day+'T00:00:00Z').toISOString().startsWith(day));
+  const actual = processRows(input,{...query,filters:{day:{min:'1800-01-01'}}});
+  assert.equal(actual.length,expected.length);
+  assert.deepEqual(actual,expected);
+});

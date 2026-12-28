@@ -35,10 +35,23 @@ export function checkRows(rows, key) {
   return seen;
 }
 
-function date(value) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const day = new Date(value + 'T00:00:00Z');
-  return Number.isFinite(+day) && day.toISOString().slice(0, 10) === value;
+const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const monthDays = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+// Called for every filtered row. Read validated ASCII digits without creating
+// a Date or allocating substrings. Four-digit years include 0000.
+function pair(text, start) {
+  return (text.charCodeAt(start) - 48) * 10 + text.charCodeAt(start + 1) - 48;
+}
+
+export function validDate(value) {
+  if (typeof value !== 'string' || !datePattern.test(value)) return false;
+  const month = pair(value, 5), day = pair(value, 8);
+  if (month === 2 && day === 29) {
+    const year = pair(value, 0) * 100 + pair(value, 2);
+    return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  }
+  return month >= 1 && month <= 12 && day > 0 && day <= monthDays[month];
 }
 
 export function filterValue(filter, value) {
@@ -52,7 +65,7 @@ export function filterValue(filter, value) {
   } else if (typeof value === 'object' && !Array.isArray(value)) {
     const { min, max } = value;
     if (min == null && max == null) return undefined;
-    const valid = filter.type === 'date' ? date : Number.isFinite;
+    const valid = filter.type === 'date' ? validDate : Number.isFinite;
     if (min != null && !valid(min) || max != null && !valid(max) ||
         min != null && max != null && min > max) throw new RangeError('Invalid inclusive range');
     return Object.freeze({ min: min ?? null, max: max ?? null });
