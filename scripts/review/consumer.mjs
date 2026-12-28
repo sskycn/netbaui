@@ -103,9 +103,22 @@ try {
       const api = name === 'loading' ? factory.show(host) : name === 'toast' ? factory.info('Ready') :
         name === 'notification' ? factory.show({ description: 'Ready' }) : (factory.init ?? factory)(host, config);
       const keys = Object.keys(api).filter(key => typeof api[key] === 'function').sort();
-      if (api.destroy) api.destroy();
-      else if (api.dismiss) api.dismiss();
-      else api.hide();
+      if (api.destroy) {
+        const init = factory.init ?? factory;
+        if (init(host, config) !== api) throw Error('Duplicate ' + name);
+        api.destroy();
+        api.destroy();
+        const next = init(host, config);
+        api.destroy();
+        if (api === next || init(host, config) !== next) throw Error('Stale ' + name);
+        next.destroy();
+      } else if (api.dismiss) {
+        api.dismiss();
+        api.dismiss();
+      } else {
+        api.hide();
+        api.hide();
+      }
       config.form?.destroy();
       return keys;
     }, name);

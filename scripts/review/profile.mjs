@@ -40,6 +40,10 @@ for (let i = -1; i < 9; i++) {
 }
 const profiles = {
   interactions: ['dist/netbaui-core.js'],
+  dialog: ['dist/components/dialog.js'],
+  auto: ['dist/auto.js'],
+  autoAndDialog: ['dist/auto.js','dist/components/dialog.js'],
+  tableAndForm: ['dist/components/table.js','dist/components/form.js'],
   dialogToast: ['dist/components/dialog.js', 'dist/components/toast.js'],
   ...Object.fromEntries(['pagination','table','form','data-form','select','tree','date-picker','upload',
     'app-layout','list-page'].map(name => [name, ['dist/components/' + name + '.js']])),
