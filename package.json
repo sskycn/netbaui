@@ -1,8 +1,8 @@
 {
   "name": "@netba/ui",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Native CSS components, layouts and optional browser interactions",
+  "description": "Native CSS components, layouts and optional browser interactions and data tables",
   "packageManager": "pnpm@12.4.1",
   "type": "module",
   "files": [
@@ -16,6 +16,8 @@
     "./reset.css": "./dist/netbaui-reset.css",
     "./src/*": "./src/*",
     "./dist/*": "./dist/*",
+    "./table": "./dist/components/table.js",
+    "./pagination": "./dist/components/pagination.js",
     "./core": "./dist/netbaui-core.js",
     "./auto": "./dist/netbaui.js",
     "./components/*": "./dist/components/*.js"
@@ -24,6 +26,7 @@
     "build": "node scripts/build.mjs",
     "dev": "pnpm build && node scripts/serve.mjs",
     "lint": "node scripts/lint.mjs",
+    "benchmark": "pnpm build && node scripts/benchmark.mjs",
     "test": "pnpm build && node --test tests/*.test.mjs && playwright test",
     "check": "pnpm lint && pnpm test"
   },

@@ -82,7 +82,7 @@ Cards support optional header, body and footer sections. Tags categorize items. 
 
 ## Table
 
-Use `.nb-table` with optional `.nb-table-bordered`, `.nb-table-striped` and `.nb-table-compact`. Body rows respond to hover. Align numeric cells and their headers with `.nb-number`. A named, focusable `.nb-table-scroll` wrapper confines horizontal overflow. Set a content-appropriate minimum table width in your own CSS when needed. Sorting and pagination are outside Phase 1.
+Use `.nb-table` with optional `.nb-table-bordered`, `.nb-table-striped` and `.nb-table-compact`. Body rows respond to hover. Align numeric cells and their headers with `.nb-number`. A named, focusable `.nb-table-scroll` wrapper confines horizontal overflow. Set a content-appropriate minimum table width in your own CSS when needed. For optional sorting and paging see [DataTable and Pagination](data.md). The CSS class never initializes a table.
 
 ```html
 <div class="nb-table-scroll" role="region" aria-label="Inventory" tabindex="0">

@@ -6,13 +6,15 @@ Use Node.js 22 or 24 and the pnpm version pinned in `package.json`. Run commands
 | --- | --- |
 | `pnpm install --frozen-lockfile` | Install the locked development tools |
 | `pnpm exec playwright install chromium firefox webkit` | Download the browser engines for the current platform |
-| `pnpm build` | Generate four CSS files, two standalone ESM bundles and the modular ESM tree, then report sizes |
+| `pnpm build` | Generate four CSS files, six standalone ESM files and the modular ESM tree, then report sizes |
 | `pnpm dev` | Build once and serve the examples on loopback port 4173. Set PORT to change it |
 | `pnpm lint` | Parse source CSS, check naming and prohibited resources and resolve imports |
 | `pnpm test` | Build, run Node distribution checks and start Playwright with its own temporary server on port 4186 |
 | `pnpm check` | Run lint followed by the complete test pipeline |
 
 Run `pnpm build` after changing source CSS or JavaScript. The preview server has no watcher. Run `pnpm exec playwright test --project=firefox` to isolate one engine after building. Other project names are `chromium` and `webkit`. Browser binaries need compatible host libraries. An engine startup failure leaves its tests unverified.
+
+Use `pnpm benchmark` for the Chromium [data benchmark](data-performance.md). It starts its own loopback server on port 4198 and closes it on exit.
 
 ## Source and distribution
 
@@ -44,7 +46,11 @@ Interactive CSS is grouped into `modal.css`, `floating.css`, `disclosure.css` an
 
 Target modern browsers with ES modules, WeakRef, FinalizationRegistry, abortable listeners, native dialog, ResizeObserver and IntersectionObserver. Manual popovers use the native top layer when present. Fixed positioning covers browsers without popovers. One placement calculation keeps RTL, viewport clamping and collision behavior consistent across engines. Native details grouping has a toggle fallback.
 
-## Build measurements
+## Phase 3 modules
+
+The package root remains CSS. The new `@netba/ui/table` and `@netba/ui/pagination` exports map to `dist/components/table.js` and `dist/components/pagination.js`. The data controller uses `src/data/query.js` for validation and snapshots, `local.js` for processing, `view.js` for semantic rendering and `controls.js` for search, filters and visibility. Styles live in `src/components/data.css`. The build copies these modules and separately bundles the data and pagination entries. The automatic interaction entry remains unchanged. See [data usage](data.md) and [0.3.0 output sizes](data-performance.md).
+
+## Phase 2 build measurements
 
 Node.js 24.22.3, bytes, default synchronous gzip and Brotli settings. Run `pnpm build` to repeat. Rows are separate measurements. The shared code is already included in the standalone scripts.
 

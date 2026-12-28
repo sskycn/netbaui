@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Farm management · NetbaUI</title>
+  <link rel="stylesheet" href="../../../dist/netbaui.min.css">
+  <link rel="stylesheet" href="../data.css">
+  <link rel="stylesheet" href="../../agri/agri.css">
+  <script type="module" src="demo.js"></script>
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack">
+  <div class="nb-flex between">
+    <a class="nb-link" href="../../showcase/#data-table">← Component showcase</a>
+    <span class="nb-tag nb-tag-primary">Agri · Local demo</span>
+  </div>
+  <div class="nb-flex between">
+    <div>
+      <h1 class="nb-heading nb-heading-lg">Farm management</h1>
+      <p class="nb-secondary">Manage fictional farms and device assignments. Changes last until reload.</p>
+    </div>
+    <button id="new" class="nb-button nb-button-primary">+ Add farm</button>
+  </div>
+  <button class="nb-button nb-button-sm nb-button-primary" id="batch" disabled>Activate selected</button>
+  <div class="nb-card nb-card-body">
+    <table id="records" class="nb-table"><caption>Farm directory</caption></table>
+  </div>
+</main>
+<dialog class="nb-dialog" id="add" aria-label="Add farm">
+  <form class="nb-stack">
+    <h2 class="nb-heading">Add farm</h2>
+    <div class="nb-stack">
+      <label class="nb-field">Farm name<input class="nb-input" name="farm" required pattern=".*\S.*" maxlength="50" autofocus></label>
+      <label class="nb-field">Location<input class="nb-input" name="location" required pattern=".*\S.*" maxlength="50"></label>
+      <label class="nb-field">Area (ha)<input class="nb-input" name="area" type="number" required min="1" max="100000"></label>
+      <label class="nb-field">Devices<input class="nb-input" name="devices" type="number" required min="0" max="10000" value="0"></label>
+      <label><input class="nb-checkbox" type="checkbox" name="active" checked> Active</label>
+    </div>
+    <div class="nb-flex confirm-buttons">
+      <button type="button" class="nb-button" data-nb-close>Cancel</button>
+      <button class="nb-button nb-button-primary">Save farm</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="nb-drawer" id="edit" aria-label="Edit farm">
+  <form class="nb-stack">
+    <h2 class="nb-heading nb-drawer-header">Edit farm</h2>
+    <div class="nb-stack nb-drawer-body">
+      <label class="nb-field">Farm name<input class="nb-input" name="farm" required pattern=".*\S.*" maxlength="50" autofocus></label>
+      <label class="nb-field">Location<input class="nb-input" name="location" required pattern=".*\S.*" maxlength="50"></label>
+      <label class="nb-field">Area (ha)<input class="nb-input" name="area" type="number" required min="1" max="100000"></label>
+      <label class="nb-field">Devices<input class="nb-input" name="devices" type="number" required min="0" max="10000" value="0"></label>
+      <label><input class="nb-checkbox" type="checkbox" name="active" checked> Active</label>
+    </div>
+    <div class="nb-flex confirm-buttons nb-drawer-footer">
+      <button type="button" class="nb-button" data-nb-close>Cancel</button>
+      <button class="nb-button nb-button-primary">Save farm</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

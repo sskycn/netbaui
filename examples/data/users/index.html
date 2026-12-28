@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>User management · NetbaUI</title>
+  <link rel="stylesheet" href="../../../dist/netbaui.min.css">
+  <link rel="stylesheet" href="../data.css">
+  <script type="module" src="demo.js"></script>
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack">
+  <div class="nb-flex between">
+    <a class="nb-link" href="../../showcase/#data-table">← Component showcase</a>
+    <span class="nb-tag nb-tag-primary">NetbaIAM · Local demo</span>
+  </div>
+  <div class="nb-flex between">
+    <div>
+      <h1 class="nb-heading nb-heading-lg">User management</h1>
+      <p class="nb-secondary">Fictional accounts only. Status changes apply to this page.</p>
+    </div>
+  </div>
+  <div class="nb-card nb-card-body">
+    <table id="records" class="nb-table"><caption>Account directory</caption></table>
+  </div>
+</main>
+<dialog class="nb-drawer" aria-labelledby="name">
+  <h2 class="nb-heading nb-drawer-header" id="name">Account</h2>
+  <dl class="nb-drawer-body"></dl>
+  <footer class="nb-drawer-footer"><button class="nb-button" data-nb-close>Close</button></footer>
+</dialog>
+</body>
+</html>

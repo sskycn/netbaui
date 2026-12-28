@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stock overview · NetbaUI</title>
+  <link rel="stylesheet" href="../../../dist/netbaui.min.css">
+  <link rel="stylesheet" href="../data.css">
+  <script type="module" src="demo.js"></script>
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack">
+  <div class="nb-flex between">
+    <a class="nb-link" href="../../showcase/#data-table">← Component showcase</a>
+    <span class="nb-tag nb-tag-primary">Local data</span>
+  </div>
+  <div class="nb-flex between">
+    <div>
+      <h1 class="nb-heading nb-heading-lg">Stock overview</h1>
+      <p class="nb-secondary">Replace the records to start a new inventory count.</p>
+    </div>
+    <button id="replace" class="nb-button nb-button-primary">Replace data</button>
+  </div>
+  <div class="nb-card nb-card-body">
+    <table id="records" class="nb-table"><caption>Workshop supplies</caption></table>
+  </div>
+</main>
+</body>
+</html>

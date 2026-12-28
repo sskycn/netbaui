@@ -1,8 +1,8 @@
-# NetbaUI 0.2.0
+# NetbaUI 0.3.0
 
 [简体中文](README.zh-CN.md) · [Component showcase](examples/showcase/index.html)
 
-The original 16 HTML components and four layout primitives work with CSS alone. Phase 2 adds 12 optional native JavaScript interactions. No runtime dependencies, external fonts, mandatory reset, framework or special server are required. The local package is private and unpublished.
+The original 16 HTML components and four layout primitives work with CSS alone. Add 12 optional native interactions and two independent data components, DataTable and Pagination. No runtime dependencies, external fonts, mandatory reset, framework or special server are required. The local package is private and unpublished.
 
 ## Use a static file
 
@@ -59,6 +59,30 @@ export function unmount() {
 
 Call `bindings.scan(element)` after inserting a subtree. Destroy instances and bindings when unmounting the view. See the [interaction guide](docs/interactions.md) for options, events, keys, errors and cleanup.
 
+## DataTable and Pagination
+
+A plain `.nb-table` stays CSS-only. Serve this standalone example over HTTP alongside `netbaui.min.css` and `netbaui-data.min.js`. No automatic interaction entry is needed.
+
+```html
+<link rel="stylesheet" href="netbaui.min.css">
+<table id="items"><caption>Inventory</caption></table>
+<script type="module">
+  import { createTable } from './netbaui-data.min.js';
+  const table = createTable('#items', {
+    rowKey: 'id', locale: 'en', search: true,
+    columns: [
+      { field: 'name', title: 'Item', searchable: true },
+      { field: 'stock', title: 'Quantity', sortable: true }
+    ],
+    data: [{ id: 1, name: 'Sensors', stock: 24 }, { id: 2, name: 'Gateways', stock: 3 }]
+  });
+</script>
+```
+
+Import individually via `@netba/ui/table` and `@netba/ui/pagination`. The default page size is 20. For remote pages supply an application-owned `dataSource(query, { signal })` returning `{ rows, total }`. See [data components](docs/data.md) and [measurements](docs/data-performance.md). Run `pnpm benchmark` to repeat the benchmark.
+
+- [Basic table](examples/data/basic/index.html) · [Farm directory](examples/data/agri/index.html) · [Account directory](examples/data/users/index.html) · [Simulated remote source](examples/data/remote/index.html) · [Large dataset](examples/data/large/index.html)
+
 ## Develop and verify
 
 Use Node.js 22 or 24 and pnpm 12.4.1. Browser tests require Playwright browser binaries and their host libraries.
@@ -80,4 +104,4 @@ Open [the local showcase](http://127.0.0.1:4173/examples/showcase/). Rebuild aft
 
 Target modern Chromium, Firefox and WebKit with `light-dark()`, `color-mix()` and `:user-invalid`. Examples also use `:has()`. Native controls vary by platform. Use accessible names, visible focus and explicit error messages. Screen reader and device checks remain the host application's responsibility.
 
-All examples use fictional data. Minimal, Form, Dashboard and Agri still load no scripts. The showcase and three interactive examples use local modules. Page edits last until reload.
+All examples use fictional data. Minimal, Form, Dashboard and Agri still load no scripts. The showcase, interaction examples and data examples use local modules. Page edits last until reload.

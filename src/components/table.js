@@ -1,0 +1,332 @@
+import { delay, emit, registry } from '../core/dom.js';
+import { createPagination } from './pagination.js';
+import { checkRows, columnsFor, filterValue, integer, pageOptions, pages, snapshot } from '../data/query.js';
+import { localPage, localProcessor } from '../data/local.js';
+import { tableView } from '../data/view.js';
+import { toolbar } from '../data/controls.js';
+
+const defaults = {
+  table: 'Records', records: 'records', number: '#', search: 'Search', clear: 'Clear filters', refresh: 'Refresh',
+  columns: 'Columns', actions: 'Actions', selected: 'selected', clearSelection: 'Clear selection',
+  select: 'Select', selectPage: 'Select this page', all: 'All', yes: 'Yes', no: 'No',
+  from: 'from', to: 'to', range: 'Check the range', missing: '—', total: 'of',
+  loading: 'Loading…', refreshing: 'Refreshing…', empty: 'No data', noResults: 'No matching records',
+  error: 'Unable to load records', retry: 'Retry'
+};
+
+function setup(table, config, signal) {
+  const labels = { ...defaults, ...config.labels };
+  const fields = columnsFor(config.columns);
+  const initialVisible = [...fields.values()].map(col => col.visible);
+  const process = localProcessor(fields, { caseSensitive: config.search?.caseSensitive, locale: config.locale });
+  const paginated = config.pagination !== false;
+  const initial = pageOptions(config.pagination || {});
+  const selection = config.selection === 'none' ? null :
+    typeof config.selection === 'string' ? { mode: config.selection } : config.selection;
+  config = { ...config, selection };
+  const keyField = config.rowKey;
+  const key = typeof keyField === 'function' ? keyField : keyField ? row => row[keyField] : null;
+  if (keyField != null && typeof keyField !== 'function' && (typeof keyField !== 'string' || !keyField)) throw new TypeError('Invalid rowKey');
+  if (selection && (!key || !['single', 'multiple'].includes(selection.mode) ||
+      selection.disabled != null && typeof selection.disabled !== 'function')) throw new TypeError('Expected selection mode and rowKey');
+  if (config.actions && (!Array.isArray(config.actions) || config.actions.some(a => !a.label ||
+      typeof a.onClick !== 'function' || a.variant && !['primary', 'danger', 'ghost', 'secondary', 'outline'].includes(a.variant)))) {
+    throw new TypeError('Invalid actions');
+  }
+  if (config.toolbar?.content && (!(config.toolbar.content instanceof HTMLElement) ||
+      config.toolbar.content.contains(table) || table.contains(config.toolbar.content))) throw new TypeError('Expected separate toolbar element');
+  delay(config.search?.debounce ?? 250);
+  if (('data' in config) === ('dataSource' in config)) throw new TypeError('Supply either data or dataSource');
+  function validateSource(fn) {
+    if (!paginated || typeof fn !== 'function') throw new TypeError('Remote tables require pagination and a data source');
+  }
+  let source = config.dataSource, data = config.data;
+  if ('dataSource' in config) validateSource(source);
+  else checkRows(data, key);
+  // Do not retain the original dataset through the options object.
+  delete config.data;
+  delete config.dataSource;
+  const emptyQuery = () => ({ page: 1, pageSize: initial.pageSize, search: '', filters: Object.create(null), sort: null });
+  let query = { ...emptyQuery(), page: paginated ? initial.page : 1 };
+  let ordered, rows = [], total = 0, status = 'initial', request, generation = 0;
+  const selected = new Set();
+  let pager, controls;
+  const selectedKeys = () => Object.freeze([...selected]);
+  const visible = () => Object.freeze([...fields.values()].filter(c => c.visible).map(c => c.field));
+  const getState = () => Object.freeze({ ...snapshot(query), total, status, mode: source ? 'remote' : 'local',
+    selectedKeys: selectedKeys(), visibleColumns: visible() });
+  function notify(name, origin) {
+    if (!signal.aborted) emit(table, name, Object.freeze({ ...getState(), source: origin }));
+  }
+  function selectionChanged(origin) {
+    view.sync(selected);
+    controls.selection(selected.size);
+    notify('selectionchange', origin);
+  }
+  function clearSelection(origin = 'api') {
+    if (!selected.size || signal.aborted) return false;
+    selected.clear();
+    selectionChanged(origin);
+    return true;
+  }
+  function select(id, checked) {
+    if (selection.mode === 'single') selected.clear();
+    for (const row of rows) {
+      const value = key(row);
+      if ((id === null || value === id) && !selection.disabled?.(row)) {
+        if (checked) selected.add(value);
+        else selected.delete(value);
+      }
+    }
+    selectionChanged('user');
+  }
+  function syncPager() {
+    pager?.update({ total, page: query.page, pageSize: query.pageSize }, { silent: true });
+  }
+  function render() {
+    if (rows.length) {
+      view.render(rows, (query.page - 1) * query.pageSize + 1, key, selected);
+      view.announce(total);
+    } else view.message(status, snapshot(query));
+  }
+  function show(result, origin, available) {
+    rows = result.rows;
+    total = result.total;
+    query.page = result.page;
+    status = rows.length ? 'ready' : query.search || Object.keys(query.filters).length ? 'noResults' : 'empty';
+    const before = selected.size;
+    if (before) {
+      if (!selection.crossPage || available) {
+        const loaded = selection.crossPage ? available : new Set(rows.map(key));
+        for (const id of selected) if (!loaded.has(id)) selected.delete(id);
+      }
+      for (const record of rows) if (selection.disabled?.(record)) selected.delete(key(record));
+    }
+    syncPager();
+    render();
+    if (before !== selected.size) selectionChanged(origin);
+    notify('load', origin);
+    return true;
+  }
+
+  function pageChange(page, size, origin) {
+    integer(size);
+    integer(page, Number.MIN_SAFE_INTEGER);
+    if (!paginated) return false;
+    const changed = size !== query.pageSize;
+    const max = source && !total && status === 'loading' ? Number.MAX_SAFE_INTEGER : pages(total, size);
+    page = changed ? 1 : Math.min(max, Math.max(1, page));
+    if (!changed && query.page === page) return false;
+    query.page = page;
+    query.pageSize = size;
+    return load(changed ? 'pagesizechange' : 'pagechange', origin);
+  }
+  function sort(field, direction, origin) {
+    if (field !== null && (!fields.get(field)?.sortable || !['asc', 'desc'].includes(direction))) throw new TypeError('Invalid sort');
+    if ((query.sort?.field ?? null) === field && (!field || query.sort.direction === direction)) return false;
+    query.sort = field === null ? null : { field, direction };
+    query.page = 1;
+    return load('sortchange', origin);
+  }
+  function cycle(field) {
+    const current = query.sort?.field === field && query.sort.direction;
+    sort(current === 'desc' ? null : field, current === 'asc' ? 'desc' : 'asc', 'user');
+  }
+  function search(value, origin) {
+    if (typeof value !== 'string') throw new TypeError('Expected search text');
+    controls.cancel();
+    const term = value.trim();
+    if (query.search === term) {
+      controls.query(query, true, false);
+      return false;
+    }
+    query.search = term;
+    query.page = 1;
+    return load('searchchange', origin);
+  }
+  function filter(field, value, origin) {
+    const definition = fields.get(field)?.filter;
+    if (!definition) throw new TypeError('Unknown filter');
+    const next = filterValue(definition, value);
+    const prior = query.filters[field];
+    if (prior === next || prior && next && typeof next === 'object' && next.min === prior.min && next.max === prior.max) return false;
+    if (next === undefined) delete query.filters[field];
+    else query.filters[field] = next;
+    query.page = 1;
+    return load('filterchange', origin);
+  }
+  function clearFilters(origin) {
+    controls.query({ filters: {} }, false, true);
+    if (!Object.keys(query.filters).length) return false;
+    query.filters = Object.create(null);
+    query.page = 1;
+    return load('filterchange', origin);
+  }
+  function column(field, state, origin) {
+    const col = fields.get(field);
+    if (!col || typeof state !== 'boolean') throw new TypeError('Invalid visibility');
+    if (state === col.visible || !state && visible().length === 1) return false;
+    col.visible = state;
+    controls.visibility();
+    view.headings(query.sort);
+    if (rows.length) render();
+    else view.resize();
+    notify('columnchange', origin);
+    return true;
+  }
+
+  const view = tableView(table, config, fields, selection, labels, signal, cycle, select, () => load(null, 'user'));
+  controls = toolbar(view.root, config, fields, labels, signal, {
+    search: value => search(value, 'user'), filter: (field, value) => filter(field, value, 'user'),
+    clear: () => clearFilters('user'), refresh: () => load(null, 'user'),
+    visible: (field, state) => column(field, state, 'user'), deselect: () => clearSelection('user')
+  });
+  controls.visibility();
+  controls.selection(0);
+  if (paginated) {
+    const host = document.createElement('nav');
+    view.root.append(host);
+    pager = createPagination(host, { ...initial, labels, locale: config.locale, jump: config.pagination?.jump,
+      onChange: ({ page, pageSize }) => pageChange(page, pageSize, 'user') });
+    for (const type of ['nb:pagechange', 'nb:pagesizechange']) {
+      host.addEventListener(type, e => e.stopPropagation(), { signal });
+    }
+  }
+
+  function reset(origin, replace = false) {
+    query = emptyQuery();
+    if (!replace) [...fields.values()].forEach((col, i) => { col.visible = initialVisible[i]; });
+    ordered = null;
+    controls.visibility();
+    return load(replace ? 'dataset' : 'reset', origin);
+  }
+
+  async function load(name, origin) {
+    if (signal.aborted) return false;
+    const id = ++generation;
+    const valid = () => generation === id && !signal.aborted;
+    request?.abort();
+    if (!valid()) return false;
+    const replacing = name === 'dataset' || name === 'reset';
+    const refresh = !name && status === 'ready';
+    if (replacing || source && name && name !== 'pagechange') total = 0;
+    if (replacing) rows = [];
+    controls.query(query, replacing || name === 'searchchange', replacing || name === 'filterchange');
+    view.headings(query.sort);
+    const wasSelected = selected.size;
+    if (replacing || name && !selection?.crossPage) selected.clear();
+    if (source) {
+      rows = [];
+      status = refresh ? 'refreshing' : 'loading';
+      syncPager();
+      view.message(status, snapshot(query));
+    }
+    if (wasSelected !== selected.size) selectionChanged(origin);
+    if (!valid()) return false;
+    if (name) {
+      if (!replacing) notify(name, origin);
+      if (!valid()) return false;
+      notify('querychange', origin);
+    }
+    if (!valid()) return false;
+    try {
+      if (!source) {
+        const available = !name && status !== 'initial' ? checkRows(data, key) : null;
+        if (!ordered || !['pagechange', 'pagesizechange'].includes(name)) ordered = process(data, query);
+        const result = paginated ? localPage(ordered, query) : { rows: ordered, page: 1, total: ordered.length };
+        return show(result, origin, available);
+      }
+      for (let attempt = 0; attempt < 2; attempt++) {
+        request = new AbortController();
+        const current = snapshot(query);
+        const result = await source(current, { signal: request.signal });
+        if (!valid()) return false;
+        if (!result || !Array.isArray(result.rows)) throw new TypeError('Invalid result');
+        const last = pages(result.total, current.pageSize);
+        if (current.page > last) {
+          if (attempt) throw new RangeError('Total changed twice');
+          query.page = last;
+          total = result.total;
+          syncPager();
+          notify('querychange', 'correction');
+          if (!valid()) return false;
+          continue;
+        }
+        const remaining = result.total - (current.page - 1) * current.pageSize;
+        if (result.rows.length !== Math.min(current.pageSize, remaining)) throw new RangeError('Inconsistent page');
+        checkRows(result.rows, key);
+        return show({ rows: result.rows.slice(), total: result.total, page: current.page }, origin);
+      }
+    } catch {
+      if (!valid()) return false;
+      rows = [];
+      status = 'error';
+      view.message(status, snapshot(query));
+      notify('error', origin);
+      return false;
+    } finally {
+      if (valid()) request = null;
+    }
+  }
+  return {
+    getState, refresh: () => load(null, 'api'),
+    setData(next) {
+      checkRows(next, key);
+      source = null;
+      data = next;
+      return reset('api', true);
+    },
+    setDataSource(next) {
+      validateSource(next);
+      data = null;
+      source = next;
+      return reset('api', true);
+    },
+    setPage: page => pageChange(page, query.pageSize, 'api'),
+    setPageSize: size => pageChange(1, size, 'api'),
+    setSearch: value => search(value, 'api'),
+    setFilter: (field, value) => filter(field, value, 'api'),
+    clearFilters: () => clearFilters('api'),
+    setSort: (field, direction) => sort(field, direction, 'api'),
+    clearSort: () => sort(null, null, 'api'),
+    setColumnVisible: (field, state) => column(field, state, 'api'),
+    getSelectedKeys: selectedKeys,
+    getSelectedRows: () => Object.freeze(selected.size ? (source ? rows : data).filter(row => selected.has(key(row))) : []),
+    clearSelection: () => clearSelection(), reset: () => reset('api'),
+    destroy() {
+      generation++;
+      request?.abort();
+      request = source = ordered = data = null;
+      selected.clear();
+      rows = [];
+      pager?.destroy();
+      controls.destroy();
+      view.destroy();
+    }
+  };
+}
+
+// Register before the initial load so synchronous callbacks see the same instance.
+const { init } = registry('table', (table, config, signal) => {
+  let api = setup(table, config, signal);
+  const handle = {};
+  for (const name of Object.keys(api)) {
+    handle[name] = (...args) => api ? api[name](...args) : false;
+  }
+  handle.destroy = () => {
+    const current = api;
+    api = null;
+    current.destroy();
+  };
+  return handle;
+});
+
+const started = new WeakSet();
+export function createTable(target, config) {
+  const instance = init(target, config);
+  if (!started.has(instance)) {
+    started.add(instance);
+    instance.refresh();
+  }
+  return instance;
+}

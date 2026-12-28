@@ -1,8 +1,8 @@
-# NetbaUI 0.2.0
+# NetbaUI 0.3.0
 
 [English](README.md) · [组件展示页](examples/showcase/index.html)
 
-原有 16 个原生 HTML 组件和 4 个布局基元只需 CSS 即可使用。第二阶段新增 12 个可选的原生 JavaScript 交互组件。无需运行时依赖、外部字体、全局重置样式、框架或特定服务器。本地包为私有包，尚未发布。
+原有 16 个原生 HTML 组件和 4 个布局基元只需 CSS 即可使用。另有 12 个可选原生交互组件和两个独立的数据组件 DataTable、Pagination。无需运行时依赖、外部字体、全局重置样式、框架或特定服务器。本地包为私有包，尚未发布。
 
 ## 直接使用静态文件
 
@@ -59,6 +59,32 @@ export function unmount() {
 
 动态插入内容后，调用 `bindings.scan(element)` 初始化该子树。卸载视图时再销毁实例和绑定。各组件的选项、事件、键盘操作、错误与清理规则见[交互指南](docs/interactions.md)。
 
+## 数据表格与分页
+
+普通 `.nb-table` 始终只使用 CSS。下面的独立示例通过 HTTP 加载同目录下的 `netbaui.min.css` 和 `netbaui-data.min.js`，无需交互自动初始化脚本。
+
+```html
+<link rel="stylesheet" href="netbaui.min.css">
+<table id="items"><caption>库存</caption></table>
+<script type="module">
+  import { createTable } from './netbaui-data.min.js';
+  const table = createTable('#items', {
+    rowKey: 'id', locale: 'zh-CN', search: true,
+    labels: { search: '搜索', first: '首页', last: '末页', previous: '上一页', next: '下一页',
+      page: '第', records: '条记录', total: '共', pageSize: '每页条数', noResults: '没有匹配记录' },
+    columns: [
+      { field: 'name', title: '名称', searchable: true },
+      { field: 'stock', title: '数量', sortable: true }
+    ],
+    data: [{ id: 1, name: '传感器', stock: 24 }, { id: 2, name: '网关', stock: 3 }]
+  });
+</script>
+```
+
+按需导入可用 `@netba/ui/table` 和 `@netba/ui/pagination`。默认每页 20 条。远程模式通过 `dataSource(query, { signal })` 接收查询，返回 `{ rows, total }`。数据源由应用提供。详情见[数据组件指南](docs/data.md)和[性能实测](docs/data-performance.md)。运行 `pnpm benchmark` 可重复测量。
+
+- [基础表格](examples/data/basic/index.html) · [农场管理](examples/data/agri/index.html) · [用户管理](examples/data/users/index.html) · [模拟远程数据源](examples/data/remote/index.html) · [大数据集](examples/data/large/index.html)
+
 ## 开发和验证
 
 使用 Node.js 22 或 24 和 pnpm 12.4.1。浏览器测试需要 Playwright 浏览器及对应系统依赖。
@@ -80,4 +106,4 @@ pnpm dev
 
 面向支持 `light-dark()`、`color-mix()` 和 `:user-invalid` 的现代 Chromium、Firefox 和 WebKit。示例还使用 `:has()`。原生控件外观和行为因平台而异。请提供无障碍名称、可见焦点和明确的错误提示。宿主应用仍需进行屏幕阅读器及真机验证。
 
-示例均为静态页面，使用虚构数据。原有表单、仪表盘、农业管理和最小示例不加载脚本。展示页和三个交互示例使用本地模块。更改仅在当前页面有效，刷新后恢复。
+示例均为静态页面，使用虚构数据。原有表单、仪表盘、农业管理和最小示例不加载脚本。展示页、交互示例及数据示例使用本地模块。更改仅在当前页面有效，刷新后恢复。

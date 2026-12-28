@@ -20,7 +20,7 @@
         <path d="M12 15v9H7Z" fill="#b6d6ff"/>
       </svg>NetbaUI
     </a>
-    <span class="version">v0.2.0</span>
+    <span class="version">v0.3.0</span>
   </div>
   <div class="tools" hidden>
     <div class="mode" role="group" aria-label="Theme">
@@ -78,6 +78,9 @@
   <a href="#notification"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9"/></svg>Notification</a>
   <a href="#confirm"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9"/></svg>Confirm</a>
   <a href="#loading"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9"/></svg>Loading</a>
+  <h2>Data</h2>
+  <a href="#pagination"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M12 7v10"/></svg>Pagination</a>
+  <a href="#data-table"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 4h18v16H3zM3 10h18M3 15h18M10 4v16"/></svg>DataTable</a>
   <h2>Resources</h2>
   <a href="#examples"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4h7v7M20 4 10 14M9 5H4v15h15v-5"/></svg>Examples</a>
 </nav>
@@ -86,7 +89,7 @@
     <div class="inner">
       <p class="eyebrow">Design system</p>
       <h1>Component showcase</h1>
-      <p>20 CSS components and layout primitives, plus <a class="nb-link" href="#dialog">12 native interactions</a>.</p>
+      <p>20 CSS components and layout primitives, <a class="nb-link" href="#dialog">12 native interactions</a> and <a class="nb-link" href="#pagination">2 data components</a>.</p>
       <svg class="art" aria-hidden="true" viewBox="0 0 440 240" fill="none">
         <defs>
           <pattern id="mesh" width="72" height="36" patternUnits="userSpaceOnUse">
@@ -1069,11 +1072,52 @@ setTimeout(() =&gt; state.hide(), 1500)</code></pre>
         </details>
       </div>
     </section>
+    <section id="pagination">
+      <div class="section-head"><h2>Pagination</h2><a href="#pagination">.nb-pagination</a></div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <nav id="pages" aria-label="Inventory pages"></nav>
+          <p class="nb-secondary nb-small">Tab to any of the .nb-page-buttons and press Enter or Space. The current page uses aria-current. Listen for nb:pagechange or nb:pagesizechange.</p>
+        </div>
+        <details>
+          <summary>View HTML &amp; JavaScript</summary>
+          <pre><code>&lt;nav id="pages" aria-label="Inventory pages"&gt;&lt;/nav&gt;
+import { createPagination } from './netbaui-pagination.js';
+createPagination('#pages', { total: 1236, jump: true });</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="data-table">
+      <div class="section-head"><h2>DataTable</h2><a href="#data-table">.nb-datatable</a></div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div id="data-preview"></div>
+          <p class="nb-secondary nb-small">Sort with Enter or Space on the .nb-sticky header. Search in the .nb-data-toolbar for a device, or enter a missing name to see the .nb-data-message. The .nb-data-status region announces results. Listen for nb:querychange and nb:load.</p>
+        </div>
+        <details>
+          <summary>View HTML &amp; JavaScript</summary>
+          <pre><code>&lt;table id="readings"&gt;&lt;caption&gt;Sensor readings&lt;/caption&gt;&lt;/table&gt;
+import { createTable } from './netbaui-data.js';
+createTable('#readings', {
+  columns: [
+    { field: 'name', title: 'Device', searchable: true },
+    { field: 'value', title: 'Reading', sortable: true }
+  ],
+  search: true, data: [{ name: 'Sensor 1', value: 42 }]
+});</code></pre>
+        </details>
+      </div>
+    </section>
     <section id="examples">
       <div class="section-head">
         <h2>Examples</h2>
       </div>
       <div class="nb-grid nb-grid-auto">
+        <a class="nb-card nb-card-body" href="../data/basic/index.html">Basic DataTable ↗</a>
+        <a class="nb-card nb-card-body" href="../data/agri/index.html">Agri farm directory ↗</a>
+        <a class="nb-card nb-card-body" href="../data/users/index.html">NetbaIAM accounts ↗</a>
+        <a class="nb-card nb-card-body" href="../data/remote/index.html">Simulated provider ↗</a>
+        <a class="nb-card nb-card-body" href="../data/large/index.html">Large dataset ↗</a>
         <a class="nb-card nb-card-body" href="../farms/index.html">Farm management ↗</a>
         <a class="nb-card nb-card-body" href="../users/index.html">User management ↗</a>
         <a class="nb-card nb-card-body" href="../settings/index.html">Settings ↗</a>

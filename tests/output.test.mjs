@@ -26,7 +26,7 @@ test('all showcase and example classes exist, resources stay local', () => {
     if (!/\.(html|css)$/.test(file)) continue;
     const content = readFileSync('examples/' + file, 'utf8');
     assert.doesNotMatch(content, /(?:src|href)="(?:https?:)?\/\/|@import|url\(https?:/i);
-    if (!/^(showcase|users|farms|settings)\//.test(file)) assert.doesNotMatch(content, /<script/i);
+    if (!/^(showcase|users|farms|settings|data)\//.test(file)) assert.doesNotMatch(content, /<script/i);
     for (const [, names] of content.matchAll(/class="([^"]+)"/g)) {
       for (const name of names.split(/\s+/)) {
         if (name.startsWith('nb-')) assert.ok(classes.has('.' + name), name);
@@ -40,12 +40,14 @@ test('distribution has only the expected ESM and CSS files with resolvable impor
   const paths = files.map(file => file.parentPath + '/' + file.name);
   const source = readdirSync('src', { recursive: true }).filter(name => name.endsWith('.js') && name !== 'auto.js');
   const modules = paths.filter(file => file.endsWith('.js'));
-  assert.deepEqual(modules.sort(), [...source.map(file => 'dist/' + file), 'dist/netbaui.js', 'dist/netbaui.min.js'].sort());
+  const standalone = ['netbaui', 'netbaui-data', 'netbaui-pagination'].flatMap(name =>
+    ['.js', '.min.js'].map(suffix => 'dist/' + name + suffix));
+  assert.deepEqual(modules.sort(), [...source.map(file => 'dist/' + file), ...standalone].sort());
   assert.equal(paths.length, modules.length + 4);
   for (const file of modules) {
     const js = readFileSync(file, 'utf8');
     assert.doesNotMatch(js, /\beval\(|new Function\(|innerHTML|insertAdjacentHTML|https?:\/\/|\bfetch\(/);
-    if (/netbaui(\.min)?\.js$/.test(file)) {
+    if (standalone.includes(file)) {
       assert.doesNotMatch(js, /\bimport\b/);
     } else {
       assert.equal(js, readFileSync(file.replace(/^dist/, 'src'), 'utf8'));
@@ -57,4 +59,13 @@ test('distribution has only the expected ESM and CSS files with resolvable impor
     assert.equal(core[name], (await import('@netba/ui/components/' + name))[name]);
   }
   assert.equal(Object.keys(core).length, 13);
+});
+
+test('data entries share modular identities and stay out of the interaction bundle', async () => {
+  for (const name of ['pagination', 'table']) {
+    assert.equal(await import('@netba/ui/' + name), await import('@netba/ui/components/' + name));
+  }
+  assert.deepEqual(Object.keys(await import('../dist/netbaui-pagination.min.js')), ['createPagination']);
+  assert.deepEqual(Object.keys(await import('../dist/netbaui-data.min.js')), ['createPagination', 'createTable']);
+  assert.doesNotMatch(readFileSync('dist/netbaui.js', 'utf8'), /createTable|createPagination|nb-datatable/);
 });

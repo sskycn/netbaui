@@ -1,0 +1,82 @@
+export function integer(value, min = 1) {
+  if (!Number.isSafeInteger(value) || value < min) throw new RangeError('Invalid integer');
+  return value;
+}
+
+export function pages(total, size) {
+  return Math.max(1, Math.ceil(integer(total, 0) / integer(size)));
+}
+
+export function pageOptions(config = {}) {
+  const { page = 1, pageSize = 20, pageSizes = [10, 20, 50, 100] } = config;
+  integer(pageSize);
+  if (!Array.isArray(pageSizes)) throw new TypeError('Expected page sizes');
+  return { page: Math.max(1, integer(page, Number.MIN_SAFE_INTEGER)), pageSize,
+    pageSizes: [...new Set(pageSizes.map(n => integer(n)))] };
+}
+
+export function snapshot({ page, pageSize, search, filters, sort }) {
+  return Object.freeze({ page, pageSize, search, filters: Object.freeze({ ...filters }),
+    sort: sort && Object.freeze({ ...sort }) });
+}
+
+export function checkRows(rows, key) {
+  if (!Array.isArray(rows)) throw new TypeError('Expected rows');
+  const seen = new Set();
+  for (const row of rows) {
+    if (row == null || typeof row !== 'object') throw new TypeError('Expected row objects');
+    if (!key) continue;
+    const id = key(row);
+    if (!(typeof id === 'string' && id.trim() || Number.isSafeInteger(id)) || seen.has(id)) {
+      throw new TypeError('Invalid or duplicate row key');
+    }
+    seen.add(id);
+  }
+  return seen;
+}
+
+function date(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const day = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(+day) && day.toISOString().slice(0, 10) === value;
+}
+
+export function filterValue(filter, value) {
+  if (value == null) return undefined;
+  if (filter.type === 'select') {
+    if (filter.options.some(option => option.value === value)) return value;
+  } else if (filter.type === 'boolean') {
+    if (typeof value === 'boolean') return value;
+  } else if (filter.type === 'text') {
+    if (typeof value === 'string') return value.trim() || undefined;
+  } else if (typeof value === 'object' && !Array.isArray(value)) {
+    const { min, max } = value;
+    if (min == null && max == null) return undefined;
+    const valid = filter.type === 'date' ? date : Number.isFinite;
+    if (min != null && !valid(min) || max != null && !valid(max) ||
+        min != null && max != null && min > max) throw new RangeError('Invalid inclusive range');
+    return Object.freeze({ min: min ?? null, max: max ?? null });
+  }
+  throw new TypeError('Invalid filter value');
+}
+
+export function columnsFor(columns) {
+  if (!Array.isArray(columns)) throw new TypeError('Expected columns');
+  const fields = new Map();
+  for (const col of columns) {
+    const { field, value, align, filter } = col;
+    if (typeof field !== 'string' || !field.trim() || fields.has(field) ||
+        align && !['start', 'center', 'end'].includes(align)) throw new TypeError('Invalid column');
+    for (const fn of [value, col.render, col.format, col.compare, filter?.predicate]) {
+      if (fn != null && typeof fn !== 'function') throw new TypeError('Invalid column callback');
+    }
+    if (filter) {
+      if (!['select', 'boolean', 'text', 'number', 'date'].includes(filter.type)) throw new TypeError('Invalid filter');
+      if (filter.type === 'select' && (!Array.isArray(filter.options) || filter.options.some(({ value }) =>
+        !['string', 'boolean'].includes(typeof value) && !Number.isFinite(value)))) throw new TypeError('Invalid options');
+    }
+    fields.set(field, { ...col, title: col.title ?? field, value: value ?? (row => row[field]), visible: col.visible !== false });
+  }
+  if (![...fields.values()].some(col => col.visible)) throw new TypeError('Expected a visible column');
+  return fields;
+}

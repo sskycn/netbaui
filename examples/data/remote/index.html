@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Remote data source · NetbaUI</title>
+  <link rel="stylesheet" href="../../../dist/netbaui.min.css">
+  <link rel="stylesheet" href="../data.css">
+  <script type="module" src="demo.js"></script>
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack">
+  <div class="nb-flex between">
+    <a class="nb-link" href="../../showcase/#data-table">← Component showcase</a>
+    <span class="nb-tag nb-tag-primary">Simulated provider</span>
+  </div>
+  <div class="nb-flex between">
+    <div>
+      <h1 class="nb-heading nb-heading-lg">Remote data source</h1>
+      <p class="nb-secondary">Try a slow response, change the search, or switch datasets. No network requests are made.</p>
+    </div>
+  </div>
+  <div class="nb-flex scenarios">
+    <button class="nb-button" id="slow">Slow refresh</button>
+    <button class="nb-button" id="race">Out-of-order responses</button>
+    <button class="nb-button" id="fail">Fail once</button>
+    <button class="nb-button nb-button-primary" id="switch">Switch dataset</button>
+    <output class="nb-secondary"></output>
+  </div>
+  <div class="nb-card nb-card-body">
+    <table id="records" class="nb-table"><caption>Dispatch queue</caption></table>
+  </div>
+</main>
+</body>
+</html>

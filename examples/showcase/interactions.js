@@ -20,3 +20,15 @@ document.querySelector('#refresh').addEventListener('click', () => {
   const state = loading.show('#refresh', { text: 'Updating…' });
   setTimeout(() => state.hide(), 1500);
 });
+
+import { createPagination, createTable } from '../../dist/netbaui-data.js';
+import { generate, columns } from '../data/large/rows.js';
+
+createPagination('#pages', { total: 1236, jump: true });
+const readings = document.createElement('table');
+document.querySelector('#data-preview').append(readings);
+createTable(readings, {
+  caption: 'Sensor readings', columns, data: generate(53), rowKey: 'id',
+  selection: 'multiple', search: true, sticky: true, maxHeight: '17rem',
+  pagination: { pageSize: 5, pageSizes: [5, 10, 20] }
+});
