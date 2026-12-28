@@ -3,3 +3,6 @@ node_modules/
 test-results/
 playwright-report/
 .DS_Store
+
+/compiler/examples/site/
+/compiler/examples/.site.netbaui-state.json

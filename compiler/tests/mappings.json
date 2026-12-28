@@ -1,0 +1,177 @@
+{
+  "button": {
+    "source": "<nb-button variant=\"primary\">Save</nb-button>",
+    "html": "<button type=\"button\" class=\"nb-button nb-button-primary\">Save</button>"
+  },
+  "input": {
+    "source": "<nb-input label=\"Farm\" required></nb-input>",
+    "html": "<div class=\"nb-field\"><label class=\"nb-label\" for=\"nb-1\">Farm</label><input class=\"nb-input\" required=\"\" id=\"nb-1\"></div>"
+  },
+  "textarea": {
+    "source": "<nb-textarea rows=\"2\">Notes</nb-textarea>",
+    "html": "<textarea class=\"nb-textarea\" rows=\"2\">Notes</textarea>"
+  },
+  "select": {
+    "source": "<nb-select><option selected>Tea</option></nb-select>",
+    "html": "<select class=\"nb-select\"><option selected=\"\">Tea</option></select>"
+  },
+  "checkbox": {
+    "source": "<nb-checkbox label=\"Active\" checked></nb-checkbox>",
+    "html": "<label class=\"nb-label\" for=\"nb-1\"><input type=\"checkbox\" class=\"nb-checkbox\" checked=\"\" id=\"nb-1\"> Active</label>"
+  },
+  "radio": {
+    "source": "<nb-radio name=\"group\" label=\"Tea\"></nb-radio>",
+    "html": "<label class=\"nb-label\" for=\"nb-1\"><input type=\"radio\" class=\"nb-radio\" name=\"group\" id=\"nb-1\"> Tea</label>"
+  },
+  "switch": {
+    "source": "<nb-switch label=\"Alerts\"></nb-switch>",
+    "html": "<label class=\"nb-label\" for=\"nb-1\"><input type=\"checkbox\" role=\"switch\" class=\"nb-switch\" id=\"nb-1\"> Alerts</label>"
+  },
+  "card": {
+    "source": "<nb-card title=\"Plot\">A<nb-slot name=\"footer\">42</nb-slot></nb-card>",
+    "html": "<section class=\"nb-card\"><header class=\"nb-card-header\">Plot</header><div class=\"nb-card-body\">A</div><footer class=\"nb-card-footer\">42</footer></section>"
+  },
+  "tag": {
+    "source": "<nb-tag variant=\"success\">OK</nb-tag>",
+    "html": "<span class=\"nb-tag nb-tag-success\">OK</span>"
+  },
+  "badge": {
+    "source": "<nb-badge>4</nb-badge>",
+    "html": "<span class=\"nb-badge\">4</span>"
+  },
+  "alert": {
+    "source": "<nb-alert role=\"status\" variant=\"info\">Saved</nb-alert>",
+    "html": "<div class=\"nb-alert nb-alert-info\" role=\"status\">Saved</div>"
+  },
+  "divider": {
+    "source": "<nb-divider></nb-divider>",
+    "html": "<hr class=\"nb-divider\">"
+  },
+  "container": {
+    "source": "<nb-container fluid>Farm</nb-container>",
+    "html": "<div class=\"nb-container nb-container-fluid\">Farm</div>"
+  },
+  "grid": {
+    "source": "<nb-grid columns=\"2\" gap=\"3\">Plot</nb-grid>",
+    "html": "<div style=\"--nb-grid-columns:2;--nb-gap:var(--nb-space-3)\" class=\"nb-grid\">Plot</div>"
+  },
+  "flex": {
+    "source": "<nb-flex>X</nb-flex>",
+    "html": "<div class=\"nb-flex\">X</div>"
+  },
+  "stack": {
+    "source": "<nb-stack>Y</nb-stack>",
+    "html": "<div class=\"nb-stack\">Y</div>"
+  },
+  "dialog": {
+    "source": "<nb-dialog title=\"Edit\"><nb-button close>Done</nb-button></nb-dialog>",
+    "html": "<dialog class=\"nb-dialog\" aria-labelledby=\"nb-1\" id=\"nb-2\"><h2 class=\"nb-heading\" id=\"nb-1\">Edit</h2><button type=\"button\" data-nb-close=\"\" class=\"nb-button\">Done</button></dialog>"
+  },
+  "drawer": {
+    "source": "<nb-drawer title=\"Filter\" placement=\"start\">Filters</nb-drawer>",
+    "html": "<dialog class=\"nb-drawer\" aria-labelledby=\"nb-1\" data-nb-placement=\"start\" id=\"nb-2\"><h2 class=\"nb-heading nb-drawer-header\" id=\"nb-1\">Filter</h2><div class=\"nb-drawer-body\">Filters</div></dialog>"
+  },
+  "dropdown": {
+    "source": "<nb-dropdown id=\"items\"><a href=\"/\">Home</a></nb-dropdown>",
+    "html": "<div hidden=\"\" class=\"nb-dropdown\" id=\"items\"><a href=\"/\">Home</a></div>"
+  },
+  "popover": {
+    "source": "<nb-popover label=\"Plot\">North</nb-popover>",
+    "html": "<div hidden=\"\" aria-label=\"Plot\" class=\"nb-popover\" id=\"nb-1\">North</div>"
+  },
+  "tooltip": {
+    "source": "<nb-tooltip text=\"Help\">?</nb-tooltip>",
+    "html": "<button type=\"button\" data-nb-tooltip=\"Help\" class=\"nb-button\" id=\"nb-1\">?</button>",
+    "actions": [
+      {
+        "kind": "tooltip",
+        "id": "nb-1"
+      }
+    ]
+  },
+  "tabs": {
+    "source": "<nb-tabs><nb-tab title=\"A\">Panel</nb-tab></nb-tabs>",
+    "html": "<div data-nb-tabs=\"\" class=\"nb-tabs\" id=\"nb-3\"><div data-nb-tablist=\"\" role=\"tablist\" aria-label=\"Tabs\"><button type=\"button\" data-nb-tab=\"nb-1\" role=\"tab\" aria-controls=\"nb-1\" aria-selected=\"true\" id=\"nb-2\">A</button></div><div role=\"tabpanel\" id=\"nb-1\" aria-labelledby=\"nb-2\">Panel</div></div>",
+    "actions": [
+      {
+        "kind": "tabs",
+        "id": "nb-3"
+      }
+    ]
+  },
+  "collapse": {
+    "source": "<nb-collapse title=\"A\">Panel</nb-collapse>",
+    "html": "<details class=\"nb-collapse\"><summary>A</summary>Panel</details>"
+  },
+  "accordion": {
+    "source": "<nb-accordion><nb-collapse title=\"A\">Panel</nb-collapse></nb-accordion>",
+    "html": "<div data-nb-accordion=\"\" class=\"nb-accordion\" id=\"nb-1\"><details class=\"nb-collapse\"><summary>A</summary>Panel</details></div>",
+    "actions": [
+      {
+        "kind": "accordion",
+        "id": "nb-1"
+      }
+    ]
+  },
+  "app": {
+    "source": "<nb-app enhance>Site</nb-app>",
+    "html": "<div class=\"nb-app\" id=\"nb-1\">Site</div>",
+    "actions": [
+      {
+        "kind": "app",
+        "id": "nb-1"
+      }
+    ]
+  },
+  "header": {
+    "source": "<nb-header sticky>Menu</nb-header>",
+    "html": "<header data-nb-sticky=\"\" class=\"nb-app-header\">Menu</header>"
+  },
+  "sidebar": {
+    "source": "<nb-sidebar>Nav</nb-sidebar>",
+    "html": "<aside class=\"nb-sidebar\">Nav</aside>"
+  },
+  "menu": {
+    "source": "<nb-menu label=\"Site\"><a href=\"/\">Home</a></nb-menu>",
+    "html": "<nav aria-label=\"Site\" class=\"nb-menu\"><a href=\"/\">Home</a></nav>"
+  },
+  "breadcrumb": {
+    "source": "<nb-breadcrumb>Farm</nb-breadcrumb>",
+    "html": "<nav aria-label=\"Breadcrumb\" class=\"nb-breadcrumb\">Farm</nav>"
+  },
+  "page-header": {
+    "source": "<nb-page-header title=\"Farm\"><nb-slot name=\"actions\">New</nb-slot></nb-page-header>",
+    "html": "<header class=\"nb-page-header\"><h1 class=\"nb-heading\">Farm</h1><div class=\"nb-actions\">New</div></header>"
+  },
+  "form": {
+    "source": "<nb-form method=\"post\"><nb-input name=\"farm\" label=\"Farm\"></nb-input></nb-form>",
+    "html": "<form class=\"nb-form\" method=\"post\"><div class=\"nb-field\"><label class=\"nb-label\" for=\"nb-1\">Farm</label><input class=\"nb-input\" name=\"farm\" id=\"nb-1\"></div></form>"
+  },
+  "table": {
+    "source": "<nb-table id=\"farms\" caption=\"Farms\"><nb-column field=\"area\" sortable></nb-column></nb-table>",
+    "html": "<table class=\"nb-table\" id=\"farms\"><caption>Farms</caption><thead><tr><th scope=\"col\">area</th></tr></thead><tbody></tbody></table>",
+    "options": {
+      "farmsOptions": {
+        "columns": [
+          {
+            "field": "area",
+            "title": "area",
+            "sortable": true
+          }
+        ]
+      }
+    }
+  },
+  "link": {
+    "source": "<nb-link href=\"/\">Home</nb-link>",
+    "html": "<a class=\"nb-link\" href=\"/\">Home</a>"
+  },
+  "main": {
+    "source": "<nb-main>Content</nb-main>",
+    "html": "<main class=\"nb-app-content\">Content</main>"
+  },
+  "footer": {
+    "source": "<nb-footer>End</nb-footer>",
+    "html": "<footer class=\"nb-app-footer\">End</footer>"
+  }
+}

@@ -1,0 +1,23 @@
+.agri {
+  margin: 0;
+  --nb-color-primary: #126545;
+  --nb-color-primary-hover: #0b5537;
+  --nb-color-primary-active: #084932;
+  --nb-color-focus: #126545;
+  --nb-layout-background: #f3f6f1;
+  --nb-color-text: #19332a;
+  --nb-color-text-secondary: #52675c;
+  --nb-content-max-width: 80rem;
+}
+.agri .nb-brand { display: flex; align-items: center; gap: .6rem; }
+.agri .nb-card-header { font-weight: 600; }
+.agri .nb-statistic { color: var(--nb-color-primary-active); }
+.agri .nb-status-list li { gap: 1rem; }
+.agri .nb-menu-item { min-block-size: 2.75rem; }
+.agri .nb-menu-item[aria-current] { border-inline-start: 3px solid var(--nb-color-primary); }
+.agri .nb-app-footer { color: var(--nb-color-text-secondary); }
+.agri .chart { display: block; inline-size: 100%; height: auto; margin-block: 1rem; }
+.agri .days { display: flex; justify-content: space-between; color: var(--nb-color-text-secondary); font-size: .8rem; }
+.agri .nb-form { max-inline-size: 42rem; }
+.agri .nb-metric { flex-direction: column; align-items: start; flex-wrap: nowrap; }
+.agri .nb-metric > div { flex: none; }

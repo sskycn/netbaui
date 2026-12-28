@@ -1,0 +1,24 @@
+<nb-layout src="../../layouts/agri.html" title="运营概览">
+  <nb-slot name="actions"><nb-link href="./farms.html">查看全部农场 →</nb-link></nb-slot>
+  <div id="metrics"></div>
+  <div class="nb-dashboard-grid" data-nb-panels>
+    <nb-card title="近七日灌溉量" class="nb-panel-wide">
+      <strong class="nb-statistic">1,248</strong> m³
+      <svg viewBox="0 0 600 142" class="chart" role="img" aria-label="每日用水量 143、174、155、192、177、207、200 立方米">
+        <path d="M0 28H600M0 78H600M0 128H600" stroke="#d4e3d9"/>
+        <path d="M0 118L100 71L200 101L300 45L400 68L500 22L600 32V140H0Z" fill="#e0f0e2"/>
+        <path d="M0 118L100 71L200 101L300 45L400 68L500 22L600 32" stroke="#16734d" stroke-width="4" fill="none"/>
+      </svg>
+      <div class="days"><span>6/12</span><span>6/13</span><span>6/14</span><span>6/15</span><span>6/16</span><span>6/17</span><span>6/18</span></div>
+    </nb-card>
+    <nb-card title="设备动态">
+      <ul class="nb-status-list">
+        <nb-use src="../../components/device-status.html" name="南区水泵" status="warning">待检修</nb-use>
+        <nb-use src="../../components/device-status.html" name="土壤探针" status="success">在线</nb-use>
+        <nb-use src="../../components/device-status.html" name="东区气象站" status="success">在线</nb-use>
+      </ul>
+      <nb-slot name="footer"><nb-link href="./devices.html">查看设备 →</nb-link></nb-slot>
+    </nb-card>
+  </div>
+  <script type="module" src="../../scripts/dashboard.js"></script>
+</nb-layout>

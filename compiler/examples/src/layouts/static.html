@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{nb:title}}</title></head>
+<body><nb-app>
+<nb-include src="./header.html"></nb-include>
+<nb-sidebar><nb-menu label="Field guide">
+  <a class="nb-menu-item" href="../pages/static/index.html">Sites</a>
+  <a class="nb-menu-item" href="../pages/static/about.html">About</a>
+</nb-menu></nb-sidebar>
+<nb-main><h1>{{nb:title}}</h1><nb-slot></nb-slot></nb-main>
+<nb-footer><nb-slot name="foot">Field guide · 2026</nb-slot></nb-footer>
+</nb-app></body></html>

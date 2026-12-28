@@ -1,0 +1,8 @@
+{
+  "src": "src",
+  "outDir": "site",
+  "assetMode": "auto",
+  "strict": true,
+  "minify": true,
+  "manifest": true
+}

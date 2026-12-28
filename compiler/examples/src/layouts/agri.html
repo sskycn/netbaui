@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN" data-nb-theme="light"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{nb:title}} · 青禾农场</title>
+<link rel="stylesheet" href="../assets/agri.css">
+</head>
+<body class="agri"><a href="#main" class="nb-skip">跳到正文</a>
+<nb-app enhance>
+  <nb-header>
+    <button class="nb-button nb-button-ghost" type="button" data-nb-sidebar-toggle aria-label="导航">☰</button>
+    <a class="nb-brand" href="../pages/agri/index.html"><img width="32" height="32" src="../assets/leaf.svg" alt="">青禾农场</a>
+    <span class="nb-actions nb-secondary">安吉 · 示范合作社</span>
+  </nb-header>
+  <nb-include src="./navigation.html"></nb-include>
+  <nb-main id="main" class="nb-page" tabindex="-1">
+    <nb-page-header title="{{nb:title}}"><nb-slot name="actions"></nb-slot></nb-page-header>
+    <nb-slot></nb-slot>
+  </nb-main>
+  <nb-footer><small>青禾农场 · 本地虚构数据</small></nb-footer>
+</nb-app></body></html>

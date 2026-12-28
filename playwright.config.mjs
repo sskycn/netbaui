@@ -14,9 +14,13 @@ export default defineConfig({
   projects: ['chromium', 'firefox', 'webkit'].map(browserName => ({
     name: browserName, use: { browserName }
   })),
-  webServer: {
+  webServer: [{
     command: 'node scripts/serve.mjs',
     env: { PORT: '4186' },
     port: 4186
-  }
+  }, {
+    command: 'node scripts/serve.mjs',
+    env: { PORT: '4187', STATIC_ROOT: 'compiler/examples/site' },
+    port: 4187
+  }]
 });

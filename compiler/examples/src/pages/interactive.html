@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Site editor</title></head>
+<body class="nb-body">
+<nb-container data-nb-theme="dark" data-nb-density="compact">
+  <nb-card title="Site editor">
+    <nb-flex>
+      <nb-button open="edit" variant="primary">Add site</nb-button>
+      <nb-button open="actions">Actions</nb-button>
+      <nb-dropdown id="actions"><a role="menuitem" href="./static/index.html">Field guide</a></nb-dropdown>
+      <nb-button open="help">Help</nb-button>
+      <nb-popover id="help" label="Help">Choose a site.</nb-popover>
+      <nb-tooltip text="Local time">Time zone</nb-tooltip>
+      <nb-button open="filters">Filters</nb-button>
+      <nb-drawer id="filters" title="Filters"><nb-button close>Done</nb-button></nb-drawer>
+    </nb-flex>
+    <nb-tabs label="Site">
+      <nb-tab title="Overview"><p>All sites</p></nb-tab>
+      <nb-tab title="History"><p>Last update</p></nb-tab>
+    </nb-tabs>
+    <nb-accordion><nb-collapse title="Details">One</nb-collapse><nb-collapse title="Notes">Two</nb-collapse></nb-accordion>
+  </nb-card>
+  <nb-dialog id="edit" title="Add site">
+    <nb-form method="get">
+      <nb-input name="name" label="Site name" required help="Choose a unique name"></nb-input>
+      <nb-flex><nb-button type="submit" variant="primary">Save</nb-button><nb-button close>Cancel</nb-button></nb-flex>
+    </nb-form>
+  </nb-dialog>
+</nb-container></body></html>

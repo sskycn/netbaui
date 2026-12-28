@@ -1,4 +1,4 @@
-# NetbaUI 0.6.1
+# NetbaUI 0.7.0
 
 [English](README.md) · [组件展示页](examples/showcase/index.html)
 
@@ -7,6 +7,10 @@
 [API 索引](docs/public-api.md) · [0.6.1 审查与兼容性](docs/phase-6.1-review.md) · [实测数据](docs/performance.md)
 
 表格标准筛选可写成 `filter: 'boolean'`、`'text'`、`'number'` 或 `'date'`。原有对象配置继续可用。指定选项或自定义筛选函数时使用对象配置。
+
+## 可选 HTML 编译器
+
+[编译器教程](docs/compiler.md)介绍了如何用 [35 个组件映射](docs/compiler-components.md)、布局、本地片段和插槽生成静态页面。依次执行 `pnpm build`、`pnpm build:compiler` 和 `pnpm netbaui dev --config compiler/examples/netbaui.config.json`，即可打开[编译示例](http://127.0.0.1:4177/)和[虚构的青禾农场应用](http://127.0.0.1:4177/agri/)。部署只需复制 `compiler/examples/site/` 内的文件。直接使用 HTML、CSS 和 ES 模块的项目可以跳过编译器。详见[性能和产物体积](docs/compiler-performance.md)。
 
 ## 直接使用静态文件
 

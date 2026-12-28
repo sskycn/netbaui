@@ -1,0 +1,10 @@
+<nb-layout src="../../layouts/agri.html" title="农场管理">
+  <nb-card>
+    <nb-table id="farms" row-key="id" pagination caption="登记农场">
+      <nb-column field="name" title="农场名称" searchable></nb-column>
+      <nb-column field="area" title="面积 (公顷)" sortable></nb-column>
+      <nb-column field="crop" title="主要作物"></nb-column>
+    </nb-table>
+  </nb-card>
+  <script type="module" src="../../scripts/farms.js"></script>
+</nb-layout>
