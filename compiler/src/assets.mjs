@@ -1,7 +1,8 @@
 import { build, transform as javascript } from 'esbuild';
 import { transform as stylesheet } from 'lightningcss';
 import { readFileSync } from 'node:fs';
-import { resolve, dirname, relative, extname } from 'node:path';
+import { resolve, dirname, extname } from 'node:path';
+import { logicalRelative, modulePath, resourceURL } from './paths.mjs';
 import { fileURLToPath } from 'node:url';
 import { selection, stylePath, selectedCSS } from './styles.mjs';
 import { attr, children, element, fail, inside, local, walk } from './html.mjs';
@@ -11,14 +12,6 @@ const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.ur
 export const version = pkg.version;
 const external = /^(?:[a-z][a-z0-9+.-]*:|\/|#|\?)/i;
 const quote = JSON.stringify;
-function url(ctx, from, to) {
-  const path = ctx.base ? ctx.base + to : relative(dirname(from), to);
-  return path.split('/').map(encodeURIComponent).join('/');
-}
-function modulePath(from, to) {
-  const name = relative(dirname(from), to).split('/').map(encodeURIComponent).join('/');
-  return name.startsWith('.') ? name : './' + name;
-}
 function library(name, at) {
   const entry = pkg.exports['./' + name] ?? (/^components\/[\w-]+$/.test(name) ? './dist/' + name + '.js' : '');
   if (!entry.endsWith('.js') || name === 'auto') fail(at, 'NB2003', 'Use a modular @netba/ui entry: ' + name);
@@ -121,7 +114,7 @@ export async function assets(ctx, root, out) {
     const code = interaction(ctx, file, use);
     scripts.add(file);
     put(file,await simple(code),'interaction bindings',out + ':init');
-    init.push(element(root,'script',{type:'module',src:url(ctx,out,file)}));
+    init.push(element(root,'script',{type:'module',src:resourceURL(out,file,ctx.base)}));
   }
   for (const module of ctx.modules) scripts.add(use(library(module, root),'explicit module'));
   for (const file of ctx.extra) {
@@ -139,17 +132,17 @@ export async function assets(ctx, root, out) {
     catch { fail(node,'NB2003','Invalid URL encoding ' + path); }
     const file = resolve(ctx.src,dirname(node.origin.file),decoded);
     if (!inside(ctx.src,file)) fail(node,'NB2003','Reference outside src: ' + raw);
-    const name = relative(ctx.src,file);
+    const name = logicalRelative(ctx.src,file);
     const page = ctx.pagesMap.get(name);
     if (page) {
       ctx.links.add(name);
-      return url(ctx,out,page) + tail;
+      return resourceURL(out,page,ctx.base) + tail;
     }
     if (/\.html?$/i.test(path)) fail(node,'NB2001','Unknown entry page ' + name);
     if (mode === 'link' && (!extname(name) || path.endsWith('/'))) return raw;
     const dest = request(name,false,node.tagName + ' in ' + node.origin.file,node,mode === 'module' ? 'module' : 'file');
     if (mode === 'module') scripts.add(dest);
-    return url(ctx,out,dest) + tail;
+    return resourceURL(out,dest,ctx.base) + tail;
   }
   let head;
   const styles = ctx.cssMode === 'full' ? null : selection(ctx);
@@ -174,7 +167,7 @@ export async function assets(ctx, root, out) {
     reasons.set(dest,names.includes('*') ? 'full CSS fallback for dynamic markup' : 'CSS modules: ' + names.join(', '));
     if (ctx.cssMode === 'page' || ctx.single) output.set(dest,await selectedCSS(ctx,names));
   }
-  const link = element(root,'link',{rel:'stylesheet',href:url(ctx,out,dest)});
+  const link = element(root,'link',{rel:'stylesheet',href:resourceURL(out,dest,ctx.base)});
   if (head) {
     const items = head.childNodes;
     let i = items.findIndex(n => ['link','style','script'].includes(n.tagName));
@@ -194,20 +187,23 @@ export async function assets(ctx, root, out) {
       const input = readFileSync(local(base,file,at));
       let code = input;
       const source = { origin:{file:name,source:mode === 'module' || name.endsWith('.css') ? input.toString() : ''} };
+      let preserveModules = false;
       function dependency(raw, js) {
         if (external.test(raw)) return raw;
-        if (js && raw === '@netba/options') {
-          if (!ctx.options.size) fail(source,'NB3002','No options on this page');
-          return modulePath(dest,configFile);
-        }
         const path = raw.split(/[?#]/)[0];
+        const suffix = raw.slice(path.length);
+        if (js && suffix) preserveModules = true;
+        if (js && path === '@netba/options') {
+          if (!ctx.options.size) fail(source,'NB3002','No options on this page');
+          return modulePath(dest,configFile) + suffix;
+        }
         const pkg = js && path.startsWith('@netba/ui/');
         if (js && !pkg && !path.startsWith('.')) fail(source,'NB2003','Use a relative ES module or @netba/ui entry');
-        const resolved = pkg ? library(path.slice(10),source) : relative(base,resolve(dirname(file),decodeURIComponent(path)));
+        const resolved = pkg ? library(path.slice(10),source) : logicalRelative(base,resolve(dirname(file),decodeURIComponent(path)));
         if (!pkg && !inside(base,resolve(base,resolved))) fail(source,'NB2003','Dependency outside source root');
         const native = pkg || ui;
         refs.push({resolved,native,raw,js});
-        return modulePath(dest,(native ? '_netba/' : '') + resolved) + raw.slice(path.length);
+        return modulePath(dest,(native ? '_netba/' : '') + resolved) + suffix;
       }
       try {
         if (mode === 'module') code = await moduleCode(source.origin.source,name,ctx.minify,raw => dependency(raw,true));
@@ -224,7 +220,7 @@ export async function assets(ctx, root, out) {
         source.sourceCodeLocation = {startLine:problem?.location?.line ?? error.loc?.line, startCol:(problem?.location?.column ?? 0)+1};
         fail(source,'NB2005',problem?.text ?? error.message);
       }
-      resource = { file:{data:Buffer.isBuffer(code) ? code : Buffer.from(code),owner:key}, refs,source };
+      resource = { file:{data:Buffer.isBuffer(code) ? code : Buffer.from(code),owner:key,preserveModules}, refs,source };
       if (mode !== 'module' || !input.includes('@netba/options')) ctx.resources.set(key,resource);
     }
     for (const {resolved,native,raw,js} of resource.refs) {

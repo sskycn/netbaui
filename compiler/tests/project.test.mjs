@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { parseFragment } from 'parse5';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, win32, posix } from 'node:path';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, realpathSync, rmSync, symlinkSync, renameSync } from 'node:fs';
+import { logical, modulePath, resourceURL } from '../src/paths.mjs';
 import { project, version } from '../src/index.mjs';
 import { preview, watchProject } from '../src/dev.mjs';
 
@@ -273,4 +275,135 @@ test('standalone example graph has no tooling, machine paths or unresolved direc
     assert.ok(docs.includes(source));
     assert.ok(docs.includes(html));
   }
+});
+
+test('Windows drive and UNC paths become logical names before URL encoding', () => {
+  for (const root of ['C:\\site','\\\\server\\share\\site']) {
+    const name = (...parts) => logical(win32.relative(root,win32.join(root,...parts)),win32.sep);
+    const from = name('agri','详情','view.html');
+    const css = name('_netba','netbaui.css');
+    assert.equal(from,'agri/详情/view.html');
+    assert.equal(resourceURL(from,css),'../../_netba/netbaui.css');
+    assert.equal(resourceURL(from,css,'/team/ui/'),'/team/ui/_netba/netbaui.css');
+    assert.equal(resourceURL(from,name('assets','茶 1#%.svg')),'../../assets/%E8%8C%B6%201%23%25.svg');
+    assert.equal(modulePath(name('agri','a.init.js'),name('_netba','components','dialog.js')),
+      '../_netba/components/dialog.js');
+    assert.equal(modulePath(name('js','a.js'),name('js','.local.js')),'./.local.js');
+  }
+  assert.equal(resourceURL('a.html',logical('files/a\\b.svg',posix.sep)),'files/a%5Cb.svg');
+});
+
+test('nested URLs, suffixed ESM, dependency keys and preview agree with the deployed tree', async t => {
+  const {app,src,read,path} = fixture(t);
+  const entry = 'pages/team/deep/a b.html';
+  src(entry,'<nb-include src="../../../parts/heading.html"></nb-include>'+
+    '<nb-tooltip text="More">?</nb-tooltip><nb-select id="tea" searchable></nb-select>');
+  src('parts/heading.html','<a href="../pages/index.html?q=%23#list">Back</a>'+
+    '<a href="/keep?q=1#x">Root</a><a href="//example.org/logo">CDN</a>'+
+    '<link rel="stylesheet" href="../css/a.css"><video poster="../assets/茶%20%23.svg"></video>'+
+    '<img srcset="../assets/茶%20%23.svg 1x, ../assets/logo.svg 2x" src="../assets/茶%20%23.svg?x=1#y"><script type="module" src="../js/app.js?m=1#start"></script>');
+  src(page,'Home');
+  src('assets/茶 #.svg','<svg/>');
+  src('assets/logo.svg','<svg/>');
+  src('css/a.css','@import "./theme.css?v=1";');
+  src('css/theme.css','body{background:url("../assets/茶%20%23.svg#logo")}');
+  src('js/app.js','import "./.local.js"; import {teaOptions} from "@netba/options";'+
+    'export const load = async () => [teaOptions.searchable,(await import("../other/a%20b.js?v=1#x")).value];');
+  src('js/.local.js','export const hidden = 1;');
+  src('other/a b.js','export const value = 42;');
+  for (const base of ['', '/', '/console/', '/team/netba/']) {
+    const options = {base,manifest:true,jsMode:'shared'};
+    const builder = app(options);
+    const {manifest} = await builder.build();
+    const record = manifest.pages.find(p => p.entry === entry);
+    assert.equal(record.html,'team/deep/a b.html');
+    assert.deepEqual(record.links,[page]);
+    assert.ok(record.dependencies.includes('other/a b.js'));
+    assert.doesNotMatch(read('dist/netbaui-manifest.json'),/\\|%5c/i);
+    const html = read('dist/'+record.html);
+    const nodes = parseFragment(html).childNodes;
+    const attribute = (tag,name) => nodes.find(n => n.tagName === tag).attrs.find(a => a.name === name).value;
+    const prefix = base || '../../';
+    for (const ref of ['index.html?q=%23#list','_netba/netbaui.css','assets/%E8%8C%B6%20%23.svg?x=1#y','js/app.js?m=1#start']) {
+      assert.ok(html.includes(prefix+ref),ref);
+    }
+    assert.equal(attribute('script','src'),(base ? base+'team/deep/' : '')+'a%20b.init.js');
+    assert.equal(attribute('video','poster'),prefix+'assets/%E8%8C%B6%20%23.svg');
+    assert.equal(attribute('img','srcset'),prefix+'assets/%E8%8C%B6%20%23.svg 1x, '+prefix+'assets/logo.svg 2x');
+    assert.ok(read('dist/css/a.css').includes('theme.css?v=1'));
+    assert.ok(read('dist/css/theme.css').includes('../assets/茶%20%23.svg#logo'));
+    assert.match(html,/href="\/keep\?q=1#x".*href="\/\/example.org\/logo"/);
+    const js = read('dist/js/app.js');
+    for (const ref of ['./.local.js','../other/a%20b.js?v=1#x','../team/deep/a%20b.options.js']) assert.ok(js.includes(ref),js);
+    assert.match(read('dist/team/deep/a b.init.js'),/\.\.\/\.\.\/_netba\/components\/tooltip\.js/);
+    if (!base) {
+      const entryModule = await import(pathToFileURL(path('dist/js/app.js')));
+      assert.deepEqual(await entryModule.load(),[true,42]);
+    }
+    const server = preview({...builder.config,port:0});
+    try {
+      await once(server,'listening');
+      const root = 'http://127.0.0.1:'+server.address().port+(base || '/');
+      const address = new URL('team/deep/a%20b.html',root);
+      assert.equal(await (await fetch(address)).text(),html);
+      for (const {path} of manifest.files) {
+        const address = new URL(path.split('/').map(encodeURIComponent).join('/'),root);
+        assert.equal((await fetch(address)).status,200,path);
+      }
+      for (const [,ref] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
+        if (ref.startsWith('/keep') || ref.startsWith('//')) continue;
+        assert.equal((await fetch(new URL(ref,address))).status,200,ref);
+      }
+    } finally { server.close(); server.closeAllConnections(); }
+    src('other/a b.js','export const value = '+(base.length+1)+';');
+    src('css/theme.css','body{background:url("../assets/茶%20%23.svg#logo"); padding:'+base.length+'px}');
+    const updated = await builder.build({changes:[join('other','a b.js'),join('css','theme.css')]});
+    assert.deepEqual(updated.rebuilt,[entry]);
+    const cleanDir = 'clean-'+base.length;
+    assert.deepEqual(updated.manifest,(await app({...options,outDir:cleanDir}).build()).manifest);
+    for (const {path} of updated.manifest.files) assert.equal(read('dist/'+path),read(cleanDir+'/'+path),path);
+  }
+});
+
+test('nested shared JS chunks use portable logical names through replacement and retirement', async t => {
+  const {app,src,read,path} = fixture(t);
+  for (const id of ['one','two']) {
+    src('pages/'+id+'/index.html','<script type="module" src="../../scripts/'+id+'/app.js"></script>');
+    src('scripts/'+id+'/app.js','import { value } from "../shared.js"; console.log(value);');
+  }
+  const common = 'scripts/shared.js';
+  src(common,'export const value = 1;');
+  const builder = app({jsMode:'shared',manifest:true});
+  const first = await builder.build();
+  const chunk = first.manifest.files.find(f => f.path.startsWith('_netba/chunks/')).path;
+  for (const page of first.manifest.pages) {
+    assert.ok(Object.hasOwn(page.assets,chunk));
+    assert.ok(page.dependencies.includes(common));
+  }
+  assert.ok(read('dist/scripts/one/app.js').includes('../../'+chunk));
+  src(common,'export const value = 2;');
+  const changed = await builder.build({changes:[join('scripts','shared.js')]});
+  assert.deepEqual(changed.rebuilt,['pages/one/index.html','pages/two/index.html']);
+  assert.ok(!existsSync(path('dist/'+chunk)));
+  assert.deepEqual(changed.manifest,(await app({jsMode:'shared',manifest:true,outDir:'fresh'}).build()).manifest);
+});
+
+test('single-file builds retain unrelated owned output and canonical module paths', async t => {
+  const {app,src,read} = fixture(t);
+  src('docs/first.html','<nb-button>Static</nb-button>');
+  src('docs/second.html','<nb-tooltip text="Help">?</nb-tooltip>');
+  const compile = name => app({input:join('src','docs',name+'.html'),
+    output:join('public','nested',name+'.html')}).build();
+  const first = await compile('first');
+  const retained = read('public/nested/first.html');
+  assert.deepEqual(first.rebuilt,['docs/first.html']);
+  assert.equal(first.manifest.pages[0].scriptFree,true);
+  assert.ok(!first.manifest.files.some(f => f.path.endsWith('.js')));
+  await compile('second');
+  assert.equal(read('public/nested/first.html'),retained);
+  assert.ok(read('public/nested/second.init.js').includes('./_netba/components/tooltip.js'));
+  const state = JSON.parse(read('public/.nested.netbaui-state.json'));
+  assert.equal(state.source,'../src');
+  assert.ok(Object.hasOwn(state.files,'first.html'));
+  assert.ok(Object.hasOwn(state.files,'_netba/components/tooltip.js'));
 });

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, resolve, relative } from 'node:path';
+import { basename, dirname, join, resolve, posix, sep } from 'node:path';
+import { logical, logicalRelative } from './paths.mjs';
 import { fail, inside } from './html.mjs';
 
 export const hash = data => createHash('sha256').update(data).digest('hex');
@@ -33,13 +34,23 @@ export function publish(config, files, check, verified) {
   validateDirectories(config.src, dir);
   const state = join(parent, '.' + basename(dir) + '.netbaui-state.json');
   const stateInfo = checkPath(state,false,checked);
-  const owner = relative(parent, config.src);
+  const owner = logicalRelative(parent, config.src);
   let previous = {};
   if (stateInfo) {
     let stored;
     try { stored = JSON.parse(readFileSync(state,'utf8')); } catch { conflict(state); }
-    if (stored?.format !== 'netbaui-1' || stored.source !== owner || !stored.files) conflict(state);
+    if (stored?.format !== 'netbaui-1' || typeof stored.source !== 'string' ||
+        logical(stored.source) !== owner || !stored.files) conflict(state);
     previous = stored.files;
+    // Older Windows builds wrote native separators, sometimes mixed with '/'.
+    if (sep !== '/') {
+      previous = Object.create(null);
+      for (const [name, digest] of Object.entries(stored.files)) {
+        const key = logical(name);
+        if (Object.hasOwn(previous, key)) conflict(name);
+        previous[key] = digest;
+      }
+    }
   }
   const next = {}, changes = [];
   const names = [...new Set([...Object.keys(previous),...files.keys()])].sort();
@@ -47,8 +58,8 @@ export function publish(config, files, check, verified) {
   for (const name of names) {
     const dest = resolve(dir,name);
     const key = name.normalize().toLowerCase();
-    if (unique.size !== names.length || !inside(dir,dest) || name !== relative(dir,dest) || !name || name === '__proto__') conflict(name);
-    for (let part = dirname(key); part !== '.'; part = dirname(part)) if (unique.has(part)) conflict(name);
+    if (unique.size !== names.length || !inside(dir,dest) || name !== logicalRelative(dir,dest) || !name || name === '__proto__') conflict(name);
+    for (let part = posix.dirname(key); part !== '.'; part = posix.dirname(part)) if (unique.has(part)) conflict(name);
     const existing = checkPath(dest,false,checked);
     const old = Object.hasOwn(previous,name) ? previous[name] : null;
     const item = files.get(name);

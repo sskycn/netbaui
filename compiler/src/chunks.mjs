@@ -1,5 +1,6 @@
 import { build } from 'esbuild';
-import { dirname, relative, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { logicalRelative } from './paths.mjs';
 import { fail } from './html.mjs';
 
 // One esbuild graph per project, with the same entry URLs as modular output.
@@ -8,10 +9,10 @@ export async function splitModules(config, files, pages, records) {
   const modules = new Map([...files].filter(([,f]) => /:(module|init|options)$/.test(f.owner)));
   if (!modules.size) return records;
   const entries = new Set(pages.flatMap(p => p.scripts));
-  // Keep native locations for module-relative resources and non-JS extensions.
-  if (!entries.size || [...modules].some(([key,f]) => !key.endsWith('.js') || f.data.includes('import.meta'))) return records;
+  // Preserve module identity for suffixed imports and module-relative resources.
+  if (!entries.size || [...modules].some(([key,f]) => !key.endsWith('.js') || f.preserveModules || f.data.includes('import.meta'))) return records;
   const cwd = config.src;
-  const key = path => relative(cwd,path);
+  const key = path => logicalRelative(cwd,path);
   let result;
   try {
     result = await build({
@@ -33,7 +34,7 @@ export async function splitModules(config, files, pages, records) {
   const directory = resolve(cwd,'output');
   for (const path of modules.keys()) files.delete(path);
   for (const file of result.outputFiles) {
-    const name = relative(directory,file.path);
+    const name = logicalRelative(directory,file.path);
     if (files.has(name)) fail(null,'NB5001','Chunk collision ' + name);
     files.set(name,{data:Buffer.from(file.contents),owner:'chunk:' + name});
   }

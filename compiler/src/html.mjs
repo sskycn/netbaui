@@ -1,6 +1,7 @@
 import { Parser, defaultTreeAdapter as tree, html, serialize } from 'parse5';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { resolve, relative, dirname, isAbsolute, sep } from 'node:path';
+import { logicalRelative } from './paths.mjs';
 
 export function diagnostic(node, code, message, severity = 'error') {
   const { file = 'project', source = '', chain = [] } = node?.origin ?? {};
@@ -18,7 +19,7 @@ export function inside(root, path) {
 export function local(root, path, at, maxBytes) {
   if (!inside(root, path)) fail(at, 'NB2003', 'Path must stay inside src');
   let real;
-  try { real = realpathSync(path); } catch { fail(at, 'NB2001', 'Missing local file ' + relative(root, path)); }
+  try { real = realpathSync(path); } catch { fail(at, 'NB2001', 'Missing local file ' + logicalRelative(root, path)); }
   const info = statSync(real);
   if (real !== path || !info.isFile()) fail(at, 'NB2003', 'Use a regular file inside src without symlinks');
   if (info.size > maxBytes) fail(at,'NB2004','Source exceeds byte limit');
@@ -193,7 +194,7 @@ function cloneTree(node, origin, parentNode = null) {
 export function compose(ctx, file, source) {
   let bytes = 0, count = 0, expansion = 0;
   function load(path, chain, at, params, outlets, literal) {
-    const name = relative(ctx.src, path), route = [...chain, name];
+    const name = logicalRelative(ctx.src, path), route = [...chain, name];
     if (chain.includes(name)) fail(at, 'NB2002', 'Circular include: ' + route.join(' → '));
     if (chain.length >= ctx.depth || ++count > 10000) fail(at, 'NB2004', 'Too many nested or repeated fragments');
     if (literal == null) ctx.deps.add(name);

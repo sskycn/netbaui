@@ -1,5 +1,6 @@
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { resolve, relative, dirname, basename, extname } from 'node:path';
+import { resolve, dirname, basename, extname } from 'node:path';
+import { logicalRelative } from './paths.mjs';
 import { compose, output, fail, inside, diagnostic } from './html.mjs';
 import { expandComponents } from './components.mjs';
 import { assets, version } from './assets.mjs';
@@ -112,11 +113,11 @@ export function compileHTML(source, { cwd = process.cwd(), filename = 'index.htm
 
 function entries(config) {
   const { src, single, name, pages } = config;
-  if (single) return new Map([[relative(src,single),name]]);
+  if (single) return new Map([[logicalRelative(src,single),name]]);
   if (!existsSync(pages) || realpathSync(pages) !== pages || !statSync(pages).isDirectory()) invalid('Expected a pages directory under src');
   return new Map(readdirSync(pages,{recursive:true,withFileTypes:true})
-    .filter(f => f.isFile() && /\.html?$/i.test(f.name)).map(f => relative(pages,resolve(f.parentPath,f.name)))
-    .sort().map(path => [relative(src,resolve(pages,path)),path]));
+    .filter(f => f.isFile() && /\.html?$/i.test(f.name)).map(f => logicalRelative(pages,resolve(f.parentPath,f.name)))
+    .sort().map(path => [logicalRelative(src,resolve(pages,path)),path]));
 }
 
 async function page(config, entry, dest) {
@@ -187,7 +188,7 @@ export function project(settings = {}) {
       for (const entry of previous.keys()) dirty.add(entry);
     } else for (const change of new Set(changes)) {
       const absolute = resolve(config.src,change);
-      const name = relative(config.src,absolute);
+      const name = logicalRelative(config.src,absolute);
       if (!inside(config.src,absolute) || !name) return run({check});
       invalidate(name);
       const info = lstatSync(absolute,{throwIfNoEntry:false});

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { join, dirname } from 'node:path';
+import { basename, join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parse, parseFragment, serialize } from 'parse5';
 import { project, compileHTML } from '../src/index.mjs';
@@ -246,7 +246,7 @@ test('failed publication rolls back replaced files and the private state', async
   write(second,'new B');
   const rename = fs.renameSync;
   fs.renameSync = (from,to) => {
-    if (to === path('dist/b.html') && from.includes('/next-')) throw Error('Simulated rename failure');
+    if (to === path('dist/b.html') && basename(from).startsWith('next-')) throw Error('Simulated rename failure');
     return rename(from,to);
   };
   syncBuiltinESMExports();
