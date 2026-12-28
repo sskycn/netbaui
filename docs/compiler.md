@@ -1,8 +1,30 @@
-# Optional native component compiler · 0.7.2
+# Optional native component compiler · 0.8.0
 
 Use this build tool when shared HTML layouts, repeated controls or generated accessibility references save maintenance work. Direct consumers can keep using the [native distribution](../README.md) as before. There is no compiler import, renderer, hydration step, client router or mandatory script in the UI package.
 
 [Mappings and native output](compiler-components.md) · [Measurements](compiler-review-0.7.1.md) · [中文配置指南](compiler-optimization.zh-CN.md) · [Example sources](../compiler/examples/src/)
+
+## Install from a private archive
+
+Use Node 24 and pnpm 12.4.1. Build the UI first in a clean checkout.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm pack --pack-destination ../
+```
+
+In a separate application next to the archive, add the tarball and the three compiler peers as development dependencies. Consumers using only CSS and browser modules can omit these peers.
+
+```sh
+pnpm add -D --save-exact ../netba-ui-0.8.0.tgz parse5@8.0.0 esbuild@0.25.12 lightningcss@1.30.2
+pnpm exec netbaui init
+pnpm exec netbaui check
+pnpm exec netbaui build
+pnpm exec netbaui watch
+```
+
+Initialize only a new project. Commit the versioned archive or use a controlled artifact store, then commit the lockfile. Deploy just the application output. Use a new archive path for a changed candidate so dependency integrity is checked again.
 
 ## Build a two-page site
 

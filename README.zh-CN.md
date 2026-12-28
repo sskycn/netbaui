@@ -1,4 +1,6 @@
-# NetbaUI 0.7.2
+# NetbaUI 0.8.0
+
+[0.8.0 实际接入记录](docs/phase-8-console-integration.md) · 私有包增加可选构建命令。表格可通过 `initialQuery` 在首次请求前恢复查询。仅选叶子的复选树能准确显示分组全选状态，返回值只包含叶子。
 
 [English](README.md) · [组件展示页](examples/showcase/index.html)
 

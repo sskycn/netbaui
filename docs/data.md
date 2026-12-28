@@ -1,4 +1,4 @@
-# Native data components · 0.3.0
+# Native data components · 0.8.0
 
 Use Pagination for navigation alone. Enhance a native table with DataTable for local or caller-supplied pages. No script scans for `.nb-table`. A CSS-only table keeps its own behavior. See the [working examples](../examples/showcase/index.html#data-table), [Chinese quick start](../README.zh-CN.md) and [measurements](data-performance.md).
 
@@ -14,6 +14,28 @@ Run `pnpm build`. Serve files over HTTP with CSS and JavaScript MIME types. The 
 | Only Pagination, self-contained | `@netba/ui/dist/netbaui-pagination.min.js` | `netbaui-pagination.js` or `netbaui-pagination.min.js` |
 
 Copy the modular tree with its relative paths intact. The modular entries share the interaction modules in the same tree. Prefer them when combining table menus with application dialogs. Each standalone bundle owns separate instances and overlay state. Keep one implementation per host. The showcase keeps its independent data examples separate from the interaction demos. No package publication is required.
+
+## Restore a query
+
+Pass `initialQuery` to `createTable` or inside the `table` options of `createListPage`. A remote table sends the criteria together on its first load. Calling individual setters after mounting can start intermediate requests. The application parses and validates the URL.
+
+```js
+const table = createTable('#equipment', {
+  columns: [
+    { field: 'name', searchable: true, sortable: true },
+    { field: 'active', filter: 'boolean' }
+  ],
+  search: true, toolbar: true,
+  pagination: { page: 2, pageSize: 20 },
+  initialQuery: {
+    search: 'pump', filters: { active: false },
+    sort: { field: 'name', direction: 'desc' }
+  },
+  dataSource: loadEquipment
+})
+```
+
+Each criterion is optional. Search text is trimmed. Pass typed values matching the column filters. Unknown filters, invalid values and invalid sorts throw before mounting. Page and size still belong to pagination. Reset clears search, filters and sort. The initial values are consumed once.
 
 ## Minimal static page
 

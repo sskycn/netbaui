@@ -1,4 +1,6 @@
-# NetbaUI 0.7.2
+# NetbaUI 0.8.0
+
+[0.8.0 integration review](docs/phase-8-console-integration.md) · The private package now includes an optional build CLI. Restore table criteria before the first request with `initialQuery`. Leaf-only checkbox trees report complete groups without returning group IDs.
 
 [简体中文](README.zh-CN.md) · [Component showcase](examples/showcase/index.html)
 

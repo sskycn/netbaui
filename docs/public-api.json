@@ -41,7 +41,7 @@
     "commands": ["init","compile","build","check","analyze","watch","dev"],
     "options": ["asset-mode","base","config","css-mode","help","host","html-mode","js-mode","manifest","manual","minify","no-manifest","no-manual","no-minify","no-strict","optimize","out-dir","pages","port","src","strict","version","output"]
   },
-  "version": "0.7.2",
+  "version": "0.8.0",
   "metrics": {
     "components": 66,
     "controllers": 38,
@@ -1050,7 +1050,7 @@
       "group": "data",
       "purpose": "Local or remote DataTable",
       "methods": ["getState","refresh","setData","setDataSource","setPage","setPageSize","setSearch","setFilter","clearFilters","setSort","clearSort","setColumnVisible","getSelectedKeys","getSelectedRows","clearSelection","reset","destroy"],
-      "options": ["columns","data","dataSource","rowKey","rowNumbers","selection","actions","search","toolbar","pagination","caption","locale","labels","maxHeight","sticky","renderEmpty","retry"],
+      "options": ["columns","data","dataSource","initialQuery","rowKey","rowNumbers","selection","actions","search","toolbar","pagination","caption","locale","labels","maxHeight","sticky","renderEmpty","retry"],
       "events": ["nb:pagechange","nb:pagesizechange","nb:sortchange","nb:searchchange","nb:filterchange","nb:selectionchange","nb:columnchange","nb:querychange","nb:load","nb:error"],
       "returns": "State, selected arrays and load promises",
       "example": "examples/data/basic",
@@ -1075,11 +1075,11 @@
       "dependencies": ["components/dropdown.js","components/loading.js","components/pagination.js","components/popover.js","core/dom.js","core/floating.js","core/handle.js","core/overlay.js","core/position.js","data/controls.js","data/local.js","data/query.js","data/view.js"],
       "destroy": true,
       "init": "createTable",
-      "transitiveBytes": 62848,
-      "minBundle": 32966,
-      "brotliBundle": 11546,
-      "directBytes": 15239,
-      "gzipBundle": 12655,
+      "transitiveBytes": 63663,
+      "minBundle": 33413,
+      "brotliBundle": 11652,
+      "directBytes": 16054,
+      "gzipBundle": 12774,
       "errors": "Invalid data or options throw. Remote errors use retry UI."
     },
     {
@@ -1285,11 +1285,11 @@
       "dependencies": ["advanced/control.js","advanced/forest.js","core/dom.js","core/handle.js"],
       "destroy": true,
       "init": "createTree",
-      "transitiveBytes": 22630,
-      "minBundle": 9217,
-      "brotliBundle": 3606,
-      "directBytes": 11165,
-      "gzipBundle": 3981,
+      "transitiveBytes": 22826,
+      "minBundle": 9285,
+      "brotliBundle": 3617,
+      "directBytes": 11361,
+      "gzipBundle": 3994,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1320,11 +1320,11 @@
       "dependencies": ["advanced/control.js","advanced/forest.js","advanced/panel.js","advanced/select-shell.js","components/tree.js","core/dom.js","core/floating.js","core/handle.js","core/overlay.js","core/position.js"],
       "destroy": true,
       "init": "createTreeSelect",
-      "transitiveBytes": 41414,
-      "minBundle": 18871,
-      "brotliBundle": 6792,
+      "transitiveBytes": 41610,
+      "minBundle": 18938,
+      "brotliBundle": 6802,
       "directBytes": 4514,
-      "gzipBundle": 7509,
+      "gzipBundle": 7529,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1902,11 +1902,11 @@
       "dependencies": ["components/dropdown.js","components/loading.js","components/pagination.js","components/popover.js","components/table.js","core/dom.js","core/floating.js","core/handle.js","core/overlay.js","core/position.js","data/controls.js","data/local.js","data/query.js","data/view.js","layouts/link.js","layouts/page.js"],
       "destroy": true,
       "init": "createListPage",
-      "transitiveBytes": 66278,
-      "minBundle": 34670,
-      "brotliBundle": 12056,
+      "transitiveBytes": 67093,
+      "minBundle": 35117,
+      "brotliBundle": 12190,
       "directBytes": 689,
-      "gzipBundle": 13283,
+      "gzipBundle": 13393,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {

@@ -1,4 +1,4 @@
-# NetbaUI 0.7.2 API index
+# NetbaUI 0.8.0 API index
 
 The [machine inventory](public-api.json) maps every package entry, module export, class, custom property, discovered data hook, dependency and listener site. Per-component records include top-level options, events, returns, ownership, errors, examples, tests and built size. Configuration and semantic groupings are curated. Names and sizes are checked against production files. Nested record, callback and field schemas live in the linked guides. Hook families can overlap. Internal selectors and controller adapter hooks are included for auditing and are not promises of new extension points.
 
@@ -79,7 +79,7 @@ Each table links to the component guide. The last column shows the measured stan
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
 | [`createPagination`](data.md) | Page controls | `./pagination` | getState, update, setPage, setPageSize, destroy | 2372 |
-| [`createTable`](data.md) | Local or remote DataTable | `./table` | getState, refresh, setData, setDataSource, setPage, setPageSize, setSearch, setFilter, clearFilters, setSort, clearSort, setColumnVisible, getSelectedKeys, getSelectedRows, clearSelection, reset, destroy | 12655 |
+| [`createTable`](data.md) | Local or remote DataTable | `./table` | getState, refresh, setData, setDataSource, setPage, setPageSize, setSearch, setFilter, clearFilters, setSort, clearSort, setColumnVisible, getSelectedKeys, getSelectedRows, clearSelection, reset, destroy | 12774 |
 
 ### Forms
 
@@ -95,8 +95,8 @@ Each table links to the component guide. The last column shows the measured stan
 |---|---|---|---|---:|
 | [`createSelect`](advanced-inputs.md) | Local, multi or remote IDs | `./select` | getValue, setValue, clear, reset, focus, setDisabled, destroy, open, close, loadMore, retry, update | 6630 |
 | [`createAutoComplete`](advanced-inputs.md) | Free text suggestions | `./auto-complete` | getValue, setValue, clear, reset, focus, setDisabled, destroy, open, close, loadMore, retry, update | 6669 |
-| [`createTree`](advanced-inputs.md) | Hierarchy and checks | `./tree` | getValue, getValues, setValue, setValues, expand, collapse, clear, reset, search, focus, getPath, refresh, setDisabled, update, destroy | 3981 |
-| [`createTreeSelect`](advanced-inputs.md) | Hierarchical selection | `./tree-select` | getValue, setValue, clear, reset, focus, setDisabled, destroy, open, close, update | 7509 |
+| [`createTree`](advanced-inputs.md) | Hierarchy and checks | `./tree` | getValue, getValues, setValue, setValues, expand, collapse, clear, reset, search, focus, getPath, refresh, setDisabled, update, destroy | 3994 |
+| [`createTreeSelect`](advanced-inputs.md) | Hierarchical selection | `./tree-select` | getValue, setValue, clear, reset, focus, setDisabled, destroy, open, close, update | 7529 |
 | [`createCascader`](advanced-inputs.md) | Progressive levels | `./cascader` | getValue, setValue, clear, reset, focus, setDisabled, destroy, update, validate | 3545 |
 | [`createDatePicker`](advanced-inputs.md) | Local calendar or time | `./date-picker` | getValue, setValue, clear, reset, focus, setDisabled, destroy, validate, open, close | 5557 |
 | [`createDateRangePicker`](advanced-inputs.md) | Local calendar or time | `./date-range-picker` | getValue, setValue, clear, reset, focus, setDisabled, destroy, validate, open, close | 5566 |
@@ -124,13 +124,17 @@ Each table links to the component guide. The last column shows the measured stan
 
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
-| [`createListPage`](applications.md) | Table composition | `./list-page` | refresh, getState, destroy | 13283 |
+| [`createListPage`](applications.md) | Table composition | `./list-page` | refresh, getState, destroy | 13393 |
 | [`createDetailPage`](applications.md) | Read-only descriptions | `./detail-page` | setData, destroy | 1609 |
 | [`createFormPage`](applications.md) | Editing workflow | `./form-page` | load, reset, isDirty, getState, destroy | 8140 |
 | [`createDashboard`](applications.md) | Metrics and statistics | `./dashboard` | update, destroy | 1773 |
 | [`settings-page`](applications.md) | Anchored sections | `.` | .nb-settings | CSS |
 | [`auth-layout`](applications.md) | Authentication presentation | `.` | .nb-auth | CSS |
 | [`result-page`](applications.md) | Result presentation | `.` | .nb-result | CSS |
+
+## Compatibility in 0.8.0
+
+The only new controller option is [table initialQuery](data.md#restore-a-query). Existing setters, reset behavior and exports are unchanged. [Tree groups](advanced-inputs.md) now reflect checked descendants in leaf-only cascade mode. The [optional CLI](compiler.md#install-from-a-private-archive) runs during development. Browser dependencies are unchanged.
 
 ## Compatibility in 0.7.2
 
