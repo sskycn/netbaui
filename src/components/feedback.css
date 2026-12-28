@@ -1,0 +1,65 @@
+.nb-messages {
+  position: fixed;
+  z-index: 1100;
+  display: grid;
+  gap: var(--nb-space-3);
+  inline-size: min(22rem, 100vw - 2rem);
+  max-block-size: calc(100dvh - 2rem);
+  overflow: auto;
+  pointer-events: none;
+}
+.nb-messages[data-nb-placement^="top"] { inset-block-start: var(--nb-space-4); }
+.nb-messages[data-nb-placement^="bottom"] { inset-block-end: var(--nb-space-4); }
+.nb-messages[data-nb-placement$="end"] { inset-inline-end: var(--nb-space-4); }
+.nb-messages[data-nb-placement$="start"] { inset-inline-start: var(--nb-space-4); }
+.nb-toast, .nb-notification {
+  color-scheme: var(--nb-scheme, light);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--nb-space-2);
+  justify-items: start;
+  align-items: start;
+  font: var(--nb-font-size-md)/var(--nb-line-height) var(--nb-font-family);
+  color: var(--nb-color-text);
+  border: var(--nb-border-width) solid var(--nb-color-border);
+  border-inline-start: var(--nb-space-1) solid var(--nb-color-info);
+  border-radius: var(--nb-radius-md);
+  background: var(--nb-color-surface);
+  box-shadow: var(--nb-shadow);
+  padding: var(--nb-cell-padding);
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+.nb-notification { padding: var(--nb-panel-padding); }
+.nb-messages [data-nb-status="success"] { border-inline-start-color: var(--nb-color-success); }
+.nb-messages [data-nb-status="warning"] { border-inline-start-color: var(--nb-color-warning); }
+.nb-messages [data-nb-status="error"] { border-inline-start-color: var(--nb-color-danger); }
+.nb-message-content > div { color: var(--nb-color-text-secondary); }
+.nb-loading {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--nb-space-2);
+  vertical-align: middle;
+}
+.nb-loading::before {
+  content: "";
+  box-sizing: border-box;
+  inline-size: 1em;
+  block-size: 1em;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+}
+:where([data-nb-loading="overlay"]) { position: relative; }
+[data-nb-loading="overlay"] > .nb-loading {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--nb-color-surface) 94%, transparent);
+  color: var(--nb-color-text);
+  border-radius: inherit;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nb-loading::before { animation: nb-spin .8s linear infinite; }
+}
+@keyframes nb-spin { to { transform: rotate(1turn); } }

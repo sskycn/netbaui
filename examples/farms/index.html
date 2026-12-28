@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Farm management · NetbaUI</title>
+  <link rel="stylesheet" href="../../dist/netbaui.css">
+  <link rel="stylesheet" href="../pages.css">
+  <link rel="stylesheet" href="../agri/agri.css">
+  <script type="module" src="farms.js"></script>
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack workspace">
+  <div class="nb-flex between">
+    <a class="nb-link" href="../showcase/index.html#examples">← Component showcase</a>
+    <span class="nb-tag nb-tag-primary">Local demo · Agri</span>
+  </div>
+  <div class="nb-flex between">
+    <div class="nb-stack intro">
+      <h1 class="nb-heading nb-heading-lg">Farm management</h1>
+      <p class="nb-secondary">Fictional data. Reload to restore the original values.</p>
+    </div>
+    <button class="nb-button nb-button-primary" data-nb-toggle="dialog" data-nb-target="#add">+ Add farm</button>
+  </div>
+  <div class="nb-grid metrics farm-summary">
+    <article class="nb-card nb-card-body nb-stack"><h2 class="nb-heading nb-heading-sm">Farms</h2><strong class="nb-heading nb-heading-lg" id="count">4</strong></article>
+    <article class="nb-card nb-card-body nb-stack"><h2 class="nb-heading nb-heading-sm">Cultivated area</h2><strong class="nb-heading nb-heading-lg" id="area">506 ha</strong></article>
+    <article class="nb-card nb-card-body nb-stack"><h2 class="nb-heading nb-heading-sm">Crop varieties</h2><strong class="nb-heading nb-heading-lg" id="varieties">4</strong></article>
+  </div>
+  <div class="nb-card">
+    <div class="nb-table-scroll" tabindex="0" role="region" aria-label="Farm directory">
+      <table class="nb-table">
+        <caption>Farm directory</caption>
+        <thead><tr><th scope="col">Farm</th><th scope="col">Crop</th><th scope="col" class="nb-number">Area (ha)</th><th scope="col">Actions</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+  <template id="farm-row">
+    <tr><th scope="row"></th><td></td><td class="nb-number"></td><td>
+      <button class="nb-button nb-button-sm">Actions ▾</button>
+      <div hidden class="nb-dropdown">
+        <button role="menuitem" value="edit">Edit farm</button>
+        <button role="menuitem" value="delete">Delete farm</button>
+      </div>
+    </td></tr>
+  </template>
+  <dialog class="nb-dialog" id="add" aria-labelledby="add-title">
+    <form class="nb-stack" method="dialog">
+      <h2 class="nb-heading" id="add-title">Add farm</h2>
+      <label class="nb-field">Farm name<input name="farm" class="nb-input" required maxlength="50" pattern=".*\S.*"></label>
+      <label class="nb-field">Crop<select name="crop" class="nb-select"><option>Barley</option><option>Apples</option><option>Wheat</option><option>Pears</option></select></label>
+      <label class="nb-field">Area (ha)<input name="area" class="nb-input" type="number" required min="1" max="99999"></label>
+      <div class="nb-flex">
+        <button class="nb-button nb-button-primary" value="create">Create farm</button>
+        <button type="button" class="nb-button" data-nb-close>Cancel</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog class="nb-drawer" id="edit" aria-labelledby="edit-title">
+    <h2 class="nb-heading nb-drawer-header" id="edit-title">Edit farm</h2>
+    <div class="nb-drawer-body nb-tabs" data-nb-tabs id="farm-tabs">
+      <div data-nb-tablist aria-label="Farm details">
+        <button data-nb-tab="details">Details</button>
+        <button data-nb-tab="summary">Land use</button>
+      </div>
+      <div id="details">
+        <form class="nb-stack" method="dialog">
+          <label class="nb-field">Farm name<input name="farm" class="nb-input" required maxlength="50" pattern=".*\S.*"></label>
+      <label class="nb-field">Crop<select name="crop" class="nb-select"><option>Barley</option><option>Apples</option><option>Wheat</option><option>Pears</option></select></label>
+      <label class="nb-field">Area (ha)<input name="area" class="nb-input" type="number" required min="1" max="99999"></label>
+          <button class="nb-button nb-button-primary" value="save">Save changes</button>
+        </form>
+      </div>
+      <div id="summary"></div>
+    </div>
+    <div class="nb-drawer-footer"><button class="nb-button" data-nb-close>Close</button></div>
+  </dialog>
+</main>
+</body>
+</html>

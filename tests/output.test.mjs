@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { bundle, transform } from 'lightningcss';
 
-test('distribution contains only self-contained, reproducible CSS', () => {
-  const outputs = readdirSync('dist');
+test('CSS distribution remains self-contained and reproducible', () => {
+  const outputs = readdirSync('dist').filter(file => file.endsWith('.css'));
   assert.equal(outputs.length, 4);
   for (const file of outputs) {
     assert.match(file, /^netbaui(-reset)?(\.min)?\.css$/);
@@ -26,11 +26,35 @@ test('all showcase and example classes exist, resources stay local', () => {
     if (!/\.(html|css)$/.test(file)) continue;
     const content = readFileSync('examples/' + file, 'utf8');
     assert.doesNotMatch(content, /(?:src|href)="(?:https?:)?\/\/|@import|url\(https?:/i);
-    if (!file.startsWith('showcase')) assert.doesNotMatch(content, /<script/i);
+    if (!/^(showcase|users|farms|settings)\//.test(file)) assert.doesNotMatch(content, /<script/i);
     for (const [, names] of content.matchAll(/class="([^"]+)"/g)) {
       for (const name of names.split(/\s+/)) {
         if (name.startsWith('nb-')) assert.ok(classes.has('.' + name), name);
       }
     }
   }
+});
+
+test('distribution has only the expected ESM and CSS files with resolvable imports', async () => {
+  const files = readdirSync('dist', { recursive: true, withFileTypes: true }).filter(file => file.isFile());
+  const paths = files.map(file => file.parentPath + '/' + file.name);
+  const source = readdirSync('src', { recursive: true }).filter(name => name.endsWith('.js') && name !== 'auto.js');
+  const modules = paths.filter(file => file.endsWith('.js'));
+  assert.deepEqual(modules.sort(), [...source.map(file => 'dist/' + file), 'dist/netbaui.js', 'dist/netbaui.min.js'].sort());
+  assert.equal(paths.length, modules.length + 4);
+  for (const file of modules) {
+    const js = readFileSync(file, 'utf8');
+    assert.doesNotMatch(js, /\beval\(|new Function\(|innerHTML|insertAdjacentHTML|https?:\/\/|\bfetch\(/);
+    if (/netbaui(\.min)?\.js$/.test(file)) {
+      assert.doesNotMatch(js, /\bimport\b/);
+    } else {
+      assert.equal(js, readFileSync(file.replace(/^dist/, 'src'), 'utf8'));
+      await import('../' + file);
+    }
+  }
+  const core = await import('@netba/ui/core');
+  for (const name of Object.keys(core).filter(key => key !== 'init')) {
+    assert.equal(core[name], (await import('@netba/ui/components/' + name))[name]);
+  }
+  assert.equal(Object.keys(core).length, 13);
 });

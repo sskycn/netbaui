@@ -6,13 +6,13 @@ Use Node.js 22 or 24 and the pnpm version pinned in `package.json`. Run commands
 | --- | --- |
 | `pnpm install --frozen-lockfile` | Install the locked development tools |
 | `pnpm exec playwright install chromium firefox webkit` | Download the browser engines for the current platform |
-| `pnpm build` | Resolve local imports, generate four CSS assets and report compressed sizes |
+| `pnpm build` | Generate four CSS files, two standalone ESM bundles and the modular ESM tree, then report sizes |
 | `pnpm dev` | Build once and serve the examples on loopback port 4173. Set PORT to change it |
 | `pnpm lint` | Parse source CSS, check naming and prohibited resources and resolve imports |
 | `pnpm test` | Build, run Node distribution checks and start Playwright with its own temporary server on port 4186 |
 | `pnpm check` | Run lint followed by the complete test pipeline |
 
-Run `pnpm build` after changing source CSS. The preview server has no watcher. Run `pnpm exec playwright test --project=firefox` to isolate one engine after building. Other project names are `chromium` and `webkit`. Browser binaries need compatible host libraries. An engine startup failure leaves its tests unverified.
+Run `pnpm build` after changing source CSS or JavaScript. The preview server has no watcher. Run `pnpm exec playwright test --project=firefox` to isolate one engine after building. Other project names are `chromium` and `webkit`. Browser binaries need compatible host libraries. An engine startup failure leaves its tests unverified.
 
 ## Source and distribution
 
@@ -30,22 +30,46 @@ Run `pnpm build` after changing source CSS. The preview server has no watcher. R
 
 The foundation includes tokens, themes, typography and common states. Controls share `controls.css`. Labels and help use `field.css`. Tags, badges and alerts share `status.css`. Layouts share `layouts/layout.css`. The remaining components use files named after the component.
 
+Interactive CSS is grouped into `modal.css`, `floating.css`, `disclosure.css` and `feedback.css` under `src/components/`. Include button and layout styles for generated confirmations and messages. The full stylesheet includes all four groups. The existing reset stays optional.
+
+## JavaScript architecture
+
+- `src/components/*.js` owns the twelve APIs. Drawer reuses Dialog, Confirm builds on Dialog, and Toast and Notification share a bounded scheduler. Collapse and Accordion keep native details.
+- `src/core/dom.js` provides host validation, snapshots, WeakMap association and native events. `overlay.js` manages dismissal and scroll ownership. `floating.js` and `position.js` place anchored panels. `messages.js` owns live regions and queues. These internal modules have no public stability guarantee.
+- `src/declarative.js` provides explicit root binding, delegation, subtree scanning and teardown. It holds weak references to instances and prunes collected references. Explicit destruction releases resources deterministically. No document observer runs by default.
+- `src/netbaui-core.js` exports the public API without scanning. The build copies it, the declarative module, the five internal modules and the 12 component modules unchanged into `dist/`. Keep their relative paths. Import a single component to limit network requests. The all-API entry loads the full module graph in a browser.
+- `src/auto.js` adds document initialization. esbuild bundles this entry twice as ES2022 browser modules. Copy **one** of `netbaui.js` or `netbaui.min.js` and a stylesheet for standalone use. No other script is required. Each standalone bundle has its own registry. Use [one entry strategy per page](interactions.md). The source is JavaScript and ships without TypeScript declarations.
+- Serve JavaScript as `text/javascript`, including when embedding files in Rust with `include_bytes!`. Preserve module paths when embedding the modular tree. Use HTTP for module examples. The original static HTML and CSS examples also work from disk.
+- esbuild is a pinned development dependency for ESM bundling, minification and repeatable measurements. pnpm disables its install script and installs the platform binary via optional dependencies. No third-party runtime modules ship.
+
+Target modern browsers with ES modules, WeakRef, FinalizationRegistry, abortable listeners, native dialog, ResizeObserver and IntersectionObserver. Manual popovers use the native top layer when present. Fixed positioning covers browsers without popovers. One placement calculation keeps RTL, viewport clamping and collision behavior consistent across engines. Native details grouping has a toggle fallback.
+
 ## Build measurements
 
-Version 0.1.0, measured in bytes with Node.js 24.22.3 and its default synchronous gzip and Brotli settings. The 15 KiB gzip goal applies to the core and is an optimization target. Compare the same tool versions when reviewing regressions.
+Node.js 24.22.3, bytes, default synchronous gzip and Brotli settings. Run `pnpm build` to repeat. Rows are separate measurements. The shared code is already included in the standalone scripts.
 
-| File in dist | Bytes | gzip | Brotli |
+| Version and input | Bytes | gzip | Brotli |
 | --- | ---: | ---: | ---: |
-| netbaui.css | 14,849 | 3,234 | 2,796 |
-| netbaui.min.css | 12,876 | 3,064 | 2,693 |
-| netbaui-reset.css | 214 | 171 | 126 |
-| netbaui-reset.min.css | 163 | 148 | 101 |
+| 0.1.0 netbaui.css | 14,849 | 3,234 | 2,796 |
+| 0.1.0 netbaui.min.css | 12,876 | 3,064 | 2,693 |
+| 0.2.0 netbaui.css | 23,206 | 4,548 | 3,941 |
+| 0.2.0 netbaui.min.css | 20,034 | 4,315 | 3,827 |
+| Both netbaui-reset.css | 214 | 171 | 126 |
+| Both netbaui-reset.min.css | 163 | 148 | 101 |
+| 0.2.0 netbaui.js | 37,557 | 9,791 | 8,623 |
+| 0.2.0 netbaui.min.js | 20,939 | 7,762 | 6,956 |
+| 0.2.0 shared utilities | 16,867 | 5,069 | 4,430 |
+| 0.2.0 shared utilities minified | 9,666 | 4,055 | 3,620 |
+
+The shared measurement bundles all exports from the five `src/core/*.js` files in memory as one transfer. It excludes the component and declarative layers. It does not measure the small `netbaui-core.js` re-export file alone. Full JS includes automatic binding and all twelve interactions. Full CSS excludes the reset. The four interaction styles add 1,251 bytes to minified gzip CSS (+40.8%). The reset is unchanged. Minified gzip measurements fall within the engineering targets of 5 KiB shared JS, 25 KiB full JS and 25 KiB full CSS.
 
 ## Review
 
-The browser suite loads the production styles at 360, 768, 1280 and 1920 CSS pixels. Page JavaScript defaults to disabled. A separate test enables optional showcase controls. Forced colors are exercised in Chromium only. Tests save local screenshots under `test-results/`. Inspect them for clipped content, contrast, wrapping, focus, alignment and table overflow. Screenshots are regenerated on each run.
+The browser suites use production files at 360, 768, 1280 and 1920 CSS pixels. The native suite disables page JavaScript except for showcase controls. The interaction and lifecycle suites enable it. Chromium alone emulates forced colors and 2× visual viewport scaling. Inspect the screenshots under `test-results/` for clipping, contrast, focus, wrapping, alignment, stacking and table overflow. Each run replaces its own results.
 
-Use the [accessibility checklist](accessibility.md) and keep the [showcase](../examples/showcase/index.html), reference pages and both READMEs in sync. This CSS project has no TypeScript or separate formatting task.
+The [lifecycle test](../tests/lifecycle.spec.mjs) instruments 1,000 dialog, loading and pending tooltip cycles, 100 anchored popovers and toasts, then 12 concurrent confirmations. It checks callback counts, unsettled work, DOM balance, handlers, timers, animation frames, observers and scroll restoration. This measures resource ownership, without proving heap reachability or OS accessibility behavior.
+
+Keep the [accessibility checklist](accessibility.md), [showcase](../examples/showcase/index.html), API guides and both READMEs in sync. There is no separate formatting or type-check task.
 
 ## Phase 1 verification
 
@@ -58,3 +82,17 @@ The 0.1.0 clean build matched the four distribution files byte for byte. Both No
 | Firefox 142 | Linux | 10 | 1 |
 
 The two exclusions are the Chromium-only forced-colors test. Firefox could not start on the development Mac, so its suite ran separately on Linux. Chromium also opened all five pages directly from disk with page JavaScript disabled, retained focus at 2× emulated visual zoom and loaded the standalone foundation and button modules. These checks do not certify other browser versions, hardware devices or screen readers.
+
+## Phase 2 verification
+
+A second build into an empty directory matched all 25 files byte for byte. The CSS check and three Node tests passed. Playwright 1.56.1 ran the same 25 assets and three browser spec files on both hosts, verified by SHA-256. Local Firefox timed out during launch, so the Firefox results below come from Linux.
+
+| Engine | Host | Phase 1 passed | Interactions and lifecycle passed | Skipped | Instrumented loop |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Chromium 141 | macOS | 11 | 23 | 0 | 150.7 ms |
+| WebKit 26.0 | macOS | 10 | 23 | 1 | 164.0 ms |
+| Firefox 142 | Linux | 10 | 23 | 1 | 337.0 ms |
+
+The skips are the Chromium-only forced colors check. Timings are single observations of the 1,000-cycle loop with instrumentation, excluding the concurrent confirmations. They vary by host and load. Each run observed 1,000 open and close events apiece, 12 canceled confirmations, no extra DOM nodes, no remaining modal or scroll lock and zero tracked listeners, timers, frames and observers after teardown.
+
+The layout tests check all four widths before and after dismissal. Representative Chromium screenshots were reviewed for the farm menu, user drawer, settings confirmation and showcase popover. Native screen reader output, physical touch devices and browser toolbar zoom remain manual verification tasks.

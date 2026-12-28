@@ -11,3 +11,13 @@ The target is WCAG 2.2 AA where applicable. The host controls semantics, names, 
 - Test at 200% text size, browser zoom, narrow viewports and long translations. Check keyboard-only use and screen reader announcements in the consuming application.
 
 The [browser suite](../tests/native.spec.mjs) checks native form submission, labels and references, focus, disabled controls, contrast samples, scaling, scrolling, reduced motion, and Chromium forced-colors emulation. Text scaling and viewport resizing are proxies for zoom. Assistive technology and real device testing remain manual.
+
+## Optional interactions
+
+- Name every dialog and drawer. Use native modal focus containment, a visible close button and a deliberate autofocus target. Confirm initially focuses Cancel. Check focus after Escape, submission, cancellation and removal of the invoker. If a row disappears, the application should focus its next logical action.
+- Use menu buttons for actions. Up and Down skip disabled actions, Home and End reach the ends, Enter and Space activate, and Escape dismisses the top overlay. Keep native selects for form values. Put a popover near its trigger in reading order and provide a keyboard path out.
+- Provide a visible label or accessible name for each tab list. Arrow navigation follows orientation and horizontal direction. Manual activation requires Enter or Space. Preserve visible panel content before initialization. Keep summaries descriptive and use the native disclosure keyboard behavior.
+- Keep essential help visible. Only use tooltips for supplementary text. Verify hover, focus, moving onto the tooltip, Escape and restoration of earlier descriptions.
+- Toast and notification content uses polite status regions and leaves focus in place. Timed messages pause on hover and focus. Make important messages persistent and provide a separate path to essential actions. Inside a modal, place feedback inside that modal. Loading marks the host busy. Disable unavailable actions explicitly in custom containers.
+
+See the [interaction reference](interactions.md) and [browser checks](../tests/interaction.spec.mjs). Check real announcement timing, OS keyboard settings, touch input, zoom and high contrast in each consuming application.

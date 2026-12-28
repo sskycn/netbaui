@@ -1,8 +1,8 @@
-# NetbaUI 0.1.0
+# NetbaUI 0.2.0
 
 [English](README.md) · [组件展示页](examples/showcase/index.html)
 
-第一阶段提供 16 个原生 HTML 组件和 4 个布局基元，适用于仪表盘、管理应用和网站。组件库仅分发 CSS，无 JavaScript、运行时依赖或外部字体，也无需强制重置样式、前端框架或特定服务器。本地包为私有包，尚未发布。
+原有 16 个原生 HTML 组件和 4 个布局基元只需 CSS 即可使用。第二阶段新增 12 个可选的原生 JavaScript 交互组件。无需运行时依赖、外部字体、全局重置样式、框架或特定服务器。本地包为私有包，尚未发布。
 
 ## 直接使用静态文件
 
@@ -26,9 +26,38 @@
 
 公共类名使用 `nb-` 前缀，可在应用样式中覆盖 `--nb-` 变量。通过 `data-nb-theme` 设置 `light`（默认）、`dark` 或 `system`，通过 `data-nb-density` 设置 `compact`、`normal`（默认）或 `comfortable`。两者可独立嵌套。详见[主题和品牌定制](docs/theming.md)。
 
+## 可选的声明式交互
+
+将生成的 `dist/netbaui.min.js` 和 CSS 放在同一目录，保留上方样式引用。把以下代码放入页面，通过静态 HTTP 服务打开。模块会自动调用一次 `init(document)`。
+
+```html
+<button class="nb-button" data-nb-toggle="dialog" data-nb-target="#info">打开</button>
+<dialog class="nb-dialog" id="info" aria-label="详情">
+  <button class="nb-button" data-nb-close>关闭</button>
+</dialog>
+<script type="module" src="netbaui.min.js"></script>
+```
+
 ## 使用本地包
 
 构建后，在同级消费项目中运行 `pnpm add link:../netbaui`。使用支持 CSS 的打包工具引入 `@netba/ui/styles.css`。如需全局重置样式，请在主样式前引入 `@netba/ui/reset.css`。按需加载方式见[源码模块](docs/development.md)。
+
+使用模块化入口时，省略上面的独立脚本。`@netba/ui/core` 和各组件导入时不会自动绑定页面。需要自动初始化时，可单独使用 `@netba/ui/auto`。同一页面不要混用独立包与模块化入口。
+
+```js
+import { init } from '@netba/ui/core';
+import { dialog } from '@netba/ui/components/dialog';
+
+const bindings = init(document);
+const info = dialog.init('#info');
+info.open();
+export function unmount() {
+  info.destroy();
+  bindings.destroy();
+}
+```
+
+动态插入内容后，调用 `bindings.scan(element)` 初始化该子树。卸载视图时再销毁实例和绑定。各组件的选项、事件、键盘操作、错误与清理规则见[交互指南](docs/interactions.md)。
 
 ## 开发和验证
 
@@ -41,13 +70,14 @@ pnpm build
 pnpm dev
 ```
 
-打开[本地展示页](http://127.0.0.1:4173/examples/showcase/)。修改 CSS 后重新构建并刷新页面。`pnpm lint` 检查 CSS，`pnpm test` 构建并执行自动化测试，`pnpm check` 执行两者。产物大小和单浏览器测试命令见[开发与分发](docs/development.md)。
+打开[本地展示页](http://127.0.0.1:4173/examples/showcase/)。修改 CSS 或 JavaScript 源码后重新构建并刷新页面。`pnpm lint` 检查 CSS，`pnpm test` 构建并执行自动化测试，`pnpm check` 执行两者。产物大小和单浏览器测试命令见[开发与分发](docs/development.md)。
 
 ## 参考资料
 
 - [组件](docs/components.md) · [布局](docs/layout.md) · [设计令牌](docs/design-tokens.md) · [无障碍](docs/accessibility.md)
 - [最小示例](examples/minimal/index.html) · [表单](examples/forms/index.html) · [仪表盘](examples/dashboard/index.html) · [农业管理](examples/agri/index.html)
+- [交互展示](examples/showcase/index.html#dialog) · [农场管理](examples/farms/index.html) · [用户管理](examples/users/index.html) · [设置](examples/settings/index.html)
 
 面向支持 `light-dark()`、`color-mix()` 和 `:user-invalid` 的现代 Chromium、Firefox 和 WebKit。示例还使用 `:has()`。原生控件外观和行为因平台而异。请提供无障碍名称、可见焦点和明确的错误提示。宿主应用仍需进行屏幕阅读器及真机验证。
 
-各示例均为静态页面，使用虚构数据。筛选仅作用于示例行，农场搜索提供原生候选提示。表单不会持久化修改。仅展示页可选用 JavaScript 切换主题、密度和增强导航。当前版本不含编译器和动态数据表格。
+示例均为静态页面，使用虚构数据。原有表单、仪表盘、农业管理和最小示例不加载脚本。展示页和三个交互示例使用本地模块。更改仅在当前页面有效，刷新后恢复。

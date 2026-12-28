@@ -28,3 +28,18 @@ main.nb-container { padding-block: var(--nb-space-6); --nb-gap: var(--nb-space-6
 @media print {
   .actions, .filters { display: none; }
 }
+.workspace { --nb-container-width: 66rem; }
+.workspace .nb-table { min-width: 32rem; }
+.workspace .nb-table th, .workspace .nb-table td { padding-inline: var(--nb-space-3); }
+.workspace .nb-table :is(td, th):last-child { text-align: end; }
+.workspace .nb-table :is(th, td):first-child { overflow-wrap: anywhere; max-inline-size: 18rem; }
+.workspace .nb-table .nb-dropdown { text-align: start; }
+.workspace [role="tabpanel"] { padding-block-start: var(--nb-space-5); }
+.workspace .farm-summary { --nb-grid-columns: 3; }
+.workspace .nb-accordion .nb-label { display: flex; }
+@media (max-width: 36rem) {
+  .workspace .nb-table { min-width: 0; }
+  .workspace .nb-table :is(td, th) { padding-inline: var(--nb-space-1); font-size: var(--nb-font-size-sm); }
+  .workspace .nb-table :is(td, th):first-child { padding-inline-start: var(--nb-space-2); }
+  .workspace .nb-table :is(td, th):last-child { padding-inline-end: var(--nb-space-2); }
+}

@@ -164,3 +164,6 @@ pre { font: var(--nb-font-size-sm)/1.7 var(--nb-font-mono); padding: .5rem 1.5re
   .palette { grid-template-columns: repeat(2, 1fr); }
   :root { scroll-padding-top: 0; }
 }
+.stage .nb-accordion details, .stage details.nb-collapse { background: var(--nb-color-surface); }
+.stage .nb-accordion summary, .stage .nb-collapse summary { color: var(--nb-color-text); }
+.stage .nb-accordion summary::after, .stage .nb-collapse summary::after { margin-inline-start: auto; }

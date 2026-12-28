@@ -1,0 +1,49 @@
+.nb-tabs, .nb-collapse, .nb-accordion {
+  color-scheme: var(--nb-scheme, light);
+  font: var(--nb-font-size-md)/var(--nb-line-height) var(--nb-font-family);
+  color: var(--nb-color-text);
+  min-inline-size: 0;
+}
+.nb-tabs [data-nb-tablist] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nb-space-2);
+  border-block-end: var(--nb-border-width) solid var(--nb-color-border);
+}
+.nb-tabs [data-nb-tab] {
+  background: transparent;
+  color: var(--nb-color-text-secondary);
+  font: inherit;
+  font-weight: var(--nb-font-weight-medium);
+  border: 0;
+  border-block-end: 2px solid transparent;
+  padding-inline: var(--nb-space-3);
+  min-block-size: var(--nb-control-height-md);
+  cursor: pointer;
+}
+.nb-tabs [data-nb-tab][aria-selected="true"] { color: var(--nb-color-primary); border-color: currentColor; }
+.nb-tabs [data-nb-tab]:disabled { color: var(--nb-color-text-disabled); cursor: not-allowed; }
+.nb-tabs [data-nb-tab]:enabled:hover { background: var(--nb-color-surface-hover); }
+.nb-tabs [role="tabpanel"] { padding-block: var(--nb-space-3); }
+.nb-tabs [aria-orientation="vertical"] { flex-direction: column; align-items: start; }
+.nb-tabs :is([data-nb-tab], [role="tabpanel"]):focus-visible,
+.nb-collapse > summary:focus-visible, .nb-accordion > details > summary:focus-visible {
+  outline: 2px solid var(--nb-color-focus);
+  outline-offset: -2px;
+}
+.nb-collapse, .nb-accordion {
+  background: var(--nb-color-surface);
+  border: var(--nb-border-width) solid var(--nb-color-border);
+  border-radius: var(--nb-radius-md);
+}
+.nb-accordion > details + details { border-block-start: var(--nb-border-width) solid var(--nb-color-border); }
+.nb-collapse > summary, .nb-accordion > details > summary {
+  padding: var(--nb-cell-padding) var(--nb-space-4);
+  font-weight: var(--nb-font-weight-medium);
+  cursor: pointer;
+}
+.nb-collapse > :not(summary), .nb-accordion > details > :not(summary) {
+  margin: 0;
+  padding: 0 var(--nb-space-4) var(--nb-space-4);
+}
+.nb-tabs [role="tabpanel"][hidden] { display: none; }

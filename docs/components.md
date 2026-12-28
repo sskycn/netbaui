@@ -1,6 +1,8 @@
 # CSS components
 
-All 16 components work with the [four layout primitives](layout.md). Use native attributes, properties and events such as `input`, `change`, `click` and `submit`. There is no library initialization, event layer or cleanup. Run `pnpm build` and load the generated `dist/netbaui.css` first. The [showcase](../examples/showcase/index.html) contains live examples with expandable markup.
+For Dialog, Drawer, Dropdown, Popover, Tooltip, Tabs, Collapse, Accordion, Toast, Notification, Confirm and Loading see [Native interactions](interactions.md).
+
+All 16 CSS components work with the [four layout primitives](layout.md). Use native attributes, properties and events such as `input`, `change`, `click` and `submit`. The CSS examples below require no initialization or cleanup. Run `pnpm build` and load the generated `dist/netbaui.css` first. The [showcase](../examples/showcase/index.html) contains live examples with expandable markup.
 
 ## Typography, links and dividers
 

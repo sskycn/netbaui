@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>User management · NetbaUI</title>
+  <link rel="stylesheet" href="../../dist/netbaui.css">
+  <link rel="stylesheet" href="../pages.css">
+  <script type="module" src="users.js"></script>
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack workspace">
+  <div class="nb-flex between">
+    <a class="nb-link" href="../showcase/index.html#examples">← Component showcase</a>
+    <span class="nb-tag nb-tag-primary">Local demo · Administration</span>
+  </div>
+  <div class="nb-flex between">
+    <div class="nb-stack intro">
+      <h1 class="nb-heading nb-heading-lg">User management</h1>
+      <p class="nb-secondary">Fictional data. Reload to restore the original values.</p>
+    </div>
+  </div>
+  <div class="nb-card">
+    <div class="nb-table-scroll" role="region" aria-label="Team members" tabindex="0">
+      <table class="nb-table">
+        <caption>Team members</caption>
+        <thead><tr><th scope="col">Name</th><th scope="col">Team</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+        <tbody>
+          <tr>
+            <th scope="row">Alex Lee</th><td>Design</td>
+            <td><span class="nb-badge nb-badge-success">Active</span></td>
+            <td>
+              <button class="nb-button nb-button-sm" aria-label="Actions for Alex Lee" data-nb-toggle="dropdown" data-nb-target="#user-0" data-nb-placement="bottom-end">Actions ▾</button>
+              <div hidden class="nb-dropdown" id="user-0">
+                <button role="menuitem" value="details">View details</button>
+                <button role="menuitem" value="status">Deactivate</button>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Sam Bell</th><td>Support</td>
+            <td><span class="nb-badge nb-badge-success">Active</span></td>
+            <td>
+              <button class="nb-button nb-button-sm" aria-label="Actions for Sam Bell" data-nb-toggle="dropdown" data-nb-target="#user-1" data-nb-placement="bottom-end">Actions ▾</button>
+              <div hidden class="nb-dropdown" id="user-1">
+                <button role="menuitem" value="details">View details</button>
+                <button role="menuitem" value="status">Deactivate</button>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Jordan Ray</th><td>Research</td>
+            <td><span class="nb-badge nb-badge-success">Active</span></td>
+            <td>
+              <button class="nb-button nb-button-sm" aria-label="Actions for Jordan Ray" data-nb-toggle="dropdown" data-nb-target="#user-2" data-nb-placement="bottom-end">Actions ▾</button>
+              <div hidden class="nb-dropdown" id="user-2">
+                <button role="menuitem" value="details">View details</button>
+                <button role="menuitem" value="status">Deactivate</button>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Taylor Lin</th><td>Product</td>
+            <td><span class="nb-badge nb-badge-success">Active</span></td>
+            <td>
+              <button class="nb-button nb-button-sm" aria-label="Actions for Taylor Lin" data-nb-toggle="dropdown" data-nb-target="#user-3" data-nb-placement="bottom-end">Actions ▾</button>
+              <div hidden class="nb-dropdown" id="user-3">
+                <button role="menuitem" value="details">View details</button>
+                <button role="menuitem" value="status">Deactivate</button>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <dialog class="nb-drawer" aria-labelledby="person" id="person-panel">
+    <h2 class="nb-heading nb-drawer-header" id="person">User details</h2>
+    <div class="nb-drawer-body nb-tabs" data-nb-tabs>
+      <div data-nb-tablist aria-label="Member information">
+        <button data-nb-tab="profile">Profile</button><button data-nb-tab="access">Account</button>
+      </div>
+      <div id="profile">
+        <label class="nb-field">Team
+          <input class="nb-input" readonly data-nb-tooltip="Assigned by the team lead" data-nb-placement="bottom-start">
+        </label>
+      </div>
+      <div id="access"></div>
+    </div>
+    <div class="nb-drawer-footer"><button class="nb-button" data-nb-close>Close</button></div>
+  </dialog>
+</main>
+</body>
+</html>

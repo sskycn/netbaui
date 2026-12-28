@@ -22,6 +22,13 @@ function highlight() {
   if (active === next) return;
   active?.removeAttribute('aria-current');
   next.setAttribute('aria-current', 'location');
+  const rail = next.parentElement;
+  if (rail.scrollHeight > rail.clientHeight) {
+    const top = next.offsetTop - rail.scrollTop;
+    if (top < 0 || top + next.offsetHeight > rail.clientHeight) {
+      rail.scrollTop = next.offsetTop - rail.clientHeight / 2;
+    }
+  }
   active = next;
 }
 document.addEventListener('scroll', highlight, { passive: true });

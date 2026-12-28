@@ -1,0 +1,54 @@
+.nb-dialog, .nb-drawer {
+  box-sizing: border-box;
+  color-scheme: var(--nb-scheme, light);
+  font: var(--nb-font-size-md)/var(--nb-line-height) var(--nb-font-family);
+  color: var(--nb-color-text);
+  background: var(--nb-color-surface);
+  border: var(--nb-border-width) solid var(--nb-color-border);
+  box-shadow: var(--nb-shadow);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.nb-dialog::backdrop, .nb-drawer::backdrop {
+  background: color-mix(in srgb, var(--nb-slate-900) 48%, transparent);
+}
+.nb-dialog {
+  inline-size: 32rem;
+  max-inline-size: calc(100% - 2rem);
+  max-block-size: calc(100dvh - 2rem);
+  padding: var(--nb-panel-padding);
+  border-radius: var(--nb-radius-lg);
+}
+.nb-dialog-sm { inline-size: 24rem; }
+.nb-dialog-lg { inline-size: 48rem; }
+.nb-confirm .nb-flex { justify-content: end; gap: var(--nb-space-2); }
+.nb-confirm p { margin-block: var(--nb-space-3) var(--nb-space-5); }
+.nb-drawer {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  margin-inline-start: auto;
+  inline-size: var(--nb-drawer-width, 26rem);
+  block-size: 100dvh;
+  max-inline-size: 100%;
+  max-block-size: 100dvh;
+  padding: 0;
+}
+.nb-drawer[open] { display: flex; flex-direction: column; }
+.nb-drawer[data-nb-placement="start"] { margin-inline: 0 auto; }
+.nb-drawer:is([data-nb-placement="top"], [data-nb-placement="bottom"]) {
+  inline-size: 100%;
+  block-size: var(--nb-drawer-height, 24rem);
+}
+.nb-drawer[data-nb-placement="bottom"] { margin-block-start: auto; }
+.nb-drawer-header, .nb-drawer-footer { flex: none; }
+.nb-drawer-header, .nb-drawer-body, .nb-drawer-footer { padding: var(--nb-panel-padding); }
+.nb-drawer-header { border-block-end: var(--nb-border-width) solid var(--nb-color-border); }
+.nb-drawer-body { overflow: auto; flex: 1 1 auto; min-block-size: 0; }
+.nb-drawer-footer { border-block-start: var(--nb-border-width) solid var(--nb-color-border); }
+@media (prefers-reduced-motion: no-preference) {
+  .nb-dialog[open], .nb-drawer[open] { animation: nb-enter var(--nb-duration) var(--nb-easing); }
+}
+@keyframes nb-enter { from { opacity: 0; translate: 0 var(--nb-space-1); } }
+:is(.nb-dialog, .nb-drawer):not([open]) { display: none; }

@@ -6,6 +6,7 @@
   <title>Component showcase · NetbaUI</title>
   <link rel="stylesheet" href="../../dist/netbaui.css">
   <link rel="stylesheet" href="showcase.css">
+  <script type="module" src="interactions.js"></script>
   <script src="showcase.js" defer></script>
 </head>
 <body class="nb-body">
@@ -19,7 +20,7 @@
         <path d="M12 15v9H7Z" fill="#b6d6ff"/>
       </svg>NetbaUI
     </a>
-    <span class="version">v0.1.0</span>
+    <span class="version">v0.2.0</span>
   </div>
   <div class="tools" hidden>
     <div class="mode" role="group" aria-label="Theme">
@@ -64,6 +65,19 @@
   <a href="#grid"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Grid</a>
   <a href="#flex"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h7v14H3zm11 3h7v8h-7z"/></svg>Flex</a>
   <a href="#stack"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v6H3zM3 14h18v6H3z"/></svg>Stack</a>
+  <h2>Interactions</h2>
+  <a href="#dialog"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9"/></svg>Dialog</a>
+  <a href="#drawer"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9"/></svg>Drawer</a>
+  <a href="#dropdown"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9"/></svg>Dropdown</a>
+  <a href="#popover"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9"/></svg>Popover</a>
+  <a href="#tooltip"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9"/></svg>Tooltip</a>
+  <a href="#tabs"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9"/></svg>Tabs</a>
+  <a href="#collapse"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9"/></svg>Collapse</a>
+  <a href="#accordion"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9"/></svg>Accordion</a>
+  <a href="#toast"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9"/></svg>Toast</a>
+  <a href="#notification"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9"/></svg>Notification</a>
+  <a href="#confirm"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9"/></svg>Confirm</a>
+  <a href="#loading"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9"/></svg>Loading</a>
   <h2>Resources</h2>
   <a href="#examples"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4h7v7M20 4 10 14M9 5H4v15h15v-5"/></svg>Examples</a>
 </nav>
@@ -72,7 +86,7 @@
     <div class="inner">
       <p class="eyebrow">Design system</p>
       <h1>Component showcase</h1>
-      <p>20 components and layout primitives built with native HTML and CSS. No JavaScript required.</p>
+      <p>20 CSS components and layout primitives, plus <a class="nb-link" href="#dialog">12 native interactions</a>.</p>
       <svg class="art" aria-hidden="true" viewBox="0 0 440 240" fill="none">
         <defs>
           <pattern id="mesh" width="72" height="36" patternUnits="userSpaceOnUse">
@@ -749,11 +763,320 @@
         </details>
       </div>
     </section>
+    <section id="dialog">
+      <div class="section-head"><h2>Dialog</h2><a href="#dialog">.nb-dialog</a></div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div>
+            <button class="nb-button nb-button-primary" data-nb-toggle="dialog" data-nb-target="#report">Name report</button>
+            <dialog class="nb-dialog" id="report" data-nb-backdrop="true" aria-labelledby="report-title">
+              <form method="dialog" class="nb-stack">
+                <h2 class="nb-heading" id="report-title">Name report</h2>
+                <label class="nb-field">Report title<input class="nb-input" required value="Weekly summary" autofocus></label>
+                <div class="nb-flex">
+                  <button class="nb-button" type="button" data-nb-close>Close</button>
+                  <button class="nb-button nb-button-primary" value="save">Save</button>
+                </div>
+              </form>
+            </dialog>
+          </div>
+          <p class="nb-secondary nb-small">Use Escape or Close to return to the trigger. Use .nb-dialog-sm or .nb-dialog-lg to adjust width. The labelled modal also allows backdrop dismissal. Save submits a native dialog form and emits nb:close.</p>
+        </div>
+        <details>
+          <summary>View HTML &amp; JavaScript</summary>
+          <pre><code>&lt;button class="nb-button nb-button-primary" data-nb-toggle="dialog" data-nb-target="#report"&gt;Name report&lt;/button&gt;
+&lt;dialog class="nb-dialog" id="report" data-nb-backdrop="true" aria-labelledby="report-title"&gt;
+  &lt;form method="dialog" class="nb-stack"&gt;
+    &lt;h2 class="nb-heading" id="report-title"&gt;Name report&lt;/h2&gt;
+    &lt;label class="nb-field"&gt;Report title&lt;input class="nb-input" required value="Weekly summary" autofocus&gt;&lt;/label&gt;
+    &lt;div class="nb-flex"&gt;
+      &lt;button class="nb-button" type="button" data-nb-close&gt;Close&lt;/button&gt;
+      &lt;button class="nb-button nb-button-primary" value="save"&gt;Save&lt;/button&gt;
+    &lt;/div&gt;
+  &lt;/form&gt;
+&lt;/dialog&gt;
+
+import { dialog } from './netbaui.js';
+dialog.init('#report').open()</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="drawer">
+      <div class="section-head"><h2>Drawer</h2><a href="#drawer">.nb-drawer</a></div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div>
+            <button class="nb-button nb-button-primary" data-nb-toggle="drawer" data-nb-target="#filters">Show filters</button>
+            <dialog id="filters" class="nb-drawer" data-nb-placement="end" aria-label="Filters">
+              <h2 class="nb-heading nb-drawer-header">Filters</h2>
+              <div class="nb-drawer-body">
+                <label class="nb-label"><input class="nb-switch" type="checkbox" role="switch"> Online only</label>
+              </div>
+              <div class="nb-drawer-footer"><button class="nb-button" data-nb-close>Done</button></div>
+            </dialog>
+          </div>
+          <p class="nb-secondary nb-small">Choose start, end, top or bottom with data-nb-placement. Escape restores focus. Listen for nb:open and nb:close on the labelled drawer.</p>
+        </div>
+        <details>
+          <summary>View HTML &amp; JavaScript</summary>
+          <pre><code>&lt;button class="nb-button nb-button-primary" data-nb-toggle="drawer" data-nb-target="#filters"&gt;Show filters&lt;/button&gt;
+&lt;dialog id="filters" class="nb-drawer" data-nb-placement="end" aria-label="Filters"&gt;
+  &lt;h2 class="nb-heading nb-drawer-header"&gt;Filters&lt;/h2&gt;
+  &lt;div class="nb-drawer-body"&gt;
+    &lt;label class="nb-label"&gt;&lt;input class="nb-switch" type="checkbox" role="switch"&gt; Online only&lt;/label&gt;
+  &lt;/div&gt;
+  &lt;div class="nb-drawer-footer"&gt;&lt;button class="nb-button" data-nb-close&gt;Done&lt;/button&gt;&lt;/div&gt;
+&lt;/dialog&gt;
+
+import { drawer } from './netbaui.js';
+drawer.init('#filters').open()</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="dropdown">
+      <div class="section-head"><h2>Dropdown</h2><a href="#dropdown">.nb-dropdown</a></div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div>
+            <button class="nb-button" data-nb-toggle="dropdown" data-nb-target="#actions" id="action-button">Actions ▾</button>
+            <div class="nb-dropdown" id="actions" hidden>
+              <button role="menuitem">Duplicate</button>
+              <button role="menuitem" disabled>Export</button>
+              <hr class="nb-divider">
+              <button role="menuitem">Archive</button>
+            </div>
+          </div>
+          <p class="nb-secondary nb-small">Use ↑ ↓, Home or End to move between available actions. Enter or Space selects and emits nb:close. Escape returns to the menu button.</p>
+        </div>
+        <details>
+          <summary>View HTML &amp; JavaScript</summary>
+          <pre><code>&lt;button class="nb-button" data-nb-toggle="dropdown" data-nb-target="#actions" id="action-button"&gt;Actions ▾&lt;/button&gt;
+&lt;div class="nb-dropdown" id="actions" hidden&gt;
+  &lt;button role="menuitem"&gt;Duplicate&lt;/button&gt;
+  &lt;button role="menuitem" disabled&gt;Export&lt;/button&gt;
+  &lt;hr class="nb-divider"&gt;
+  &lt;button role="menuitem"&gt;Archive&lt;/button&gt;
+&lt;/div&gt;
+
+import { dropdown } from './netbaui.js';
+dropdown.init('#action-button').open()</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="popover">
+      <div class="section-head"><h2>Popover</h2><a href="#popover">.nb-popover</a></div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div>
+            <button class="nb-button" id="preview-button" data-nb-toggle="popover" data-nb-placement="bottom-start" data-nb-target="#preview-panel">View options</button>
+            <div class="nb-popover" id="preview-panel" role="group" aria-label="View options" hidden>
+              <div class="nb-stack">
+                <label class="nb-label"><input type="checkbox" class="nb-checkbox" checked> Show labels</label>
+                <button class="nb-button" data-nb-close>Done</button>
+              </div>
+            </div>
+          </div>
+          <p class="nb-secondary nb-small">Use Tab for interactive content. Escape or an outside press closes the panel. Set data-nb-placement on its trigger. nb:beforeclose can veto dismissal.</p>
+        </div>
+        <details>
+          <summary>View HTML &amp; JavaScript</summary>
+          <pre><code>&lt;button class="nb-button" id="preview-button" data-nb-toggle="popover" data-nb-placement="bottom-start" data-nb-target="#preview-panel"&gt;View options&lt;/button&gt;
+&lt;div class="nb-popover" id="preview-panel" role="group" aria-label="View options" hidden&gt;
+  &lt;div class="nb-stack"&gt;
+    &lt;label class="nb-label"&gt;&lt;input type="checkbox" class="nb-checkbox" checked&gt; Show labels&lt;/label&gt;
+    &lt;button class="nb-button" data-nb-close&gt;Done&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;
+
+import { popover } from './netbaui.js';
+popover.init('#preview-button').open()</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="tooltip">
+      <div class="section-head"><h2>Tooltip</h2><a href="#tooltip">.nb-tooltip</a></div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div>
+            <button class="nb-button" id="tip-trigger" data-nb-tooltip="Only visible to your team" data-nb-placement="top">Visibility</button>
+          </div>
+          <p class="nb-secondary nb-small">Hover or focus the button for a supplementary description. Escape dismisses it. The trigger emits nb:show and nb:hide. Use showDelay and hideDelay for timing.</p>
+        </div>
+        <details>
+          <summary>View HTML &amp; JavaScript</summary>
+          <pre><code>&lt;button class="nb-button" id="tip-trigger" data-nb-tooltip="Only visible to your team" data-nb-placement="top"&gt;Visibility&lt;/button&gt;
+
+import { tooltip } from './netbaui.js';
+tooltip.init('#tip-trigger').show()</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="tabs">
+      <div class="section-head"><h2>Tabs</h2><a href="#tabs">.nb-tabs</a></div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div>
+            <div class="nb-tabs" data-nb-tabs data-nb-activation="manual" id="tab-demo">
+              <div data-nb-tablist aria-label="Report period">
+                <button data-nb-tab="week">Week</button>
+                <button data-nb-tab="month">Month</button>
+                <button data-nb-tab="year" disabled>Year</button>
+              </div>
+              <div id="week">This week · 14 new reports</div>
+              <div id="month">This month · 58 new reports</div>
+              <div id="year">Annual data unavailable</div>
+            </div>
+          </div>
+          <p class="nb-secondary nb-small">Manual activation uses ← → to move and Enter or Space to select. Choose auto for immediate selection. The labelled list reports nb:change through its root.</p>
+        </div>
+        <details>
+          <summary>View HTML &amp; JavaScript</summary>
+          <pre><code>&lt;div class="nb-tabs" data-nb-tabs data-nb-activation="manual" id="tab-demo"&gt;
+  &lt;div data-nb-tablist aria-label="Report period"&gt;
+    &lt;button data-nb-tab="week"&gt;Week&lt;/button&gt;
+    &lt;button data-nb-tab="month"&gt;Month&lt;/button&gt;
+    &lt;button data-nb-tab="year" disabled&gt;Year&lt;/button&gt;
+  &lt;/div&gt;
+  &lt;div id="week"&gt;This week · 14 new reports&lt;/div&gt;
+  &lt;div id="month"&gt;This month · 58 new reports&lt;/div&gt;
+  &lt;div id="year"&gt;Annual data unavailable&lt;/div&gt;
+&lt;/div&gt;
+
+import { tabs } from './netbaui.js';
+tabs.init('#tab-demo').select(1)</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="collapse">
+      <div class="section-head"><h2>Collapse</h2><a href="#collapse">.nb-collapse</a></div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div>
+            <details class="nb-collapse" id="disclosure">
+              <summary>Storage policy</summary>
+              <p>Keep the last 30 daily reports.</p>
+            </details>
+          </div>
+          <p class="nb-secondary nb-small">Use Enter or Space on the summary. The open attribute sets the initial state. Native toggle events and keyboard behavior work without scripting.</p>
+        </div>
+        <details>
+          <summary>View HTML &amp; JavaScript</summary>
+          <pre><code>&lt;details class="nb-collapse" id="disclosure"&gt;
+  &lt;summary&gt;Storage policy&lt;/summary&gt;
+  &lt;p&gt;Keep the last 30 daily reports.&lt;/p&gt;
+&lt;/details&gt;
+
+import { collapse } from './netbaui.js';
+collapse.init('#disclosure').toggle()</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="accordion">
+      <div class="section-head"><h2>Accordion</h2><a href="#accordion">.nb-accordion</a></div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div>
+            <div class="nb-accordion" data-nb-accordion id="questions">
+              <details open><summary>What is included?</summary><p>Daily activity and weekly totals.</p></details>
+              <details><summary>Where are reports stored?</summary><p>In this local example only.</p></details>
+            </div>
+          </div>
+          <p class="nb-secondary nb-small">Activate a summary with Enter or Space. Listen for toggle on each section. Add data-nb-multiple for independent expansion.</p>
+        </div>
+        <details>
+          <summary>View HTML &amp; JavaScript</summary>
+          <pre><code>&lt;div class="nb-accordion" data-nb-accordion id="questions"&gt;
+  &lt;details open&gt;&lt;summary&gt;What is included?&lt;/summary&gt;&lt;p&gt;Daily activity and weekly totals.&lt;/p&gt;&lt;/details&gt;
+  &lt;details&gt;&lt;summary&gt;Where are reports stored?&lt;/summary&gt;&lt;p&gt;In this local example only.&lt;/p&gt;&lt;/details&gt;
+&lt;/div&gt;
+
+import { accordion } from './netbaui.js';
+accordion.init('#questions').open(1)</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="toast">
+      <div class="section-head"><h2>Toast</h2><a href="#toast">.nb-toast</a></div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div>
+            <button class="nb-button" id="saved">Show success</button>
+          </div>
+          <p class="nb-secondary nb-small">The .nb-messages region groups alerts with .nb-message-content text. Set duration in milliseconds. Hover or focus to pause, then use Dismiss to close. Polite status updates emit nb:show and nb:hide without taking focus.</p>
+        </div>
+        <details>
+          <summary>View HTML &amp; JavaScript</summary>
+          <pre><code>&lt;button class="nb-button" id="saved"&gt;Show success&lt;/button&gt;
+
+import { toast } from './netbaui.js';
+toast.success('Report saved', { duration: 4000 })</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="notification">
+      <div class="section-head"><h2>Notification</h2><a href="#notification">.nb-notification</a></div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div>
+            <button class="nb-button" id="notify">Show notification</button>
+          </div>
+          <p class="nb-secondary nb-small">Persistent by default. Tab to the action or Dismiss button. nb:show and nb:hide bubble. Use a clear title to identify the status.</p>
+        </div>
+        <details>
+          <summary>View HTML &amp; JavaScript</summary>
+          <pre><code>&lt;button class="nb-button" id="notify"&gt;Show notification&lt;/button&gt;
+
+import { notification, toast } from './netbaui.js';
+notification.show({ title: 'Export ready', description: '12 reports prepared.', action: { label: 'Review', run: () =&gt; toast.info('12 reports') } })</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="confirm">
+      <div class="section-head"><h2>Confirm</h2><a href="#confirm">.nb-confirm</a></div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div>
+            <button class="nb-button nb-button-danger" id="remove">Remove draft</button>
+          </div>
+          <p class="nb-secondary nb-small">The cancel button receives focus first. Escape cancels. Use the resolved boolean after nb:close. The danger variant marks destructive actions.</p>
+        </div>
+        <details>
+          <summary>View HTML &amp; JavaScript</summary>
+          <pre><code>&lt;button class="nb-button nb-button-danger" id="remove"&gt;Remove draft&lt;/button&gt;
+
+import { confirm, toast } from './netbaui.js';
+const accepted = await confirm({ title: 'Remove draft?', message: 'The draft will be discarded.', confirmText: 'Remove', variant: 'danger' });
+toast.info(accepted ? 'Draft removed' : 'Cancelled')</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="loading">
+      <div class="section-head"><h2>Loading</h2><a href="#loading">.nb-loading</a></div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <div>
+            <button class="nb-button nb-button-primary" id="refresh">Refresh</button>
+          </div>
+          <p class="nb-secondary nb-small">The busy button is disabled until all handles release. nb:show and nb:hide mark the first and last operation. Use overlay on a container for a visual cover.</p>
+        </div>
+        <details>
+          <summary>View HTML &amp; JavaScript</summary>
+          <pre><code>&lt;button class="nb-button nb-button-primary" id="refresh"&gt;Refresh&lt;/button&gt;
+
+import { loading } from './netbaui.js';
+const state = loading.show('#refresh', { text: 'Updating…' });
+setTimeout(() =&gt; state.hide(), 1500)</code></pre>
+        </details>
+      </div>
+    </section>
     <section id="examples">
       <div class="section-head">
         <h2>Examples</h2>
       </div>
       <div class="nb-grid nb-grid-auto">
+        <a class="nb-card nb-card-body" href="../farms/index.html">Farm management ↗</a>
+        <a class="nb-card nb-card-body" href="../users/index.html">User management ↗</a>
+        <a class="nb-card nb-card-body" href="../settings/index.html">Settings ↗</a>
         <a class="nb-card nb-card-body" href="../minimal/index.html">Minimal ↗</a>
         <a class="nb-card nb-card-body" href="../forms/index.html">Profile form ↗</a>
         <a class="nb-card nb-card-body" href="../dashboard/index.html">Dashboard ↗</a>

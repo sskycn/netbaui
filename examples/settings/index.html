@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings · NetbaUI</title>
+  <link rel="stylesheet" href="../../dist/netbaui.css">
+  <link rel="stylesheet" href="../pages.css">
+  <script type="module" src="settings.js"></script>
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack workspace">
+  <div class="nb-flex between">
+    <a class="nb-link" href="../showcase/index.html#examples">← Component showcase</a>
+    <span class="nb-tag nb-tag-primary">Local demo · Administration</span>
+  </div>
+  <div class="nb-flex between">
+    <div class="nb-stack intro">
+      <h1 class="nb-heading nb-heading-lg">Settings</h1>
+      <p class="nb-secondary">Fictional data. Reload to restore the original values.</p>
+    </div>
+  </div>
+  <form id="preferences" class="nb-card">
+    <div class="nb-card-body nb-tabs" data-nb-tabs>
+      <div data-nb-tablist aria-label="Preferences">
+        <button type="button" data-nb-tab="delivery">Delivery</button>
+        <button type="button" data-nb-tab="display">Display</button>
+      </div>
+      <div id="delivery">
+        <div class="nb-accordion" data-nb-accordion>
+          <details open>
+            <summary>Email reports</summary>
+            <label class="nb-label"><input class="nb-switch" name="daily" role="switch" type="checkbox" checked> Daily summary</label>
+            <label class="nb-label"><input class="nb-switch" name="weekly" role="switch" type="checkbox"> Weekly summary</label>
+          </details>
+          <details>
+            <summary>Quiet hours</summary>
+            <label class="nb-label"><input class="nb-switch" name="mute" role="switch" type="checkbox"> Mute overnight</label>
+          </details>
+        </div>
+      </div>
+      <div id="display">
+        <label class="nb-field">Theme<select name="theme" class="nb-select"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      </div>
+    </div>
+    <div class="nb-card-footer nb-flex between">
+      <output class="nb-secondary">1 delivery preference enabled</output>
+      <div class="nb-flex">
+        <button class="nb-button" type="reset">Revert</button>
+        <button class="nb-button nb-button-primary">Save preferences</button>
+      </div>
+    </div>
+  </form>
+</main>
+</body>
+</html>
