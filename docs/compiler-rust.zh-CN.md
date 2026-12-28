@@ -1,0 +1,174 @@
+# 用 Rust 实现 NetbaUI 编译器
+
+**状态为设计提案。** 以 `@netba/ui` 0.8.2（`070fa6a`）为兼容基线。当前可用的工具仍是 [Node 编译器](compiler.md)。[English design](compiler-rust.md)
+
+## 建议先做什么
+
+在 `compiler/rust/` 新建一个 Cargo 包，提供库 `netbaui_compiler` 和独立命令 `netbaui-rs`。首个可交付版本只做一件事，给定 HTML、文件名和源码根目录，返回与 `compileHTML` 一致的原生 HTML、交互描述、静态选项和警告。先用 [35 个现有映射](../compiler/tests/mappings.json) 和错误用例验证，随后再接入项目构建。
+
+这样可以分别满足两个需求。生成 HTML 的 Rust 程序可以直接调用库，静态站点和构建流水线可以使用预编译命令。项目构建最终只需要 Rust 工具和配套 UI 资源，浏览器继续使用现有 CSS 和 ES 模块。保留直接手写 HTML 的路径。构建速度需要实测，迁移收益首先是无需为应用构建安装 Node 和三项编译依赖。
+
+迁移期间保留 `pnpm netbaui`、包的 `bin`、JS API 和现有配置。两个实现独立运行，写入不同目录。Rust 遇到未支持的选项时，在写入前明确失败。用户仍可显式选择 Node。暂不引入 N-API、Wasm、模板表达式、插件系统或浏览器运行时。
+
+## 一条输入如何生成页面
+
+把下面的片段作为 `pages/settings.html` 的内容。
+
+```html
+<nb-button open="edit">修改</nb-button><nb-dialog id="edit" title="设置"><nb-button close>关闭</nb-button></nb-dialog>
+```
+
+现有 `compileHTML` 的结果如下，为便于阅读给 HTML 加了换行。
+
+```html
+<button type="button" class="nb-button" data-nb-toggle="dialog" data-nb-target="#edit" aria-controls="edit" id="nb-2">修改</button>
+<dialog class="nb-dialog" id="edit" aria-labelledby="nb-1"><h2 class="nb-heading" id="nb-1">设置</h2><button type="button" data-nb-close="" class="nb-button">关闭</button></dialog>
+```
+
+```json
+{"actions":[{"kind":"dialog","id":"nb-2","target":"#edit"}],"options":{},"warnings":[]}
+```
+
+1. 预留作者给出的 `edit`。展开对话框时，标题先获得 `nb-1`。
+2. 整页展开后再解析 `open`，允许按钮引用后面出现的对话框。收集交互时按钮获得 `nb-2`。提前分配按钮 ID 会破坏兼容性。
+3. 只有项目构建才注入样式链接和外部 `settings.init.js`。默认模式复用现有 `components/dialog.js`，`manual` 模式交给应用初始化。去掉交互且没有作者脚本的页面不加载 JS。
+
+## 接口和代码组织
+
+以下是拟议接口，尚未发布。所有路径均由调用者提供，库不切换进程工作目录。
+
+```rust
+pub fn compile_html(source: &str, options: &HtmlOptions)
+    -> Result<CompiledHtml, Diagnostic>;
+
+impl Project {
+    pub fn open(options: ProjectOptions) -> Result<Self, Diagnostic>;
+    pub fn build(&mut self, request: BuildRequest) -> Result<BuildReport, Diagnostic>;
+}
+
+pub enum BuildRequest {
+    Full,
+    Check,
+    Changed(Vec<PathBuf>),
+}
+```
+
+- `HtmlOptions` 包含 `cwd`、`filename`、`strict`、`manual`、HTML 模式和展开限制。入口来自字符串，局部引用在 `cwd` 下解析。无需 UI 资源和输出目录。返回值中的 `actions` 按遍历顺序排列，`options` 保留导出顺序。
+- `ProjectOptions` 指定配置路径、显式覆盖项、UI 资源目录以及可选的单文件输入和输出。`BuildReport` 包含 `manifest`、`rebuilt`、`warnings`。`Changed` 接受相对 `src` 的完整变更集，空列表表示没有已知变更。无法确定时调用 `Full`。
+- `&mut self` 让同一项目串行构建。不同实例不共享可变状态。丢弃项目释放缓存。监听器、预览服务器和终止信号由 CLI 管理。
+- 只调用 HTML 接口的使用者无需链接 JS/CSS 工具。建议用 `project`、`shared-js`、`dev` Cargo 功能隔离项目资源、共享打包和开发服务器。命令行依赖留在二进制端，首期只建已有用途的模块。
+
+| Rust 模块 | 对照实现 | 职责 |
+| --- | --- | --- |
+| `html`、`compose` | [html.mjs](../compiler/src/html.mjs) | 解析、位置、布局、插槽、参数及序列化 |
+| `components` | [components.mjs](../compiler/src/components.mjs) | 属性校验、原生结构、ID、引用与交互 |
+| `assets`、`styles`、`chunks` | [assets.mjs](../compiler/src/assets.mjs)、[styles.mjs](../compiler/src/styles.mjs)、[chunks.mjs](../compiler/src/chunks.mjs) | 收集依赖、重写 URL、生成初始化和选项、选择样式、可选分块 |
+| `project`、`paths`、`output` | [index.mjs](../compiler/src/index.mjs)、[paths.mjs](../compiler/src/paths.mjs)、[output.mjs](../compiler/src/output.mjs) | 配置、增量图、清单、输出归属与回滚 |
+| `main`、`dev` | [cli.mjs](../compiler/src/cli.mjs)、[dev.mjs](../compiler/src/dev.mjs) | 参数、诊断、监听与预览 |
+
+## 从解析到原生 HTML
+
+### 先验证解析器
+
+首选验证 [SWC HTML](https://docs.rs/swc_html_parser/latest/swc_html_parser/)。它提供文档和片段入口，元素有源码范围、命名空间和独立的模板内容。[元素结构](https://docs.rs/swc_html_ast/latest/swc_html_ast/struct.Element.html) 可支持后续转换。[html5ever 的 TokenSink](https://docs.rs/html5ever/latest/html5ever/tokenizer/trait.TokenSink.html) 回调直接提供行号，精确列号和原始结束标签范围还需额外跟踪。
+
+使用解析器驱动的 [ParserInput](https://rustdoc.swc.rs/swc_html_parser/parser/input/trait.ParserInput.html) 包装词法器，原样转发状态切换，记录相关起止标签及字节范围。用模板元素作为片段上下文，开启脚本解析语义，禁止自闭合扩展。按现有规则选择文档或片段，遇到前导注释后才出现文档标记时重新按文档解析。
+
+树构建会移动或丢弃部分标签。对照原始标签、解析错误和最终节点，检查显式闭合、嵌套表单、表格与选择框中的组件、模板和 SVG。每个结束标签只能匹配一次，不能仅凭节点的结束偏移推断显式闭合。脚本中的字符串不参与匹配。若无法区分合法和误放的指令，暂停该解析器的采用，保留 Node 路径和失败样例。
+
+| 输入 | 兼容要求 |
+| --- | --- |
+| `茶🌿<nb-input/>` | `NB1004`，第 1 行第 4 列。内部保存 UTF-8 字节范围，报告时转换为从 1 起算的 UTF-16 列 |
+| `<nb-card><nb-card>A</nb-card>` | 外层未闭合，报 `NB1004` |
+| `<select><nb-button>X</nb-button></select>` | 即使建树后组件消失，仍在第 9 列报 `NB1004` |
+| `<table><nb-button>X</nb-button></table>` | 即使建树后组件移位，仍在第 8 列报 `NB1004` |
+| `<script>const x = "<nb-button>";</script>` | 原样保留脚本文本，不产生组件或动作 |
+| `<pre><nb-tag>A</nb-tag></pre>` | 组件示例序列化为转义文本 |
+
+### Rust 解析实验
+
+独立实验使用 Rust 1.99.0 和 `swc_html_parser` 28.0.0。逐个解析映射的 `source` 字符串和 `compiler/examples/src` 下的 HTML 源文件，按标签名和字节范围把每个 `nb-*` 节点与一对原始标签一一对应。35/35 个映射输入和 18/18 份示例源码均能对应，分别记录到 42 和 88 个起始标签，含组合指令。这项实验只验证标签位置，尚未验证组件展开或输出等价性。
+
+另测的 10 个边界输入说明，不能直接用解析器错误决定编译是否成功。
+
+- 嵌套同名卡片少一个结束标签时，两个节点的结束偏移都是 29，SWC 未报错。需要从内向外消费结束标签，把错误定位到缺少闭合的外层。
+- 直接放进 `select` 的按钮保留在树中，SWC 未报错。直接放进 `table` 则收到 `StartTagInTable`，放进 `td` 合法。必须结合原始位置、解析错误和父元素做上下文检查。
+- 模板与 SVG 中的组件也能正常建树，需要单独检查惰性内容和命名空间。脚本正文中的同名字串没有产生标签。
+
+### 组合与展开
+
+缓存未修改的解析树。每次实例化用独立的可变节点，节点记录源文件、字节范围和本次引用链。按需从源码生成错误摘录。保留有序属性、注释、文档类型、命名空间和模板内容。组件实现只操作这些结构，避免依赖解析器内部节点或拼接未经转义的 HTML。
+
+1. `nb-layout` 独占页面根并引用完整文档。`nb-include` 继承作用域，`nb-use` 创建局部字符串参数。插槽按名称消费一次，保留默认值、结构插槽和调用方来源。检测重复、冲突和未消费的插槽。
+2. 解码 HTML 实体后，仅在允许的文本和属性中替换 `{{nb:name}}`，输出时按上下文转义。沿用可执行属性、危险 URL 和指令路径限制。保留脚本及样式正文，编译器不负责清洗任意不可信页面。
+3. 用当前调用栈查环，允许多个实例使用同一片段。每页默认包含深度 32，上限 128，访问最多 10,000 次，每份源码最多嵌套 200 层。累计源码、参数展开和输出各自检查 `maxBytes`，默认 8 MiB。命中缓存也计入预算。
+4. 预留 ID，按原有顺序展开 35 个组件，校验原生嵌套、标签、ARIA、触发目标与选项导出名。严格文档的悬空引用报错，片段的外部引用发警告。未知组件依照 `strict` 处理。诊断保留现有 NB 编码、严重级别、相对路径、行列、摘录和引用链。
+5. 裸编译直接序列化。项目构建先完成资源处理和注入，再序列化。可读模式与现有映射逐字节比较。紧凑模式仅缩短安全的 HTML 属性写法，保留正文空白、首行换行、注释、SVG 和模板语义。
+
+一个容易写错的例子是[静态示例](../compiler/examples/src/pages/static/index.html)传给卡片页脚的链接。它的 `./about.html` 以页面路径为基准，生成 `static/index.html` 中的 `about.html`。改动目标页正文只重建目标页。删除目标页才需要重新检查引用方。
+
+## 项目构建
+
+### 配置与 UI 资源
+
+沿用 [CLI 与 JSON 契约](compiler.md#cli-and-configuration)，依次合并默认值、优化预设、显式 JSON 和显式 CLI。先从 CLI 和 JSON 确定最终的 `optimize` 开关。布尔覆盖保留“未指定”状态，避免把 `--no-minify` 当成缺省值。拒绝未知键和错误类型。项目路径基于配置文件目录解析，保留无配置单文件模式的根目录规则。
+
+默认使用可读 HTML、完整样式和独立 ES 模块。`--optimize` 预设只启用压缩、紧凑 HTML 和共享样式。共享脚本需另选 `--js-mode shared`。保持 `--help` 和 `--version`，单次命令成功返回 0，失败返回 1。监听过程中发生编译错误时继续等待修复。
+
+发行包随二进制携带同版本的 UI 资源目录。发布时由现有 `pnpm build` 生成，收录 `package.json` 的版本与导出表、`dist/` 中需要的 CSS 和独立 ES 模块树，以及 `src/netbaui.css` 和它导入的源码样式。后者用于按模块选择 CSS。开发时允许显式指定本地 UI 根目录。版本不匹配、文件缺失或导出无效时停止，禁止自动联网或隐式搜索用户项目中的包。清单的 `version` 继续表示 UI 版本。
+
+Rust 应用可以在 `build.rs` 中调用库，把站点输出到 `OUT_DIR` 的独立子目录。跟踪配置、源码目录和外部 UI 资源的变化，包括新增文件。按清单嵌入全部公共文件，保留相对 URL 和 MIME 类型。编译器只作为构建依赖，私有状态文件留在构建机。
+
+### 资源图
+
+- 分开处理操作系统路径、以 `/` 分隔的逻辑名和 URL。按声明文件解析引用，路径只解码一次，校验根目录和符号链接后再按段编码。保留查询串、片段、Windows 盘符与 UNC 的语义，以及 POSIX 文件名里的反斜杠。`base` 只改变 HTML 引用，ESM 和 CSS 内部仍用相对路径。区分入口链接和资源依赖，外部 URL 不下载。
+- `assetMode=auto` 生成按需导入，`full` 使用现有声明式入口，增强型应用布局和菜单保留显式工厂。`manual` 只抑制自动初始化。表格和可搜索选择框仍生成 `*.options.js`。导出值用 JSON 编码，禁止把参数当代码。含 `@netba/options` 的模块按页面解析，避免跨页复用错误配置。不同内容落到同一文件时报告冲突。
+- 先支持 `cssMode=full`，直接复制已构建的样式。用 [Lightning CSS](https://docs.rs/lightningcss/latest/lightningcss/) 验证项目 CSS 的 `@import`、`url()`、压缩和可选样式打包。后续 `page`、`shared` 按当前 19 组及依赖关系选择完整模块，按源码导入顺序生成，保留主题、密度和状态。遇到动态内容沿用保守回退及 `styles` 规则。未知类族始终回退完整 CSS。
+- 先支持 `jsMode=modules`。用 [Oxc](https://docs.rs/oxc_parser/latest/oxc_parser/struct.ParserReturn.html) 验证 ESM 解析、字面量导入和再导出、动态导入、ES2022 转换与压缩。只修改已解析的模块说明符，保留模块身份及执行顺序。保留 `@netba/ui/…` 导出校验，拒绝意外的包解析和路径越界。
+- 最后单独验证 [Rolldown](https://docs.rs/rolldown/latest/rolldown/) 的共享打包。仅允许读取已校验的内存资源图，保持入口 URL，重新计算每页可达文件。含 `import.meta`、非 `.js` 模块或带查询串和片段的本地导入时，沿用现有模块回退。普通共享图若不能维持单例、顺序或入口契约，继续使用 Node 处理该模式。
+
+这些库均为候选。引入时锁定版本，核对许可证、维护与安全记录，测量冷构建、二进制体积和各功能的增量成本。优先使用标准库完成文件、路径和集合操作。仅在对应模块引入 JSON、SHA-256、Unicode 规范化及文件监听依赖。不要把解析器和打包器的类型暴露给调用方。
+
+### 增量与发布
+
+`build`、`compile`、`check`、`analyze` 共用一条生成路径。先在内存中生成候选图和文件集，再核对输出归属。检查和分析到此结束，不创建目录、写清单或提交候选图。
+
+1. 已提交图保存入口、页面结果、资源、依赖反向索引和导航链接。资源按根目录、逻辑名和用途区分。配置或 UI 资源改变时丢弃不再适用的缓存，完整重建。路径重命名同时处理新旧名称。
+2. 变更只展开受影响的页面。共享样式和分块要合并全部仍然有效的页面结果。按现有 JS 的 UTF-16 码元顺序排列逻辑文件名，清单保留现有字段、归属原因、字节数和 SHA-256。统计时每个资源只计一次，排除清单本身。
+3. 校验输入输出不重叠、路径不越界、目标及父目录无符号链接，检查大小写、Unicode 规范化及文件与目录冲突。读取相邻的 `.<outDir 名称>.netbaui-state.json`，保留 `netbaui-1` 格式。拒绝覆盖无归属或手工改动的文件。只清理内容仍匹配旧摘要的过期文件。单文件编译保留其他页面。
+4. 在同一文件系统暂存，备份后替换，最后写私有状态。普通写入失败按逆序回滚，构建失败保留待处理变更。成功后才提交新图。每个目录仅允许一个写入方，不承诺跨进程并发或断电事务。
+5. `watch` 以 90 ms 合并源码事件，单独每 100 ms 检查配置文件替换。编译期间新事件进入下一批，无法确认变更范围时全量构建。`dev` 默认只在 `127.0.0.1:4177` 提供输出目录，遵守 `base`，禁止路径逃逸和脚本注入。退出时停止监听、计时和服务，等待当前发布结束。
+
+## 迁移顺序和验收
+
+| 阶段 | 交付物 | 进入下一阶段的条件 |
+| --- | --- | --- |
+| 0 | 固定 Node 对照结果，验证解析器 | 文档、片段、恢复、源码位置和错误码有差异用例，不能漏掉被解析器移走的指令 |
+| 1 | `compile_html` | 共用 `mappings.json`，35 项 HTML 逐字节一致，动作、选项、警告、组合及非法输入用例一致 |
+| 2 | `compile`、`build`、`check`、`analyze`，完整样式与独立模块 | 11 页示例可在无 Node 的消费目录构建，4 页无脚本。路径、只读检查、失败回滚和输出保护通过 |
+| 3 | 增量、`init`、`watch`、`dev` | 脚手架拒绝覆盖。编辑、删除、重命名、错误恢复、停止监听均有测试。每次成功增量结果和同一实现的干净构建逐字节一致 |
+| 4 | 紧凑 HTML、按需 CSS、共享 JS 与发行包 | 7 个命令和配置矩阵通过差异测试，三个浏览器验证，独立安装及回退演练通过后再评估切换默认命令 |
+
+当前 Node 测试直接导入 JS。复用[组件](../compiler/tests/compiler.test.mjs)、[项目](../compiler/tests/project.test.mjs)和[优化](../compiler/tests/optimization.test.mjs)用例时，把同一输入分别交给 Node 和 Rust 测试程序。只在测试侧交换 JSON，不把进程通信引入生产路径。用 `NETBA_SITE` 指向独立服务的 Rust 产物，运行[浏览器用例](../tests/compiler.spec.mjs)，核对无脚本表单、键盘操作、焦点恢复、主题和响应式布局。
+
+跨实现比较时，逐项校验页面、依赖、逻辑入口、可达资源和执行效果。不同压缩器的字节和分块名可变，逐文件核对各自清单与实物，记录体积差异。相同工具和输入必须可复现。先在两个新目录平行构建，再用临时副本验证 Node → Rust → Node 的归属交接。切换前保留上次完整站点和 Node 工具，回退时整站恢复，避免混用模块。
+
+## 已测的 Node 基线
+
+在 Apple M4、macOS arm64、Node 24.22.3 上运行以下现有命令。示例配置已启用压缩和公开清单。数字不包含清单文件。
+
+```sh
+pnpm build
+pnpm test:compiler
+pnpm build:compiler
+pnpm netbaui analyze --config compiler/examples/netbaui.config.json
+pnpm netbaui analyze --config compiler/examples/netbaui.config.json --optimize --js-mode shared
+pnpm benchmark:compiler
+```
+
+| 对照组 | 文件 | HTML 字节 | CSS 字节 | JS 字节 | 其他字节 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 示例配置 | 68 | 17,243 | 40,473 | 91,777 | 271 |
+| 加 `--optimize --js-mode shared` | 42 | 16,343 | 40,473 | 88,891 | 271 |
+
+两组均有 11 页、92 个组件实例和 4 个无脚本页面。[现有基准](../compiler/benchmark.mjs)的 1,000 页用例每页含 3 张卡片。5 次中位数为全量 268.06 ms、单页变更 8.45 ms、布局变更 324.57 ms，不含进程启动。后续用相同输入、机器和输出校验对比 Rust 发布构建，另测命令冷启动、峰值常驻内存、工具体积和无变化写入次数。这些数据仅描述 Node，尚无 Rust 加速结论。

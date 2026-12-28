@@ -4,6 +4,8 @@ Use this build tool when shared HTML layouts, repeated controls or generated acc
 
 [Mappings and native output](compiler-components.md) · [Measurements](compiler-review-0.7.1.md) · [中文配置指南](compiler-optimization.zh-CN.md) · [Example sources](../compiler/examples/src/)
 
+The [Rust compiler proposal](compiler-rust.md) ([中文方案](compiler-rust.zh-CN.md)) describes a possible migration and its compatibility tests. The commands below use the current Node implementation.
+
 ## Install from a private archive
 
 Use Node 24 and pnpm 12.4.1. Build the UI first in a clean checkout.
