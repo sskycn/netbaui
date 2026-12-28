@@ -1,4 +1,4 @@
-# NetbaUI 0.7.1
+# NetbaUI 0.7.2
 
 [简体中文](README.zh-CN.md) · [Component showcase](examples/showcase/index.html)
 

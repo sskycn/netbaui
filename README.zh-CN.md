@@ -1,4 +1,4 @@
-# NetbaUI 0.7.1
+# NetbaUI 0.7.2
 
 [English](README.md) · [组件展示页](examples/showcase/index.html)
 

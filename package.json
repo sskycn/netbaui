@@ -1,6 +1,6 @@
 {
   "name": "@netba/ui",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "private": true,
   "description": "Native CSS components, layouts and optional browser interactions, data tables and forms",
   "packageManager": "pnpm@12.4.1",

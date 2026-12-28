@@ -1,8 +1,8 @@
-import { resolve, posix } from 'node:path';
+import { resolve, posix, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { build } from 'esbuild';
-import { gzipSync } from 'node:zlib';
+import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { strict as assert } from 'node:assert';
 import catalog from './catalog.mjs';
 
@@ -11,7 +11,7 @@ const out = resolve(process.argv[3] || 'test-results/review');
 mkdirSync(out, { recursive: true });
 const read = path => readFileSync(resolve(root, path), 'utf8');
 const pkg = JSON.parse(read('package.json'));
-const files = readdirSync(resolve(root, 'src'), { recursive: true }).sort();
+const files = readdirSync(resolve(root, 'src'), { recursive: true }).map(f => f.split(sep).join('/')).sort();
 const unique = items => [...new Set(items)].sort();
 const matches = (text, re) => unique(Array.from(text.matchAll(re), m => m[1]));
 const css = files.filter(f => f.endsWith('.css'));
@@ -42,6 +42,10 @@ function closure(file, stack = []) {
 for (const file of js) closure(file);
 const packageExports = pkg.exports;
 const components = [];
+// Include optional work (form reset timers, observers, lazy data and child pages).
+const synchronous = new Set(['tabs','accordion','collapse','pagination','repeat','menu','breadcrumb',
+  'master-detail','detail-page','dashboard']);
+const noBindings = new Set(['collapse','repeat','breadcrumb']);
 for (const item of catalog) {
   const file = 'components/' + item.name + '.js';
   const controller = js.includes(file);
@@ -50,6 +54,10 @@ for (const item of catalog) {
   const paths = controller ? closure(file) : [];
   const { styles: prefixes, ...record } = item;
   record.classes = hooks;
+  record.apiCount = item.methods.length;
+  record.dom = controller;
+  record.eventsBound = controller && !noBindings.has(item.name);
+  record.async = controller && !synchronous.has(item.name);
   if (['container','grid','flex','stack'].includes(item.name)) record.doc = 'docs/layout.md';
   if (item.name === 'form-layout') {
     record.doc = 'docs/forms.md';
@@ -79,6 +87,13 @@ for (const item of catalog) {
     record.staticMethods = Object.keys(value);
     record.source = file;
     record.dependencies = paths.filter(f => f !== file);
+    record.apiCount += record.staticMethods.length;
+    record.destroy = item.methods.includes('destroy');
+    record.init = record.staticMethods.includes('init') ? name + '.init' :
+      ({ toast:'toast.info', notification:'notification.show', loading:'loading.show' }[item.name] ?? name);
+    record.transitiveBytes = paths.reduce((sum, path) => sum + Buffer.byteLength(read('dist/' + path)), 0);
+    record.minBundle = bundle.outputFiles[0].contents.length;
+    record.brotliBundle = brotliCompressSync(bundle.outputFiles[0].contents).length;
     record.directBytes = Buffer.byteLength(read('dist/' + file));
     record.gzipBundle = gzipSync(bundle.outputFiles[0].contents).length;
     record.errors = item.name === 'pagination' ? 'Invalid numbers or options throw. No-op updates return false.' :
@@ -88,6 +103,8 @@ for (const item of catalog) {
       item.group === 'form' ? 'Invalid configuration throws. Validation and submission resolve boolean.' :
         'Invalid hosts or configuration may throw. See linked guide for method failures.';
   } else record.stylesheetBytes = Buffer.byteLength(read('dist/netbaui.min.css'));
+  assert(existsSync(resolve(root, record.test)), record.test);
+  assert(existsSync(resolve(root, record.example)), record.example);
   components.push(record);
 }
 assert.equal(components.filter(c => c.export).length, js.filter(f => f.startsWith('components/')).length);
@@ -99,13 +116,20 @@ const metrics = { components: components.length, controllers: components.filter(
   entries: Object.keys(packageExports).length, exportsCount, methods, adapterHooks, staticMethods, classes: classes.length, properties: properties.length,
   tokens: tokens.length, modules: js.length, edges: Object.values(graph).flat().length };
 const utilities = js.filter(f => !f.startsWith('components/') && !f.startsWith('netbaui-'));
-const development = readdirSync(resolve(root, 'scripts'), { recursive: true }).filter(f => f.endsWith('.mjs')).sort();
+const development = readdirSync(resolve(root, 'scripts'), { recursive: true }).filter(f => f.endsWith('.mjs')).map(f => f.split(sep).join('/')).sort();
 const initialization = {
   core: { entry: './core', export: 'init', arguments: ['root = document'], returns: ['scan','destroy'],
     errors: 'Invalid roots throw. Invalid declarative bindings warn and skip.' },
   auto: { entry: './auto', export: 'bindings', effects: 'init(document)' }
 };
-const data = { version: pkg.version, metrics, initialization, packageExports, components, classes, properties, tokens,
+// Read the actual compiler definitions in the inspected checkout, never in the runtime.
+const { definitions } = await import(pathToFileURL(resolve(root, 'compiler/src/components.mjs')));
+const compiler = {
+  definitions, examples: 'compiler/tests/mappings.json',
+  commands: ['init','compile','build','check','analyze','watch','dev'],
+  options: matches(read('compiler/src/cli.mjs').split('function init()')[0], /--([a-z-]+)/g).concat('output')
+};
+const data = { compiler, version: pkg.version, metrics, initialization, packageExports, components, classes, properties, tokens,
   attributes: [...attributes].sort(), exports, graph, listeners, utilities, development };
 const compact = JSON.stringify(data, (k,v) => v, 2).replace(/\[\n(\s+"[^"\n]*",?\n)+\s*\]/g, list => JSON.stringify(JSON.parse(list)));
 writeFileSync(out + '/public-api.json', compact + '\n');

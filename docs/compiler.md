@@ -1,4 +1,4 @@
-# Optional native component compiler · 0.7.1
+# Optional native component compiler · 0.7.2
 
 Use this build tool when shared HTML layouts, repeated controls or generated accessibility references save maintenance work. Direct consumers can keep using the [native distribution](../README.md) as before. There is no compiler import, renderer, hydration step, client router or mandatory script in the UI package.
 
