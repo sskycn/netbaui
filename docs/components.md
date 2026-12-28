@@ -1,6 +1,6 @@
 # CSS components
 
-All 16 components work with the [four layout primitives](layout.md). Use native attributes, properties and events such as `input`, `change`, `click` and `submit`. There is no library initialization, event layer or cleanup. Load the [core CSS](../dist/netbaui.css) first. The [showcase](../examples/showcase/index.html) contains live examples with expandable markup.
+All 16 components work with the [four layout primitives](layout.md). Use native attributes, properties and events such as `input`, `change`, `click` and `submit`. There is no library initialization, event layer or cleanup. Run `pnpm build` and load the generated `dist/netbaui.css` first. The [showcase](../examples/showcase/index.html) contains live examples with expandable markup.
 
 ## Typography, links and dividers
 

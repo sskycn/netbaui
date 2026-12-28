@@ -6,7 +6,7 @@ Phase 1 provides 16 native HTML components and four layout primitives for dashbo
 
 ## Use a static file
 
-Copy [netbaui.min.css](dist/netbaui.min.css) beside this HTML file. No installation is necessary.
+Run `pnpm install --frozen-lockfile` and `pnpm build`, then copy the generated `dist/netbaui.min.css` beside this HTML file. The generated file can be used without installing dependencies in the consuming project.
 
 ```html
 <!doctype html>

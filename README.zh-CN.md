@@ -6,7 +6,7 @@
 
 ## 直接使用静态文件
 
-把 [netbaui.min.css](dist/netbaui.min.css) 复制到以下 HTML 文件旁即可使用，无需安装。
+运行 `pnpm install --frozen-lockfile` 和 `pnpm build`，然后把生成的 `dist/netbaui.min.css` 复制到以下 HTML 文件旁。使用该文件的项目无需安装依赖。
 
 ```html
 <!doctype html>
