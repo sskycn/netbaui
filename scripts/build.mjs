@@ -42,10 +42,10 @@ for (const minify of [false, true]) {
   measure(file, code);
 
   // Measure each entry with all transitive imports, independently of auto.js.
-  for (const name of ['data', 'pagination']) {
+  for (const name of ['data', 'pagination', 'form', 'data-form', 'repeat']) {
     const entry = name === 'data' ? {
       stdin: { contents: "export { createTable } from './src/components/table.js'; export { createPagination } from './src/components/pagination.js';", resolveDir: process.cwd() }
-    } : { entryPoints: ['src/components/pagination.js'] };
+    } : { entryPoints: ['src/components/' + name + '.js'] };
     const result = await build({ ...entry, bundle: true, format: 'esm', target: 'es2022', write: false, minify });
     const path = 'dist/netbaui-' + name + (minify ? '.min.js' : '.js');
     writeFileSync(path, result.outputFiles[0].contents);

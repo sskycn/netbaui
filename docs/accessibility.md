@@ -27,3 +27,11 @@ See the [interaction reference](interactions.md) and [browser checks](../tests/i
 Keep a meaningful caption, column headers and scope. Use Tab for interactive controls, Enter or Space for sort buttons and Space for page checkboxes. A single selection uses native radio navigation. The column header carries aria-sort. The pager marks the current page with aria-current. Name multiple pagers distinctly using labels.pagination. Provide meaningful row keys or custom action names. Avoid hiding an active sort without telling your users.
 
 The scroll region is focusable. When a focused body control disappears the region receives focus. Menu navigation uses the [Dropdown keys](interactions.md#dropdown). Confirm reading order, sticky header clearance, zoom, announcements, localized labels and touch targets with the target assistive technology. [Data browser tests](../tests/data.spec.mjs) exercise keyboard behavior, simulated IME composition, active selection and narrow layouts.
+
+## Enhanced forms
+
+Give every control a visible label. Prefer a separate `label[for]` inside `.nb-field` when the field has descriptions. Group related radio buttons and checkboxes in a fieldset with a legend. Include required instructions in the page language and use the native `required` attribute. Give each conditional field its own wrapper.
+
+[Form enhancement](forms.md) appends error IDs to existing `aria-describedby` references and restores the previous `aria-invalid` and descriptions after correction or teardown. Field errors have no live role during typing. Set `summary: true` for an alert on failed submission. The first editable invalid field receives focus, with the summary as a fallback. Reveal any application-controlled collapsed regions before requesting focus. Custom messages and summaries need localization.
+
+The controller uses `aria-busy` during checks and callback submission. Keep user feedback visible when an operation takes time. Preserve keyboard access, native autocomplete, paste and a visible focus outline. Test Enter, cancelable reset, logical tab order, zoom, forced colors, reduced motion and announcements with the assistive technology used by your audience.

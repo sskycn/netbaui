@@ -93,3 +93,9 @@ Use `.nb-table` with optional `.nb-table-bordered`, `.nb-table-striped` and `.nb
   </table>
 </div>
 ```
+
+## Form layouts and enhancement
+
+Use `.nb-form` for a single column, add `.nb-form-columns` for an adaptive grid or `.nb-form-inline` for wrapping filters. Apply `data-nb-density="compact"` on the form or its parent. Override `--nb-space-4`, `--nb-control-height-md` and theme colors in the appropriate scope. Native `readonly`, `disabled` and `hidden` attributes remain available. The optional controller uses `.nb-error` for feedback and `.nb-form-summary` for submission summaries.
+
+See [native forms](forms.md) for the value matrix, validation, events, repeated groups, configuration, cleanup and [the live examples](../examples/showcase/index.html#form-system).

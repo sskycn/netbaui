@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>农场档案 · NetbaUI</title>
+  <link rel="stylesheet" href="../../../dist/netbaui.min.css">
+  <link rel="stylesheet" href="../demo.css">
+  <script type="module" src="demo.js"></script>
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack">
+  <nav class="nb-flex" aria-label="示例">
+    <a class="nb-link" href="../../showcase/#form-system">← NetbaUI</a>
+    <span class="nb-tag nb-tag-primary">本地示例</span>
+  </nav>
+  <header>
+    <h1 class="nb-heading nb-heading-lg">农场档案</h1>
+    <p class="nb-secondary">在本页新建或编辑农场。数据仅在本次打开页面期间保留。</p>
+  </header>
+  <div class="nb-card nb-card-body nb-stack">
+    <div class="nb-flex records">
+      <label class="nb-label">当前档案 <select class="nb-select" id="records"></select></label>
+      <button class="nb-button" id="new">新建农场</button>
+      <output id="state" class="nb-secondary"></output>
+    </div>
+    <form class="nb-form nb-form-columns" id="farm">
+      <div class="nb-field">
+        <label class="nb-label" for="name">农场名称 <span class="nb-required">*</span></label>
+        <input class="nb-input" id="name" name="name" required maxlength="40" aria-describedby="tip">
+        <p id="tip" class="nb-help">输入“重名”测试异步校验，“保留”测试保存失败。</p>
+      </div>
+      <label class="nb-field">面积（公顷）<input class="nb-input" type="number" min="0.01" step="0.01" name="area" required></label>
+      <label class="nb-field">所在地<input class="nb-input" name="location" required></label>
+      <label class="nb-field">时区<select class="nb-select" name="zone"><option>Asia/Shanghai</option><option>Asia/Tokyo</option><option>UTC</option></select></label>
+      <label class="nb-field">运营状态<select class="nb-select" name="status"><option>运营中</option><option>筹备中</option><option>暂停</option></select></label>
+      <fieldset class="nb-field">
+        <legend class="nb-label">作物类别</legend>
+        <div class="nb-flex">
+          <label><input type="checkbox" class="nb-checkbox" name="crops" value="稻谷"> 稻谷</label>
+          <label><input type="checkbox" class="nb-checkbox" name="crops" value="蔬菜"> 蔬菜</label>
+          <label><input type="checkbox" class="nb-checkbox" name="crops" value="水果"> 水果</label>
+        </div>
+      </fieldset>
+      <label class="nb-label"><input class="nb-switch" type="checkbox" role="switch" name="auto"> 自动灌溉</label>
+      <label class="nb-field">灌溉间隔（小时）<input class="nb-input" name="interval" required type="number" min="1" max="168"></label>
+      <label class="nb-field wide">农场简介<textarea class="nb-textarea" name="description" rows="3"></textarea></label>
+      <div class="nb-flex wide actions">
+        <button class="nb-button nb-button-primary">保存档案</button>
+        <button class="nb-button" type="reset">重置</button>
+      </div>
+    </form>
+  </div>
+</main>
+
+</body>
+</html>

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Weather stations · NetbaUI</title>
+  <link rel="stylesheet" href="../../../dist/netbaui.min.css">
+  <link rel="stylesheet" href="../demo.css">
+  <script type="module" src="demo.js"></script>
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack">
+  <nav class="nb-flex" aria-label="Examples">
+    <a class="nb-link" href="../../showcase/#form-system">← NetbaUI</a>
+    <span class="nb-tag nb-tag-primary">Local demo</span>
+  </nav>
+  <header>
+    <h1 class="nb-heading nb-heading-lg">Weather stations</h1>
+    <p class="nb-secondary">Manage this temporary directory. Try saving a duplicate station name to see a server error.</p>
+  </header>
+  <div class="nb-card nb-card-body nb-stack">
+    <div><button class="nb-button nb-button-primary" id="new">Add station</button></div>
+    <table class="nb-table" id="stations"><caption>Station directory</caption></table>
+  </div>
+</main>
+<dialog class="nb-dialog" id="add" aria-label="Add station">
+  <form class="nb-form ">
+    <h2 class="nb-heading">Add station</h2>
+    <div class="nb-field">
+      <label for="add-name" class="nb-label">Station name</label>
+      <input class="nb-input" id="add-name" name="name" required maxlength="50" autofocus aria-describedby="add-hint">
+      <p class="nb-help" id="add-hint">Each station needs a unique name.</p>
+    </div>
+    <label class="nb-field">Location<input class="nb-input" name="location"></label>
+    <label class="nb-label"><input type="checkbox" class="nb-switch" name="active" role="switch"> Active</label>
+    <div class="nb-flex actions">
+      <button type="button" class="nb-button" data-nb-close>Cancel</button>
+      <button class="nb-button nb-button-primary">Save station</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="nb-drawer" id="edit" aria-label="Edit station">
+  <form class="nb-form nb-drawer-body">
+    <h2 class="nb-heading">Edit station</h2>
+    <div class="nb-field">
+      <label for="edit-name" class="nb-label">Station name</label>
+      <input class="nb-input" id="edit-name" name="name" required maxlength="50" autofocus aria-describedby="edit-hint">
+      <p class="nb-help" id="edit-hint">Each station needs a unique name.</p>
+    </div>
+    <label class="nb-field">Location<input class="nb-input" name="location"></label>
+    <label class="nb-label"><input type="checkbox" class="nb-switch" name="active" role="switch"> Active</label>
+    <div class="nb-flex actions">
+      <button type="button" class="nb-button" data-nb-close>Cancel</button>
+      <button class="nb-button nb-button-primary">Save station</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

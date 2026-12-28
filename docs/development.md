@@ -6,7 +6,7 @@ Use Node.js 22 or 24 and the pnpm version pinned in `package.json`. Run commands
 | --- | --- |
 | `pnpm install --frozen-lockfile` | Install the locked development tools |
 | `pnpm exec playwright install chromium firefox webkit` | Download the browser engines for the current platform |
-| `pnpm build` | Generate four CSS files, six standalone ESM files and the modular ESM tree, then report sizes |
+| `pnpm build` | Generate four CSS files, twelve standalone ESM files and the modular ESM tree, then report sizes |
 | `pnpm dev` | Build once and serve the examples on loopback port 4173. Set PORT to change it |
 | `pnpm lint` | Parse source CSS, check naming and prohibited resources and resolve imports |
 | `pnpm test` | Build, run Node distribution checks and start Playwright with its own temporary server on port 4186 |
@@ -36,7 +36,7 @@ Interactive CSS is grouped into `modal.css`, `floating.css`, `disclosure.css` an
 
 ## JavaScript architecture
 
-- `src/components/*.js` owns the twelve APIs. Drawer reuses Dialog, Confirm builds on Dialog, and Toast and Notification share a bounded scheduler. Collapse and Accordion keep native details.
+- `src/components/*.js` owns the twelve interaction APIs and the optional data and form entries. Drawer reuses Dialog, Confirm builds on Dialog, and Toast and Notification share a bounded scheduler. Collapse and Accordion keep native details.
 - `src/core/dom.js` provides host validation, snapshots, WeakMap association and native events. `overlay.js` manages dismissal and scroll ownership. `floating.js` and `position.js` place anchored panels. `messages.js` owns live regions and queues. These internal modules have no public stability guarantee.
 - `src/declarative.js` provides explicit root binding, delegation, subtree scanning and teardown. It holds weak references to instances and prunes collected references. Explicit destruction releases resources deterministically. No document observer runs by default.
 - `src/netbaui-core.js` exports the public API without scanning. The build copies it, the declarative module, the five internal modules and the 12 component modules unchanged into `dist/`. Keep their relative paths. Import a single component to limit network requests. The all-API entry loads the full module graph in a browser.
@@ -45,6 +45,12 @@ Interactive CSS is grouped into `modal.css`, `floating.css`, `disclosure.css` an
 - esbuild is a pinned development dependency for ESM bundling, minification and repeatable measurements. pnpm disables its install script and installs the platform binary via optional dependencies. No third-party runtime modules ship.
 
 Target modern browsers with ES modules, WeakRef, FinalizationRegistry, abortable listeners, native dialog, ResizeObserver and IntersectionObserver. Manual popovers use the native top layer when present. Fixed positioning covers browsers without popovers. One placement calculation keeps RTL, viewport clamping and collision behavior consistent across engines. Native details grouping has a toggle fallback.
+
+## Phase 4 modules
+
+The [form guide](forms.md) describes the independent `@netba/ui/form`, `@netba/ui/data-form` and `@netba/ui/repeat` entries. The controllers live under `src/components/`. Helpers under `src/form/` cover fields and conditions, validation, error presentation and optional rendering. The build preserves these paths and provides readable and minified standalone `netbaui-form`, `netbaui-data-form` and `netbaui-repeat` scripts. The full stylesheet includes `src/components/form.css`. No new auto-initialization or declaration generation is required.
+
+Use `pnpm benchmark:forms` for [sizes and benchmark methodology](form-performance.md). It serves only on loopback port 4199. After building, run `pnpm exec playwright test tests/forms.spec.mjs` for the focused suite. When splitting engines across hosts, verify the same assets, tests and configuration on both. The Firefox host needs browser-readable fonts including Chinese glyphs for visual review.
 
 ## Phase 3 modules
 

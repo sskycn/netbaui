@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Team member · NetbaUI</title>
+  <link rel="stylesheet" href="../../../dist/netbaui.min.css">
+  <link rel="stylesheet" href="../demo.css">
+  <script type="module" src="demo.js"></script>
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack">
+  <nav class="nb-flex" aria-label="Examples">
+    <a class="nb-link" href="../../showcase/#form-system">← NetbaUI</a>
+    <span class="nb-tag nb-tag-primary">Local demo</span>
+  </nav>
+  <header>
+    <h1 class="nb-heading nb-heading-lg">Team member</h1>
+    <p class="nb-secondary">Use a fictional address. Managers also need a region assignment.</p>
+  </header>
+  <div class="nb-card nb-card-body nb-stack">
+    <form class="nb-form nb-form-columns" id="member" data-nb-density="compact">
+      <label class="nb-field">Username<input class="nb-input" name="username" required pattern="[a-z0-9_]+" value="river"></label>
+      <label class="nb-field">Display name<input class="nb-input" name="display" required value="River Chen"></label>
+      <label class="nb-field">Email<input class="nb-input" name="email" type="email" required value="river@example.invalid"></label>
+      <label class="nb-field">Confirm email<input class="nb-input" name="repeat" type="email" required></label>
+      <label class="nb-field">Status<select class="nb-select" name="status"><option>Active</option><option>Paused</option></select></label>
+      <label class="nb-field">Role<select class="nb-select" name="role"><option>Viewer</option><option>Manager</option></select></label>
+      <label class="nb-field">Region<input class="nb-input" name="region" required></label>
+      <div class="nb-flex actions wide">
+        <button class="nb-button nb-button-primary">Save member</button>
+        <output></output>
+      </div>
+    </form>
+  </div>
+</main>
+
+</body>
+</html>

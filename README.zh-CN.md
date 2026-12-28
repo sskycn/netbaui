@@ -1,8 +1,8 @@
-# NetbaUI 0.3.0
+# NetbaUI 0.4.0
 
 [English](README.md) · [组件展示页](examples/showcase/index.html)
 
-原有 16 个原生 HTML 组件和 4 个布局基元只需 CSS 即可使用。另有 12 个可选原生交互组件和两个独立的数据组件 DataTable、Pagination。无需运行时依赖、外部字体、全局重置样式、框架或特定服务器。本地包为私有包，尚未发布。
+原有 16 个原生 HTML 组件和 4 个布局基元只需 CSS 即可使用。另有 12 个可选原生交互组件和两个独立的数据组件 DataTable、Pagination。可按需增强原生表单、生成字段或添加重复组。无需运行时依赖、外部字体、全局重置样式、框架或特定服务器。本地包为私有包，尚未发布。
 
 ## 直接使用静态文件
 
@@ -85,6 +85,31 @@ export function unmount() {
 
 - [基础表格](examples/data/basic/index.html) · [农场管理](examples/data/agri/index.html) · [用户管理](examples/data/users/index.html) · [模拟远程数据源](examples/data/remote/index.html) · [大数据集](examples/data/large/index.html)
 
+## 原生表单
+
+在加载样式后按需调用 `createForm`。使用本地包时从 `@netba/ui/form` 导入。可选的 `@netba/ui/data-form` 提供配置生成器，`@netba/ui/repeat` 管理重复字段组。
+
+```html
+<form id="station" class="nb-form">
+  <label class="nb-field">名称<input class="nb-input" name="name" required></label>
+  <button class="nb-button">保存</button>
+  <output></output>
+</form>
+<script type="module">
+  import { createForm } from './dist/components/form.js';
+  createForm('#station', {
+    onSubmit(values) {
+      document.querySelector('#station output').textContent = values.name;
+    }
+  });
+</script>
+```
+
+`getValues()` 读取类型化值，`getFormData()` 使用浏览器原生格式。`setValues()` 局部更新，`load()` 切换整条记录，`reset()` 回到当前基线。移除表单时调用 `destroy()`。运行 `pnpm benchmark:forms` 复测性能。
+
+- [表单指南](docs/forms.md) · [性能与验证](docs/form-performance.md)
+- [基础表单](examples/form-system/basic/index.html) · [农场档案](examples/form-system/agri/index.html) · [用户管理](examples/form-system/users/index.html) · [表格增删改查](examples/form-system/crud/index.html) · [生成器](examples/form-system/generator/index.html) · [异步校验](examples/form-system/async/index.html)
+
 ## 开发和验证
 
 使用 Node.js 22 或 24 和 pnpm 12.4.1。浏览器测试需要 Playwright 浏览器及对应系统依赖。
@@ -106,4 +131,4 @@ pnpm dev
 
 面向支持 `light-dark()`、`color-mix()` 和 `:user-invalid` 的现代 Chromium、Firefox 和 WebKit。示例还使用 `:has()`。原生控件外观和行为因平台而异。请提供无障碍名称、可见焦点和明确的错误提示。宿主应用仍需进行屏幕阅读器及真机验证。
 
-示例均为静态页面，使用虚构数据。原有表单、仪表盘、农业管理和最小示例不加载脚本。展示页、交互示例及数据示例使用本地模块。更改仅在当前页面有效，刷新后恢复。
+示例均为静态页面，使用虚构数据。原有表单、仪表盘、农业管理和最小示例不加载脚本。展示页、交互、数据和表单系统示例使用本地模块。更改仅在当前页面有效，刷新后恢复。

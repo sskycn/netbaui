@@ -1,0 +1,29 @@
+main.nb-container {
+  --nb-container-width: 56rem;
+  padding-block: clamp(1rem, 5vw, 3rem);
+}
+main nav { justify-content: space-between; }
+header p { margin-block: var(--nb-space-2) 0; }
+.wide { grid-column: 1 / -1; }
+.actions {
+  border-block-start: 1px solid var(--nb-color-border);
+  padding-block-start: var(--nb-space-4);
+  gap: var(--nb-space-2);
+}
+output { overflow-wrap: anywhere; }
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-block-size: 16rem;
+  overflow: auto;
+  font-size: var(--nb-font-size-sm);
+}
+#contacts fieldset { gap: var(--nb-space-2); }
+.records { gap: var(--nb-space-2); }
+.records label { white-space: nowrap; }
+.records select { inline-size: auto; max-inline-size: 9rem; }
+@media (max-width: 26rem) {
+  .records label { inline-size: 100%; }
+  .records select { flex: 1; max-inline-size: none; min-inline-size: 0; }
+}
+main header { overflow-wrap: anywhere; }

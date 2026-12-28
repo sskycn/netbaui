@@ -26,7 +26,7 @@ test('all showcase and example classes exist, resources stay local', () => {
     if (!/\.(html|css)$/.test(file)) continue;
     const content = readFileSync('examples/' + file, 'utf8');
     assert.doesNotMatch(content, /(?:src|href)="(?:https?:)?\/\/|@import|url\(https?:/i);
-    if (!/^(showcase|users|farms|settings|data)\//.test(file)) assert.doesNotMatch(content, /<script/i);
+    if (!/^(showcase|users|farms|settings|data|form-system)\//.test(file)) assert.doesNotMatch(content, /<script/i);
     for (const [, names] of content.matchAll(/class="([^"]+)"/g)) {
       for (const name of names.split(/\s+/)) {
         if (name.startsWith('nb-')) assert.ok(classes.has('.' + name), name);
@@ -40,7 +40,7 @@ test('distribution has only the expected ESM and CSS files with resolvable impor
   const paths = files.map(file => file.parentPath + '/' + file.name);
   const source = readdirSync('src', { recursive: true }).filter(name => name.endsWith('.js') && name !== 'auto.js');
   const modules = paths.filter(file => file.endsWith('.js'));
-  const standalone = ['netbaui', 'netbaui-data', 'netbaui-pagination'].flatMap(name =>
+  const standalone = ['netbaui', 'netbaui-data', 'netbaui-pagination', 'netbaui-form', 'netbaui-data-form', 'netbaui-repeat'].flatMap(name =>
     ['.js', '.min.js'].map(suffix => 'dist/' + name + suffix));
   assert.deepEqual(modules.sort(), [...source.map(file => 'dist/' + file), ...standalone].sort());
   assert.equal(paths.length, modules.length + 4);
@@ -68,4 +68,18 @@ test('data entries share modular identities and stay out of the interaction bund
   assert.deepEqual(Object.keys(await import('../dist/netbaui-pagination.min.js')), ['createPagination']);
   assert.deepEqual(Object.keys(await import('../dist/netbaui-data.min.js')), ['createPagination', 'createTable']);
   assert.doesNotMatch(readFileSync('dist/netbaui.js', 'utf8'), /createTable|createPagination|nb-datatable/);
+});
+test('form entry points are independent and preserve CSS and interaction contracts', async () => {
+  const pkg = JSON.parse(readFileSync('package.json'));
+  assert.equal(pkg.exports['.'], './dist/netbaui.css');
+  for (const [name, api] of [['form','createForm'], ['data-form','createDataForm'], ['repeat','createRepeat']]) {
+    assert.equal(await import('@netba/ui/' + name), await import('@netba/ui/components/' + name));
+    for (const suffix of ['.js', '.min.js']) {
+      const path = 'dist/netbaui-' + name + suffix;
+      assert.deepEqual(Object.keys(await import('../' + path)), [api]);
+      assert.doesNotMatch(readFileSync(path, 'utf8'), /createTable|createPagination|nb-datatable/);
+    }
+  }
+  assert.doesNotMatch(readFileSync('dist/netbaui-form.js', 'utf8'), /createDataForm|createRepeat|src\/form\/render/);
+  assert.doesNotMatch(readFileSync('dist/netbaui.js', 'utf8'), /createForm|createDataForm|createRepeat/);
 });

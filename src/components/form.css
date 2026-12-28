@@ -1,0 +1,30 @@
+.nb-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--nb-space-4);
+  align-items: start;
+  align-content: start;
+  overflow-wrap: anywhere;
+}
+.nb-form :where(.nb-field, .nb-label, .nb-input, .nb-select, .nb-textarea) { min-inline-size: 0; }
+.nb-field[hidden], .nb-form :where([hidden]) { display: none; }
+.nb-form-columns { grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
+.nb-form-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--nb-space-2);
+}
+.nb-form-inline > .nb-field { flex: 1 1 12rem; }
+.nb-form-summary {
+  grid-column: 1 / -1;
+  padding: var(--nb-space-3);
+  border: var(--nb-border-width) solid currentColor;
+  border-radius: var(--nb-radius-md);
+  overflow-wrap: anywhere;
+}
+.nb-form[aria-busy="true"], .nb-field [aria-busy="true"] { cursor: progress; }
+.nb-field [aria-busy="true"] { border-style: dashed; }
+@media (forced-colors: active) {
+  .nb-form [aria-invalid="true"] { outline: 2px dashed Mark; }
+}

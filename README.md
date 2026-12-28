@@ -1,8 +1,8 @@
-# NetbaUI 0.3.0
+# NetbaUI 0.4.0
 
 [简体中文](README.zh-CN.md) · [Component showcase](examples/showcase/index.html)
 
-The original 16 HTML components and four layout primitives work with CSS alone. Add 12 optional native interactions and two independent data components, DataTable and Pagination. No runtime dependencies, external fonts, mandatory reset, framework or special server are required. The local package is private and unpublished.
+The original 16 HTML components and four layout primitives work with CSS alone. Add 12 optional native interactions and two independent data components, DataTable and Pagination. Enhance native forms, generate controls or add repeated groups independently. No runtime dependencies, external fonts, mandatory reset, framework or special server are required. The local package is private and unpublished.
 
 ## Use a static file
 
@@ -83,6 +83,31 @@ Import individually via `@netba/ui/table` and `@netba/ui/pagination`. The defaul
 
 - [Basic table](examples/data/basic/index.html) · [Farm directory](examples/data/agri/index.html) · [Account directory](examples/data/users/index.html) · [Simulated remote source](examples/data/remote/index.html) · [Large dataset](examples/data/large/index.html)
 
+## Native forms
+
+Load the stylesheet first. Import `createForm` from `@netba/ui/form` when using a linked package. The optional `@netba/ui/data-form` generator and `@netba/ui/repeat` groups have independent entries.
+
+```html
+<form id="station" class="nb-form">
+  <label class="nb-field">Name<input class="nb-input" name="name" required></label>
+  <button class="nb-button">Save</button>
+  <output></output>
+</form>
+<script type="module">
+  import { createForm } from './dist/components/form.js';
+  createForm('#station', {
+    onSubmit(values) {
+      document.querySelector('#station output').textContent = values.name;
+    }
+  });
+</script>
+```
+
+Use `getValues()` for typed output and `getFormData()` for the browser format. Patch with `setValues()`, switch records with `load()` and return to the current baseline with `reset()`. Call `destroy()` on removal. Run `pnpm benchmark:forms` to measure performance.
+
+- [Form guide](docs/forms.md) · [Performance and verification](docs/form-performance.md)
+- [Basic form](examples/form-system/basic/index.html) · [Farm editor](examples/form-system/agri/index.html) · [Team member](examples/form-system/users/index.html) · [Table CRUD](examples/form-system/crud/index.html) · [Generator](examples/form-system/generator/index.html) · [Async validation](examples/form-system/async/index.html)
+
 ## Develop and verify
 
 Use Node.js 22 or 24 and pnpm 12.4.1. Browser tests require Playwright browser binaries and their host libraries.
@@ -104,4 +129,4 @@ Open [the local showcase](http://127.0.0.1:4173/examples/showcase/). Rebuild aft
 
 Target modern Chromium, Firefox and WebKit with `light-dark()`, `color-mix()` and `:user-invalid`. Examples also use `:has()`. Native controls vary by platform. Use accessible names, visible focus and explicit error messages. Screen reader and device checks remain the host application's responsibility.
 
-All examples use fictional data. Minimal, Form, Dashboard and Agri still load no scripts. The showcase, interaction examples and data examples use local modules. Page edits last until reload.
+All examples use fictional data. Minimal, Form, Dashboard and Agri still load no scripts. The showcase, interaction, data and enhanced form examples use local modules. Page edits last until reload.

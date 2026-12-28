@@ -6,6 +6,7 @@
   <title>Component showcase · NetbaUI</title>
   <link rel="stylesheet" href="../../dist/netbaui.css">
   <link rel="stylesheet" href="showcase.css">
+  <script type="module" src="forms.js"></script>
   <script type="module" src="interactions.js"></script>
   <script src="showcase.js" defer></script>
 </head>
@@ -20,7 +21,7 @@
         <path d="M12 15v9H7Z" fill="#b6d6ff"/>
       </svg>NetbaUI
     </a>
-    <span class="version">v0.3.0</span>
+    <span class="version">v0.4.0</span>
   </div>
   <div class="tools" hidden>
     <div class="mode" role="group" aria-label="Theme">
@@ -81,6 +82,7 @@
   <h2>Data</h2>
   <a href="#pagination"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M12 7v10"/></svg>Pagination</a>
   <a href="#data-table"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 4h18v16H3zM3 10h18M3 15h18M10 4v16"/></svg>DataTable</a>
+  <a href="#form-system"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 4h18v16H3zM3 10h18M3 15h18M10 4v16"/></svg>Forms</a>
   <h2>Resources</h2>
   <a href="#examples"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4h7v7M20 4 10 14M9 5H4v15h15v-5"/></svg>Examples</a>
 </nav>
@@ -89,7 +91,7 @@
     <div class="inner">
       <p class="eyebrow">Design system</p>
       <h1>Component showcase</h1>
-      <p>20 CSS components and layout primitives, <a class="nb-link" href="#dialog">12 native interactions</a> and <a class="nb-link" href="#pagination">2 data components</a>.</p>
+      <p>20 CSS components and layout primitives, <a class="nb-link" href="#dialog">12 native interactions</a>, <a class="nb-link" href="#pagination">2 data components</a> and <a class="nb-link" href="#form-system">native forms</a>.</p>
       <svg class="art" aria-hidden="true" viewBox="0 0 440 240" fill="none">
         <defs>
           <pattern id="mesh" width="72" height="36" patternUnits="userSpaceOnUse">
@@ -1108,11 +1110,38 @@ createTable('#readings', {
         </details>
       </div>
     </section>
+    <section id="form-system">
+      <div class="section-head"><h2>Native forms</h2><a href="#form-system">.nb-form</a></div>
+      <div class="preview">
+        <div class="stage nb-stack">
+          <form class="nb-form nb-form-inline" id="station-filter">
+            <label class="nb-field">Station code<input class="nb-input" name="code" required minlength="2"></label>
+            <button class="nb-button nb-button-primary">Check code</button>
+            <output></output>
+          </form>
+          <p class="nb-secondary nb-small">Use .nb-form-columns for responsive fields. Enable summary to show .nb-form-summary on submission.</p>
+        </div>
+        <details>
+          <summary>View JavaScript</summary>
+          <pre><code>import { createForm } from './components/form.js';
+createForm('#station-filter', {
+  summary: true,
+  onSubmit() { document.querySelector('#station-filter output').textContent = 'Valid'; }
+});</code></pre>
+        </details>
+      </div>
+    </section>
     <section id="examples">
       <div class="section-head">
         <h2>Examples</h2>
       </div>
       <div class="nb-grid nb-grid-auto">
+        <a class="nb-card nb-card-body" href="../form-system/basic/index.html">Native form ↗</a>
+        <a class="nb-card nb-card-body" href="../form-system/agri/index.html">Farm editor ↗</a>
+        <a class="nb-card nb-card-body" href="../form-system/users/index.html">Team member ↗</a>
+        <a class="nb-card nb-card-body" href="../form-system/crud/index.html">Station CRUD ↗</a>
+        <a class="nb-card nb-card-body" href="../form-system/generator/index.html">Generated form ↗</a>
+        <a class="nb-card nb-card-body" href="../form-system/async/index.html">Async validation ↗</a>
         <a class="nb-card nb-card-body" href="../data/basic/index.html">Basic DataTable ↗</a>
         <a class="nb-card nb-card-body" href="../data/agri/index.html">Agri farm directory ↗</a>
         <a class="nb-card nb-card-body" href="../data/users/index.html">NetbaIAM accounts ↗</a>

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Availability check · NetbaUI</title>
+  <link rel="stylesheet" href="../../../dist/netbaui.min.css">
+  <link rel="stylesheet" href="../demo.css">
+  <script type="module" src="demo.js"></script>
+</head>
+<body class="nb-body">
+<main class="nb-container nb-stack">
+  <nav class="nb-flex" aria-label="Examples">
+    <a class="nb-link" href="../../showcase/#form-system">← NetbaUI</a>
+    <span class="nb-tag nb-tag-primary">Local demo</span>
+  </nav>
+  <header>
+    <h1 class="nb-heading nb-heading-lg">Availability check</h1>
+    <p class="nb-secondary">Run two checks in reverse completion order. The first save fails once per record. Retry to save.</p>
+  </header>
+  <div class="nb-card nb-card-body nb-stack">
+    <form class="nb-form" id="availability">
+      <label class="nb-field">Station code<input name="code" class="nb-input" required value="East"></label>
+      <div class="nb-flex">
+        <button class="nb-button nb-button-primary">Save</button>
+        <button class="nb-button" type="button" id="race">Run slow then fast</button>
+        <button class="nb-button" type="button" id="switch">Switch record</button>
+      </div>
+      <output></output>
+    </form>
+    <details open><summary>Request history</summary><ol></ol></details>
+  </div>
+</main>
+
+</body>
+</html>
