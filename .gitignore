@@ -6,3 +6,5 @@ playwright-report/
 
 /compiler/examples/site/
 /compiler/examples/.site.netbaui-state.json
+
+/compiler/rust/target/

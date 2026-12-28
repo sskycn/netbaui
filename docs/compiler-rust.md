@@ -1,14 +1,46 @@
-# Rust compiler design for NetbaUI
+# Rust HTML compiler for NetbaUI
 
-**Proposed.** The compatibility reference is `@netba/ui` 0.8.2 at `070fa6a`. The [Node compiler](compiler.md) remains the supported tool. [简体中文方案](compiler-rust.zh-CN.md)
+**Stage 1 is available from source.** The [Rust library](../compiler/rust/src/lib.rs) implements the HTML part of [the Node compiler](compiler.md), including [all 35 mappings](../compiler/tests/mappings.json). The latest local comparison used `@netba/ui` 0.9.0. [简体中文](compiler-rust.zh-CN.md)
 
-## Decision
+## Use the library
 
-Start with one Cargo package in `compiler/rust/`. Expose a library named `netbaui_compiler` for Rust callers and a separate `netbaui-rs` executable for static builds. First implement the equivalent of `compileHTML`. Validate the [35 existing mappings](../compiler/tests/mappings.json), composition and diagnostics before introducing a project builder.
+Add the local crate to your Cargo manifest. Adjust the path relative to the consuming package. Use `[build-dependencies]` when calling it from `build.rs`.
 
-The deliverable for application builds is a native tool with matching UI assets. Consumers can generate portable sites without installing Node, parse5, esbuild or Lightning CSS from npm. Browsers still load native HTML, CSS, existing ES modules and static files. Direct consumers can skip compilation. Any speedup needs measurement.
+```toml
+[dependencies]
+netbaui-compiler = { path = "../netbaui/compiler/rust" }
+```
 
-Keep the package executable, `pnpm netbaui`, JavaScript APIs and JSON configuration working throughout migration. Run both implementations in separate output directories. Reject unimplemented modes explicitly before writing. Leave the Node command available for those builds. Defer bindings, Wasm and plugins. Keep expressions, rendering and hydration outside the compiler.
+```rust
+use netbaui_compiler::{Diagnostic, HtmlOptions, compile_html};
+
+fn main() -> Result<(), Diagnostic> {
+    let page = compile_html("<nb-button>Save</nb-button>", &HtmlOptions::default())?;
+    assert_eq!(page.html, r#"<button type="button" class="nb-button">Save</button>"#);
+    Ok(())
+}
+```
+
+The entry string can be a document or a fragment. `cwd` defaults to the current directory. Set it to your source root and set `filename` to the entry's relative path (default `index.html`) for local references and diagnostics. The entry can be in memory. Included files must exist. Each call owns its cache, IDs and exports.
+
+Use `HtmlMode::Compact` in `html_mode` to compact eligible attributes. Readable output and strict checking are the defaults. With `strict: false`, unknown components survive with warnings. `manual: true` allows application-managed native bindings. `CompiledHtml` includes HTML, ordered actions, ordered option pairs and warnings. Serde writes the pairs as an object keyed by export name. Errors are returned as `Diagnostic` with one-based line and UTF-16 column.
+
+The library needs no Node installation and writes no files. Supply your own CSS and initialize any interactions. Continue using the Node CLI for asset injection, project builds, optimization and development servers. The standalone Rust CLI and project APIs below are planned.
+
+## Verify compatibility
+
+Run from the checkout root with stable Rust. The second command also needs the locked Node development dependencies installed with `pnpm install --frozen-lockfile`.
+
+```sh
+cargo test --locked --manifest-path compiler/rust/Cargo.toml
+pnpm test:compiler:rust
+```
+
+Rust tests check the shared fixtures byte for byte. The [differential test](../compiler/rust/tests/compat.mjs) sends identical inputs to the live Node API and a [test-only Rust driver](../compiler/rust/examples/compile_html.rs). It compares HTML, actions, option values and export order, warning and error locations, messages and include chains. The 0.9.0 run matched all 701 cases, including 184 expected errors and eight warnings. Coverage includes every component-specific attribute and all 11 example pages in readable and compact modes.
+
+Compatibility is bounded by these tests. SWC and parse5 can recover malformed native HTML differently. Rust additionally checks the 200-level limit across composed markup and keeps parameters literal inside legacy raw text elements (`xmp`, `noembed`, `noframes`, `plaintext`). Treat input as trusted project source. Native scripts and handlers are preserved.
+
+The parser adapter isolates the pinned SWC crates (Apache-2.0) to retain source positions and HTML recovery. Serde (MIT or Apache-2.0) supplies serialization. The JSON driver is a development target. On macOS arm64 with Rust 1.99.0 its release executable measured 1,427,840 bytes. These dependencies add no browser code. No Rust speedup has been measured.
 
 ## One page through the compiler
 
@@ -33,9 +65,9 @@ Reserve the author's `edit` first. The dialog heading gets `nb-1` during expansi
 
 Only the project builder injects a stylesheet and, by default, an external `settings.init.js` importing the existing dialog module. With `manual`, the application owns initialization. A page without actions or author scripts needs no script tag.
 
-## Proposed library surface
+## Library and planned project API
 
-These signatures describe the interface. They are not available in this revision.
+`compile_html` is implemented. `Project`, `BuildRequest` and the asset, build and CLI modules are planned.
 
 ```rust
 pub fn compile_html(source: &str, options: &HtmlOptions)
@@ -59,7 +91,7 @@ pub enum BuildRequest {
 
 | Rust modules | Reference | Responsibility |
 | --- | --- | --- |
-| `html`, `compose` | [html.mjs](../compiler/src/html.mjs) | Parse, track origins, compose templates and serialize |
+| `parser`, `html`, `compose` | [html.mjs](../compiler/src/html.mjs) | Parse, track origins, compose templates and serialize |
 | `components` | [components.mjs](../compiler/src/components.mjs) | Validate attributes, render native elements, resolve IDs, references and actions |
 | `assets`, `styles`, `chunks` | [assets.mjs](../compiler/src/assets.mjs), [styles.mjs](../compiler/src/styles.mjs), [chunks.mjs](../compiler/src/chunks.mjs) | Resolve resources, generate initializers and options, select styles and optionally split scripts |
 | `project`, `paths`, `output` | [index.mjs](../compiler/src/index.mjs), [paths.mjs](../compiler/src/paths.mjs), [output.mjs](../compiler/src/output.mjs) | Configure, invalidate, plan files, verify ownership and publish |
@@ -69,7 +101,7 @@ pub enum BuildRequest {
 
 ### Parser decision
 
-Evaluate [SWC HTML](https://docs.rs/swc_html_parser/latest/swc_html_parser/) first. Its document and fragment entry points and [element spans, namespaces and template content](https://docs.rs/swc_html_ast/latest/swc_html_ast/struct.Element.html) cover the basic tree requirements. The [html5ever TokenSink](https://docs.rs/html5ever/latest/html5ever/tokenizer/trait.TokenSink.html) callback provides a line number. Precise source ranges would need additional tracking.
+The core uses [SWC HTML](https://docs.rs/swc_html_parser/28.0.0/swc_html_parser/). Its document and fragment entry points and [element spans, namespaces and template content](https://docs.rs/swc_html_ast/latest/swc_html_ast/struct.Element.html) cover the basic tree requirements. The [html5ever TokenSink](https://docs.rs/html5ever/latest/html5ever/tokenizer/trait.TokenSink.html) callback provides a line number. Precise source ranges would need additional tracking.
 
 Wrap the parser's [ParserInput](https://rustdoc.swc.rs/swc_html_parser/parser/input/trait.ParserInput.html) to record relevant start and end tokens while forwarding lexer state changes. Use a template context for fragments, scripting semantics enabled and self-closing extensions disabled. Match the current document detection rules, including reparsing after a leading comment obscures a document marker.
 
@@ -86,7 +118,7 @@ Compare token positions with parser diagnostics and tree locations. HTML recover
 
 ### Rust parser experiment
 
-An isolated probe used Rust 1.99.0 and `swc_html_parser` 28.0.0. It parsed each mapping's `source` and every HTML file under `compiler/examples/src` separately. For each `nb-*` element it consumed one matching pair of raw tags by name and byte boundaries. All 35 mapping inputs and 18 example sources matched without parser errors, with 42 and 88 start tags respectively, including composition directives. This establishes source range coverage only. Component rendering and output equivalence remain untested in Rust.
+An isolated probe used Rust 1.99.0 and `swc_html_parser` 28.0.0. It parsed each mapping's `source` and every HTML file under `compiler/examples/src` separately. For each `nb-*` element it consumed one matching pair of raw tags by name and byte boundaries. All 35 mapping inputs and 18 example sources matched without parser errors, with 42 and 88 start tags respectively, including composition directives. This initial experiment covered source ranges. The differential suite above checks the rendered output.
 
 Ten additional boundary inputs exposed several cases where parser errors alone cannot determine validity.
 
@@ -104,9 +136,9 @@ Cache pristine parsed trees. Instantiate mutable nodes with a file identifier, s
 4. Reserve IDs, render mappings in the established order, then validate native nesting, labels, ARIA, target kinds and export collisions. Keep strict document errors, fragment warnings for external references and non-strict handling of unknown tags. Preserve NB codes, severity, relative file, line, column, excerpt and expansion chain.
 5. Serialize immediately for the library call, or after resource injection for projects. Match readable mapping bytes. Compact only safe HTML attributes and preserve text spacing, leading newlines, comments, foreign content and template semantics.
 
-The [static guide](../compiler/examples/src/pages/static/index.html) projects a link into the footer of a card from another directory. Resolve `./about.html` from the page. The emitted link in `static/index.html` is `about.html`. Editing the destination's body rebuilds only that page. Removing it requires rechecking incoming links.
+The [static guide](../compiler/examples/src/pages/static/index.html) projects a link into the footer of a card from another directory. Resolve `./about.html` from the page. `compile_html` preserves `./about.html`. The Node project builder emits `about.html` in `static/index.html`. Editing the destination's body rebuilds only that page. Removing it requires rechecking incoming links.
 
-## Project builds
+## Planned Rust project builds
 
 ### Configuration and distribution
 
@@ -116,7 +148,7 @@ Default to readable HTML, full CSS and modular ESM. The `--optimize` preset enab
 
 Ship a matching UI directory beside the binary. Assemble it from the existing `pnpm build` release, the version and exports from `package.json`, the necessary CSS and modular JS tree in `dist/`, plus `src/netbaui.css` and its source imports for CSS selection. Allow an explicit UI root for development. Fail on mismatched versions, missing assets or invalid exports. Avoid network access and ambient npm resolution. The public manifest version identifies the UI release.
 
-A Rust application can call the library from `build.rs` with a dedicated output directory under `OUT_DIR`. Track the config, source tree and external UI root, including additions. Embed all public files listed in the manifest and preserve paths and MIME types. Keep the compiler a build dependency and the ownership state outside the served tree.
+Once the project API is available, a Rust application could publish from `build.rs` to a dedicated directory under `OUT_DIR`. Track the config, source tree and external UI root, including additions. Embed all public files listed in the manifest and preserve paths and MIME types. Keep the compiler a build dependency and the ownership state outside the served tree.
 
 ### Resource graph
 
@@ -126,7 +158,7 @@ A Rust application can call the library from `build.rs` with a dedicated output 
 - Start with `jsMode=modules`. Evaluate [Oxc](https://docs.rs/oxc_parser/latest/oxc_parser/struct.ParserReturn.html) for parsing ESM, handling static imports, re-exports and literal dynamic imports, targeting ES2022 and minifying. Rewrite parsed specifiers only. Preserve execution order and module identity. Validate `@netba/ui/…` against the export map and reject unexpected package resolution or paths outside the source roots.
 - Evaluate [Rolldown](https://docs.rs/rolldown/latest/rolldown/) separately for shared chunks. Feed it only the validated in-memory graph, preserve entry URLs and recompute reachable assets per page. Retain the existing modular fallback for `import.meta`, non-`.js` modules and local imports with queries or fragments. Keep shared builds on Node until singleton behavior, ordering and public entry points pass.
 
-These dependencies are candidates. Pin selected versions, review licensing, maintenance, security and upgrade cost, then measure clean build time and binary size with each feature. Prefer the standard library for paths, collections and file operations. Add JSON, SHA-256, Unicode normalization and watch dependencies only where required. Keep third-party parser and bundler types private.
+These asset-processing dependencies are candidates. Pin selected versions, review licensing, maintenance, security and upgrade cost, then measure clean build time and binary size with each feature. Prefer the standard library for paths, collections and file operations. Add JSON, SHA-256, Unicode normalization and watch dependencies only where required. Keep third-party parser and bundler types private.
 
 ### Incremental builds and publication
 
@@ -152,7 +184,7 @@ Current Node tests import JS directly. Run the same [component](../compiler/test
 
 Compare pages, dependencies, public entries, reachable assets and behavior across tools. Different optimizers may change bytes and chunk names. Verify each manifest against its own files and report size differences. Require reproducibility for the same tool and inputs. Compare in fresh directories first. Rehearse Node → Rust → Node ownership handoff only on a disposable copy. Retain the previous complete site and Node tool for rollback. Restore a complete site to avoid mixing module graphs.
 
-## Measured Node baseline
+## Measured Node baseline (0.8.2 at `070fa6a`)
 
 Apple M4, macOS arm64, Node 24.22.3. The example config already enables minification and a public manifest. Counts exclude the manifest itself.
 

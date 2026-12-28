@@ -1,14 +1,46 @@
-# 用 Rust 实现 NetbaUI 编译器
+# NetbaUI 的 Rust HTML 编译器
 
-**状态为设计提案。** 以 `@netba/ui` 0.8.2（`070fa6a`）为兼容基线。当前可用的工具仍是 [Node 编译器](compiler.md)。[English design](compiler-rust.md)
+**第一阶段已可从源码使用。** [Rust 库](../compiler/rust/src/lib.rs) 已实现 [Node 编译器](compiler.md) 的 HTML 编译功能，覆盖 [全部 35 个组件映射](../compiler/tests/mappings.json)。本轮以 `@netba/ui` 0.9.0 为对照。[English](compiler-rust.md)
 
-## 建议先做什么
+## 调用方式
 
-在 `compiler/rust/` 新建一个 Cargo 包，提供库 `netbaui_compiler` 和独立命令 `netbaui-rs`。首个可交付版本只做一件事，给定 HTML、文件名和源码根目录，返回与 `compileHTML` 一致的原生 HTML、交互描述、静态选项和警告。先用 [35 个现有映射](../compiler/tests/mappings.json) 和错误用例验证，随后再接入项目构建。
+在调用方的 Cargo 清单中添加本地依赖，路径相对于调用方的包目录。如果从 `build.rs` 调用，请放到 `[build-dependencies]` 下。
 
-这样可以分别满足两个需求。生成 HTML 的 Rust 程序可以直接调用库，静态站点和构建流水线可以使用预编译命令。项目构建最终只需要 Rust 工具和配套 UI 资源，浏览器继续使用现有 CSS 和 ES 模块。保留直接手写 HTML 的路径。构建速度需要实测，迁移收益首先是无需为应用构建安装 Node 和三项编译依赖。
+```toml
+[dependencies]
+netbaui-compiler = { path = "../netbaui/compiler/rust" }
+```
 
-迁移期间保留 `pnpm netbaui`、包的 `bin`、JS API 和现有配置。两个实现独立运行，写入不同目录。Rust 遇到未支持的选项时，在写入前明确失败。用户仍可显式选择 Node。暂不引入 N-API、Wasm、模板表达式、插件系统或浏览器运行时。
+```rust
+use netbaui_compiler::{Diagnostic, HtmlOptions, compile_html};
+
+fn main() -> Result<(), Diagnostic> {
+    let page = compile_html("<nb-button>Save</nb-button>", &HtmlOptions::default())?;
+    assert_eq!(page.html, r#"<button type="button" class="nb-button">Save</button>"#);
+    Ok(())
+}
+```
+
+可以传入完整文档或 HTML 片段。`cwd` 默认为当前目录。有本地引用时，把它设为源码根目录，并用 `filename` 指定入口相对路径，默认是 `index.html`。入口可以只存在于内存中，引用的文件需要真实存在。每次编译独立管理缓存、ID 和导出项。
+
+默认输出可读 HTML 并启用严格校验。将 `html_mode` 设为 `HtmlMode::Compact` 可以压缩符合条件的属性。`strict: false` 保留未知组件并给出警告。`manual: true` 允许应用自行管理原生交互绑定。`CompiledHtml` 返回 HTML、按顺序排列的交互描述、选项键值对和警告。Serde 按导出名将选项序列化为对象。失败时返回 `Diagnostic`，行列从 1 开始，列按 UTF-16 码元计数。
+
+调用库无需安装 Node，也不会写入文件。调用方自行引入 CSS、初始化交互。资源注入、项目构建、优化和开发服务器继续使用 Node CLI。下文中的 Rust 独立命令和项目 API 属于后续计划。
+
+## 兼容性验证
+
+在仓库根目录使用稳定版 Rust 执行以下命令。第二条还需要先用 `pnpm install --frozen-lockfile` 安装 Node 开发依赖。
+
+```sh
+cargo test --locked --manifest-path compiler/rust/Cargo.toml
+pnpm test:compiler:rust
+```
+
+Rust 测试逐字节核对共享样例。[差异测试](../compiler/rust/tests/compat.mjs) 把相同输入交给现有 Node API 和 [Rust 测试程序](../compiler/rust/examples/compile_html.rs)，比较 HTML、交互描述、选项值与导出顺序，以及警告和错误的位置、消息和引用链。0.9.0 对照的 701 组用例全部一致，包含 184 组预期错误和 8 条警告。覆盖每个组件的专属属性，以及 11 个示例页面的可读与紧凑模式。
+
+兼容结论限于已测范围。SWC 和 parse5 处理畸形原生 HTML 时可能存在差异。Rust 还对组合后的 HTML 检查 200 层上限，并在 `xmp`、`noembed`、`noframes`、`plaintext` 的原始文本中保留参数原文。请仅编译可信项目源码，原生脚本和事件属性会保留。
+
+解析适配层使用锁定版本的 SWC（Apache-2.0）跟踪位置和 HTML 恢复结果。Serde（MIT 或 Apache-2.0）负责序列化。JSON 测试程序在 macOS arm64、Rust 1.99.0 下的发布构建为 1,427,840 字节。这些依赖不会进入浏览器。尚未测量 Rust 的速度收益。
 
 ## 一条输入如何生成页面
 
@@ -35,7 +67,7 @@
 
 ## 接口和代码组织
 
-以下是拟议接口，尚未发布。所有路径均由调用者提供，库不切换进程工作目录。
+`compile_html` 已实现。`Project`、`BuildRequest` 和资源、项目、命令行模块尚在规划中。库不切换进程工作目录。
 
 ```rust
 pub fn compile_html(source: &str, options: &HtmlOptions)
@@ -60,7 +92,7 @@ pub enum BuildRequest {
 
 | Rust 模块 | 对照实现 | 职责 |
 | --- | --- | --- |
-| `html`、`compose` | [html.mjs](../compiler/src/html.mjs) | 解析、位置、布局、插槽、参数及序列化 |
+| `parser`、`html`、`compose` | [html.mjs](../compiler/src/html.mjs) | 解析、位置、布局、插槽、参数及序列化 |
 | `components` | [components.mjs](../compiler/src/components.mjs) | 属性校验、原生结构、ID、引用与交互 |
 | `assets`、`styles`、`chunks` | [assets.mjs](../compiler/src/assets.mjs)、[styles.mjs](../compiler/src/styles.mjs)、[chunks.mjs](../compiler/src/chunks.mjs) | 收集依赖、重写 URL、生成初始化和选项、选择样式、可选分块 |
 | `project`、`paths`、`output` | [index.mjs](../compiler/src/index.mjs)、[paths.mjs](../compiler/src/paths.mjs)、[output.mjs](../compiler/src/output.mjs) | 配置、增量图、清单、输出归属与回滚 |
@@ -68,9 +100,9 @@ pub enum BuildRequest {
 
 ## 从解析到原生 HTML
 
-### 先验证解析器
+### 解析器选型
 
-首选验证 [SWC HTML](https://docs.rs/swc_html_parser/latest/swc_html_parser/)。它提供文档和片段入口，元素有源码范围、命名空间和独立的模板内容。[元素结构](https://docs.rs/swc_html_ast/latest/swc_html_ast/struct.Element.html) 可支持后续转换。[html5ever 的 TokenSink](https://docs.rs/html5ever/latest/html5ever/tokenizer/trait.TokenSink.html) 回调直接提供行号，精确列号和原始结束标签范围还需额外跟踪。
+核心使用 [SWC HTML](https://docs.rs/swc_html_parser/28.0.0/swc_html_parser/)。它提供文档和片段入口，元素有源码范围、命名空间和独立的模板内容。[元素结构](https://docs.rs/swc_html_ast/latest/swc_html_ast/struct.Element.html) 可支持后续转换。[html5ever 的 TokenSink](https://docs.rs/html5ever/latest/html5ever/tokenizer/trait.TokenSink.html) 回调直接提供行号，精确列号和原始结束标签范围还需额外跟踪。
 
 使用解析器驱动的 [ParserInput](https://rustdoc.swc.rs/swc_html_parser/parser/input/trait.ParserInput.html) 包装词法器，原样转发状态切换，记录相关起止标签及字节范围。用模板元素作为片段上下文，开启脚本解析语义，禁止自闭合扩展。按现有规则选择文档或片段，遇到前导注释后才出现文档标记时重新按文档解析。
 
@@ -87,7 +119,7 @@ pub enum BuildRequest {
 
 ### Rust 解析实验
 
-独立实验使用 Rust 1.99.0 和 `swc_html_parser` 28.0.0。逐个解析映射的 `source` 字符串和 `compiler/examples/src` 下的 HTML 源文件，按标签名和字节范围把每个 `nb-*` 节点与一对原始标签一一对应。35/35 个映射输入和 18/18 份示例源码均能对应，分别记录到 42 和 88 个起始标签，含组合指令。这项实验只验证标签位置，尚未验证组件展开或输出等价性。
+独立实验使用 Rust 1.99.0 和 `swc_html_parser` 28.0.0。逐个解析映射的 `source` 字符串和 `compiler/examples/src` 下的 HTML 源文件，按标签名和字节范围把每个 `nb-*` 节点与一对原始标签一一对应。35/35 个映射输入和 18/18 份示例源码均能对应，分别记录到 42 和 88 个起始标签，含组合指令。最初的实验只验证标签位置，当前的差异测试进一步核对了组件展开结果。
 
 另测的 10 个边界输入说明，不能直接用解析器错误决定编译是否成功。
 
@@ -105,9 +137,9 @@ pub enum BuildRequest {
 4. 预留 ID，按原有顺序展开 35 个组件，校验原生嵌套、标签、ARIA、触发目标与选项导出名。严格文档的悬空引用报错，片段的外部引用发警告。未知组件依照 `strict` 处理。诊断保留现有 NB 编码、严重级别、相对路径、行列、摘录和引用链。
 5. 裸编译直接序列化。项目构建先完成资源处理和注入，再序列化。可读模式与现有映射逐字节比较。紧凑模式仅缩短安全的 HTML 属性写法，保留正文空白、首行换行、注释、SVG 和模板语义。
 
-一个容易写错的例子是[静态示例](../compiler/examples/src/pages/static/index.html)传给卡片页脚的链接。它的 `./about.html` 以页面路径为基准，生成 `static/index.html` 中的 `about.html`。改动目标页正文只重建目标页。删除目标页才需要重新检查引用方。
+一个容易写错的例子是[静态示例](../compiler/examples/src/pages/static/index.html)传给卡片页脚的链接。`compile_html` 保留 `./about.html`。Node 项目构建器以页面为基准，在 `static/index.html` 中生成 `about.html`。改动目标页正文只重建目标页。删除目标页才需要重新检查引用方。
 
-## 项目构建
+## 后续的 Rust 项目构建
 
 ### 配置与 UI 资源
 
@@ -117,7 +149,7 @@ pub enum BuildRequest {
 
 发行包随二进制携带同版本的 UI 资源目录。发布时由现有 `pnpm build` 生成，收录 `package.json` 的版本与导出表、`dist/` 中需要的 CSS 和独立 ES 模块树，以及 `src/netbaui.css` 和它导入的源码样式。后者用于按模块选择 CSS。开发时允许显式指定本地 UI 根目录。版本不匹配、文件缺失或导出无效时停止，禁止自动联网或隐式搜索用户项目中的包。清单的 `version` 继续表示 UI 版本。
 
-Rust 应用可以在 `build.rs` 中调用库，把站点输出到 `OUT_DIR` 的独立子目录。跟踪配置、源码目录和外部 UI 资源的变化，包括新增文件。按清单嵌入全部公共文件，保留相对 URL 和 MIME 类型。编译器只作为构建依赖，私有状态文件留在构建机。
+项目接口落地后，Rust 应用可以在 `build.rs` 中把站点输出到 `OUT_DIR` 的独立子目录。跟踪配置、源码目录和外部 UI 资源的变化，包括新增文件。按清单嵌入全部公共文件，保留相对 URL 和 MIME 类型。编译器只作为构建依赖，私有状态文件留在构建机。
 
 ### 资源图
 
@@ -127,7 +159,7 @@ Rust 应用可以在 `build.rs` 中调用库，把站点输出到 `OUT_DIR` 的�
 - 先支持 `jsMode=modules`。用 [Oxc](https://docs.rs/oxc_parser/latest/oxc_parser/struct.ParserReturn.html) 验证 ESM 解析、字面量导入和再导出、动态导入、ES2022 转换与压缩。只修改已解析的模块说明符，保留模块身份及执行顺序。保留 `@netba/ui/…` 导出校验，拒绝意外的包解析和路径越界。
 - 最后单独验证 [Rolldown](https://docs.rs/rolldown/latest/rolldown/) 的共享打包。仅允许读取已校验的内存资源图，保持入口 URL，重新计算每页可达文件。含 `import.meta`、非 `.js` 模块或带查询串和片段的本地导入时，沿用现有模块回退。普通共享图若不能维持单例、顺序或入口契约，继续使用 Node 处理该模式。
 
-这些库均为候选。引入时锁定版本，核对许可证、维护与安全记录，测量冷构建、二进制体积和各功能的增量成本。优先使用标准库完成文件、路径和集合操作。仅在对应模块引入 JSON、SHA-256、Unicode 规范化及文件监听依赖。不要把解析器和打包器的类型暴露给调用方。
+这些资源处理库均为候选。引入时锁定版本，核对许可证、维护与安全记录，测量冷构建、二进制体积和各功能的增量成本。优先使用标准库完成文件、路径和集合操作。仅在对应模块引入 JSON、SHA-256、Unicode 规范化及文件监听依赖。不要把解析器和打包器的类型暴露给调用方。
 
 ### 增量与发布
 
@@ -153,7 +185,7 @@ Rust 应用可以在 `build.rs` 中调用库，把站点输出到 `OUT_DIR` 的�
 
 跨实现比较时，逐项校验页面、依赖、逻辑入口、可达资源和执行效果。不同压缩器的字节和分块名可变，逐文件核对各自清单与实物，记录体积差异。相同工具和输入必须可复现。先在两个新目录平行构建，再用临时副本验证 Node → Rust → Node 的归属交接。切换前保留上次完整站点和 Node 工具，回退时整站恢复，避免混用模块。
 
-## 已测的 Node 基线
+## 已测的 Node 基线（0.8.2，`070fa6a`）
 
 在 Apple M4、macOS arm64、Node 24.22.3 上运行以下现有命令。示例配置已启用压缩和公开清单。数字不包含清单文件。
 
