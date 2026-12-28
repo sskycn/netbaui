@@ -32,12 +32,12 @@ export function forest(config, signal, redraw) {
   function cancel(node) {
     const task = tasks.get(node);
     tasks.delete(node);
-    task?.abort();
+    task?.cancel();
   }
   function cancelAll() {
     const pending = [...tasks.values()];
     tasks.clear();
-    for (const task of pending) task.abort();
+    for (const task of pending) task.cancel();
   }
   signal.addEventListener('abort', cancelAll, { once: true });
   function replace(data, patch) {
@@ -52,12 +52,25 @@ export function forest(config, signal, redraw) {
     for (const [key, item] of next.additions) nodes.set(key, item);
     return true;
   }
-  async function load(node, refresh = false) {
-    if (!node || !config.loadChildren || signal.aborted || !refresh && (!node.lazy || tasks.has(node))) return false;
+  function load(node, refresh = false) {
+    if (!node || !config.loadChildren || signal.aborted) return Promise.resolve(false);
     const previous = tasks.get(node);
-    const task = new AbortController();
+    if (!refresh && previous) return previous.result;
+    if (!refresh && !node.lazy) return Promise.resolve(false);
+    // Publish the shared result before invoking reentrant providers or abort listeners.
+    const controller = new AbortController();
+    let finish;
+    const result = new Promise(resolve => { finish = resolve; });
+    const task = {
+      result, signal: controller.signal,
+      cancel() { finish(false); controller.abort(); }
+    };
     tasks.set(node, task);
-    previous?.abort();
+    previous?.cancel();
+    fetchChildren(node, task).then(finish, () => finish(false));
+    return result;
+  }
+  async function fetchChildren(node, task) {
     if (tasks.get(node) !== task) return false;
     node.error = false;
     try {

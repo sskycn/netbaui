@@ -80,6 +80,7 @@ export const createTreeSelect = control('select', (host, config, signal) => {
     search.focus();
   }
   function sync() {
+    shell.sync();
     trigger.disabled = host.matches(':disabled');
     if (trigger.disabled) { layer.close('tab'); resolver.cancel(); }
     tree.setDisabled(trigger.disabled);
@@ -102,8 +103,10 @@ export const createTreeSelect = control('select', (host, config, signal) => {
     target: trigger, getValue, setValue, open, close: layer.close, sync,
     reset: () => setValue(initial), clear: () => setValue(null),
     update(patch) {
+      if ('multiple' in patch && patch.multiple !== multiple) throw new TypeError('Recreate TreeSelect to change multiple');
+      if ('checkable' in patch && patch.checkable !== multiple) throw new TypeError('TreeSelect checks follow multiple');
       resolver.cancel();
-      tree.update(patch);
+      tree.update({ ...patch, multiple, checkable: multiple });
       Object.assign(config, patch);
       // The child tree owns the current hierarchy.
       delete config.nodes;

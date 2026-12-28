@@ -27,6 +27,7 @@ export interface SelectOptions<T = Choice> extends ChoiceOptions<T> {
   maxSelections?: number;
   resolveValues?(values: Id[], context: RequestContext): Awaitable<T[]>;
 }
+export type SelectUpdateOptions<T = Choice> = Omit<SelectOptions<T>, 'multiple'> & { multiple?: never };
 export interface ChoicePopup {
   open(): void;
   close(): void;
@@ -34,7 +35,7 @@ export interface ChoicePopup {
   retry(): 0 | void | Promise<boolean>;
 }
 export interface Select<T = Choice, V = Id | Id[] | null> extends Control<HTMLSelectElement, V, void, V | null>, ChoicePopup {
-  update(patch: Partial<SelectOptions<T>>): void;
+  update(patch: SelectUpdateOptions<T>): void;
 }
 export function createSelect<T = Choice>(host: Host<HTMLSelectElement>, options: SelectOptions<T> & { multiple: true }): Select<T, Id[]>;
 export function createSelect<T = Choice>(host: Host<HTMLSelectElement>, options: SelectOptions<T> & { multiple: false }): Select<T, Id | null>;

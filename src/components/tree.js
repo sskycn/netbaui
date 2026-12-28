@@ -5,8 +5,7 @@ import { branch, forest } from '../advanced/forest.js';
 
 export const createTree = handle('*', (host, options, signal) => {
   const config = { ...options };
-  const multiple = Boolean(config.multiple || config.checkable);
-  const cascade = config.checkable && config.strategy === 'cascade';
+  let multiple, cascade;
   const model = forest(config, signal, render);
   const { nodes, roots } = model;
   const original = [...host.childNodes];
@@ -14,7 +13,6 @@ export const createTree = handle('*', (host, options, signal) => {
   const removeClass = addClass(host, 'nb-tree');
   host.setAttribute('role', 'tree');
   host.setAttribute('aria-label', config.label ?? host.getAttribute('aria-label') ?? 'Tree');
-  host.setAttribute('aria-multiselectable', String(multiple));
   const expanded = new Set();
   const selected = new Set();
   const mixed = new Set();
@@ -37,10 +35,10 @@ export const createTree = handle('*', (host, options, signal) => {
     }
   }
   function reconcile() {
-    for (const key of selected) if (!nodes.has(key)) selected.delete(key);
-    if (!cascade) return;
+    for (const key of selected) if (!selectable(nodes.get(key))) selected.delete(key);
     mixed.clear();
     complete.clear();
+    if (!cascade) return;
     for (const node of [...nodes.values()].reverse()) {
       if (node.disabled || !node.children.length) continue;
       const children = node.children.filter(child => !child.disabled);
@@ -153,7 +151,7 @@ export const createTree = handle('*', (host, options, signal) => {
     const node = nodes.get(String(id));
     if (!node || !branch(node) || node.disabled || disabled) return false;
     expanded.add(node.key);
-    if (node.lazy && !model.busy(node)) return model.load(node);
+    if (node.lazy || model.busy(node)) return model.load(node);
     render(node);
     return true;
   }
@@ -236,6 +234,9 @@ export const createTree = handle('*', (host, options, signal) => {
     syncSelection();
   }
   function initialize(value) {
+    multiple = Boolean(config.multiple || config.checkable);
+    cascade = config.checkable && config.strategy === 'cascade';
+    host.setAttribute('aria-multiselectable', String(multiple));
     query = '';
     expanded.clear();
     for (const id of config.expanded ?? []) expanded.add(String(id));
@@ -272,6 +273,8 @@ export const createTree = handle('*', (host, options, signal) => {
       Object.assign(config, patch, { nodes: data });
       // Keep a single dataset even when the caller switches between aliases.
       delete config.options;
+      if ('disabled' in patch) disabled = Boolean(config.disabled);
+      if ('label' in patch) host.setAttribute('aria-label', config.label ?? 'Tree');
       initialize(patch.value ?? patch.selected);
     },
     destroy

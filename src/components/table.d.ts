@@ -85,7 +85,8 @@ export type CursorTableOptions<R> = TableSettings<R, CursorQuery> & {
   dataSource: DataSource<R, CursorQuery>;
   pagination: PageSettings & { mode: 'cursor'; cursor?: string | null };
 };
-export type TableOptions<R = TableRow> = PageTableOptions<R> | CursorTableOptions<R>;
+export type TableOptions<R = TableRow, Q extends PageQuery | CursorQuery = PageQuery | CursorQuery> =
+  Q extends CursorQuery ? CursorTableOptions<R> : PageTableOptions<R>;
 type Change = false | Promise<boolean>;
 export interface Table<R = TableRow, Q extends TableQuery = PageQuery> extends Controller {
   getState(): TableState<Q>;

@@ -19,7 +19,7 @@ pnpm pack --pack-destination ../
 In a separate application next to the archive, add the tarball and the three compiler peers as development dependencies. Consumers using only CSS and browser modules can omit these peers.
 
 ```sh
-pnpm add -D --save-exact ../netba-ui-0.9.0.tgz parse5@8.0.0 esbuild@0.25.12 lightningcss@1.30.2
+pnpm add -D --save-exact ../netba-ui-0.9.1.tgz parse5@8.0.0 esbuild@0.25.12 lightningcss@1.30.2
 pnpm exec netbaui init
 pnpm exec netbaui check
 pnpm exec netbaui build
@@ -166,7 +166,7 @@ By default the compiler injects the established full CSS file before author styl
 
 `--manifest` writes `netbaui-manifest.json` with relative entries, dependencies, linked pages, components, interactions, file reasons, lengths and SHA-256 hashes. Totals count each resource once and exclude the report itself. The private sibling `.dist.netbaui-state.json` records output ownership even when the public report is disabled. Keep it with the build workspace. Deploy only public files.
 
-The watcher debounces native recursive file events for 90 ms, serializes builds and queues edits that arrive during a build. It reuses pristine parsed trees, copies each before expansion and tracks HTML and transitive asset dependencies. A page edit does not re-expand its referrers. Removing an entry rechecks incoming links. New entries, renames and obsolete owned files are reconciled at publish time. Failed edits remain pending. The configuration file is also polled every 100 ms to catch atomic replacements. Changed settings reset the graph. Restart to rebind a host or port or after rebuilding the checkout’s UI distribution.
+The watcher debounces native recursive file events for 90 ms, serializes builds and queues edits that arrive during a build. It reuses pristine parsed trees, copies each before expansion and tracks HTML and transitive asset dependencies. A page edit does not re-expand its referrers. Removing an entry rechecks incoming links. New entries, renames and obsolete owned files are reconciled at publish time. A project build accepts a case-only page filename change after verifying the retired output. Two live names differing only in case still conflict. Use a project build for renames, since a single-file compile preserves unrelated outputs. Failed edits remain pending. The configuration file is also polled every 100 ms to catch atomic replacements. Changed settings reset the graph. Restart to rebind a host or port or after rebuilding the checkout’s UI distribution.
 
 Edit application sources directly. Generated files can be replaced on rebuild, and manual changes to a tracked file will block publication until resolved. The compiler checks every destination, rejects collisions and edited outputs, stages changes beside the output and restores backups on ordinary publish errors. It only removes obsolete files whose saved hash still matches. A single-file compile retains other outputs. Use a dedicated destination per project, one writer at a time. There is no transaction across a machine crash or protection against concurrent filesystem mutation. After deliberately changing owned files, preserve your changes and build to a fresh directory.
 

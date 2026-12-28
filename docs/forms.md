@@ -61,7 +61,7 @@ Identifiers stay strings. No time zone conversion occurs. Numbers use browser co
 | `load(record)` | Replace all fields, including disabled and read-only fields. Clear missing names and file selections, errors and touched state. Cancel obsolete work and start clean. |
 | `reset()` | Run the cancelable native reset and restore the current baseline synchronously. Return false on cancellation. |
 | `clear()` | Equivalent to `load({})`. Start an empty clean record. |
-| `accept()` | Cancel pending work and use current controls as the new baseline. |
+| `accept()` | Cancel pending work, including lazy cascader paths, and accept the current committed values. Await a pending write first to include its result. |
 | `isDirty()`, `getChangedValues()` | Compare controls with their baseline and return a boolean or just changed names using typed extraction. |
 | `getState()` | Frozen snapshot of `pristine`, `dirty`, `touched`, `valid`, `invalid`, `validating`, `submitting` and `submitted` flags. |
 | `isSubmitting()`, `isValidating()` | Report active submission and pending field checks independently. |

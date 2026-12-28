@@ -71,8 +71,8 @@ function setup(form, config, signal) {
       emit(form, 'dirtychange', { dirty });
     }
   }
-  function sync() {
-    for (const adapter of adapters.values()) adapter.sync?.();
+  function sync(options) {
+    for (const adapter of adapters.values()) adapter.sync?.(options);
   }
   function observe(accept = false) {
     for (const [name, adapter] of adapters) {
@@ -387,7 +387,14 @@ function setup(form, config, signal) {
     getFormData: submitter => new FormData(form, submitter),
     setValue: (name, value) => patch({ [name]: value }), setValues: patch,
     load: record => replace(record), reset, clear: () => replace({}),
-    accept() { pendingLoads.clear(); invalidate(); observe(true); notify(); },
+    accept() {
+      pendingLoads.clear();
+      invalidate();
+      conditional.update();
+      sync({ cancelPending: true });
+      observe(true);
+      notify();
+    },
     isDirty, isSubmitting: () => Boolean(submission), isValidating: checks.pending,
     getState() {
       const invalid = !view.valid() || controls(form).some(node => nativeError(node, messages));

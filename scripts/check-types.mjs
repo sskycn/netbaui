@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 
 const pkg = JSON.parse(readFileSync('package.json'));
@@ -69,8 +69,15 @@ try {
   mkdirSync(installed, { recursive: true });
   execFileSync('pnpm', ['pack', '--pack-destination', root], { stdio: ['ignore', 'ignore', 'inherit'] });
   execFileSync('tar', ['-xzf', join(root, 'netba-ui-' + pkg.version + '.tgz'), '-C', installed, '--strip-components=1']);
-  for (const file of ['CHANGELOG.md', 'docs/typescript.md']) {
-    assert.deepEqual(readFileSync(join(installed, file)), readFileSync(file), file);
+  for (const file of ['README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'docs/typescript.md']) {
+    const packed = join(installed, file);
+    const markdown = readFileSync(packed, 'utf8');
+    assert.equal(markdown, readFileSync(file, 'utf8'), file);
+    for (const [, href] of markdown.matchAll(/\]\(([^)]+)\)/g)) {
+      if (/^(?:[a-z]+:|#)/i.test(href)) continue;
+      const path = resolve(dirname(packed), href.split('#')[0]);
+      assert.ok(existsSync(path), file + ' links to missing package file ' + href);
+    }
   }
   copyFileSync('tests/types/consumer.mts', join(root, 'consumer.mts'));
   writeFileSync(join(root, 'inventory.mts'), checks.join('\n'));

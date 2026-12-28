@@ -56,6 +56,7 @@ Use nonempty string IDs for large identifiers. Explicit safe integers retain the
 
 - Set `value`, `placeholder`, `searchable` and `clearable` as needed. Local results start at 50 options and allow loading more. `open()`, `close()` and `focus()` control interaction.
 - Set `multiple: true` or use a multiple select. Use `maxSelections` for the interactive limit and `maxTags` to collapse overflow. Programmatic assignments can restore records above the interaction limit. Click a tag removal button or press Backspace in an empty search to remove the last enabled choice. User clear preserves disabled selections. API `clear()` clears all. A disabled selected option can appear in typed output while the native submission omits it.
+- `update({ searchable, clearable, listLabel, pageSize, maxResults })` updates the interaction and next search. A remote provider always enables search. Recreate Select or TreeSelect to change `multiple`. Contradictory mode patches throw before changing data. TreeSelect derives its checks from `multiple`.
 - `update({ options })` retains selected IDs and prior labels for missing rows. Changing `context` or the provider clears the old search, results and selection. Supply new options and a new value with the update when needed.
 - AutoComplete keeps its input name, autocomplete attribute and arbitrary free text. Selecting a suggestion writes its label. Search pauses during IME composition. Arrow keys move the active option, Enter commits it and Escape dismisses. Select search text never becomes an ID.
 
@@ -105,7 +106,7 @@ Use stable `id` or `value`, `label`, `disabled` and `children`. Accessors `getId
 - **Independent** is the default. A check changes only the selected ID. The authorization example makes no permission decision.
 - **Cascade** uses `checkable: true, strategy: 'cascade'`. Checks propagate to loaded, enabled descendants. Disabled branches stop propagation and are excluded from parent counts. Partially checked parents expose `aria-checked="mixed"`. Newly loaded descendants do not inherit old checks. Parent states are recalculated from known children. No operation loads the full tree to infer selection.
 
-For lazy data, provide `loadChildren(node, { signal })` returning an array or promise. With this callback, absence of `children` denotes an unloaded branch unless `leaf: true` or `hasChildren: false` is present. An empty array is a loaded leaf. Concurrent opens share an active load per node. Collapse cancels that node's request. Retry via the failed row or `refresh(id)`. Replacement discards removed descendant jobs. `update({ context, nodes, value })` replaces the tree and cancels existing work.
+For lazy data, provide `loadChildren(node, { signal })` returning an array or promise. With this callback, absence of `children` denotes an unloaded branch unless `leaf: true` or `hasChildren: false` is present. An empty array is a loaded leaf. Concurrent expansions await the same result per node. Cancellation resolves pending expansions to false even if the provider ignores its signal. Refresh removes selected IDs that disappeared, became disabled or no longer qualify as leaves in leaf-only mode. Collapse cancels that node's request. Retry via the failed row or `refresh(id)`. Replacement discards removed descendant jobs. `update({ context, nodes, value })` replaces the tree and cancels existing work.
 
 For a checkable tree with `leafOnly: true` and `strategy: 'cascade'`, group rows summarize enabled children, including nested groups. All checked yields `aria-checked="true"`, some yields `mixed`. Only selected leaves appear in `getValues()`. A group can expand or collapse without toggling all children. Search preserves selections outside the results. This summary describes loaded nodes only.
 
@@ -154,6 +155,8 @@ Dates use Gregorian `YYYY-MM-DD` from 0001 through 9999. Time is `HH:mm` or `HH:
   };
 </script>
 ```
+
+Upload and ImageUpload `update(patch)` replace the queue and apply the new picker constraints, transfer callback and concurrency limit. Pass the existing image metadata again if needed. Invalid concurrency throws before clearing queued files.
 
 Selection alone performs no transfer. A native file picker provides the keyboard alternative to dropping files. Multiple mode appends accepted files. Single mode replaces the previous entry. The component uses DataTransfer to synchronize accepted local files with native submission. Equal names have independent numeric IDs. `maxSize` is in bytes, `maxFiles` limits entries and `accept` accepts MIME patterns or extensions. A synchronous `validate(file)` returns true or a message. These are client hints only. The application must validate actual content, size, authorization and storage on the server.
 

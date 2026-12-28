@@ -13,7 +13,7 @@ function nativeOptions(select) {
 export function choices(host, config, signal) {
   const free = host instanceof HTMLInputElement;
   const multiple = !free && (config.multiple ?? host.multiple);
-  const editable = free || config.searchable || Boolean(config.dataSource);
+  let editable;
   const locked = () => host.matches(':disabled') || free && host.readOnly;
   const key = value => {
     if (typeof value === 'string' || (typeof value === 'number' && Number.isSafeInteger(value))) return String(value);
@@ -46,7 +46,6 @@ export function choices(host, config, signal) {
   const popup = create('div', 'nb-popover nb-choice-panel');
   const list = create('div', 'nb-options');
   list.setAttribute('role', 'listbox');
-  list.setAttribute('aria-label', config.listLabel ?? 'Options');
   if (multiple) list.setAttribute('aria-multiselectable', 'true');
   const status = create('div', 'nb-help');
   status.setAttribute('role', 'status');
@@ -62,20 +61,26 @@ export function choices(host, config, signal) {
   if (!free) {
     if (multiple) root.append(tags);
     root.append(input);
-    input.readOnly = !editable;
   }
-  if (config.clearable && !free) root.append(clear);
   root.append(popup);
   input.setAttribute('role', 'combobox');
-  input.setAttribute('aria-autocomplete', editable ? 'list' : 'none');
-  if (config.placeholder) input.placeholder = config.placeholder;
+  function configure() {
+    editable = free || config.searchable || Boolean(config.dataSource);
+    list.setAttribute('aria-label', config.listLabel ?? 'Options');
+    input.setAttribute('aria-autocomplete', editable ? 'list' : 'none');
+    if (config.placeholder != null) input.placeholder = config.placeholder;
+    if (!free) {
+      input.readOnly = !editable;
+      if (config.clearable) root.insertBefore(clear, popup);
+      else clear.remove();
+    }
+  }
+  configure();
   const request = requestSlot(signal);
   const resolver = requestSlot(signal);
   const results = new Map();
   let selected = new Map(), visible = [], index = -1;
   let search = '', page = 0, failedPage = 0, hasMore = false, busy = false, timer, composing = false;
-  const pageSize = config.pageSize ?? (config.dataSource ? 20 : 50);
-  const limit = config.maxResults ?? 500;
   const layer = panel(input, popup, signal, () => {
     clearTimeout(timer);
     request.cancel();
@@ -219,6 +224,8 @@ export function choices(host, config, signal) {
   function load(number) {
     if (busy || !layer.active() || (number > 1 && !hasMore)) return;
     failedPage = 0;
+    const pageSize = config.pageSize ?? (config.dataSource ? 20 : 50);
+    const limit = config.maxResults ?? 500;
     if (!config.dataSource) {
       const term = search.toLowerCase();
       const end = number * pageSize;
@@ -343,6 +350,7 @@ export function choices(host, config, signal) {
       display();
     },
     update(patch) {
+      if ('multiple' in patch && patch.multiple !== multiple) throw new TypeError('Recreate Select to change multiple');
       const changed = ('context' in patch && patch.context !== config.context) ||
         ('dataSource' in patch && patch.dataSource !== config.dataSource);
       const value = getValue();
@@ -353,6 +361,7 @@ export function choices(host, config, signal) {
       visible = [];
       list.replaceChildren();
       Object.assign(config, patch);
+      configure();
       if (patch.options || changed) {
         source = normalize(patch.options ?? []);
         delete config.options;

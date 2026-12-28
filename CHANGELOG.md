@@ -2,6 +2,15 @@
 
 This is the release history for the private `@netba/ui` package. Each version lists relevant changes and upgrade steps. The [API index](docs/public-api.md) describes current behavior. Earlier reviews and measurements describe their own snapshots.
 
+## 0.9.1
+
+- Form acceptance cancels lazy cascader writes. Visible select controls follow conditional required states. Form snapshot array types reflect the frozen values passed to callbacks.
+- Tree refresh drops disabled and ineligible selections. Concurrent expansions share the result, including cancellation. Select search settings and upload constraints now follow updates.
+- The Node compiler accepts case-only page renames on a project build while checking ownership and protecting edited files. The private archive includes the documentation and examples linked by both READMEs and the TypeScript guide.
+- Added an explicit query type parameter to `TableOptions<Row, Query>` for separately declared providers. See [TypeScript usage](docs/typescript.md).
+
+**Compatibility.** The 0.9.0 imports and static assets remain available. Recreate Select and TreeSelect to change `multiple`. A conflicting patch now throws before changing the selection. TreeSelect derives checks from its mode. Omit mode flags in typed patches. Copy array fields before editing a form snapshot. Upload updates replace the file queue. Review [advanced inputs](docs/advanced-inputs.md) before upgrading.
+
 ## 0.9.0
 
 - Added [TypeScript declarations](docs/typescript.md) for the 38 controllers, declarative initialization, automatic bindings, family entries and readable and minified bundles. The private archive includes the declarations. TypeScript is a development tool.

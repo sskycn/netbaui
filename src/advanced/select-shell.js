@@ -15,7 +15,10 @@ export function selectShell(select, target, multiple, signal) {
   for (const key of ['aria-labelledby','aria-describedby','aria-invalid']) {
     if (select.hasAttribute(key)) target.setAttribute(key, select.getAttribute(key));
   }
-  target.setAttribute('aria-required', String(select.required));
+  function sync() {
+    target.setAttribute('aria-required', String(select.required));
+  }
+  sync();
   select.tabIndex = -1;
   select.setAttribute('aria-hidden', 'true');
   const removeClass = addClass(select, 'nb-input-source');
@@ -41,6 +44,7 @@ export function selectShell(select, target, multiple, signal) {
   }, { signal });
   select.addEventListener('focus', () => target.focus(), { signal });
   function write(items) {
+    sync();
     select.replaceChildren(...items.map(item => {
       const option = new Option(item.label, item.value, true, true);
       option.disabled = Boolean(item.disabled);
@@ -60,5 +64,5 @@ export function selectShell(select, target, multiple, signal) {
     select.selectedIndex = -1;
     for (const option of select.options) option.selected = selected.has(option.value);
   }
-  return { write, destroy };
+  return { write, sync, destroy };
 }

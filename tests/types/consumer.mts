@@ -65,6 +65,14 @@ const options: CursorTableOptions<Farm> = {
     return { rows: farms, nextCursor: signal.aborted ? null : cursor };
   }
 };
+const cursorConfig: TableOptions<Farm, CursorQuery> = {
+  columns, pagination: { mode: 'cursor' },
+  dataSource(query, { signal }) {
+    // @ts-expect-error A cursor query has no page number.
+    query.page;
+    return { rows: farms, nextCursor: signal.aborted ? null : query.cursor };
+  }
+};
 const cursorTable = createTable<Farm>('#cursor', options);
 const state: CursorQuery = cursorTable.getState();
 const next: boolean = createListPage('#list', { tableInstance: cursorTable }).getState().hasNext;
@@ -85,6 +93,8 @@ const form = createForm<RecordValues>('#form', {
   onSubmit(values, { setErrors, formData }) {
     if (!values.name) setErrors({ name: 'Required' });
     formData.get('path');
+    // @ts-expect-error Submission snapshots freeze arrays as well as the record.
+    values.path?.push(3);
   }
 });
 await form.setValues({ path: [1, 2] });
@@ -96,6 +106,11 @@ form.validateField('missing');
 const generated = createDataForm<RecordValues>('#editor', { fields: [{ name: 'name', required: true }] });
 createFormPage('#page', { formInstance: generated }).load({ name: 'Hill' });
 createSelect('#select', { multiple: true, options: [{ value: 1 }] }).getValue().map(String);
+const single = createSelect('#single', { multiple: false, options: [{ value: 'a' }] });
+single.update({ searchable: true, value: 'a' });
+// @ts-expect-error Changing the selection shape requires a new controller.
+single.update({ multiple: true, value: ['a'] });
+createUpload('#upload').update({ accept: '.png', multiple: true, concurrency: 1 });
 createTree('#tree', { checkable: true, strategy: 'cascade' }).getPath(1);
 createUpload('#file', { upload: async (file, { onProgress }) => {
   onProgress(50);

@@ -96,8 +96,9 @@ export const createCascader = control('select', (host, config, signal) => {
   return {
     target: first, getValue, setValue,
     validate: () => !model.busy(path.at(-1)) || 'Wait for the path to finish loading.', clear: () => setValue([]), reset: () => setValue(initial),
-    sync() {
-      if (host.matches(':disabled')) { revision++; model.cancelAll(); }
+    sync({ cancelPending = false } = {}) {
+      if (cancelPending && model.busy(path.at(-1))) path = committed();
+      if (cancelPending || host.matches(':disabled')) { revision++; model.cancelAll(); }
       render();
     },
     update(patch) {

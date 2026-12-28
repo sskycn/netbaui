@@ -2,11 +2,14 @@ import { create, emit } from '../core/dom.js';
 import { button, constraints, notify } from './control.js';
 
 export function uploader(input, config, signal, gallery) {
-  const concurrency = config.concurrency ?? 3;
+  let concurrency = config.concurrency ?? 3;
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new RangeError('Invalid concurrency');
-  const restore = constraints(input, {
-    multiple: config.multiple, accept: config.accept ? [config.accept].flat().join(',') : null
-  });
+  function configure() {
+    return constraints(input, {
+      multiple: config.multiple, accept: config.accept == null ? null : [config.accept].flat().join(',')
+    });
+  }
+  let restore = configure();
   const root = create('div','nb-upload');
   const drop = create('div','nb-drop', 'Drop files here or use the file picker');
   const list = create('ul','nb-file-list');
@@ -224,7 +227,18 @@ export function uploader(input, config, signal, gallery) {
       if (config.requireSuccess && [...entries.values()].some(item => item.state !== 'success')) return 'Complete all uploads.';
       return true;
     },
-    update(patch) { clear(); Object.assign(config, patch); gallery?.update(patch.images ?? []); },
+    update(patch) {
+      const next = 'concurrency' in patch ? patch.concurrency ?? 3 : concurrency;
+      if (!Number.isSafeInteger(next) || next < 1) throw new RangeError('Invalid concurrency');
+      clear();
+      restore();
+      Object.assign(config, patch);
+      concurrency = next;
+      restore = configure();
+      actions.replaceChildren(...(config.upload ? [startButton, cancelButton] : []));
+      gallery?.update(patch.images ?? []);
+      sync();
+    },
     destroy() {
       for (const item of entries.values()) discard(item);
       gallery?.destroy();

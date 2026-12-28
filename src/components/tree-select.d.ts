@@ -8,6 +8,6 @@ export interface TreeSelectOptions<T = TreeNode> extends Omit<TreeOptions<T>, 'o
 export interface TreeSelect<T = TreeNode> extends Control<HTMLSelectElement, TreeValue> {
   open(): void;
   close(): void;
-  update(patch: Partial<TreeSelectOptions<T>>): void;
+  update(patch: Omit<TreeSelectOptions<T>, 'multiple' | 'checkable'> & { multiple?: never; checkable?: never }): void;
 }
 export function createTreeSelect<T = TreeNode>(host: Host<HTMLSelectElement>, options?: TreeSelectOptions<T>): TreeSelect<T>;

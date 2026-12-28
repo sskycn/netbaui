@@ -6,7 +6,7 @@ import { parseFragment } from 'parse5';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join, dirname, win32, posix } from 'node:path';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, realpathSync, rmSync, symlinkSync, renameSync } from 'node:fs';
+import { readdirSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, realpathSync, rmSync, symlinkSync, renameSync } from 'node:fs';
 import { logical, modulePath, resourceURL } from '../src/paths.mjs';
 import { project, version } from '../src/index.mjs';
 import { preview, watchProject } from '../src/dev.mjs';
@@ -406,4 +406,23 @@ test('single-file builds retain unrelated owned output and canonical module path
   assert.equal(state.source,'../src');
   assert.ok(Object.hasOwn(state.files,'first.html'));
   assert.ok(Object.hasOwn(state.files,'_netba/components/tooltip.js'));
+});
+
+test('case-only page renames preserve ownership across incremental and cold builds', async t => {
+  const { src, path, read, put, app } = fixture(t);
+  src('pages/Farm.html', '<nb-button>Save</nb-button>');
+  const builder = app();
+  await builder.build();
+  const before = read('dist/Farm.html');
+  renameSync(path('src/pages/Farm.html'), path('src/pages/farm.html'));
+  await builder.build({ changes: ['pages/Farm.html', 'pages/farm.html'] });
+  assert.deepEqual(readdirSync(path('dist')).filter(n => n.toLowerCase() === 'farm.html'), ['farm.html']);
+  assert.equal(read('dist/farm.html'), before);
+  renameSync(path('src/pages/farm.html'), path('src/pages/Farm.html'));
+  await app().build();
+  assert.ok(readdirSync(path('dist')).includes('Farm.html'));
+  put('dist/Farm.html', 'external edit');
+  renameSync(path('src/pages/Farm.html'), path('src/pages/farm.html'));
+  await assert.rejects(app().build(), /NB5001/);
+  assert.equal(read('dist/Farm.html'), 'external edit');
 });

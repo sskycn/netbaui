@@ -53,14 +53,38 @@ export function publish(config, files, check, verified) {
     }
   }
   const next = {}, changes = [];
-  const names = [...new Set([...Object.keys(previous),...files.keys()])].sort();
-  const unique = new Set(names.map(name => name.normalize().toLowerCase()));
-  for (const name of names) {
+  const fold = name => name.normalize().toLowerCase();
+  // Validate both snapshots independently. A retired file may have the same
+  // portable name as its replacement, but two live outputs must never do so.
+  const oldNames = new Map();
+  for (const name of Object.keys(previous)) {
+    if (oldNames.has(fold(name))) conflict(name);
+    oldNames.set(fold(name), name);
+  }
+  const unique = new Set();
+  for (const name of files.keys()) {
+    if (unique.has(fold(name))) conflict(name);
+    unique.add(fold(name));
+  }
+  for (const key of oldNames.keys()) unique.add(key);
+  const retired = Object.keys(previous).filter(name => !files.has(name));
+  // Back up retired names first so a case-insensitive filesystem records the new spelling.
+  for (const name of [...retired, ...files.keys()]) {
     const dest = resolve(dir,name);
-    const key = name.normalize().toLowerCase();
-    if (unique.size !== names.length || !inside(dir,dest) || name !== logicalRelative(dir,dest) || !name || name === '__proto__') conflict(name);
+    const key = fold(name);
+    if (!inside(dir,dest) || name !== logicalRelative(dir,dest) || !name || name === '__proto__') conflict(name);
     for (let part = posix.dirname(key); part !== '.'; part = posix.dirname(part)) if (unique.has(part)) conflict(name);
-    const existing = checkPath(dest,false,checked);
+    let existing = checkPath(dest,false,checked);
+    const prior = oldNames.get(key);
+    if (prior && prior !== name) {
+      if (config.single) conflict(name);
+      if (existing) {
+        // Only a second spelling of the verified file can be replaced.
+        const original = stat(resolve(dir,prior));
+        if (existing.nlink !== 1n || existing.dev !== original?.dev || existing.ino !== original.ino) conflict(name);
+        existing = undefined;
+      }
+    }
     const old = Object.hasOwn(previous,name) ? previous[name] : null;
     const item = files.get(name);
     if (existing) {

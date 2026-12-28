@@ -238,3 +238,168 @@ test('overlapping page refreshes ignore obsolete rejection and late results afte
     return [...before, requests[2].signal.aborted, host.childNodes.length];
   })).toEqual([true, 'current', true, 0]);
 });
+
+test('accept retires late cascader writes and keeps the committed baseline', async ({ page }) => {
+  const results = await page.evaluate(async () => {
+    const { createCascader } = await import('/dist/components/cascader.js');
+    const { createForm } = await import('/dist/components/form.js');
+    const results = [];
+    for (const method of ['setValue', 'load']) {
+      const el = make('form');
+      const host = el.appendChild(document.createElement('select'));
+      host.name = 'site';
+      let finish, signal;
+      const site = createCascader(host, { options: [{ id: 1 }, { id: 3, leaf: true }],
+        loadChildren(node, context) {
+          signal = context.signal;
+          return new Promise(resolve => { finish = resolve; });
+        }
+      });
+      const form = createForm(el, { controls: { site } });
+      const changes = [];
+      el.addEventListener('nb:dirtychange', e => changes.push(e.detail.dirty));
+      const pending = method === 'load' ? form.load({ site: [1, 2] }) : form.setValue('site', [1, 2]);
+      form.accept();
+      finish([{ id: 2, leaf: true }]);
+      await pending;
+      results.push([signal.aborted, form.getValue('site'), form.getFormData().getAll('site'),
+        form.isDirty(), changes.slice(), el.textContent.includes('Loading'), site.target.value]);
+      form.setValue('site', [3]);
+      await form.reset();
+      results.push(form.getValue('site'));
+      form.destroy();
+    }
+    return results;
+  });
+  expect(results).toEqual([[true, [], [], false, [], false, ''], [], [true, [], [], false, [], false, ''], []]);
+});
+
+test('tree refresh removes ineligible IDs and re-evaluates check state', async ({ page }) => {
+  const results = await page.evaluate(async () => {
+    const { createTree } = await import('/dist/components/tree.js');
+    const snapshots = [];
+    for (const strategy of ['independent', 'cascade']) {
+      const root = make();
+      const tree = createTree(root, { checkable: true, strategy, leafOnly: true, expanded: [1],
+        nodes: [{ id: 1, children: [2, 3, 4].map(id => ({ id, leaf: true })) }], value: [2, 3, 4],
+        loadChildren: () => [{ id: 2, children: [{ id: 5, leaf: true }] },
+          { id: 3, disabled: true, leaf: true }, { id: 4, leaf: true }]
+      });
+      await tree.refresh(1);
+      snapshots.push([tree.getValues(), ...Array.from(root.children, row => row.getAttribute('aria-checked'))]);
+      tree.update({ checkable: false, multiple: false, strategy: 'independent', value: 4 });
+      snapshots.push([root.getAttribute('aria-multiselectable'), root.children[0].getAttribute('aria-selected')]);
+      tree.destroy();
+    }
+    return snapshots;
+  });
+  expect(results).toEqual([[[4], 'false', 'false', 'false', 'true'], ['false', 'false'],
+    [[4], 'mixed', 'false', 'false', 'true'], ['false', 'false']]);
+});
+
+test('concurrent expansions share success, error and cancellation', async ({ page }) => {
+  const results = await page.evaluate(async () => {
+    const { createTree } = await import('/dist/components/tree.js');
+    const snapshots = [];
+    for (const mode of ['success', 'error', 'collapse', 'destroy']) {
+      let resolve, reject, calls = 0;
+      const tree = createTree(make(), { nodes: [{ id: 1 }], loadChildren() {
+        calls++;
+        return new Promise((yes, no) => { resolve = yes; reject = no; });
+      } });
+      const first = tree.expand(1), second = tree.expand(1);
+      if (mode === 'collapse') tree.collapse(1);
+      if (mode === 'destroy') tree.destroy();
+      if (mode === 'success') resolve([{ id: 2, leaf: true }]);
+      if (mode === 'error') reject(new Error('offline'));
+      const outcomes = await Promise.all([first, second]);
+      resolve([{ id: 2, leaf: true }]);
+      await Promise.resolve();
+      snapshots.push([calls, first === second, ...outcomes, mode === 'destroy' ? 0 : tree.getPath(2).length]);
+      tree.destroy();
+    }
+    return snapshots;
+  });
+  expect(results).toEqual([[1, true, true, true, 2], ...Array(3).fill([1, true, false, false, 0])]);
+});
+
+test('select mode is fixed, search is mutable and conditional required follows the source', async ({ page }) => {
+  const values = await page.evaluate(async () => {
+    const { createSelect } = await import('/dist/components/select.js');
+    const { createTreeSelect } = await import('/dist/components/tree-select.js');
+    const { createCascader } = await import('/dist/components/cascader.js');
+    const { createForm } = await import('/dist/components/form.js');
+    const el = make('form');
+    const field = (name, tag = 'select') => {
+      const node = el.appendChild(document.createElement(tag));
+      node.name = name;
+      return node;
+    };
+    field('state', 'input');
+    const choice = createSelect(field('choice'), { multiple: false, value: 'a', options: [{ value: 'a' }] });
+    const tree = createTreeSelect(field('tree'), { nodes: [{ id: 1 }], value: 1 });
+    const path = createCascader(field('path'), { options: [{ id: 1 }] });
+    const controls = { choice, tree, path };
+    const conditions = Object.fromEntries(Object.keys(controls).map(key => [key, { required: v => v.state === 'yes' }]));
+    const form = createForm(el, { controls, conditions });
+    const snapshots = [];
+    for (const state of ['yes', 'no']) {
+      form.setValue('state', state);
+      snapshots.push(Object.values(controls).map(c => [c.element.required, c.target.getAttribute('aria-required')]));
+    }
+    for (const api of [choice, tree]) {
+      try { api.update({ multiple: true, value: [] }); }
+      catch (error) { snapshots.push([error.name, api.getValue()]); }
+    }
+    for (const searchable of [true, false]) {
+      choice.update({ searchable });
+      snapshots.push([choice.target.readOnly, choice.target.getAttribute('aria-autocomplete')]);
+    }
+    form.destroy();
+    return snapshots;
+  });
+  expect(values).toEqual([Array(3).fill([true, 'true']), Array(3).fill([false, 'false']),
+    ['TypeError', 'a'], ['TypeError', 1], [false, 'list'], [true, 'none']]);
+});
+
+test('upload patches validate before clearing, update native constraints and restore originals', async ({ page }) => {
+  const values = await page.evaluate(async () => {
+    const { createUpload } = await import('/dist/components/upload.js');
+    const input = make('input');
+    input.type = 'file';
+    input.accept = '.pdf';
+    const upload = createUpload(input, { accept: '.txt' });
+    upload.add([new File(['a'], 'a.txt')]);
+    const result = [];
+    try { upload.update({ concurrency: 0 }); } catch (error) { result.push(error.name, input.files.length); }
+    let calls = 0;
+    upload.update({ multiple: true, accept: ['.png', '.jpg'], concurrency: 1,
+      upload() { calls++; return new Promise(() => {}); } });
+    result.push(input.accept, input.multiple, upload.add([new File([], 'a.png'), new File([], 'b.jpg')]));
+    upload.start();
+    result.push(input.files.length, calls);
+    upload.destroy();
+    return [...result, input.accept, input.multiple];
+  });
+  expect(values).toEqual(['RangeError', 1, '.png,.jpg', true, true, 2, 1, '.pdf', false]);
+});
+
+test('submission snapshots freeze array fields and leave editable copies independent', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { createForm } = await import('/dist/components/form.js');
+    const el = make('form');
+    const host = el.appendChild(document.createElement('select'));
+    host.multiple = true;
+    host.name = 'site';
+    host.add(new Option('A', 'a', true, true));
+    const result = [];
+    const form = createForm(el, { onSubmit(values) {
+      result.push(Object.isFrozen(values), Object.isFrozen(values.site), [...values.site, 'b']);
+    } });
+    await form.submit();
+    result.push(form.getValue('site'));
+    form.destroy();
+    return result;
+  });
+  expect(result).toEqual([true, true, ['a', 'b'], ['a']]);
+});

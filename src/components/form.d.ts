@@ -3,7 +3,8 @@ import type { Awaitable, Controller, Host, RequestContext } from '../types.js';
 export type FormValues = Record<string, unknown>;
 export type FieldName<T> = Extract<keyof T, string>;
 export type NativeField = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
-export type FormSnapshot<T> = Readonly<Partial<T>>;
+type SnapshotValue<V> = V extends readonly unknown[] ? Readonly<V> : V;
+export type FormSnapshot<T> = { readonly [K in keyof T]?: SnapshotValue<T[K]> };
 export type FormWrite = void | Promise<void[]>;
 export interface FormControl extends Controller {
   readonly element: NativeField;
@@ -29,7 +30,7 @@ export interface Rule<T = FormValues, K extends FieldName<T> = FieldName<T>> {
   dependencies?: FieldName<T>[];
   debounce?: number;
   trigger?: Trigger | Trigger[];
-  validate?(value: T[K] | undefined, values: FormSnapshot<T>, context: RequestContext & { name: K }): Awaitable<boolean | string>;
+  validate?(value: SnapshotValue<T[K]> | undefined, values: FormSnapshot<T>, context: RequestContext & { name: K }): Awaitable<boolean | string>;
 }
 export type Rules<T, K extends FieldName<T>> = Rule<T, K> | Rule<T, K>[];
 export interface SubmitContext extends RequestContext {
