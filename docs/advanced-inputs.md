@@ -111,7 +111,7 @@ For a checkable tree with `leafOnly: true` and `strategy: 'cascade'`, group rows
 
 TreeSelect composes the same tree with a searchable popup. Use `multiple` for checks or `leafOnly` to exclude parents. For a selected ID outside loaded data, supply `resolvePath(id, { signal })` returning ordered `{ id, label }` records. This supplies display metadata without loading or selecting every ancestor. Without the resolver, only loaded eligible IDs can be restored. Use `open()` and `close()` to control the popup.
 
-Cascader uses a native select per level. `leafOnly` defaults to true. Paths are ordered arrays and appear as repeated values under the original field name in FormData. Changing an ancestor immediately clears incompatible descendants and cancels pending work. Await `setValue(path)` for paths requiring lazy loads. Replace data with `update({ context, options, value })`. Keep IDs globally unique across levels.
+Cascader uses a native select per level. `leafOnly` defaults to true. Paths are ordered arrays and appear as repeated values under the original field name in FormData. Changing an ancestor immediately clears incompatible descendants and cancels pending work. Await `setValue(path)` for paths requiring lazy loads. When a form owns the control, use [`await form.setValue(name, path)`](forms.md#population-and-state) to update dependent fields and dirty state. Replace data with `update({ context, options, value })`. Keep IDs globally unique across levels.
 
 ## Calendar and local time
 

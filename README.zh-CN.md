@@ -1,4 +1,6 @@
-# NetbaUI 0.8.1
+# NetbaUI 0.8.2
+
+[0.8.2 兼容性说明](docs/public-api.md#compatibility-in-082) · 局部回填懒加载级联字段时，可用 `await form.setValue(name, path)` 或 `await form.setValues(patch)` 等待字段联动和修改状态更新。切换列时渲染失败会显示表格错误行，可重试。日期筛选只接受 0001 至 9999 年。省略 `initialQuery.cursor` 时沿用 `pagination.cursor`，显式传入 `null`、`undefined` 或空字符串会从首批开始。
 
 [0.8.0 实际接入记录](docs/phase-8-console-integration.md) · 私有包增加可选构建命令。表格可通过 `initialQuery` 在首次请求前恢复查询。仅选叶子的复选树能准确显示分组全选状态，返回值只包含叶子。
 

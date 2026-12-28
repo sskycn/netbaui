@@ -45,6 +45,24 @@ test('standalone cursor controls expose only localized directions and size', asy
   await expect(page.locator('main')).toBeEmpty();
 });
 
+test('only an omitted initial cursor inherits the pagination cursor', async ({ page }) => {
+  expect(await page.evaluate(async () => {
+    const { createTable } = await import('/dist/netbaui-data.min.js');
+    const host = document.querySelector('main').appendChild(document.createElement('table'));
+    const requests = [];
+    for (const initialQuery of [undefined, {}, { cursor: null }, { cursor: undefined }, { cursor: '' }, { cursor: ' 0 ' }]) {
+      const api = createTable(host, {
+        columns: [{ field: 'id' }], initialQuery, pagination: { mode: 'cursor', cursor: 'saved' },
+        dataSource({ cursor }) { requests.push(cursor ?? null); return { rows: [] }; }
+      });
+      await Promise.resolve();
+      if (api.getState().cursor !== (requests.at(-1) ?? undefined)) throw Error('Cursor state mismatch');
+      api.destroy();
+    }
+    return requests;
+  })).toEqual(['saved', 'saved', null, null, null, ' 0 ']);
+});
+
 test('ListPage restores a bidirectional query, emits loaded state and refreshes in place', async ({ page }) => {
   await page.evaluate(async () => {
     const { createListPage } = await import('/dist/netbaui-pages.min.js');
@@ -138,6 +156,47 @@ test('forward-only history survives retry, refresh and a superseded move exactly
   expect(await page.evaluate(() => [jobs.map(j => j.query.cursor ?? null), jobs[3].signal.aborted, loads])).toEqual([
     [null, 'B', 'B', 'C', 'C', 'B', 'B', null], true, [null, 'B', 'C', 'B', null]
   ]);
+});
+
+test('a column toggle error disables cursor moves until retry restores the same position', async ({ page }) => {
+  await page.evaluate(async () => {
+    const { createTable } = await import('/dist/components/table.js');
+    const node = document.querySelector('main').appendChild(document.createElement('table'));
+    window.requests = [];
+    window.errors = [];
+    node.addEventListener('nb:error', ({ detail }) => errors.push([detail.source, detail.cursor, detail.hasNext, detail.hasPrevious]));
+    let broken = true;
+    createTable(node, {
+      toolbar: { columns: true }, pagination: { mode: 'cursor' },
+      columns: [{ field: 'name' }, { field: 'detail', visible: false, format(value) {
+        if (broken) {
+          broken = false;
+          throw Error('Private failure');
+        }
+        return value;
+      } }],
+      dataSource({ cursor }) {
+        requests.push(cursor ?? null);
+        return { rows: [{ name: cursor ?? 'A', detail: 'OK' }], nextCursor: cursor ? 'C' : 'B' };
+      }
+    });
+  });
+  const previous = page.getByLabel('Previous page');
+  const next = page.getByLabel('Next page');
+  await next.click();
+  await expect(previous).toBeEnabled();
+  await page.getByRole('button', { name: 'Columns' }).click();
+  await page.getByRole('checkbox', { name: 'detail' }).press('Space');
+  await page.keyboard.press('Escape');
+  await expect(previous).toBeDisabled();
+  await expect(next).toBeDisabled();
+  expect(await page.evaluate(() => [requests, errors])).toEqual([[null,'B'], [['user','B',false,false]]]);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.locator('tbody td')).toHaveText(['B','OK']);
+  await expect(next).toBeEnabled();
+  await previous.click();
+  await expect(previous).toBeDisabled();
+  expect(await page.evaluate(() => requests)).toEqual([null, 'B', 'B', null]);
 });
 
 test('new criteria, size, reset and replacement clear the cursor and history', async ({ page }) => {

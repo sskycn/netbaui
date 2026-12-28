@@ -1,4 +1,6 @@
-# NetbaUI 0.8.1
+# NetbaUI 0.8.2
+
+[0.8.2 compatibility notes](docs/public-api.md#compatibility-in-082) · Await form patches that load a lazy path. Failed column renders now show the table error row. Date filters accept years 0001–9999. An explicit empty initial cursor clears a saved position.
 
 [0.8.0 integration review](docs/phase-8-console-integration.md) · The private package now includes an optional build CLI. Restore table criteria before the first request with `initialQuery`. Leaf-only checkbox trees report complete groups without returning group IDs.
 

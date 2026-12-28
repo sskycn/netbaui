@@ -1,5 +1,24 @@
 # Performance measurements
 
+## Form and table fixes in 0.8.2
+
+Standalone files from `pnpm build` on Node 24.22.3. Each row includes its own shared code. The unchanged minified stylesheet and automatic interactions still use 7,891 and 7,823 gzip bytes respectively.
+
+| File | Bytes | gzip bytes | gzip change from 0.8.1 |
+|---|---:|---:|---:|
+| netbaui-form.min.js | 15,666 | 6,429 | +59 |
+| netbaui-data-form.min.js | 17,913 | 7,211 | +56 |
+| netbaui-data.min.js | 35,708 | 13,629 | +101 |
+| netbaui-pages.min.js | 57,008 | 21,344 | +161 |
+
+On Apple M4 and Chromium 141, the 21-round `benchmark:review` medians were 0.5 ms to page through 100,000 local rows and 1.4 ms to load 500 fields. The 775-cycle cleanup probe ended with 27 DOM nodes and zero tracked JS event listeners. In a separate Node run of `node --expose-gc scripts/review/date-filter.mjs`, the median time to filter 100,000 dates changed from 2.67 ms in 0.8.1 to 2.79 ms in 0.8.2. These single-host observations include normal run-to-run variation.
+
+### Linux verification
+
+The Rocky Linux 10.3 x64 test host ran an isolated Ubuntu 24.04 environment using the Playwright 1.56.1 Noble image layers, Node 24.22.3 and pnpm 12.4.1. WebKit required an additional `libjxl.so.0.8` in the test environment (conda-forge libjxl 0.8.2, linux-64 build h5b01ea3_2). The library and its consumers have no dependency on this test setup.
+
+After `pnpm install --frozen-lockfile`, an unmodified `pnpm check` passed lint, both builds, 66 compiler tests, 19 Node tests and 616 browser cases without retries. Chromium 141.0.7390.37 passed 206 cases. Firefox 142.0.1 and WebKit 26.0 each passed 205 and skipped the Chromium-only forced-colors check. The seven new cases ran on all three engines. The 100 distribution files and 69 compiled example files matched the macOS build byte for byte. The `review:api` inventory matched the checked-in JSON and `review:consumer` verified 24 standalone entries and 38 controllers.
+
 ## Cursor pagination in 0.8.1
 
 Run `pnpm build` with Node 24.22.3. Measurements cover complete minified standalone files, including shared code. The data and pages bundles each include Pagination. Cursor history retains tokens only, with no row cache or new runtime dependency.

@@ -54,7 +54,7 @@ group = 'form';
 const methods = 'getValue getValues getChangedValues getFormData setValue setValues load reset clear accept isDirty isSubmitting isValidating getState validate validateField getErrors getFormErrors setErrors clearErrors submit cancelSubmit refreshFields destroy';
 const options = 'parse rules conditions controls debounce summary messages onSubmit';
 const events = 'nb:beforesubmit nb:submitstart nb:submitsuccess nb:submiterror nb:dirtychange nb:formreset';
-add('form','Enhance native form',methods,options,events,'form field error','Typed record, FormData and validation/submit promises',null,'Owns errors, validation and registered controls');
+add('form','Enhance native form',methods,options,events,'form field error','Typed record, FormData and lazy setter, validation and submission promises',null,'Owns errors, validation and registered controls');
 add('data-form','Generate native form',methods,options + ' fields submitLabel',events,'form field','Form API','form-system/generator','Owns generated fields and created form');
 add('repeat','Repeat field groups','add remove clear load getValues destroy','form fields legend','','field','Group IDs and ordered records','form-system/generator','Borrows Form, owns fieldsets');
 group = 'advanced';

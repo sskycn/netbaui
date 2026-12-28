@@ -98,7 +98,7 @@ for (const item of catalog) {
     record.gzipBundle = gzipSync(bundle.outputFiles[0].contents).length;
     record.errors = item.name === 'pagination' ? 'Invalid numbers or options throw. No-op updates return false.' :
       item.name === 'confirm' ? 'Cancellation resolves false. Invalid options reject.' :
-      item.group === 'data' ? 'Invalid data or options throw. Remote errors use retry UI.' :
+      item.group === 'data' ? 'Invalid data or options throw. Query and column rendering errors use the error row and optional retry.' :
       item.name === 'repeat' ? 'Duplicate fields throw. Removing an unknown group returns false.' :
       item.group === 'form' ? 'Invalid configuration throws. Validation and submission resolve boolean.' :
         'Invalid hosts or configuration may throw. See linked guide for method failures.';

@@ -67,6 +67,10 @@ export function toolbar(root, config, fields, labels, signal, commands) {
     } else {
       const min = input(filter.type), max = input(filter.type);
       if (filter.type === 'number') min.step = max.step = 'any';
+      else {
+        min.min = max.min = '0001-01-01';
+        min.max = max.max = '9999-12-31';
+      }
       field(title + ' ' + labels.from, min);
       field(title + ' ' + labels.to, max);
       const read = node => node.value === '' ? null : filter.type === 'date' ? node.value : node.valueAsNumber;

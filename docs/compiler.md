@@ -1,4 +1,4 @@
-# Optional native component compiler · 0.8.1
+# Optional native component compiler · 0.8.2
 
 Use this build tool when shared HTML layouts, repeated controls or generated accessibility references save maintenance work. Direct consumers can keep using the [native distribution](../README.md) as before. There is no compiler import, renderer, hydration step, client router or mandatory script in the UI package.
 
@@ -17,7 +17,7 @@ pnpm pack --pack-destination ../
 In a separate application next to the archive, add the tarball and the three compiler peers as development dependencies. Consumers using only CSS and browser modules can omit these peers.
 
 ```sh
-pnpm add -D --save-exact ../netba-ui-0.8.1.tgz parse5@8.0.0 esbuild@0.25.12 lightningcss@1.30.2
+pnpm add -D --save-exact ../netba-ui-0.8.2.tgz parse5@8.0.0 esbuild@0.25.12 lightningcss@1.30.2
 pnpm exec netbaui init
 pnpm exec netbaui check
 pnpm exec netbaui build

@@ -44,11 +44,11 @@ export function checkRows(rows, key) {
   return seen;
 }
 
-const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const datePattern = /^(?!0000)\d{4}-\d{2}-\d{2}$/;
 const monthDays = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 // Called for every filtered row. Read validated ASCII digits without creating
-// a Date or allocating substrings. Four-digit years include 0000.
+// a Date or allocating substrings. Native date inputs require a positive year.
 function pair(text, start) {
   return (text.charCodeAt(start) - 48) * 10 + text.charCodeAt(start + 1) - 48;
 }

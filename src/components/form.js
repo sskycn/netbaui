@@ -114,18 +114,29 @@ function setup(form, config, signal) {
     notify();
   }
   function edit(names, trigger) {
+    for (const name of names) pendingLoads.delete(name);
     const conditionalNames = conditional.update();
     if (conditionalNames.length || trigger === 'api') sync();
     const affected = [...new Set([...names, ...conditionalNames])];
     invalidate(affected);
     view.clear(affected);
     for (const name of affected) {
-      pendingLoads.delete(name);
       for (const node of fields.get(name)) observed.set(node, raw(node));
     }
     const current = revision;
     notify(affected);
     if (current === revision && live()) checks.interaction(affected, trigger);
+  }
+  // An unrelated edit must not supersede a lazy path. A newer write to the
+  // same field, record replacement or teardown retires its token.
+  function pendingValue(name, result, commit) {
+    const token = {};
+    pendingLoads.set(name, token);
+    return Promise.resolve(result).then(ok => {
+      if (live() && pendingLoads.get(name) === token) commit(ok);
+    }).finally(() => {
+      if (pendingLoads.get(name) === token) pendingLoads.delete(name);
+    });
   }
   function replace(record, reset = false) {
     clearTimeout(resetTimer);
@@ -141,12 +152,9 @@ function setup(form, config, signal) {
         const value = reset ? accepted.get(name) : Object.hasOwn(record, name) ? record[name] : null;
         const result = adapter.setValue(value);
         if (result === false) adapter.clear();
-        // A lazy path can finish after unrelated fields have been edited.
         if (result?.then) {
-          const token = {};
-          pendingLoads.set(name, token);
-          loading.push(Promise.resolve(result).then(ok => {
-            if (!ok || !live() || pendingLoads.get(name) !== token) return;
+          loading.push(pendingValue(name, result, ok => {
+            if (!ok) return;
             accepted.set(name, adapter.getValue());
             for (const node of group) {
               const current = raw(node);
@@ -156,8 +164,6 @@ function setup(form, config, signal) {
             conditional.update();
             sync();
             notify();
-          }).finally(() => {
-            if (pendingLoads.get(name) === token) pendingLoads.delete(name);
           }));
         }
       } else if (reset) {
@@ -172,13 +178,25 @@ function setup(form, config, signal) {
     if (loading.length) return Promise.all(loading);
   }
   function patch(record) {
-    const names = Object.keys(record).filter(name => fields.has(name));
-    for (const name of names) {
+    const names = [], loading = [];
+    for (const name of Object.keys(record)) {
+      if (!fields.has(name)) continue;
       const adapter = adapters.get(name);
-      if (adapter && !adapter.range) adapter.setValue(record[name]);
-      else populate(fields.get(name), record[name]);
+      if (adapter && !adapter.range) {
+        const result = adapter.setValue(record[name]);
+        if (result?.then) {
+          // Cancel old checks now, but evaluate dependents against the settled
+          // value. A patch never changes the accepted record baseline.
+          loading.push(pendingValue(name, result, () => edit([name], 'api')));
+          invalidate([name]);
+          view.clear([name]);
+          continue;
+        }
+      } else populate(fields.get(name), record[name]);
+      names.push(name);
     }
     if (names.length) edit(names, 'api');
+    if (loading.length) return Promise.all(loading);
   }
 
   function interact(event) {

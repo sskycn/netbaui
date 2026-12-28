@@ -50,6 +50,69 @@ test('a failed predicate cannot lend earlier rows to a later page', async ({ pag
   expect(result.final).toMatchObject({ total: 1, page: 1, filters: { name: 'A' }, rows: ['A'], status: 'ready' });
 });
 
+test('revealing a broken column cleans up, shows a controlled error and supports retry', async ({ page }) => {
+  const failed = await page.evaluate(() => {
+    let broken = true, disposed = 0;
+    const events = [];
+    const api = start({ columns: [column, { field: 'id', visible: false, render(id, row, onCleanup) {
+      onCleanup(() => disposed++);
+      if (broken) throw Error('Private render failure');
+      return id;
+    } }] });
+    for (const name of ['error', 'load', 'columnchange']) {
+      table.addEventListener('nb:' + name, e => events.push([name, e.detail.status, e.detail.source]));
+    }
+    const changed = api.setColumnVisible('id', true);
+    broken = false;
+    window.finish = () => {
+      const state = read(api);
+      api.destroy();
+      return { state, events, disposed, original: table.textContent };
+    };
+    return { changed, state: read(api), events, disposed, span: table.querySelector('td').colSpan };
+  });
+  expect(failed).toMatchObject({ changed: false, disposed: 1, span: 2,
+    state: { status: 'error', rows: ['Unable to load records Retry'] }, events: [['error', 'error', 'api']] });
+  await page.getByRole('button', { name: 'Retry' }).press('Enter');
+  expect(await page.evaluate(() => finish())).toMatchObject({
+    state: { status: 'ready', rows: ['A1'] }, disposed: 2, original: 'Original',
+    events: [['error', 'error', 'api'], ['load', 'ready', 'user']]
+  });
+});
+
+test('a superseded column failure cannot clear a replacement dataset', async ({ page }) => {
+  expect(await page.evaluate(() => {
+    let errors = 0;
+    table.addEventListener('nb:error', () => errors++);
+    const api = start({ columns: [column, { field: 'id', visible: false, format(id) {
+      if (id === 1) {
+        api.setData([{ id: 4, name: 'D' }]);
+        throw Error('Superseded');
+      }
+      return id;
+    } }] });
+    const changed = api.setColumnVisible('id', true);
+    return { changed, errors, state: read(api) };
+  })).toMatchObject({ changed: false, errors: 0, state: { status: 'ready', rows: ['D4'] } });
+});
+
+test('date filter bounds round-trip through the native inputs or fail before updating', async ({ page }) => {
+  expect(await page.evaluate(async () => {
+    const columns = [{ field: 'day', filter: 'date' }];
+    const data = ['0000-02-29', '0001-01-01', '9999-12-31'].map((day, id) => ({ id, day }));
+    const invalid = { max: '0000-12-31' };
+    try { start({ columns, data, initialQuery: { filters: { day: invalid } } }); return false; }
+    catch (e) { if (!(e instanceof RangeError)) throw e; }
+    const api = start({ columns, data });
+    await api.setFilter('day', { min: '0001-01-01', max: '9999-12-31' });
+    try { api.setFilter('day', invalid); return false; }
+    catch (e) { if (!(e instanceof RangeError)) throw e; }
+    const inputs = [...document.querySelectorAll('input[type=date]')];
+    return [read(api), inputs.map(input => input.value), inputs.every(input => input.validity.valid)];
+  })).toMatchObject([{ total: 2, filters: { day: { min: '0001-01-01', max: '9999-12-31' } } },
+    ['0001-01-01', '9999-12-31'], true]);
+});
+
 for (const [event,outer,inner,expected] of [
   ['searchchange',['setSearch','A'],['setPage',2],{ search:'A', total:1, rows:['A'] }],
   ['filterchange',['setFilter','name','B'],['setPageSize',2],{ filters:{ name:'B' }, pageSize:2, total:1, rows:['B'] }],

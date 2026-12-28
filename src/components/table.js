@@ -52,8 +52,10 @@ function setup(table, config, signal) {
   const emptyQuery = () => ({ ...(cursor ? { cursor: undefined } : { page: 1 }),
     pageSize: initial.pageSize, search: '', filters: Object.create(null), sort: null });
   let query = emptyQuery();
-  if (cursor) query.cursor = cursorToken(config.initialQuery?.cursor ?? config.pagination.cursor);
-  else if (paginated) query.page = initial.page;
+  if (cursor) {
+    query.cursor = cursorToken(Object.hasOwn(config.initialQuery ?? {}, 'cursor')
+      ? config.initialQuery.cursor : config.pagination.cursor);
+  } else if (paginated) query.page = initial.page;
   if (config.initialQuery != null) {
     const { search = '', filters = {}, sort } = config.initialQuery;
     if (typeof search !== 'string') throw new TypeError('Expected search text');
@@ -224,6 +226,19 @@ function setup(table, config, signal) {
     query.filters = Object.create(null);
     return load('filterchange', origin);
   }
+  function failure(origin, valid) {
+    if (!valid()) return false;
+    ordered = null;
+    rows = [];
+    status = 'error';
+    if (cursor) navigation = unavailable;
+    if (!source) query.page = Math.min(query.page, pages(total, query.pageSize));
+    syncPager();
+    if (!valid()) return false;
+    view.message(status, snapshot(query));
+    if (valid()) notify('error', origin);
+    return false;
+  }
   function column(field, state, origin) {
     const col = fields.get(field);
     if (!col || typeof state !== 'boolean') throw new TypeError('Invalid visibility');
@@ -232,9 +247,15 @@ function setup(table, config, signal) {
     controls.visibility();
     view.headings(query.sort);
     const current = generation;
-    if (rows.length) render(() => current === generation);
-    else view.resize();
-    if (current === generation) notify('columnchange', origin);
+    const valid = () => current === generation && !signal.aborted;
+    try {
+      if (rows.length) render(valid);
+      else view.resize();
+    } catch {
+      return failure(origin, valid);
+    }
+    if (!valid()) return false;
+    notify('columnchange', origin);
     return true;
   }
 
@@ -344,16 +365,7 @@ function setup(table, config, signal) {
         return show({ rows: result.rows.slice(), total: result.total, page: current.page }, origin, valid);
       }
     } catch {
-      if (!valid()) return false;
-      ordered = null;
-      rows = [];
-      status = 'error';
-      if (!source) query.page = Math.min(query.page, pages(total, query.pageSize));
-      syncPager();
-      if (!valid()) return false;
-      view.message(status, snapshot(query));
-      if (valid()) notify('error', origin);
-      return false;
+      return failure(origin, valid);
     } finally {
       if (valid()) request = null;
     }

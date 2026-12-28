@@ -673,6 +673,63 @@ test('async form population accepts the resolved path without absorbing edits el
   })).toEqual([{ note:'edited' },{ path:['a','b'], note:'original' },false]);
 });
 
+test('lazy form patches update conditions, dependencies and dirty state without accepting edits', async ({ page }) => {
+  await setup(page, '<select name="path" id="x"></select><input name="note"><input name="area" id="area">');
+  expect(await page.evaluate(async () => {
+    const path = createCascader(x, { options: [{ id: 'a' }], loadChildren: defer });
+    const events = [], checked = [];
+    const api = createForm(subject, {
+      controls: { path }, conditions: { area: { visible: v => v.path.at(-1) === 'b' } },
+      rules: { area: { dependencies: ['path'], validate(value, values) {
+        checked.push(values.path.join('/'));
+        return true;
+      } } }
+    });
+    subject.addEventListener('nb:dirtychange', e => events.push(e.detail.dirty));
+    const pending = api.setValue('path', ['a', 'b']);
+    tasks[0].resolve([{ id: 'b', leaf: true }]);
+    await pending;
+    const after = [api.getChangedValues(), area.hidden, area.disabled, api.isDirty(), native()];
+    api.reset();
+    return [after, events, checked, api.getValues(), area.hidden];
+  })).toEqual([[{ path: ['a', 'b'] }, false, false, true,
+    [['path','a'], ['path','b'], ['note',''], ['area','']]], [true, false], ['a/b'], { path: [], note: '' }, true]);
+});
+
+test('only current lazy patches update a form across edits, record changes and teardown', async ({ page }) => {
+  await setup(page, '<select name="path" id="x"></select><input name="note"><input name="area" id="area">');
+  expect(await page.evaluate(async () => {
+    const path = createCascader(x, { options: ['a','b','c','d'].map(id => ({ id })), loadChildren: defer });
+    const api = createForm(subject, { controls: { path }, conditions: {
+      path: { required: v => v.note === 'newer' },
+      area: { visible: v => v.path.length > 0 }
+    } });
+    const events = [];
+    subject.addEventListener('nb:dirtychange', e => events.push(e.detail.dirty));
+    const stale = api.setValue('path', ['a','1']);
+    const latest = api.setValues({ path: ['b','2'], note: 'edited' });
+    api.setValue('note', 'newer');
+    tasks[1].resolve([{ id: '2', leaf: true }]);
+    await latest;
+    const current = [api.getChangedValues(), area.hidden];
+    api.setErrors({ path: 'Keep this error' });
+    tasks[0].resolve([{ id: '1', leaf: true }]);
+    await stale;
+    const errors = api.getErrors();
+    const old = api.setValue('path', ['c','3']);
+    api.load({ note: 'replacement' });
+    tasks[2].resolve([{ id: '3', leaf: true }]);
+    await old;
+    const replaced = [api.getValues(), api.isDirty(), area.hidden];
+    const last = api.setValues({ path: ['d','4'] });
+    api.destroy();
+    tasks[3].resolve([{ id: '4', leaf: true }]);
+    await last;
+    return [current, errors, replaced, events, tasks.map(t => t.context.signal.aborted), area.hidden];
+  })).toEqual([[{ path: ['b','2'], note: 'newer' }, false], { path: 'Keep this error' },
+    [{ path: [], note: 'replacement' }, false, true], [true, false], [true,false,true,true], false]);
+});
+
 test('leaf-only cascade reports full groups without granting parent values', async ({page}) => {
   await page.goto('/examples/minimal/');
   await page.evaluate(async () => {
