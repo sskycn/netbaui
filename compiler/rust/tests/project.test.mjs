@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
-  readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync
+  readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -242,4 +242,23 @@ test('invalid settings, conflicts and module diagnostics fail before writing',()
   f.src('app.js','import {nb_1Options} from "@netba/options";console.log(nb_1Options)');
   f.run(['build'],/NB5001.*Two outputs/);
   assert.ok(!existsSync(f.path('dist')) && !existsSync(f.path('.dist.netbaui-state.json')));
+});
+
+test('case-only renames transfer managed outputs between Node and Rust', async () => {
+  const f = fixture();
+  f.src('pages/Farm.html','<nb-button>Save</nb-button>');
+  await project({cwd:f.cwd}).build();
+  const html = f.read('dist/Farm.html');
+  renameSync(f.path('src/pages/Farm.html'), f.path('src/pages/farm.html'));
+  f.run(['check']);
+  assert.ok(readdirSync(f.path('dist')).includes('Farm.html'));
+  f.run(['build']);
+  assert.deepEqual(readdirSync(f.path('dist')).filter(n => n.toLowerCase() === 'farm.html'), ['farm.html']);
+  assert.equal(f.read('dist/farm.html'), html);
+  renameSync(f.path('src/pages/farm.html'), f.path('src/pages/Farm.html'));
+  await project({cwd:f.cwd}).build();
+  f.put('dist/Farm.html','external edit');
+  renameSync(f.path('src/pages/Farm.html'), f.path('src/pages/farm.html'));
+  f.run(['build'], /NB5001/);
+  assert.equal(f.read('dist/Farm.html'), 'external edit');
 });

@@ -1,6 +1,6 @@
 # NetbaUI 的 Rust HTML 编译器
 
-**HTML 核心、项目构建和增量 API 已可从源码使用。** [Rust 库](../compiler/rust/src/lib.rs) 已实现 [Node 编译器](compiler.md) 的 HTML 编译功能，覆盖 [全部 35 个组件映射](../compiler/tests/mappings.json)。本轮以 `@netba/ui` 0.9.0 为对照。[English](compiler-rust.md)
+**HTML 核心、项目构建和增量 API 已可从源码使用。** [Rust 库](../compiler/rust/src/lib.rs) 已实现 [Node 编译器](compiler.md) 的 HTML 编译功能，覆盖 [全部 35 个组件映射](../compiler/tests/mappings.json)。本轮以 `@netba/ui` 0.9.1 为对照。[English](compiler-rust.md)
 
 ## 调用方式
 
@@ -57,7 +57,7 @@ netbaui-rs compile src/pages/index.html -o preview/index.html
 
 ### Rust 增量构建
 
-在进程中复用同一个 `Project` 实例。传入上次成功发布后的所有变更，路径相对于 `src`，重命名时同时传入新旧路径。命令行每次执行一次构建。下面的示例假设在已构建 UI 资源的仓库根目录执行。
+在进程中复用同一个 `Project` 实例。传入上次成功发布后的所有变更，路径相对于 `src`，重命名时同时传入新旧路径。项目构建会校验原文件，允许仅更改文件名的大小写。如果两个名称同时存在或原产物被手动修改，构建会在写入前报错。命令行每次执行一次构建。下面的示例假设在已构建 UI 资源的仓库根目录执行。
 
 ```rust
 use netbaui_compiler::{BuildRequest, Diagnostic, Project, ProjectOptions};
@@ -99,7 +99,7 @@ cargo test --locked --manifest-path compiler/rust/Cargo.toml
 pnpm test:compiler:rust
 ```
 
-Rust 测试逐字节核对共享样例。[差异测试](../compiler/rust/tests/compat.mjs) 把相同输入交给现有 Node API 和 [Rust 测试程序](../compiler/rust/examples/compile_html.rs)，比较 HTML、交互描述、选项值与导出顺序，以及警告和错误的位置、消息和引用链。0.9.0 对照的 701 组用例全部一致，包含 184 组预期错误和 8 条警告。覆盖每个组件的专属属性，以及 11 个示例页面的可读与紧凑模式。
+Rust 测试逐字节核对共享样例。[差异测试](../compiler/rust/tests/compat.mjs) 把相同输入交给现有 Node API 和 [Rust 测试程序](../compiler/rust/examples/compile_html.rs)，比较 HTML、交互描述、选项值与导出顺序，以及警告和错误的位置、消息和引用链。0.9.1 对照的 701 组用例全部一致，包含 184 组预期错误和 8 条警告。覆盖每个组件的专属属性，以及 11 个示例页面的可读与紧凑模式。
 
 兼容结论限于已测范围。SWC 和 parse5 处理畸形原生 HTML 时可能存在差异。Rust 还对组合后的 HTML 检查 200 层上限，并在 `xmp`、`noembed`、`noframes`、`plaintext` 的原始文本中保留参数原文。请仅编译可信项目源码，原生脚本和事件属性会保留。
 

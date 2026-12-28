@@ -14,7 +14,7 @@ Use Node.js 22 or 24 and the pnpm version pinned in `package.json`. Run commands
 | `pnpm review:consumer` | Check a fresh build, standalone entries and controller methods in Chromium |
 | `pnpm review:profile` | Collect source, build, transfer and compression measurements |
 | `pnpm benchmark:review` | Run the [cross-family benchmarks](performance.md) and capture screenshots |
-| `pnpm typecheck` | After building, pack the private archive and check strict TypeScript consumers in a temporary directory |
+| `pnpm typecheck` | After building, pack the private archive, verify links in both READMEs, the changelog and the TypeScript guide, and check strict consumers in a temporary directory |
 | `pnpm check` | Run lint, the complete test pipeline and the packed type checks |
 
 Run `pnpm build` after changing source CSS or JavaScript. The preview server has no watcher. Run `pnpm build:compiler` before browser tests for the [optional compiler](compiler.md). Port 4187 serves only its generated site. Run `pnpm exec playwright test --project=firefox` to isolate one engine after building. Other project names are `chromium` and `webkit`. Browser binaries need compatible host libraries. An engine startup failure leaves its tests unverified.

@@ -1,5 +1,17 @@
 # Performance measurements
 
+## State and update fixes in 0.9.1
+
+Standalone production files from Node 24.22.3. The minified CSS and automatic interactions remain at 7,891 and 7,823 gzip bytes. The private archive now includes guides and examples for offline use. Loading a browser entry does not fetch these files.
+
+| File | Bytes | gzip bytes | gzip change from 0.9.0 |
+|---|---:|---:|---:|
+| netbaui-form.min.js | 15,701 | 6,447 | +18 |
+| netbaui-selection.min.js | 16,898 | 6,755 | +70 |
+| netbaui-hierarchy.min.js | 21,888 | 8,571 | +230 |
+| netbaui-files.min.js | 13,987 | 5,662 | +78 |
+| netbaui-pages.min.js | 57,043 | 21,365 | +21 |
+
 ## Declarations and integration checks in 0.9.0
 
 The 96 JavaScript files and four CSS files in `dist/` matched the 0.8.2 SHA-256 checksums. The 69 compiler example files matched after accounting for the version in `netbaui-manifest.json`. The 77 declaration files add 35,455 uncompressed bytes to `dist/`. The local private archive grew from 391,129 to 417,517 bytes, including source declarations and documentation. Browser requests and runtime dependencies are unchanged.

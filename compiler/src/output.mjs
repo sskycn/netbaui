@@ -67,9 +67,9 @@ export function publish(config, files, check, verified) {
     unique.add(fold(name));
   }
   for (const key of oldNames.keys()) unique.add(key);
-  const retired = Object.keys(previous).filter(name => !files.has(name));
+  const retired = Object.keys(previous).filter(name => !files.has(name)).sort();
   // Back up retired names first so a case-insensitive filesystem records the new spelling.
-  for (const name of [...retired, ...files.keys()]) {
+  for (const name of retired.concat([...files.keys()].sort())) {
     const dest = resolve(dir,name);
     const key = fold(name);
     if (!inside(dir,dest) || name !== logicalRelative(dir,dest) || !name || name === '__proto__') conflict(name);

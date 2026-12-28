@@ -66,6 +66,22 @@ struct Change<'a> {
     data: Option<&'a [u8]>,
 }
 
+// A case-insensitive lookup can resolve both spellings to one directory entry.
+// Never treat a separate destination (even a hard link) as a managed alias.
+#[cfg(unix)]
+fn same_entry(old: &Path, new: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (old.symlink_metadata(), new.symlink_metadata()) {
+        (Ok(a), Ok(b)) => a.nlink() == 1 && a.dev() == b.dev() && a.ino() == b.ino(),
+        _ => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn same_entry(old: &Path, new: &Path) -> bool {
+    matches!((old.canonicalize(), new.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
 pub fn publish(cfg: &Config, files: &Files, dry_run: bool) -> CompileResult<()> {
     validate(&cfg.src, &cfg.out)?;
     let parent = cfg.out.parent().unwrap();
@@ -103,9 +119,16 @@ pub fn publish(cfg: &Config, files: &Files, dry_run: bool) -> CompileResult<()> 
     let mut names: Vec<_> = previous.keys().chain(files.keys()).collect();
     names.sort_by(|a, b| paths::order(a, b));
     names.dedup();
-    let keys: HashSet<_> = names.iter().map(|s| folded(s)).collect();
+    let prior: HashMap<_, _> = previous.keys().map(|s| (folded(s), s)).collect();
+    let mut keys: HashSet<_> = files.keys().map(|s| folded(s)).collect();
+    if prior.len() != previous.len() || keys.len() != files.len() {
+        return Err(conflict("duplicate output name"));
+    }
+    keys.extend(prior.keys().cloned());
+    // Verify and back up retired entries before installing new spellings.
+    names.sort_by_key(|name| files.contains_key(*name));
     for name in &names {
-        if !paths::safe_name(name) || name.as_str() == "__proto__" || keys.len() != names.len() {
+        if !paths::safe_name(name) || name.as_str() == "__proto__" {
             return Err(conflict(name));
         }
         let key = folded(name);
@@ -116,7 +139,15 @@ pub fn publish(cfg: &Config, files: &Files, dry_run: bool) -> CompileResult<()> 
             return Err(conflict(name));
         }
         let dest = cfg.out.join(name);
-        let existed = check(&dest, false, &mut checked)?;
+        let mut existed = check(&dest, false, &mut checked)?;
+        if let Some(retired) = prior.get(&key)
+            && retired != name
+        {
+            if cfg.single.is_some() || (existed && !same_entry(&cfg.out.join(retired), &dest)) {
+                return Err(conflict(name));
+            }
+            existed = false;
+        }
         let old = previous.get(*name);
         if existed
             && (old.is_none()

@@ -415,6 +415,14 @@ test('case-only page renames preserve ownership across incremental and cold buil
   await builder.build();
   const before = read('dist/Farm.html');
   renameSync(path('src/pages/Farm.html'), path('src/pages/farm.html'));
+  if (!existsSync(path('dist/farm.html'))) {
+    // A distinct destination on a case-sensitive filesystem is never ours.
+    put('dist/farm.html', 'unmanaged');
+    await assert.rejects(app().build(), { code: 'NB5001' });
+    assert.equal(read('dist/farm.html'), 'unmanaged');
+    assert.equal(read('dist/Farm.html'), before);
+    rmSync(path('dist/farm.html'));
+  }
   await builder.build({ changes: ['pages/Farm.html', 'pages/farm.html'] });
   assert.deepEqual(readdirSync(path('dist')).filter(n => n.toLowerCase() === 'farm.html'), ['farm.html']);
   assert.equal(read('dist/farm.html'), before);

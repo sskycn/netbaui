@@ -1,6 +1,6 @@
 # Rust HTML compiler for NetbaUI
 
-**The HTML core, project builder and incremental API are available from source.** The [Rust library](../compiler/rust/src/lib.rs) implements the HTML part of [the Node compiler](compiler.md), including [all 35 mappings](../compiler/tests/mappings.json). The latest local comparison used `@netba/ui` 0.9.0. [简体中文](compiler-rust.zh-CN.md)
+**The HTML core, project builder and incremental API are available from source.** The [Rust library](../compiler/rust/src/lib.rs) implements the HTML part of [the Node compiler](compiler.md), including [all 35 mappings](../compiler/tests/mappings.json). The latest local comparison used `@netba/ui` 0.9.1. [简体中文](compiler-rust.zh-CN.md)
 
 ## Use the library
 
@@ -57,7 +57,7 @@ netbaui-rs compile src/pages/index.html -o preview/index.html
 
 ### Incremental Rust builds
 
-Keep one `Project` alive. A change list includes all edits since publication, relative to `src`, with both paths for a rename. The CLI performs one build per invocation. The example below assumes a checkout with built UI assets and the example sources.
+Keep one `Project` alive. A change list includes all edits since publication, relative to `src`, with both paths for a rename. Project builds accept a case-only filename change after checking the retired file. Simultaneous case aliases and edited destinations still fail preflight. The CLI performs one build per invocation. The example below assumes a checkout with built UI assets and the example sources.
 
 ```rust
 use netbaui_compiler::{BuildRequest, Diagnostic, Project, ProjectOptions};
@@ -99,7 +99,7 @@ cargo test --locked --manifest-path compiler/rust/Cargo.toml
 pnpm test:compiler:rust
 ```
 
-Rust tests check the shared fixtures byte for byte. The [differential test](../compiler/rust/tests/compat.mjs) sends identical inputs to the live Node API and a [test-only Rust driver](../compiler/rust/examples/compile_html.rs). It compares HTML, actions, option values and export order, warning and error locations, messages and include chains. The 0.9.0 run matched all 701 cases, including 184 expected errors and eight warnings. Coverage includes every component-specific attribute and all 11 example pages in readable and compact modes.
+Rust tests check the shared fixtures byte for byte. The [differential test](../compiler/rust/tests/compat.mjs) sends identical inputs to the live Node API and a [test-only Rust driver](../compiler/rust/examples/compile_html.rs). It compares HTML, actions, option values and export order, warning and error locations, messages and include chains. The 0.9.1 run matched all 701 cases, including 184 expected errors and eight warnings. Coverage includes every component-specific attribute and all 11 example pages in readable and compact modes.
 
 Compatibility is bounded by these tests. SWC and parse5 can recover malformed native HTML differently. Rust additionally checks the 200-level limit across composed markup and keeps parameters literal inside legacy raw text elements (`xmp`, `noembed`, `noframes`, `plaintext`). Treat input as trusted project source. Native scripts and handlers are preserved.
 
