@@ -142,11 +142,15 @@ fn merge_fields(
         };
         seen.insert(i);
         let before = &previous[i];
-        if custom(
-            old,
-            &before.label,
-            &[id, if id.is_empty() { "column" } else { &f.place }, &f.name],
-        ) {
+        // Keep explicit labels even if an intermediate schema adopts the same text.
+        f.custom_label = before.custom_label;
+        if before.custom_label
+            || custom(
+                old,
+                &before.label,
+                &[id, if id.is_empty() { "column" } else { &f.place }, &f.name],
+            )
+        {
             f.label = before.label.clone();
         }
         if f.label != before.label {
@@ -154,9 +158,32 @@ fn merge_fields(
         }
         if !f.required || f.place == "output" {
             f.visible = before.visible;
+        } else if !before.visible {
+            changes.push(format!("{name} · {} 已设为必填，恢复显示", f.name));
         }
-        if before.kind == "textarea" && f.kind == "string" && f.options.is_empty() {
+        if id.is_empty() {
+            f.width = before.width;
+            f.align.clone_from(&before.align);
+            f.format = None;
+            if let Some(format) = &before.format {
+                if f.supports_format(format) {
+                    f.format = Some(format.clone());
+                } else {
+                    changes.push(format!("{name} · {} 类型变化，已恢复默认显示格式", f.name));
+                }
+            }
+        } else if f.place != "output" {
+            f.placeholder.clone_from(&before.placeholder);
+            f.help.clone_from(&before.help);
+        }
+        if matches!(
+            (before.kind.as_str(), f.kind.as_str()),
+            ("textarea", "string") | ("string", "textarea")
+        ) && f.options.is_empty()
+        {
             f.kind = before.kind.clone();
+        } else if before.kind == "textarea" && f.kind != "textarea" {
+            changes.push(format!("{name} · {} 已恢复接口对应的控件", f.name));
         }
         let props = [
             ("kind", f.kind != before.kind),
@@ -213,16 +240,25 @@ fn merge_operation(op: &mut Operation, prev: &Operation, old: &Page, review: &mu
             op.route(),
             op.kind
         ));
-        return;
+        // A method change still requires approval. An edit form can keep its
+        // presentation when switching between PATCH and PUT.
+        if prev.kind != op.kind || prev.path.contains('{') != row {
+            return;
+        }
+    } else {
+        review.enabled.push(op.id.clone());
     }
-    review.enabled.push(op.id.clone());
     op.after = prev.after.clone();
+    op.custom_label = prev.custom_label;
+    op.hidden = prev.hidden;
+    op.variant.clone_from(&prev.variant);
+    op.submit_label.clone_from(&prev.submit_label);
     for (k, label, next, before) in [
         ("label", "按钮文字", &mut op.label, &prev.label),
         ("confirm", "确认提示", &mut op.confirm, &prev.confirm),
         ("result", "详情路径", &mut op.result, &prev.result),
     ] {
-        if custom(old, before, &[&prev.id, k]) {
+        if (k == "label" && prev.custom_label) || custom(old, before, &[&prev.id, k]) {
             *next = before.clone();
         }
         if next != before {
@@ -276,13 +312,18 @@ pub(super) fn reconcile(page: &mut Page, old: &Page) -> Result<Review> {
         "",
         &mut review.changes,
     );
+    let mut ranks = HashMap::new();
     for (idx, op) in page.operations.iter_mut().enumerate() {
         if let Some(i) = mapping.iter().position(|v| *v == Some((0, idx))) {
             merge_operation(op, &old.operations[i], old, &mut review);
+            ranks.insert(op.id.clone(), i);
         } else {
             review.candidates.push(op.route());
         }
     }
+    // Keep toolbar and row button order independent of the document's path order.
+    page.operations
+        .sort_by_key(|op| ranks.get(&op.id).copied().unwrap_or(mapping.len()));
     for (prev, pair) in old.operations.iter().zip(mapping) {
         if pair.is_none() {
             review.changes.push(format!("移除操作 · {}", prev.route()));

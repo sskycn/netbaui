@@ -35,7 +35,7 @@ test('Studio batches create only the reviewed manifest, then sync with CLI parit
   const draft = await call('batch');
   assert.equal(draft.manifestHash,null);
   assert.deepEqual(draft.batch,{version:1,menu:true,sources:[]});
-  for (const path of ['batch','batch/source','batch/plan']) {
+  for (const path of ['batch','batch/source','batch/design','batch/plan']) {
     await call(path,{},403,{'X-Netba-Studio':''});
     await call(path,{},403,{Origin:new URL(app).origin});
   }
@@ -70,7 +70,7 @@ test('Studio batches create only the reviewed manifest, then sync with CLI parit
   assert.doesNotMatch(read('src/layouts/menu.html'),/teams\/index/);
   assert.equal(check().status,'clean');
   assert.equal((await call('batch/plan',await call('batch'))).changes.length,0);
-  for (const path of [filename,'batch.js','batch.css','.netbaui/studio.json','projects.yaml']) {
+  for (const path of [filename,'batch.js','batch.css','designer.js','designer.css','.netbaui/studio.json','projects.yaml']) {
     assert.equal((await fetch(app+path)).status,404);
   }
 }));
@@ -158,4 +158,49 @@ test('Studio only reads explicit project inputs, keeps invalid files intact and 
     assert.equal(read(filename),'{broken');
     assert((await call('state')).revision);
   } finally {server.closeAllConnections();server.close();}
+}));
+
+test('Draft designs are validated without changing bindings, schema constraints, or unselected pages',()=>batch(async ({call,fixtures,file,check,read})=>{
+  fixtures();
+  const draft=await call('batch');
+  const [source,second]=draft.batch.sources;
+  await call('batch/design',{source:{...source,input:'../projects.yaml'}},409);
+  await call('batch/design',{source:{...source,pages:undefined}},409);
+  const {page}=await call('batch/design',{source});
+  const team=(await call('batch/design',{source:second})).page;
+  const invalid=[
+    p=>p.columns[0].width=47, p=>p.columns[1].align='invalid', p=>p.columns[0].format='html',
+    p=>p.columns[1].format='boolean', p=>p.columns[0].help='invalid', p=>p.columns.forEach(c=>c.visible=false),
+    p=>p.operations[0].hidden=true, p=>p.operations[1].variant='custom-class', p=>p.operations[1].submitLabel=' ',
+    p=>p.operations[0].fields[0].placeholder='x'.repeat(121), p=>p.operations[0].fields[0].help='x'.repeat(241),
+    p=>p.operations[0].fields[0].width=96, p=>p.source='another.yaml'
+  ];
+  for(const change of invalid){
+    const copy=structuredClone(page);
+    change(copy);
+    await call('batch/plan',{...draft,designs:[copy]},409);
+  }
+  await call('batch/plan',{...draft,configOnly:true,designs:[page]},409);
+  await call('batch/plan',{...draft,designs:[page,page]},409);
+  assert(!existsSync(file(projects)));
+  const create=page.operations.find(o=>o.kind==='create');
+  create.path='/unrelated';
+  create.fields[0].required=false;
+  create.fields[0].help='Name <script> example';
+  create.fields[0].label='Project name';
+  create.fields[0].customLabel=true;
+  page.columns[1].format='badge';
+  team.columns[1].width=192;
+  const plan=await call('batch/plan',{...draft,designs:[page,team]});
+  assert.equal(plan.pages.filter(p=>p.changes.some(msg=>msg.includes('页面设计'))).length,2);
+  await call('apply',{id:plan.id});
+  const saved=JSON.parse(read('.netbaui/studio.json')).pages;
+  assert.equal(saved.teams.columns[1].width,192);
+  assert.equal(saved.projects.columns[1].format,'badge');
+  const savedCreate=saved.projects.operations.find(o=>o.kind==='create');
+  assert.equal(savedCreate.path,'/projects');
+  assert.equal(savedCreate.fields[0].required,true);
+  assert.equal(savedCreate.fields[0].help,'Name <script> example');
+  assert.doesNotMatch(read(projects),/unrelated|customLabel/);
+  assert.equal(check().status,'clean');
 }));

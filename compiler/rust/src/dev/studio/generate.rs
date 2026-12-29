@@ -212,6 +212,8 @@ pub struct Page {
 pub(super) struct Field {
     pub(super) name: String,
     pub(super) label: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) custom_label: bool,
     pub(super) kind: String,
     pub(super) place: String,
     pub(super) required: bool,
@@ -223,19 +225,56 @@ pub(super) struct Field {
     pub(super) max: Option<f64>,
     pub(super) min_length: Option<u32>,
     pub(super) max_length: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) width: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) align: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) format: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) placeholder: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) help: Option<String>,
 }
 #[derive(Clone, Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Operation {
     pub(super) id: String,
     pub(super) kind: String,
     pub(super) method: String,
     pub(super) path: String,
     pub(super) label: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) custom_label: bool,
     pub(super) confirm: String,
     pub(super) after: String,
     pub(super) result: String,
     pub(super) fields: Vec<Field>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) variant: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) submit_label: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) hidden: bool,
+}
+
+fn valid_text(value: Option<&str>, limit: usize) -> bool {
+    value.is_none_or(|text| {
+        !text.trim().is_empty()
+            && text.chars().count() <= limit
+            && !text.chars().any(char::is_control)
+    })
+}
+
+impl Field {
+    pub(super) fn supports_format(&self, format: &str) -> bool {
+        match format {
+            "text" | "badge" => true,
+            "number" => matches!(self.kind.as_str(), "integer" | "number"),
+            "boolean" => self.kind == "boolean",
+            _ => false,
+        }
+    }
 }
 
 pub(super) fn key(s: &str) -> bool {
@@ -309,8 +348,10 @@ impl Page {
         {
             return Err("请检查页面名称和 API 基址".into());
         }
-        if self.operations.is_empty()
-            || self.operations.len() > 64
+        if self.operations.iter().all(|op| op.hidden) {
+            return Err("请至少保留一项可用操作".into());
+        }
+        if self.operations.len() > 64
             || !lookup(&self.rows)
             || !lookup(&self.total)
             || ![&self.row_key, &self.page_key, &self.size_key]
@@ -347,6 +388,12 @@ impl Page {
                 || !ids.insert(&op.id)
                 || !valid_route(&op.path)
                 || op.label.trim().is_empty()
+                || !valid_text(op.submit_label.as_deref(), 80)
+                || (op.kind == "list" && (op.hidden || op.submit_label.is_some()))
+                || !matches!(
+                    op.variant.as_deref(),
+                    None | Some("primary" | "danger" | "ghost" | "secondary" | "outline")
+                )
                 || !lookup(&op.result)
                 || !matches!(op.after.as_str(), "refresh" | "none")
                 || !matches!(
@@ -371,12 +418,23 @@ impl Page {
                 return Err(format!("{} 需要列表和行键", op.label));
             }
         }
-        for f in self
-            .columns
-            .iter()
-            .chain(self.operations.iter().flat_map(|o| &o.fields))
-        {
+        for (f, column) in self.columns.iter().map(|f| (f, true)).chain(
+            self.operations
+                .iter()
+                .flat_map(|o| &o.fields)
+                .map(|f| (f, false)),
+        ) {
             if !key(&f.name)
+                || (!column && (f.width.is_some() || f.align.is_some() || f.format.is_some()))
+                || f.width.is_some_and(|width| !(48..=960).contains(&width))
+                || !matches!(f.align.as_deref(), None | Some("start" | "center" | "end"))
+                || f.format
+                    .as_ref()
+                    .is_some_and(|format| !f.supports_format(format))
+                || !valid_text(f.placeholder.as_deref(), 120)
+                || !valid_text(f.help.as_deref(), 240)
+                || ((f.place == "output" || column)
+                    && (f.placeholder.is_some() || f.help.is_some()))
                 || !matches!(
                     f.kind.as_str(),
                     "string"
@@ -415,9 +473,15 @@ fn module(page: &Page) -> String {
     }
     let table = if list { "createTable" } else { "null" };
     let mapping = json!({"rowKey":page.row_key,"rows":page.rows,"total":page.total,"pageKey":page.page_key,"sizeKey":page.size_key,
-        "columns":page.columns.iter().filter(|f|f.visible).map(|f|json!({"name":f.name,"label":f.label})).collect::<Vec<_>>()});
+        "columns":page.columns.iter().filter(|f|f.visible).map(|f|{
+            let mut column = json!({"name":f.name,"label":f.label});
+            if let Some(width) = f.width { column["width"] = json!(width); }
+            if let Some(align) = &f.align { column["align"] = json!(align); }
+            if let Some(format) = &f.format { column["format"] = json!(format); }
+            column
+        }).collect::<Vec<_>>()});
     out.push_str(&format!("\nexport function start(root, request, can) {{\n  const mapping = {};\n  const operations = [\n", format!("{mapping:#}").replace('\n',"\n  ")));
-    for op in &page.operations {
+    for op in page.operations.iter().filter(|op| !op.hidden) {
         let path = if let Some(index) = op.path.find('{') {
             let suffix = &op.path[op.path.find('}').unwrap() + 1..];
             format!(
@@ -428,8 +492,24 @@ fn module(page: &Page) -> String {
         } else {
             json!(op.path).to_string()
         };
-        let params = json!({"id":op.id,"kind":op.kind,"label":op.label,"row":op.path.contains('{'),"method":op.method,"confirm":op.confirm,"after":op.after,"result":op.result,
-            "fields":op.fields.iter().filter(|f|f.visible).collect::<Vec<_>>()});
+        let fields = op
+            .fields
+            .iter()
+            .filter(|f| f.visible)
+            .map(|f| {
+                let mut field = json!(f);
+                field.as_object_mut().unwrap().shift_remove("customLabel");
+                field
+            })
+            .collect::<Vec<_>>();
+        let mut params = json!({"id":op.id,"kind":op.kind,"label":op.label,"row":op.path.contains('{'),"method":op.method,"confirm":op.confirm,"after":op.after,"result":op.result,
+            "fields":fields});
+        if let Some(variant) = &op.variant {
+            params["variant"] = json!(variant);
+        }
+        if let Some(label) = &op.submit_label {
+            params["submitLabel"] = json!(label);
+        }
         let params = format!("{params:#}").replace('\n', "\n      ");
         out.push_str(&format!("    {{\n      ...{params},\n      run: ({{ id, query, body, signal }}) => request({{\n        operation: {}, method: {}, path: {} + {path}, query, body, signal\n      }})\n    }},\n",json!(op.id),json!(op.method),json!(page.base.trim_end_matches('/'))));
     }

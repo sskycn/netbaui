@@ -1,0 +1,57 @@
+/* Editor-only controls. The generated page uses native NetbaUI classes. */
+.designer { font-size: .82rem; color: #172943; align-content: start; }
+.designer .line { gap: .5rem; }
+.design-tabs { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); background: #f0f4fa; border-radius: .55rem; padding: .2rem; }
+.design-tabs button { min-height: 2rem; font-size: .76rem; font-weight: 550; color: #47607e; white-space: nowrap; }
+.design-tabs button[aria-pressed=true] { background: white; color: #144fc7; border-radius: .4rem; box-shadow: 0 1px 3px #22375020; }
+.design-tabs button:disabled { color: #8996ab; }
+.design-pane, .design-fields, .design-options, .design-identity, .designer label:not(.check) {
+  display: grid; gap: .65rem; grid-template-columns: minmax(0,1fr); min-width: 0;
+}
+.designer label:not(.check) { color: #465574; font-size: .78rem; gap: .3rem; }
+.designer :is(.nb-input,.nb-select) { font-size: .8rem; padding-inline-start: .55rem; min-width: 0; width: 100%; }
+.design-pane > .muted { line-height: 1.6; overflow-wrap: anywhere; }
+.design-pane > .text { justify-self: start; }
+.design-fields { gap: .42rem; }
+.design-item { border: var(--line); border-radius: .5rem; background: white; }
+.design-item:has([aria-expanded=true]) { border-color: #a7bfe9; }
+.design-item:has(.design-row input[type=checkbox]:not(:checked)) { background: #f7f9fc; }
+.design-row { display: grid; grid-template-columns: auto minmax(0,1fr) repeat(3,1.6rem); align-items: center; column-gap: .18rem; padding: .5rem; }
+.design-row .check { padding: .25rem .4rem .25rem 0; }
+.design-row button { font-size: 1rem; height: 2rem; border-radius: .35rem; color: #365376; }
+.design-row button:disabled { color: #bdc8da; }
+.design-row button:hover:not(:disabled), .design-row button[aria-expanded=true] { background: #eaf1ff; color: #164bc4; text-decoration: none; }
+.expand::before { content: ''; display: inline-block; width: .46rem; height: .46rem; border-inline-end: 1.5px solid; border-bottom: 1.5px solid; transform: translateY(-.15rem) rotate(45deg); }
+.expand[aria-expanded=true]::before { transform: translateY(.05rem) rotate(225deg); }
+.design-identity { gap: .3rem; margin-inline-end: .25rem; }
+.design-caption { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
+.design-caption code { color: #536987; font: .73rem var(--nb-font-mono); }
+.design-caption span { font-size: .69rem; }
+.design-caption .method { margin: 0; }
+.design-caption :is(.key,.required) { padding: 0 .3rem; border-radius: .24rem; background: #edf3ff; color: #215abc; }
+.design-caption .required { color: #97410e; background: #fff3de; }
+.design-options { padding: .75rem; border-block-start: var(--line); background: #f6f9ff; border-radius: 0 0 .5rem .5rem; }
+.design-options > .text { justify-self: start; }
+.design-options .route { overflow-wrap: anywhere; }
+.design-options input:invalid { border-color: #b5253e; }
+#design-dialog { width: min(81rem,96vw); padding: 0; color: #172943; border: var(--line); border-radius: .8rem; max-height: 94dvh; }
+#design-dialog[open] { display: flex; flex-direction: column; height: min(54rem,94dvh); }
+#design-dialog::backdrop { background: #16233a65; }
+#design-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+#design-workspace { display: grid; grid-template-columns: minmax(21rem,30%) minmax(0,1fr); min-height: 0; flex: 1; }
+#batch-designer { overflow: auto; border-inline-end: var(--line); border-block-end: none; }
+#design-screen { padding: 1.25rem; border-radius: .65rem; background: var(--nb-color-bg); }
+#design-screen h2 { margin-block-end: 1.2rem; overflow-wrap: anywhere; }
+#design-workspace .canvas > .line { margin-top: 1rem; }
+#design-trace { font: .76rem var(--nb-font-mono); color: #405676; overflow-wrap: anywhere; }
+@media (max-width: 800px) {
+  #design-workspace { display: flex; flex-direction: column; overflow: auto; }
+  #design-workspace .canvas { flex: none; }
+  #batch-designer { max-height: 52dvh; flex-shrink: 0; border-inline-end: none; }
+  #design-name { display: none; }
+  #design-cancel { margin-inline-start: auto; }
+}
+@media (max-width: 380px) {
+  .design-tabs button { font-size: .7rem; }
+  .design-row { grid-template-columns: auto minmax(0,1fr) repeat(3,1.5rem); }
+}

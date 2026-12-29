@@ -3,7 +3,8 @@
 use super::super::{
     Result,
     contract::Contract,
-    document, generate,
+    document,
+    generate::{self, Page},
     store::{self, Plan, Workspace, hash},
     sync,
 };
@@ -81,6 +82,69 @@ pub(crate) fn discover(ws: &Workspace, body: &[u8]) -> Result<Value> {
     catalog(ws, &origin, &doc, &format)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Designer {
+    source: Source,
+    design: Option<Page>,
+}
+
+// Resolve just the page being edited. Other sources can be incomplete and
+// must not be contacted when opening this preview.
+pub(crate) fn design(ws: &Workspace, body: &[u8]) -> Result<Value> {
+    let Designer { source, design } =
+        serde_json::from_slice(body).map_err(|e| format!("页面配置错误 · {e}"))?;
+    if source.pages.as_ref().map(Vec::len) != Some(1) {
+        return Err("请选择一个页面".into());
+    }
+    check_source(&ws.root, &source)?;
+    let origin = Origin::resolve(&source.input, &ws.root, &ws.root)?;
+    let (doc, _, _) = source.parse(&origin)?;
+    let mut report = Report::default();
+    let mut page = super::select_pages(&source, &origin, &doc.groups, Some(ws), &mut report)?
+        .pop()
+        .ok_or("请选择页面操作")?;
+    if let Some(edited) = design {
+        apply_design(&mut page, edited, &mut report)?;
+    }
+    Ok(json!({"page":page,"notes":report.diagnostics}))
+}
+
+// Selection, bindings, constraints and request definitions come from this
+// review's contract. Never replace the generated page with a browser draft.
+fn apply_design(page: &mut Page, mut edited: Page, report: &mut Report) -> Result<()> {
+    edited.validate()?;
+    if edited.source != page.source || edited.source_url != page.source_url {
+        return Err(format!("{} · 接口来源已改变，请重新设计页面", page.slug));
+    }
+    if edited.digest == page.digest {
+        // Restoring a label to its original value is also an explicit edit.
+        edited.originals.clear();
+    }
+    let mut merged = page.clone();
+    let review = sync::reconcile(&mut merged, &edited)?;
+    if review.confirmation {
+        return Err(format!(
+            "{} · 操作行为已变化，请重新核对页面设计",
+            page.slug
+        ));
+    }
+    if review.enabled.is_empty() {
+        return Err(format!(
+            "{} · 原操作已移除，请放弃草稿后重新设计",
+            page.slug
+        ));
+    }
+    if edited.digest != page.digest {
+        for note in review.changes {
+            report.warn(format!("{} · {note}", page.slug));
+        }
+    }
+    page.columns = merged.columns;
+    page.operations = merged.operations;
+    page.validate().map_err(|e| format!("{} · {e}", page.slug))
+}
+
 fn catalog(ws: &Workspace, origin: &Origin, doc: &Contract, format: &str) -> Result<Value> {
     let mut warnings = doc.warnings.clone();
     // Carry the project's actual defaults into automatic discovery. A new
@@ -129,6 +193,8 @@ struct Draft {
     revision: String,
     manifest_hash: Option<String>,
     batch: Value,
+    #[serde(default)]
+    designs: Vec<Page>,
     #[serde(default)]
     config_only: bool,
 }
@@ -190,7 +256,7 @@ pub(crate) fn review(
     }
     let mut report = Report::default();
     let mut catalogs = vec![];
-    let (pages, digests) = batch.collect(
+    let (mut pages, digests) = batch.collect(
         &ws.root,
         &ws.root,
         Some(&ws),
@@ -200,6 +266,43 @@ pub(crate) fn review(
             Ok(())
         },
     )?;
+    let mut designed = std::collections::HashSet::new();
+    for design in draft.designs {
+        if draft.config_only || !designed.insert(design.slug.clone()) {
+            return Err("不能在仅保存清单时提交页面设计，或重复提交同一页面".into());
+        }
+        let page = pages
+            .iter_mut()
+            .find(|p| p.slug == design.slug)
+            .ok_or_else(|| format!("{} · 未找到设计对应的页面", design.slug))?;
+        apply_design(page, design, &mut report)?;
+        if let Some(summary) = report
+            .pages
+            .iter_mut()
+            .find(|item| item["selected"] == true && item["slug"] == page.slug)
+        {
+            let ids = page
+                .operations
+                .iter()
+                .map(|op| op.id.clone())
+                .collect::<Vec<_>>();
+            let changes = summary["changes"].take();
+            *summary = super::page_summary(page, &ids, &[]);
+            summary["changes"] = changes;
+            let columns = page.columns.iter().filter(|f| f.visible).count();
+            let buttons = page
+                .operations
+                .iter()
+                .filter(|op| op.kind != "list" && !op.hidden)
+                .count();
+            summary["changes"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!(format!(
+                    "页面设计 · {columns} 个显示列 · {buttons} 个操作按钮"
+                )));
+        }
+    }
     let links = batch.links(&pages);
     let mut plan = if draft.config_only {
         ws.empty_plan()?

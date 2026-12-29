@@ -9,7 +9,7 @@ button:disabled { cursor: default; }
 button:not(.nb-button) { color: inherit; padding: 0; border: 0; background: transparent; }
 button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--nb-color-focus); outline-offset: 2px; }
 svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.top, .identity, .line, .check, aside nav button, .tools, .segment, #screen > header, .op, .field {
+.top, .identity, .line, .check, aside nav button, .tools, .segment, #screen > header {
   display: flex; align-items: center; gap: .5rem;
 }
 .top, .tools, aside nav { border-block-end: var(--line); background: white; }
@@ -60,23 +60,11 @@ aside :is(.nb-input,.nb-select) { font-size: .8rem; padding-inline-start: .55rem
 details summary { cursor: pointer; padding: .5rem 0; overflow-wrap: anywhere; }
 #mapping summary { color: #405578; }
 #mapping details[open] summary { margin-bottom: .4rem; }
-#operations > div + div { margin-block-start: .4rem; }
-.op { min-height: 1.8rem; gap: .45rem; }
-.op button { text-align: start; flex: 1; overflow-wrap: anywhere; }
-.op button::after { content: '›'; margin-inline-start: .3rem; color: #77869b; float: right; }
-.op button[aria-expanded="true"]::after { transform: rotate(90deg); }
 .method { font-size: .68rem; color: #2458ce; font-weight: bold; margin-inline: .4rem; }
 .GET { color: #087451; }
 .DELETE { color: #b5253e; }
 .PATCH, .PUT { color: #985404; }
 .route { font-size: .72rem; }
-.config { display: grid; gap: .65rem; background: #f6f8fb; border-radius: 6px; padding: .75rem; margin-block: .5rem .8rem; min-width: 0; }
-.field { margin-block: .4rem; gap: .35rem; }
-.field .nb-input { flex: 1; }
-.field .nb-select { width: 5.2rem; }
-.field .text { width: 1.5rem; font-size: 1rem; }
-.field .text:disabled { opacity: .4; }
-.field .muted { width: 25%; overflow-wrap: anywhere; }
 .warning:not(:empty), #warnings:not(:empty) { padding: .6rem; border-radius: 6px; max-height: 10rem; overflow: auto; font-size: .76rem; overflow-wrap: anywhere; white-space: pre-wrap; }
 .pair { display: grid; grid-template-columns: 1fr 3rem 3rem 2rem; gap: .35rem; align-items: center; margin-block: .25rem; }
 input[type="color"] { width: 2.5rem; height: 1.9rem; background: white; border: var(--line); border-radius: 6px; cursor: pointer; }

@@ -16,7 +16,7 @@
 
 ## 可选 HTML 编译器
 
-运行 `netbaui dev`，打开终端中的 [NetbaUI Studio](docs/dev-studio.zh-CN.md) 地址，即可调整主题、从文件或 URL 导入 OpenAPI 或 Swagger 文档（JSON、YAML），用模拟数据试用操作页面。接口变更后可同步页面和请求逻辑，审阅差异后写入项目。仅需应用预览时使用 `netbaui dev --no-studio`。
+运行 `netbaui dev`，打开终端中的 [NetbaUI Studio](docs/dev-studio.zh-CN.md) 地址，即可调整主题、从文件或 URL 导入 OpenAPI 或 Swagger 文档（JSON、YAML），在[页面设计](docs/dev-studio.zh-CN.md#设计生成页面)中配置表格列、查询条件、表单字段和操作按钮，用模拟数据实时预览。接口变更后可同步页面和请求逻辑，审阅差异后写入项目。仅需应用预览时使用 `netbaui dev --no-studio`。
 
 在 [Studio 的批量生成面板](docs/dev-studio.zh-CN.md#可视化编辑批次清单)编辑 `netbaui.openapi.json`，按资源勾选接口、设置页面和菜单，预览并增量同步。也可运行 [`netbaui openapi api.yaml --menu`](docs/openapi-cli.zh-CN.md) 预览后台页面、菜单和请求逻辑，加 `--write` 写入。可用[批次清单](docs/openapi-example/netbaui.openapi.json)指定多个来源，在 CI 中运行 `netbaui openapi --check --json` 检查是否需要同步。
 

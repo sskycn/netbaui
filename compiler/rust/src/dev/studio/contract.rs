@@ -213,6 +213,7 @@ impl<'a> Reader<'a> {
             max: number("maximum")?,
             min_length: length("minLength")?,
             max_length: length("maxLength")?,
+            ..Default::default()
         }))
     }
 

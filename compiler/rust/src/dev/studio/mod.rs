@@ -60,6 +60,7 @@ fn edit(
     match path {
         "/batch" => editor::load(&workspace),
         "/batch/source" => editor::discover(&workspace, body),
+        "/batch/design" => editor::design(&workspace, body),
         "/batch/plan" => {
             let (plan, guard, result) = editor::review(workspace, options, body)?;
             *pending = Some(Review {
@@ -164,6 +165,8 @@ impl Studio {
                             "/studio.js" => ("text/javascript", include_bytes!("studio.js")),
                             "/batch.js" => ("text/javascript", include_bytes!("batch.js")),
                             "/controls.js" => ("text/javascript", include_bytes!("controls.js")),
+                            "/designer.js" => ("text/javascript", include_bytes!("designer.js")),
+                            "/designer.css" => ("text/css", include_bytes!("designer.css")),
                             "/batch.css" => ("text/css", include_bytes!("batch.css")),
                             "/preview.js" => ("text/javascript", include_bytes!("preview.js")),
                             "/theme.js" => ("text/javascript", include_bytes!("theme.js")),
@@ -205,6 +208,7 @@ impl Studio {
                                 | "/reconcile"
                                 | "/batch"
                                 | "/batch/source"
+                                | "/batch/design"
                                 | "/batch/plan"
                         )
                     {

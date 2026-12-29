@@ -1,4 +1,5 @@
-import { action, check, choose, kinds, labelled, node, post } from './controls.js';
+import { check, labelled, node, post } from './controls.js';
+import { designPage } from './designer.js';
 import { createBatch } from './batch.js';
 import { selection } from './contract.js';
 import { defaults, themeEditor } from './theme.js';
@@ -28,7 +29,6 @@ function selectedPage() {
 }
 function redraw() {
   preview(selectedPage());
-  $('count').textContent = selected.size + ' / ' + page.operations.length + ' 项';
 }
 function edited() {
   untouched = false;
@@ -46,74 +46,8 @@ function ready() {
   $('menu').disabled = !project.layout || !$('include-page').checked;
   $('attach').disabled = !$('include-theme').checked;
 }
-function fields(items) {
-  const box = node('div','');
-  function render() {
-    box.replaceChildren();
-    items.forEach((f,i) => {
-      const line = node('div','field');
-      const name = f.name + (f.required && f.place !== 'output' ? ' *' : '');
-      const visible = check('显示 ' + f.name,f.visible,on => { f.visible = on; edited(); });
-      visible.firstChild.disabled = f.place !== 'output' && f.required;
-      line.append(visible,node('span','muted',name),textField(f,'label',f.name + ' 显示名称'));
-      if (!f.options.length && f.place !== 'output' && ['string','textarea'].includes(f.kind))
-        line.append(choose(f.name + ' 控件',{string:'单行',textarea:'多行'},f.kind,v => { f.kind = v; edited(); }));
-      for (const dir of [-1,1]) {
-        const button = action(dir < 0 ? '↑' : '↓',() => {
-          items.splice(i,1);
-          items.splice(i+dir,0,f);
-          render();
-          box.children[i+dir].querySelector('.nb-input').focus();
-          edited();
-        });
-        button.disabled = !items[i+dir];
-        button.setAttribute('aria-label',(dir < 0 ? '上移 ' : '下移 ') + f.name);
-        line.append(button);
-      }
-      box.append(line);
-    });
-  }
-  render();
-  return box;
-}
-function operation(op) {
-  const wrapper = node('div','');
-  const row = node('div','op');
-  const editor = node('div','config');
-  editor.hidden = true;
-  const label = node('span','',op.label);
-  const toggle = check('启用 ' + op.id,selected.has(op),value => {
-    if (value) selected.add(op);
-    else selected.delete(op);
-    edited();
-  });
-  const button = node('button','');
-  button.append(label,node('b','method ' + op.method,op.method),node('span','route',op.path));
-  button.setAttribute('aria-expanded','false');
-  button.onclick = () => {
-    editor.hidden = !editor.hidden;
-    button.setAttribute('aria-expanded',String(!editor.hidden));
-  };
-  row.append(toggle,button);
-  const position = () => op.path.includes('{') ? '行操作 · ID ← ' + page.rowKey : '页面操作';
-  editor.append(node('strong','',kinds[op.kind] + ' · ' + position()),node('code','route',op.id));
-  editor.append(labelled('按钮文字',textField(op,'label',op.id + ' 按钮文字',() => { label.textContent = op.label; edited(); })));
-  if (op.kind === 'detail') editor.append(labelled('详情路径',textField(op,'result','详情路径')));
-  if (op.kind !== 'list') editor.append(labelled('确认提示',textField(op,'confirm',op.id + ' 确认提示')));
-  if (op.method !== 'GET') {
-    editor.append(labelled('成功后',choose(op.id + ' 成功后',{refresh:'刷新当前列表',none:'保留当前内容'},op.after,v => { op.after = v; edited(); })));
-    if (op.kind === 'action' || op.kind === 'create' || op.kind === 'edit') {
-      const allowed = { action:'自定义操作' };
-      if (!op.path.includes('{') && op.method === 'POST') allowed.create = '新增';
-      if (op.path.includes('{') && op.method !== 'POST') allowed.edit = '编辑';
-      if (Object.keys(allowed).length > 1) editor.append(labelled('操作类型',choose(op.id + ' 类型',allowed,op.kind,v => {
-        op.kind = v; editor.firstChild.textContent = kinds[v] + ' · ' + position(); edited();
-      })));
-    }
-  }
-  if (op.fields.length) editor.append(node('span','muted','字段和控件 · * 必填'), fields(op.fields));
-  wrapper.append(row,editor);
-  return wrapper;
+function renderDesigner() {
+  designPage($('designer'),page,edited,selected);
 }
 
 function display(model, enabled, chosen) {
@@ -136,15 +70,13 @@ function display(model, enabled, chosen) {
   for (const [key,label] of Object.entries({ title:'页面标题',slug:'页面标识',base:'API 基址',
     ...(list && { rowKey:'行键',rows:'列表路径',total:'总数路径',pageKey:'页码参数',sizeKey:'每页条数参数' }) })) {
     const input = textField(page,key,label,() => { summary.textContent = describe(); edited(); });
-    if (key === 'rowKey') input.onchange = () => $('operations').replaceChildren(...page.operations.map(operation));
+    if (['rowKey','pageKey','sizeKey'].includes(key)) input.onchange = renderDesigner;
     if (key === 'base') input.placeholder = '同源，如 /api';
     grid.append(labelled(label,input));
   }
   info.append(summary,grid);
   $('mapping').replaceChildren(info);
-  $('operations').replaceChildren(...page.operations.map(operation));
-  $('columns').hidden = !list;
-  $('columns').replaceChildren(node('h2','','列表字段'),fields(page.columns));
+  renderDesigner();
   ready();
   redraw();
 }
@@ -413,7 +345,7 @@ async function apply() {
     project = updated;
     loadPages();
     if (plan.pages) {
-      await batch.applied();
+      await batch.applied(plan.configOnly);
       if (!plan.configOnly && (untouched || cleanPage)) {
         if (editingSlug) $('saved').value=editingSlug;
         else $('saved').selectedIndex=1;

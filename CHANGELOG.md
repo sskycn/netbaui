@@ -4,6 +4,7 @@ This is the release history for the private `@netba/ui` package. Each version li
 
 ## Unreleased
 
+- [Studio page design](docs/dev-studio.md#design-generated-pages) configures columns, filters, form fields and action buttons in single-page and batch previews. Sync keeps compatible settings and reports unsupported control or format changes. Upgrade the CLI locally and in CI before sharing new `.netbaui/studio.json` fields. Review the shared `resource.js` update on first sync.
 - [Studio's batch editor](docs/dev-studio.md#edit-a-batch-visually) opens and creates `netbaui.openapi.json`. Review the manifest alone or sync it with generated pages, requests and missing menu links. Upgrade local and CI tools before using the new optional page fields `menu` and `menuTitle`.
 - [`netbaui serve`](docs/serve-cli.md) and `netbaui-rs serve` serve manifest-listed files and optionally render selected pages with `--ssr FILE`. Manifest builds now reserve `data-nb-ssr` for text bindings. Rename any unrelated uses of that attribute before rebuilding. Ordinary manifests and browser assets keep their existing format.
 - [`netbaui openapi`](docs/openapi-cli.md) and `netbaui-rs openapi` generate and sync pages, menus and request modules from multiple local or remote JSON and YAML documents. Preview by default, apply with `--write` and check for drift with `--check --json`. Studio and the CLI share the saved mappings.

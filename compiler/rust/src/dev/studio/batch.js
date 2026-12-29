@@ -1,5 +1,7 @@
 // The draft stays in memory. Only a reviewed server plan can write the project.
 import { action, check, kinds, node, post } from './controls.js';
+import { designPage } from './designer.js';
+import { simulate } from './preview.js';
 
 const $ = name => document.getElementById('batch-' + name);
 const route = op => op.method + ' ' + op.path;
@@ -37,6 +39,7 @@ function moveControls(items, item, name, rerender) {
 export function createBatch(getProject, save) {
   let draft, baseline, source, page, controller;
   const catalogs = new WeakMap();
+  const designs = new WeakMap();
   const manual = new WeakMap();
   const batch = () => draft?.batch;
   const sources = () => batch()?.sources || [];
@@ -58,7 +61,16 @@ export function createBatch(getProject, save) {
       return operations.length ? [{slug:g.slug,title:g.title,operations}] : [];
     }).sort((a,b)=>a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0);
   }
-  const dirty = () => draft && JSON.stringify(batch()) !== baseline;
+  const manifestChanged = () => draft && JSON.stringify(batch()) !== baseline;
+  const designed = () => sources().flatMap(s=>s.pages || []).filter(p=>designs.has(p));
+  function designDraft(p) {
+    const entry=designs.get(p);
+    if (entry && entry.baseline!==JSON.stringify(getProject().pages[p.slug])) {
+      throw new Error(p.slug+' · 项目页面已改变。请先核对单页修改，再放弃这一页的设计草稿并重新打开。');
+    }
+    return entry?.model;
+  }
+  const dirty = () => manifestChanged() || !!designed().length;
   const current = () => !$('stage').hidden;
   function status(text = '', error = false) {
     $('status').hidden = !text;
@@ -73,7 +85,7 @@ export function createBatch(getProject, save) {
     $('input').disabled = $('base').disabled = blocked;
     $('add').disabled = $('menu').disabled = blocked;
     $('all').disabled = blocked || empty || sources().some(s=>!s.input.trim());
-    $('save').disabled = blocked || empty || !dirty();
+    $('save').disabled = blocked || empty || !manifestChanged();
     $('read').disabled = blocked || !source?.input.trim();
     $('new').disabled = blocked || !source || automatic(source);
     $('mode').disabled = blocked || !source;
@@ -86,6 +98,7 @@ export function createBatch(getProject, save) {
     const all = sources().flatMap(s=>pages(s).map(p=>({s,p})));
     const count = all.reduce((n,{p})=>n+p.operations.length,0);
     $('count').textContent = all.length+' 个页面 · '+count+' 项操作';
+    if (designed().length) $('count').textContent+=' · '+designed().length+' 份设计草稿';
     $('state').textContent = !draft ? '未载入' : dirty() ? '未保存' : draft.manifestHash ? '已载入' : '新清单';
     $('state').classList.toggle('pending',!!dirty());
     if ($('json').open) $('json').querySelector('pre').textContent = JSON.stringify(batch(),null,2);
@@ -238,6 +251,54 @@ export function createBatch(getProject, save) {
     }
   }
 
+  async function design(p) {
+    if (controller) return;
+    const task=controller=new AbortController();
+    busy(true);
+    status('正在读取页面配置…');
+    try {
+      const {page:model,notes}=await post('batch/design',{
+        source:{...source,pages:[p]},design:designDraft(p)
+      },task.signal);
+      if (task.signal.aborted) return;
+      status(notes.map(n=>n.message).join('\n'));
+      const el=id=>document.getElementById('design-'+id);
+      const dialog=el('dialog');
+      let view;
+      const redraw=()=>{
+        view?.destroy();
+        view=simulate(model,el('preview'),el('trace'));
+      };
+      el('name').textContent=model.title+' · /'+p.slug+'/';
+      el('title').textContent=model.title;
+      const original=JSON.stringify(model);
+      const validDesign=designPage($('designer'),model,redraw);
+      el('cancel').onclick=()=>dialog.close();
+      el('done').onclick=()=>{
+        if (!validDesign()) return;
+        if (JSON.stringify(model)!==original) designs.set(p,{model,baseline:JSON.stringify(getProject().pages[p.slug])});
+        dialog.close();
+        summary();
+        inspector();
+        status(designs.has(p)?'页面设计已保留在草稿中。点击「查看变更」一起同步。':'');
+      };
+      dialog.onclose=()=>{
+        view?.destroy();
+        el('preview').replaceChildren();
+        $('designer').oninput=null;
+        $('designer').replaceChildren();
+        dialog.onclose=el('cancel').onclick=el('done').onclick=null;
+        $('design')?.focus({preventScroll:true});
+      };
+      dialog.showModal();
+      redraw();
+    } catch (e) {
+      if (!task.signal.aborted) status(e.message,true);
+    } finally {
+      if (controller===task) { controller=null; busy(false); }
+    }
+  }
+
   function inspector() {
     const box=$('page');
     box.replaceChildren();
@@ -271,6 +332,18 @@ export function createBatch(getProject, save) {
     });
     row.append(select,order());
     box.append(row);
+    const designButton=action(designs.has(p)?'继续设计页面':'设计页面',()=>design(p));
+    designButton.id='batch-design';
+    designButton.className='nb-button nb-button-sm nb-button-outline';
+    designButton.disabled=!p.operations.length || !source.input;
+    box.append(designButton);
+    if (designs.has(p)) box.append(action('放弃此页设计草稿',()=>{
+      designs.delete(p);
+      summary();
+      inspector();
+      status('已放弃设计草稿。项目中的配置未改变。');
+      $('design').focus();
+    }));
     const group=groupFor(source,p);
     const old=getProject().pages[p.slug];
     const input=(key,label,placeholder,optional=true)=>field(label,p[key],placeholder,value=>{
@@ -396,7 +469,7 @@ export function createBatch(getProject, save) {
   }
 
   $('reload').onclick=()=>{
-    if (!dirty() || window.confirm('重新载入将放弃尚未保存的清单修改。继续吗？')) load();
+    if (!dirty() || window.confirm('重新载入将放弃尚未保存的清单和页面设计。继续吗？')) load();
   };
   $('add').onclick=()=>{
     const s={input:'',pages:[]};
@@ -474,7 +547,8 @@ export function createBatch(getProject, save) {
           if (!p.slug.trim() || !p.operations.length) throw new Error(s.input+' · 请为每个页面填写标识并至少选择一个操作。');
         }
       }
-      return post('batch/plan',{...draft,configOnly});
+      const edits=configOnly ? [] : designed().map(p=>({...designDraft(p),slug:p.slug}));
+      return post('batch/plan',{...draft,configOnly,designs:edits});
     },
     updateCatalogs(plan) {
       // Preview already read these documents. Reflect new routes without
@@ -482,7 +556,7 @@ export function createBatch(getProject, save) {
       sources().forEach((s,i)=>catalogs.set(s,plan.catalogs[i]));
       render();
     },
-    async applied() {
+    async applied(configOnly) {
       const currentDraft=await post('batch');
       const snapshot=JSON.stringify(currentDraft.batch);
       if (snapshot!==JSON.stringify(batch())) {
@@ -492,7 +566,8 @@ export function createBatch(getProject, save) {
       draft.manifestHash=currentDraft.manifestHash;
       draft.revision=currentDraft.revision;
       baseline=snapshot;
-      status();
+      if (!configOnly) for (const p of designed()) designs.delete(p);
+      status(designed().length?'仅已保存清单。页面设计仍在草稿中，请查看变更并应用同步。':'');
       render();
     },
     projectChanged() {

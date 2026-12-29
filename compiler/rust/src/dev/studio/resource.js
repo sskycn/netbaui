@@ -26,18 +26,25 @@ function control(f, initial) {
   const label = element('label', 'nb-field');
   label.append(element('span', 'nb-label', f.label + (f.required ? ' *' : '')), node);
   if (choices.length) {
-    node.add(new Option('请选择', ''));
+    node.add(new Option(f.placeholder || '请选择', ''));
     choices.forEach((item, i) => node.add(new Option(typeof item === 'boolean' ? item ? '是' : '否' : String(item), String(i))));
   } else if (tag === 'input') {
     node.type = ({ integer:'number', string:'text' })[f.kind] || f.kind;
     if (node.type === 'number') node.step = f.kind === 'integer' ? '1' : 'any';
   }
+  if (f.placeholder && !choices.length) node.placeholder = f.placeholder;
   for (const key of ['min','max','minLength','maxLength']) if (f[key] != null) node[key] = f[key];
   node.required = f.required;
   if (f.writeOnly) node.autocomplete = 'new-password';
   else if (initial != null) node.value = choices.length ? String(choices.indexOf(initial)) : String(initial);
   const wrapper = element('div', 'nb-field');
   wrapper.append(label);
+  if (f.help) {
+    const description = element('small','nb-secondary',f.help);
+    description.id = 'nb-field-' + crypto.getRandomValues(new Uint32Array(2)).join('-');
+    node.setAttribute('aria-describedby',description.id);
+    wrapper.append(description);
+  }
   const clear = element('input','nb-checkbox');
   clear.type = 'checkbox';
   if (f.nullable && f.place === 'body') {
@@ -72,6 +79,16 @@ function payload(controls, patch = false) {
     if (v !== undefined) (f.place === 'body' ? body : query)[f.name] = v;
   }
   return { query, body:controls.some(c => c.f.place === 'body') ? body : undefined };
+}
+
+function tableColumn(c) {
+  const column = { field:c.name, title:c.label, minWidth:c.width ? c.width+'px' : '6rem', align:c.align };
+  if (c.width) column.width = column.minWidth;
+  if (c.format === 'badge') column.render = v => v == null ? '—' : element('span','nb-badge',String(v));
+  if (c.format === 'boolean') column.format = v => v === true ? '是' : v === false ? '否' : v;
+  if (c.format === 'text') column.format = v => v;
+  if (c.format === 'number') column.format = v => typeof v === 'number' ? v.toFixed(2) : v;
+  return column;
 }
 
 const mounted = new WeakMap();
@@ -119,7 +136,7 @@ export function mountResource(root, createTable, mapping, operations, can) {
     for (const c of controls) form.append(c.wrapper);
     const cancel = button('取消');
     cancel.onclick = () => dialog.close();
-    const submit = button(op.kind === 'delete' ? '确认删除' : op.kind === 'detail' ? '查询' : '确认',
+    const submit = button(op.submitLabel || (op.kind === 'delete' ? '确认删除' : op.kind === 'detail' ? '查询' : '确认'),
       op.kind === 'delete' ? 'nb-button-danger' : 'nb-button-primary', 'submit');
     const footer = element('footer', 'nb-actions');
     footer.append(cancel,submit);
@@ -185,12 +202,12 @@ export function mountResource(root, createTable, mapping, operations, can) {
     const target = element('table','nb-table');
     card.append(target);
     const actions = operations.filter(op => op.row).map(op => ({
-      label: op.label, variant: op.kind === 'delete' ? 'danger' : 'ghost',
+      label: op.label, variant: op.variant || (op.kind === 'delete' ? 'danger' : 'ghost'),
       visible: row => can(op.id, row), onClick: row => open(op, row)
     }));
     table = createTable(target, {
       caption: root.getAttribute('aria-label') || '数据列表',
-      columns: columns.map(c => ({ field:c.name, title:c.label, minWidth:'6rem' })),
+      columns: columns.map(tableColumn),
       rowKey:rowKey || undefined, actions, pagination:{ pageSize:10 },
       labels:{ actions:'操作', pageSize:'每页条数', loading:'正在查询…', refreshing:'正在刷新…', empty:'暂无数据', retry:'重试',
         error:'列表加载失败，请检查请求与响应映射', previous:'上一页', next:'下一页', page:'第', total:'共', records:'条记录' },
@@ -211,7 +228,7 @@ export function mountResource(root, createTable, mapping, operations, can) {
     if (inputs.length) {
       const form = element('form','nb-toolbar');
       for (const c of inputs) form.append(c.wrapper);
-      form.append(button(list.label, '', 'submit'));
+      form.append(button(list.label, list.variant ? 'nb-button-'+list.variant : '', 'submit'));
       form.onsubmit = event => {
         event.preventDefault();
         filters = payload(inputs).query;
@@ -225,7 +242,7 @@ export function mountResource(root, createTable, mapping, operations, can) {
     else attachTable();
   }
   for (const op of operations.filter(o => o !== list && !o.row && can(o.id))) {
-    const trigger = button(op.label,'nb-button-primary');
+    const trigger = button(op.label,'nb-button-'+(op.variant || 'primary'));
     trigger.onclick = () => {
       // Some browsers do not focus a clicked button. Give the native dialog
       // a return target for Escape and cancellation.

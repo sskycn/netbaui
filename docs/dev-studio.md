@@ -20,9 +20,34 @@ For batch generation and CI checks, use [`netbaui openapi`](openapi-cli.md). The
 
 1. Under **接口与操作**, try the bundled members example, choose **导入文件** or use **URL 导入**. Studio recognizes JSON and YAML by content, including URLs without extensions. It accepts OpenAPI 3.0, 3.1 and Swagger 2.0 and ignores any declared server URLs.
 2. Expand the page summary. Check the title, slug, API base, row key, pagination and response paths. The example reads rows from `data.items` and the count from `data.total`. The API base defaults to the current origin. Set a prefix such as `/api` separately from the static deployment path.
-3. Select operations. Delete starts unchecked. Expand an operation to change its text, confirmation prompt, fields and success behavior. Use the up and down buttons to reorder fields. Open a row menu in the preview, select **停用**, enter a reason and confirm. The footer shows the simulated request and refresh. Try empty results, a failed submission and reset. Preview requests stay in memory.
+3. Under **页面设计 → 操作按钮**, select operations. Delete starts unchecked. Expand a row to configure the button. Use **表单字段** to edit inputs and the arrow buttons to reorder fields. Open a row menu in the preview, select **停用**, enter a reason and confirm. The footer shows the simulated request and refresh. Try empty results, a failed submission and reset. Preview requests stay in memory.
 4. Under **样式与主题**, edit light and dark color pairs, review contrast warnings, and set density, typography, radius, page padding and sidebar width. Switch preview width and appearance independently. Clear **生成当前操作页面** if you only want a theme.
 5. Choose **查看变更**. Expand each path to inspect the before and after text. Cancel or press Escape to keep editing. Only **应用到项目** writes the reviewed files and builds the application. The link to the generated page opens a real application. A list may immediately issue a GET via the project's adapter. The example contract supplies simulated preview data only. Provide a backend for integration.
+
+## Design generated pages
+
+In **接口与操作**, select a saved page or import a contract. The four sections under **页面设计** share a live preview with simulated data. Use the checkboxes, arrow buttons and per-row settings. Tab moves focus, Space toggles a checkbox and Enter opens settings.
+
+| Section | Available settings |
+| --- | --- |
+| **表格列** | Set labels, visibility, order, width (48–960 px or automatic), alignment and format. Use plain text, badges, two decimal places for numbers or yes/no for booleans. A hidden row key remains available to requests. Keep at least one visible column. |
+| **查询条件** | Change labels, order, visibility, placeholders and help for list filters. Pagination inputs are automatic. Required filters delay the first list request until submission. |
+| **表单字段** | Choose an operation to edit input or detail fields. Change labels, order, visibility and hints. Plain strings support single-line and multiline input. Enums and booleans use selects. Hidden optional inputs are omitted from requests. Required inputs stay visible. |
+| **操作按钮** | Customize the search, toolbar and row buttons. Set labels, variants, group order, confirmation text, submit text and refresh behavior as applicable. Details with no inputs or prompt load automatically. The route determines whether a row key is needed. |
+
+Try the members example. Choose the badge format for `status`, add a placeholder to `q`, write help for the create form’s name field and choose an outline button. Open the form in the preview. **恢复字段默认值** resets an individual field’s label, visibility and presentation in place. Review the diff before applying.
+
+In single-page mode, check an operation to generate it. To keep the mapping while hiding the trigger, expand its settings and clear **显示按钮**. The generated module omits the hidden action. Enforce authorization on the server.
+
+In a batch, choose **指定页面与接口**, select operations and click **设计页面** before or after generation. Only this source is loaded. **保留设计** keeps the edits in the current browser tab. Escape or Cancel discards the current dialog edits. Repeat for other pages. **仅保存清单** leaves designs in memory. Use **查看变更 → 应用并同步** to write the designs and generated files together. For automatic discovery, generate first and edit the saved page in single-page mode.
+
+### Preserve designs across API changes
+
+Keep source selection, page mappings and menu settings in `netbaui.openapi.json`. Commit `.netbaui/studio.json` with the designs. Studio and `netbaui openapi` both read this state when synchronizing. Upgrade local and CI tools together before sharing new settings. The first sync of an existing project can update the shared `resource.js` helper.
+
+- Operations match by ID, then method and path. Fields match by operation, location and name. Compatible labels, visibility, order, column widths, formats, placeholders, help, controls and button settings survive. Untouched labels follow the contract.
+- New fields follow existing ones. Hidden inputs that become required reappear. Incompatible formats or controls revert to the schema defaults with a diagnostic. Constraints, enum choices and request paths come from the updated document.
+- Renaming a field removes the old one and adds a new one. Review the design again if the operation kind or row binding changes. Method changes still require approval. Manual conflicts and stale reviews block writes. Run `netbaui openapi --check --json` for manifest-managed pages after sync.
 
 ## Edit a batch visually
 
@@ -102,4 +127,4 @@ The adapter exports `request({ operation, method, path, query, body, signal })`.
 
 The native CLI's optional `project` feature uses `ureq` with Rustls for bounded HTTPS requests and `saphyr-parser` for streaming YAML events. Both direct dependencies offer MIT and Apache-2.0 licensing. The importer limits nesting and event count before constructing the JSON data model. These crates stay out of the browser and the standalone HTML expansion library.
 
-On macOS arm64 with Rust 1.100.0, the stripped CLI grew from 12,194,096 to 12,343,040 bytes with the Studio batch editor. Generated applications use a browser helper without a YAML parser or a background sync client.
+On macOS arm64 with Rust 1.100.0, the stripped CLI grew from 12,343,040 to 12,425,648 bytes with the page designer. The shared generated helper grew from 10,523 to 11,479 bytes (3,786 to 4,091 with gzip -9). The designer itself stays in the development server. Generated applications use a browser helper without a YAML parser or a background sync client.

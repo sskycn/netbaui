@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="./netbaui.css">
   <link rel="stylesheet" href="./studio.css">
   <link rel="stylesheet" href="./batch.css">
+  <link rel="stylesheet" href="./designer.css">
   <script type="module" src="./studio.js"></script>
 </head>
 <body class="nb-body">
@@ -58,8 +59,7 @@
             <div id="linked" hidden></div>
             <div id="mapping"></div>
           </div>
-          <div class="block"><div class="line"><h2>页面操作</h2><span id="count" class="muted"></span></div><div id="operations"></div></div>
-          <div class="block" id="columns"></div>
+          <section class="block designer" id="designer" aria-label="页面设计"></section>
           <div class="block">
             <label class="check"><input type="checkbox" id="include-page">生成当前操作页面</label>
             <label class="check"><input type="checkbox" id="menu">将页面添加到侧边栏</label>
@@ -173,6 +173,24 @@
       </footer>
     </section>
   </main>
+  <dialog id="design-dialog" aria-labelledby="design-heading">
+    <header class="tools">
+      <h2 id="design-heading">页面设计</h2><span class="muted" id="design-name"></span>
+      <button class="nb-button nb-button-sm" id="design-cancel">取消</button>
+      <button class="nb-button nb-button-primary nb-button-sm" id="design-done">保留设计</button>
+    </header>
+    <div id="design-workspace">
+      <section class="designer block" id="batch-designer" aria-label="页面设计"></section>
+      <section class="canvas" aria-label="设计预览">
+        <div class="nb-body" id="design-screen">
+          <h2 id="design-title" class="nb-heading"></h2>
+          <div id="design-preview" class="nb-stack"></div>
+        </div>
+        <div class="line"><span class="muted">模拟请求</span><code id="design-trace" role="status"></code></div>
+      </section>
+    </div>
+    <footer class="tools muted">设计暂存在此批次。选择「查看变更」并应用同步后，才会写入项目。</footer>
+  </dialog>
   <dialog id="diff" aria-labelledby="heading">
     <header class="tools"><h2 id="heading">查看变更</h2><button class="text close">关闭</button></header>
     <div id="summary" role="status"></div>
