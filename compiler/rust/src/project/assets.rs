@@ -1,9 +1,9 @@
-use super::{Config, File, Files, PageRecord, paths, styles::Selection, transform};
+use super::{Config, File, Files, Module, PageRecord, paths, styles::Selection, transform};
 use crate::{
     CompileResult, CompiledHtml,
     html::{Location, Node, Origin},
 };
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use std::{collections::HashMap, fmt::Write, rc::Rc};
 
 #[derive(Clone)]
@@ -138,7 +138,9 @@ fn generated(source: String, owner: String, at: &Location, minify: bool) -> Comp
     } else {
         source.into_bytes()
     };
-    Ok(File::new(owner, bytes))
+    let mut file = File::new(owner, bytes);
+    file.module = Some(Module::Bundle);
+    Ok(file)
 }
 
 fn srcset(
@@ -206,6 +208,7 @@ fn load(
         }),
         offset: 0,
     };
+    let mut preserve = false;
     let mut link = |raw: &str, offset: usize| -> CompileResult<String> {
         if paths::external(raw) {
             return Ok(raw.to_owned());
@@ -215,6 +218,7 @@ fn load(
             origin: source.origin.clone(),
         };
         let (path, tail) = paths::split_url(raw);
+        preserve |= task.module && !tail.is_empty();
         if task.module && path == "@netba/options" {
             contextual = true;
             let config = options.ok_or_else(|| at.error("NB3002", "No options on this page"))?;
@@ -240,6 +244,13 @@ fn load(
         transform::css(&source, cfg.settings.minify, Some(&mut link))?
     };
     let mut file = File::new(owner.into(), output);
+    if task.module {
+        file.module = Some(if preserve {
+            Module::Preserve
+        } else {
+            Module::Bundle
+        });
+    }
     if task.ui {
         file.ui_input = Some(super::digest(&bytes));
     }
@@ -269,6 +280,12 @@ fn inject(root: &mut Node, nodes: Vec<Node>) {
     }
 }
 
+pub(super) struct Generated {
+    pub files: Files,
+    pub styles: Option<Selection>,
+    pub scripts: IndexSet<String>,
+}
+
 pub(super) fn generate(
     cfg: &Config,
     entries: &IndexMap<String, String>,
@@ -276,8 +293,9 @@ pub(super) fn generate(
     root: &mut Node,
     compiled: &CompiledHtml,
     page: &mut PageRecord,
-) -> CompileResult<(Files, Option<Selection>)> {
+) -> CompileResult<Generated> {
     let mut files = Files::new();
+    let mut scripts = IndexSet::new();
     let mut pending = Queue::default();
     let mut injected = vec![];
     let out = &page.html;
@@ -304,6 +322,7 @@ pub(super) fn generate(
     }
     if !s.manual && !compiled.actions.is_empty() {
         let file = format!("{stem}.init.js");
+        scripts.insert(file.clone());
         let code = initializer(cfg, compiled, &mut pending, &root.at, &file)?;
         files.insert(
             file.clone(),
@@ -322,19 +341,22 @@ pub(super) fn generate(
         page.script_free = false;
     }
     for name in &s.modules {
-        pending.request(
+        scripts.insert(pending.request(
             &cfg.library(name, &root.at)?,
             true,
             true,
             "explicit module",
             &root.at,
-        )?;
+        )?);
     }
     for name in &s.extra {
         let module = [".js", ".cjs", ".mjs"]
             .iter()
             .any(|ext| name.ends_with(ext));
-        pending.request(name, false, module, "explicit asset", &root.at)?;
+        let dest = pending.request(name, false, module, "explicit asset", &root.at)?;
+        if module {
+            scripts.insert(dest);
+        }
     }
     let selection = Selection::collect(cfg, root, compiled)?;
     root.visit(&mut |node| {
@@ -370,6 +392,9 @@ pub(super) fn generate(
                 }
                 let why = format!("{} in {}", node.tag, node.at.origin.file);
                 let dest = pending.request(&name, false, is_module, &why, &node.at)?;
+                if is_module {
+                    scripts.insert(dest.clone());
+                }
                 Ok(paths::url(out, &dest, &s.base) + tail)
             };
             match key.as_str() {
@@ -467,5 +492,12 @@ pub(super) fn generate(
         }
         page.assets.insert(dest, task.why);
     }
-    Ok((files, selection))
+    if has_options {
+        scripts.insert(options);
+    }
+    Ok(Generated {
+        files,
+        styles: selection,
+        scripts,
+    })
 }

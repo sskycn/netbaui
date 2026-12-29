@@ -219,7 +219,7 @@ test('preflight protects unmanaged, edited, stale and symlinked outputs',()=>{
 test('invalid settings, conflicts and module diagnostics fail before writing',()=>{
   const f=fixture();
   f.src('pages/a.html','<nb-button>Save</nb-button>');
-  for (const args of [['--css-mode','unknown'],['--js-mode','shared'],['--base','/../'],['--other']]) {
+  for (const args of [['--css-mode','unknown'],['--js-mode','unknown'],['--base','/../'],['--other']]) {
     f.run(['build',...args],/NB5002/);
   }
   for (const value of ['{','{"manual":"0"}','{"extra":["../x"]}','{"unknown":false}','{"maxBytes":0}','{"styles":["bogus"]}']){
@@ -608,4 +608,146 @@ test('shared CSS unions include untouched pages, shrink on removal and preserve 
   collision.src(path,'body{}');
   collision.run(['build','--css-mode','shared'],/NB5001/);
   assert.ok(!existsSync(collision.path('dist')));
+});
+
+const isChunk = path => path.startsWith('_netba/chunks/');
+
+test('shared JS matches Node public entries and survives a Node → Rust → Node deployment',async () => {
+  const f = fixture();
+  cpSync(join(root,'compiler/examples/src'),f.path('src'),{recursive:true});
+  f.put('netbaui.config.json',JSON.stringify({manifest:true,optimize:true,jsMode:'shared',base:'/guide/'}));
+  f.run(['check']);
+  const report = f.run(['analyze']);
+  assert.ok(!existsSync(f.path('dist')) && !existsSync(f.path('.dist.netbaui-state.json')));
+  const reference = (await project({cwd:f.cwd}).build()).manifest;
+  const html = reference.pages.map(page => f.read('dist/'+page.html));
+  f.run(['build']);
+  const native = f.manifest();
+  assert.ok(report.endsWith(analyze(native)+'\n'));
+  assert.deepEqual(native.pages.map(page => f.read('dist/'+page.html)),html);
+  const publicPages = manifest => manifest.pages.map(({assets,...page}) => ({
+    ...page,assets:Object.fromEntries(Object.entries(assets).filter(([name]) => !isChunk(name)))
+  }));
+  assert.deepEqual(publicPages(native),publicPages(reference));
+  const used = new Set(native.pages.flatMap(page => [page.html,...Object.keys(page.assets)]));
+  assert.deepEqual([...used].sort(),native.files.map(file => file.path));
+  assert.ok([...used].some(isChunk));
+  for (const page of native.pages) {
+    if (page.scriptFree) assert.ok(!Object.keys(page.assets).some(file=>file.endsWith('.js')));
+  }
+  compareClean(f);
+  await project({cwd:f.cwd}).build();
+  assert.deepEqual(f.manifest(),reference);
+  verify(f.path('dist'),reference);
+});
+
+test('shared JS preserves live exports, execution order, lazy imports and a single module instance',async () => {
+  const f = fixture();
+  for (const id of ['one','two']) {
+    f.src('pages/'+id+'/index.html','<script type="module" src="../../scripts/'+id+'/app.js?v=2"></script>');
+    f.src('scripts/'+id+'/app.js','import {events} from "../state.js"; events.push("'+id+'");'+
+      'export {events,count,bump} from "../state.js";'+
+      (id==='one' ? 'export const load = () => import("../lazy.js");' : ''));
+  }
+  f.src('scripts/state.js','export const events = ["init"]; export let count=0; export function bump(){count++}');
+  f.src('scripts/lazy.js','import {events} from "./state.js"; events.push("lazy"); export {events};');
+  f.put('netbaui.config.json',JSON.stringify({manifest:true,jsMode:'shared'}));
+  await project({cwd:f.cwd,outDir:'reference'}).build();
+  f.run(['build']);
+  f.run(['build','--minify','--out-dir','min']);
+  for (const dir of ['reference','dist','min']) {
+    const manifest = f.manifest(dir);
+    verify(f.path(dir),manifest);
+    const [first,second] = manifest.pages;
+    const shared = Object.keys(second.assets).filter(isChunk);
+    assert.ok(shared.length && shared.every(path => Object.hasOwn(first.assets,path)));
+    assert.ok(Object.keys(first.assets).some(path => isChunk(path) && !Object.hasOwn(second.assets,path)));
+    assert.ok(!existsSync(f.path(dir+'/scripts/state.js')));
+    const load = id => import(pathToFileURL(f.path(dir+'/scripts/'+id+'/app.js')));
+    const one = await load('one'), two = await load('two');
+    assert.equal(one.events,two.events);
+    assert.deepEqual(one.events,['init','one','two']);
+    one.bump();
+    assert.equal(two.count,1);
+    assert.equal((await one.load()).events,two.events);
+    assert.deepEqual(one.events,['init','one','two','lazy']);
+  }
+});
+
+test('shared JS keeps encoded entries, options, explicit exports and external URLs',async () => {
+  const f = fixture();
+  f.put('netbaui.config.json',JSON.stringify({modules:['select'],extra:['extra.js.js','raw.txt'],manifest:true}));
+  f.src('pages/茶 #.html','<nb-select searchable id="tea"></nb-select>'+
+    '<script type="module" src="../js/a%20%23.js"></script><script src="../classic.js"></script>');
+  f.src('js/a #.js','export {teaOptions} from "@netba/options"; export {value} from "../extra.js.js";'+
+    'export const load = () => import("https://example.invalid/a.js?remote=1");');
+  f.src('extra.js.js','export const value = 42;');
+  f.src('classic.js','/* classic */ var a = 1;');
+  f.src('raw.txt','keep');
+  f.run(['build','--js-mode','shared']);
+  const m = f.manifest();
+  verify(f.path('dist'),m);
+  assert.equal(f.read('dist/classic.js'),f.read('src/classic.js'));
+  assert.ok(existsSync(f.path('dist/_netba/components/select.js')));
+  assert.ok(existsSync(f.path('dist/extra.js.js')));
+  assert.match(f.read('dist/茶 #.html'),/js\/a%20%23\.js/);
+  const load = path => import(pathToFileURL(f.path('dist/'+path)));
+  const entry = await load('js/a #.js');
+  assert.equal(entry.value,42);
+  assert.equal(entry.teaOptions,(await load('茶 #.options.js')).teaOptions);
+  assert.equal(entry.teaOptions.searchable,true);
+  assert.match(entry.load.toString(),/https:\/\/example.invalid\/a\.js\?remote=1/);
+});
+
+test('shared JS preserves the whole modular graph when any module depends on its URL',async () => {
+  for (const [name,tail,expr] of [
+    ['other.js','','import.meta.url'],['other.mjs','','2'],['other.js','?v=1','3'],['other.js','#here','4']
+  ]) {
+    const f = fixture();
+    f.src('pages/index.html','<script type="module" src="../main.js"></script>');
+    f.src('pages/other.html','<script type="module" src="../second.js"></script>');
+    f.src('main.js','export {x} from "./dep.js";');
+    f.src('dep.js','export const x = 1;');
+    f.src('second.js','export * from "./'+name+tail+'";');
+    f.src(name,'export const url = '+expr+';');
+    const shared = await compare(f,['--js-mode','shared'],{jsMode:'shared'});
+    f.run(['build','--manifest','--js-mode','modules']);
+    assert.deepEqual(f.manifest(),shared);
+    assert.ok(existsSync(f.path('dist/dep.js')));
+  }
+});
+
+
+test('shared JS watch recovers from link errors and retires obsolete chunks on page removal',watchTest,async t => {
+  const f = fixture();
+  for (const id of ['one','two']) {
+    f.src('pages/'+id+'/index.html','<script type="module" src="../../scripts/'+id+'/app.js"></script>');
+    f.src('scripts/'+id+'/app.js','export {value} from "../shared.js";');
+  }
+  const common = 'scripts/shared.js';
+  f.src(common,'export const value = 1;');
+  const args = ['--js-mode','shared'];
+  const proc = start(t,f,'watch','--manifest',...args);
+  await proc.next(/^Verified 2 pages, compiled 2$/);
+  const initial = f.manifest();
+  const chunk = initial.files.find(file => isChunk(file.path)).path;
+  for (const page of initial.pages) {
+    assert.ok(Object.hasOwn(page.assets,chunk));
+    assert.ok(page.dependencies.includes(common));
+  }
+  assert.ok(f.read('dist/scripts/one/app.js').includes('../../'+chunk));
+  f.src(common,'export const missing = 0;');
+  await proc.next(/NB2005/);
+  assert.deepEqual(f.manifest(),initial);
+  verify(f.path('dist'),initial);
+  f.run(['check',...args],/NB2005/);
+  f.src(common,'export const value = 2;');
+  await proc.next(/^Verified 2 pages, compiled 2$/);
+  assert.ok(!existsSync(f.path('dist/'+chunk)));
+  compareClean(f,'dist',args);
+  rmSync(f.path('src/pages/two/index.html'));
+  await proc.next(/^Verified 1 pages, compiled 0$/);
+  compareClean(f,'dist',args);
+  assert.ok(!f.manifest().files.some(file=>isChunk(file.path)));
+  await proc.stop('SIGTERM');
 });

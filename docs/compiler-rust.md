@@ -52,8 +52,14 @@ netbaui-rs compile src/pages/index.html -o preview/index.html
 ```
 
 - `check` and `analyze` validate the same in-memory plan and output ownership without writing. `analyze` adds dependency, component and byte totals. The manifest excludes its own size.
-- `build` discovers pages. `compile` takes one HTML input and preserves other owned outputs. Both support readable or compact HTML, the three CSS modes, separate ES modules, `assetMode` auto or full, `manual`, `modules`, `extra`, `base` and the existing file ownership format. Use separate output directories for comparisons.
-- `--optimize` defaults to compact HTML, minification and shared CSS. Explicit config and command line settings override the preset. Use Node for `--js-mode shared`. Rust rejects that mode before writing.
+- `build` discovers pages. `compile` takes one HTML input and preserves other owned outputs. Both support readable or compact HTML, the three CSS modes, both JS modes, `assetMode` auto or full, `manual`, `modules`, `extra`, `base` and the existing file ownership format. Use separate output directories for comparisons.
+- `--optimize` defaults to compact HTML, minification and shared CSS. Explicit config and command line settings override the preset. JavaScript stays modular unless you opt into shared chunks.
+
+### Share JavaScript across pages
+
+Use `netbaui-rs build --optimize --js-mode shared --manifest` or set `"jsMode": "shared"` in the project JSON. The [linker](../compiler/rust/src/project/chunks.rs) keeps public entry URLs and exports for module scripts, generated initialization and options, explicit UI modules and JavaScript in `extra`. Shared and lazy dependencies can move into `_netba/chunks/`. Deploy those files with the entries. The manifest lists the static and dynamic imports reachable from each page. A change to one page can re-link the entire graph.
+
+The default `--js-mode modules` retains individual paths and is suitable for order-sensitive code and computed imports. Like Node, Rust keeps the whole graph modular if it contains `import.meta`, a module path without a `.js` suffix or a local import with a query or fragment. External URLs remain external. Static pages need no generated script.
 
 ### Choose a stylesheet strategy
 
@@ -105,12 +111,16 @@ Files and their parent directories map to dependent pages. Navigation changes ar
 
 Run `pnpm test:compiler:project` for the [portable CLI comparisons](../compiler/rust/tests/project.test.mjs), [incremental tests](../compiler/rust/tests/project.rs) and rollback test. After `pnpm build`, run `pnpm build:compiler:rust` followed by `NETBA_COMPILER_ROOT=test-results/rust-site pnpm exec playwright test tests/compiler.spec.mjs --output=test-results/rust-browser` to exercise the native site.
 
-With the example configuration at UI 0.9.1, both implementations produced 11 pages, 92 component instances, four script-free pages and 68 files excluding the manifest. The macOS arm64 Rust release executable measured 16,255,120 bytes, excluding the companion UI directory. The tests compare page records, logical outputs, exact HTML and original assets, then verify each build's own SHA-256 digests and sizes. The Node → Rust → Node handoff uses a disposable directory. JavaScript bytes and generated CSS formatting may differ. Tests compare selected styles after processing both outputs with the same Lightning CSS printer.
+With the example configuration at UI 0.9.1, both implementations produced 11 pages, 92 component instances, four script-free pages and 68 files excluding the manifest. Adding the linker increased the macOS arm64 Rust release executable from 16,255,120 to 35,793,936 bytes, excluding the companion UI directory. The tests compare page records, public entries, exact HTML and original assets, then verify each build's own SHA-256 digests and sizes. The Node → Rust → Node handoff uses a disposable directory. Tests compare selected styles after processing both outputs with the same Lightning CSS printer.
 
 | Example output in bytes | HTML | CSS | JS | Other | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Node | 17,243 | 40,473 | 91,981 | 271 | 149,968 |
 | Rust | 17,243 | 40,473 | 90,609 | 271 | 148,596 |
+| Node with `--optimize --js-mode shared` | 16,343 | 40,473 | 89,095 | 271 | 146,182 |
+| Rust with `--optimize --js-mode shared` | 16,343 | 40,473 | 90,765 | 271 | 147,852 |
+
+In shared JS mode, Rust emitted 43 files including 14 chunks. Node emitted 42 files including 13 chunks. Chunk boundaries, names and JS bytes can differ. Tests execute both outputs to check live exports, module identity, evaluation order and lazy imports.
 
 On the same site, per-page selection reduced the Rust index stylesheet from 39,543 to 17,176 bytes. Total CSS grew from 40,473 to 112,307 bytes because distinct sets repeat common rules. Shared CSS included the full sheet for the dynamic pages. With `--optimize`, the Rust site totaled 147,696 bytes.
 
@@ -214,9 +224,9 @@ Commands default to readable HTML, full CSS and modular ESM. They exit 0 on succ
 - Generate direct imports for `assetMode=auto`. Use the existing declarative entry for `full`, retaining explicit factories for enhanced menus and application layouts. Suppress generated initialization with `manual`. Still emit `*.options.js` for tables and searchable selects. Encode data as JSON. Resolve `@netba/options` per page and reject conflicting content at one output path.
 - Use [Lightning CSS](https://docs.rs/lightningcss/latest/lightningcss/) for project imports, resource analysis and minification. In `page` and `shared` modes, resolve the 19 style groups and their dependencies. Preserve the Node compiler's group bit positions for filenames and sorted group names for manifest reasons.
 - Start with `jsMode=modules`. Use [Oxc](https://docs.rs/oxc_parser/latest/oxc_parser/struct.ParserReturn.html) for parsing ESM, handling static imports, re-exports and literal dynamic imports, targeting ES2022 and minifying. Rewrite parsed specifiers only. Preserve execution order and module identity. Validate `@netba/ui/…` against the export map and reject unexpected package resolution or paths outside the source roots.
-- Evaluate [Rolldown](https://docs.rs/rolldown/latest/rolldown/) separately for shared chunks. Feed it only the validated in-memory graph, preserve entry URLs and recompute reachable assets per page. Retain the existing modular fallback for `import.meta`, non-`.js` modules and local imports with queries or fragments. Keep shared builds on Node until singleton behavior, ordering and public entry points pass.
+- In shared mode, [Rolldown](https://docs.rs/rolldown/1.6.0/rolldown/) links the validated in-memory modules with strict entry signatures and execution order. Recompute reachable assets for every surviving page, keeping the original modules in the incremental cache. Link errors return `NB2005` before publication.
 
-The project feature pins Oxc 0.165.1 (MIT) and Lightning CSS 1.0.0-alpha.72 (MPL-2.0). Additional build dependencies handle JSON, ordered maps, URL encoding, SHA-256, Unicode normalization and same-filesystem staging. Rerun project comparisons and browser tests before upgrades. These dependencies add no browser code.
+The project feature pins Rolldown 1.6.0 (MIT), its matching Oxc 0.164.0 (MIT) and Lightning CSS 1.0.0-alpha.72 (MPL-2.0). Tokio runs the asynchronous linker on a separate thread for the synchronous project API. Additional build dependencies handle JSON, ordered maps, URL encoding, SHA-256, Unicode normalization and same-filesystem staging. Rerun project comparisons and browser tests before upgrades. Browsers load the generated ES modules directly.
 
 ### Incremental builds and publication
 

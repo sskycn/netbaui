@@ -52,8 +52,14 @@ netbaui-rs compile src/pages/index.html -o preview/index.html
 ```
 
 - `check` 和 `analyze` 在内存中生成并校验构建结果与输出归属，不写入文件。`analyze` 还会列出依赖、组件用量和体积。清单不计自身大小。
-- `build` 自动发现页面。`compile` 接受单个 HTML 文件，保留其他已管理的产物。支持可读和紧凑 HTML、三种 CSS 模式、独立 ES 模块、`assetMode` 的 auto 和 full、`manual`、`modules`、`extra`、`base` 以及原有输出状态格式。对比两个实现时建议使用不同输出目录。
-- `--optimize` 默认启用紧凑 HTML、压缩和共享 CSS。配置文件和命令行显式选项可以覆盖预设。`--js-mode shared` 继续使用 Node，Rust 会在写入前拒绝该模式。
+- `build` 自动发现页面。`compile` 接受单个 HTML 文件，保留其他已管理的产物。支持可读和紧凑 HTML、三种 CSS 模式、两种 JS 模式、`assetMode` 的 auto 和 full、`manual`、`modules`、`extra`、`base` 以及原有输出状态格式。对比两个实现时建议使用不同输出目录。
+- `--optimize` 默认启用紧凑 HTML、压缩和共享 CSS。配置文件和命令行显式选项可以覆盖预设。共享 JS 分块需要单独启用。
+
+### 跨页面共享 JavaScript
+
+运行 `netbaui-rs build --optimize --js-mode shared --manifest`，也可以在项目配置中设置 `"jsMode": "shared"`。[链接器](../compiler/rust/src/project/chunks.rs)保留页面模块脚本、生成的初始化与选项文件、显式指定的 UI 模块和 `extra` 中 JS 文件的入口 URL 和导出。共享依赖和懒加载模块可能移入 `_netba/chunks/`，部署时要和入口一起发布。清单记录每页可达的静态与动态导入。修改一个页面也可能触发全站重新链接。
+
+默认的 `--js-mode modules` 保留独立模块路径，适用于依赖执行顺序或动态计算导入路径的代码。与 Node 一样，如果依赖图包含 `import.meta`、非 `.js` 模块或带查询串、片段的本地导入，Rust 会为整个依赖图保留独立模块。外部 URL 仍指向原地址，纯静态页面不会注入脚本。
 
 ### 选择样式输出方式
 
@@ -105,12 +111,16 @@ fn main() -> Result<(), Diagnostic> {
 
 运行 `pnpm test:compiler:project` 执行[独立 CLI 对照](../compiler/rust/tests/project.test.mjs)、[增量测试](../compiler/rust/tests/project.rs)和发布回滚测试。完成 `pnpm build` 后，执行 `pnpm build:compiler:rust`，再运行 `NETBA_COMPILER_ROOT=test-results/rust-site pnpm exec playwright test tests/compiler.spec.mjs --output=test-results/rust-browser`，即可用浏览器验证 Rust 生成的站点。
 
-在 UI 0.9.1 的示例配置下，两种实现都生成 11 页、92 个组件实例、4 个无脚本页面和 68 个文件，文件数不含清单。macOS arm64 上的 Rust 发布版可执行文件为 16,255,120 字节，未计配套 UI 目录。测试核对页面记录、逻辑文件名、HTML 原文和静态资源，再按各自的实际产物核对 SHA-256 和字节数。Node → Rust → Node 的归属交接在临时目录验证。两种实现生成的 JS 字节和 CSS 格式可能不同。测试会用同一个 Lightning CSS 输出器处理双方的按需样式后再比较。
+在 UI 0.9.1 的示例配置下，两种实现都生成 11 页、92 个组件实例、4 个无脚本页面和 68 个文件，文件数不含清单。加入链接器后，macOS arm64 上的 Rust 发布版可执行文件从 16,255,120 字节增至 35,793,936 字节，未计配套 UI 目录。测试核对页面记录、公开入口、HTML 原文和静态资源，再按各自的实际产物核对 SHA-256 和字节数。Node → Rust → Node 的归属交接在临时目录验证。测试会用同一个 Lightning CSS 输出器处理双方的按需样式后再比较。
 
 | 示例产物，单位为字节 | HTML | CSS | JS | 其他 | 总计 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Node | 17,243 | 40,473 | 91,981 | 271 | 149,968 |
 | Rust | 17,243 | 40,473 | 90,609 | 271 | 148,596 |
+| Node 加 `--optimize --js-mode shared` | 16,343 | 40,473 | 89,095 | 271 | 146,182 |
+| Rust 加 `--optimize --js-mode shared` | 16,343 | 40,473 | 90,765 | 271 | 147,852 |
+
+启用共享 JS 后，Rust 生成 43 个文件，其中 14 个分块。Node 生成 42 个文件，其中 13 个分块。分块边界、文件名和 JS 字节可能不同。测试会执行两种产物，核对导出的实时绑定、模块单例、执行顺序和懒加载。
 
 在同一示例中，按页选择使 Rust 版首页的 CSS 从 39,543 字节降至 17,176 字节。不同样式组合会重复包含公共规则，全站 CSS 从 40,473 字节增至 112,307 字节。共享模式因动态页面回退到完整样式。使用 `--optimize` 的 Rust 站点总计 147,696 字节。
 
@@ -214,9 +224,9 @@ Rust 测试逐字节核对共享样例。[差异测试](../compiler/rust/tests/c
 - `assetMode=auto` 生成按需导入，`full` 使用现有声明式入口，增强型应用布局和菜单保留显式工厂。`manual` 只抑制自动初始化。表格和可搜索选择框仍生成 `*.options.js`。导出值用 JSON 编码，禁止把参数当代码。含 `@netba/options` 的模块按页面解析，避免跨页复用错误配置。不同内容落到同一文件时报告冲突。
 - 用 [Lightning CSS](https://docs.rs/lightningcss/latest/lightningcss/) 分析项目 CSS 的 `@import` 和 `url()`，并处理压缩。`page` 和 `shared` 根据 19 个分组及依赖关系选择模块。文件名的分组位序和清单中分组名称的排序与 Node 一致。
 - 先支持 `jsMode=modules`。用 [Oxc](https://docs.rs/oxc_parser/latest/oxc_parser/struct.ParserReturn.html) 解析 ESM 导入、再导出及字面量动态导入，执行 ES2022 转换与压缩。只修改已解析的模块说明符，保留模块身份及执行顺序。保留 `@netba/ui/…` 导出校验，拒绝意外的包解析和路径越界。
-- 计划单独验证 [Rolldown](https://docs.rs/rolldown/latest/rolldown/) 的共享打包。仅允许读取已校验的内存资源图，保持入口 URL，重新计算每页可达文件。含 `import.meta`、非 `.js` 模块或带查询串和片段的本地导入时，沿用现有模块回退。普通共享图若不能维持单例、顺序或入口契约，继续使用 Node 处理该模式。
+- 共享模式下，[Rolldown](https://docs.rs/rolldown/1.6.0/rolldown/) 只链接已校验的内存模块，严格保留入口导出和执行顺序。编译器重新计算每个现存页面可达的文件，在增量缓存里保留原始模块。链接失败时在发布前返回 `NB2005`。
 
-项目功能锁定 Oxc 0.165.1（MIT）与 Lightning CSS 1.0.0-alpha.72（MPL-2.0）。额外依赖用于 JSON、稳定排序、URL 编码、SHA-256、Unicode 规范化及同文件系统暂存。升级时重跑项目差异与浏览器测试。以上依赖均只在构建时使用。
+项目功能锁定 Rolldown 1.6.0（MIT）、与之匹配的 Oxc 0.164.0（MIT）及 Lightning CSS 1.0.0-alpha.72（MPL-2.0）。Tokio 在独立线程上运行异步链接器，保留同步项目 API。额外依赖用于 JSON、稳定排序、URL 编码、SHA-256、Unicode 规范化及同文件系统暂存。升级时重跑项目差异与浏览器测试。浏览器直接加载生成的 ES 模块。
 
 ### 增量与发布
 

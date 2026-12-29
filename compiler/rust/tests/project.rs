@@ -148,3 +148,63 @@ fn check_does_not_publish_and_config_or_ui_changes_invalidate_pages() {
         "user file"
     );
 }
+
+#[test]
+fn shared_build_relinks_cached_pages_and_protects_chunk_paths_inside_tokio() {
+    let (dir, mut options) = fixture();
+    let root = dir.path();
+    for id in ["a", "b"] {
+        put(
+            root,
+            &format!("src/pages/{id}.html"),
+            &format!(r#"<script type="module" src="../{id}.js"></script>"#),
+        );
+        put(
+            root,
+            &format!("src/{id}.js"),
+            r#"export {x} from "./shared.js";"#,
+        );
+    }
+    put(root, "src/shared.js", "export const x = 1;");
+    options.overrides.insert("jsMode".into(), "shared".into());
+    let mut app = Project::open(options).unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let initial = runtime.block_on(async { app.build(Full) }).unwrap();
+    let chunk = initial
+        .manifest
+        .files
+        .iter()
+        .find(|f| f.path.starts_with("_netba/chunks/"))
+        .unwrap();
+    let bytes = fs::read(root.join("dist").join(&chunk.path)).unwrap();
+
+    // A URL-sensitive edge on a single page switches the entire output to modules.
+    let edit = || Changed(vec!["b.js".into()]);
+    put(root, "src/b.js", r#"export {x} from "./shared.js?v=2";"#);
+    let modular = app.build(edit()).unwrap();
+    assert_eq!(modular.rebuilt, ["pages/b.html"]);
+    assert!(modular.manifest.pages[0].assets.contains_key("shared.js"));
+    assert!(!root.join("dist").join(&chunk.path).exists());
+    put(root, "src/b.js", r#"export {x} from "./shared.js";"#);
+    let linked = app.build(edit()).unwrap();
+    assert_eq!(linked.rebuilt, ["pages/b.html"]);
+    assert_eq!(
+        serde_json::to_vec(&linked.manifest).unwrap(),
+        serde_json::to_vec(&initial.manifest).unwrap()
+    );
+
+    put(root, &format!("src/{}", chunk.path), "classic script");
+    put(
+        root,
+        "src/pages/c.html",
+        &format!(r#"<script src="../{}"></script>"#, chunk.path),
+    );
+    let err = app.build(Changed(vec!["pages/c.html".into()])).unwrap_err();
+    assert_eq!(err.code, "NB5001");
+    assert_eq!(
+        fs::read(root.join("dist").join(&chunk.path)).unwrap(),
+        bytes
+    );
+}

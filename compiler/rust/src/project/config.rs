@@ -57,7 +57,7 @@ pub(super) struct Settings {
     pub manifest: bool,
     html_mode: String,
     pub css_mode: String,
-    js_mode: String,
+    pub js_mode: String,
     optimize: bool,
     pub styles: Vec<String>,
     pub modules: Vec<String>,
@@ -197,10 +197,8 @@ impl Config {
         if !matches!(s.css_mode.as_str(), "full" | "page" | "shared") {
             return Err(invalid("Expected cssMode full, shared or page"));
         }
-        if s.js_mode != "modules" {
-            return Err(invalid(
-                "Expected jsMode modules. Use the Node CLI for shared JS chunks",
-            ));
+        if !matches!(s.js_mode.as_str(), "modules" | "shared") {
+            return Err(invalid("Expected jsMode modules or shared"));
         }
         if !matches!(s.asset_mode.as_str(), "auto" | "full") {
             return Err(invalid("assetMode must be full or auto"));

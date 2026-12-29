@@ -17,6 +17,8 @@ jobs:
   rust-compiler:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,12 +40,14 @@ jobs:
           pnpm test:compiler:project
           pnpm build:compiler:rust
           cargo run --locked --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs -- build --ui-root . --config compiler/examples/netbaui.config.json --css-mode page --out-dir ../../test-results/rust-page
+          cargo run --locked --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs -- build --ui-root . --config compiler/examples/netbaui.config.json --optimize --js-mode shared --out-dir ../../test-results/rust-shared
       - uses: actions/upload-artifact@v4
         with:
           name: rust-example-site
           path: |
             test-results/rust-site/
             test-results/rust-page/
+            test-results/rust-shared/
           if-no-files-found: error
           retention-days: 1
   rust-browsers:
@@ -64,13 +68,13 @@ jobs:
         with:
           name: rust-example-site
           path: test-results
-      - name: Exercise full and per-page CSS in all three browser engines
+      - name: Exercise full CSS, per-page CSS and shared CSS with JS chunks in three engines
         run: |
           export HOME=/root
           npm install --global "$(node -p 'require("./package.json").packageManager')"
           pnpm install --frozen-lockfile
           bash .github/scripts/webkit-noble.sh
-          for site in rust-site rust-page; do
+          for site in rust-site rust-page rust-shared; do
             NETBA_COMPILER_ROOT="test-results/$site" pnpm exec playwright test tests/compiler.spec.mjs --output="test-results/$site-browser"
           done
   verify:

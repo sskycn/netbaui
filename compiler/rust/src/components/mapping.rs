@@ -271,9 +271,8 @@ fn registry_matches_shared_fixtures() {
         serde_json::from_str(include_str!("../../../tests/mappings.json")).unwrap();
     assert_eq!(MAPPINGS.len(), 35);
     let mut names = MAPPINGS.iter().map(|m| m.0).collect::<Vec<_>>();
+    let mut expected = fixtures.as_object().unwrap().keys().collect::<Vec<_>>();
     names.sort_unstable();
-    assert_eq!(
-        names,
-        fixtures.as_object().unwrap().keys().collect::<Vec<_>>()
-    );
+    expected.sort_unstable();
+    assert_eq!(names, expected);
 }

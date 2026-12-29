@@ -12,6 +12,7 @@ required-features = ["project"]
 
 [features]
 project = [
+    "dep:rolldown", "dep:rolldown_common", "dep:tokio",
     "dep:ctrlc", "dep:notify", "dep:tiny_http",
     "dep:indexmap", "dep:lightningcss", "dep:oxc", "dep:percent-encoding",
     "dep:serde_json", "dep:sha2", "dep:tempfile", "dep:unicode-normalization",
@@ -28,7 +29,10 @@ notify = { version = "8.2", optional = true }
 tiny_http = { version = "0.12", optional = true }
 indexmap = { version = "2", features = ["serde"], optional = true }
 lightningcss = { version = "=1.0.0-alpha.72", default-features = false, features = ["visitor"], optional = true }
-oxc = { version = "=0.165.1", features = ["ast_visit", "semantic", "codegen", "transformer", "minifier"], optional = true }
+oxc = { version = "=0.164.0", features = ["ast_visit", "semantic", "codegen", "transformer", "minifier"], optional = true }
+rolldown = { version = "=1.6.0", optional = true }
+rolldown_common = { version = "=1.6.0", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread"], optional = true }
 percent-encoding = { version = "2", optional = true }
 serde_json = { version = "1", optional = true }
 sha2 = { version = "0.11", optional = true }

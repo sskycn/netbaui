@@ -1,5 +1,6 @@
 //! Optional file-based compiler. Plan all pages in memory before publishing any output.
 mod assets;
+mod chunks;
 mod config;
 mod output;
 mod paths;
@@ -128,6 +129,13 @@ fn digest(bytes: &[u8]) -> String {
 }
 
 type Files = IndexMap<String, File>;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Module {
+    Bundle,
+    Preserve,
+}
+
 #[derive(Clone)]
 struct File {
     owner: String,
@@ -135,6 +143,7 @@ struct File {
     hash: String,
     // Transformed UI modules have a different source digest from their output.
     ui_input: Option<String>,
+    module: Option<Module>,
 }
 impl File {
     fn new(owner: String, data: impl Into<Rc<[u8]>>) -> Self {
@@ -145,6 +154,7 @@ impl File {
             data,
             hash,
             ui_input: None,
+            module: None,
         }
     }
 }
@@ -156,8 +166,7 @@ fn unique(names: &mut Vec<String>) {
 
 struct BuiltPage {
     record: PageRecord,
-    files: Files,
-    styles: Option<styles::Selection>,
+    assets: assets::Generated,
     warnings: Vec<Diagnostic>,
 }
 
@@ -311,10 +320,11 @@ impl Project {
             assets: IndexMap::new(),
             script_free: true,
         };
-        let (mut generated, styles) =
+        let mut generated =
             assets::generate(cfg, entries, resources, &mut root, &compiled, &mut page)?;
         let source = html::serialize(&root, &settings)?;
         if generated
+            .files
             .insert(
                 dest.to_owned(),
                 File::new(format!("page:{entry}"), source.into_bytes()),
@@ -332,8 +342,7 @@ impl Project {
         page.assets.sort_by(|a, _, b, _| paths::order(a, b));
         Ok(BuiltPage {
             record: page,
-            files: generated,
-            styles,
+            assets: generated,
             warnings: compiled.warnings,
         })
     }
@@ -345,6 +354,7 @@ impl Project {
         let mut resources = HashMap::new();
         let mut warnings = vec![];
         let mut pages = vec![];
+        let mut scripts = vec![];
         let mut rebuilt = vec![];
         let mut next = Graph::default();
         let mut sheets = IndexMap::<String, styles::Selection>::new();
@@ -361,7 +371,7 @@ impl Project {
                 rebuilt.push(entry.clone());
                 Rc::new(self.compile_page(&entries, entry, dest, &mut resources)?)
             };
-            for (name, file) in &built.files {
+            for (name, file) in &built.assets.files {
                 if let Some(prev) = files.get(name) {
                     if prev.owner != file.owner || prev.data != file.data {
                         return Err(Location::project().error(
@@ -378,13 +388,16 @@ impl Project {
                     files.insert(name.clone(), file.clone());
                 }
             }
-            if let Some(selection) = built.styles {
+            if let Some(selection) = built.assets.styles {
                 sheets
                     .entry(selection.path(cfg))
                     .or_default()
                     .merge(selection);
             }
             pages.push(built.record.clone());
+            if cfg.settings.js_mode == "shared" {
+                scripts.push(built.assets.scripts.clone());
+            }
             warnings.extend(built.warnings.iter().cloned());
             if !check {
                 for dep in &built.record.dependencies {
@@ -412,6 +425,9 @@ impl Project {
                 );
             }
             next.styles.insert(key, sheet);
+        }
+        if !scripts.is_empty() {
+            chunks::split(&mut files, &mut pages, &scripts, cfg.settings.minify)?;
         }
         files.sort_by(|a, _, b, _| paths::order(a, b));
         let mut totals = Totals::default();

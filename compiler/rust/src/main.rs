@@ -13,11 +13,10 @@ const HELP: &str = "NetbaUI Rust HTML compiler
   netbaui-rs compile src/index.html -o dist/index.html
   netbaui-rs build | check | analyze | watch | dev
   --ui-root DIR  --config FILE  --src DIR  --pages DIR  --out-dir DIR  --base /path/
-  --asset-mode auto|full  --html-mode readable|compact  --css-mode full|shared|page  --js-mode modules
+  --asset-mode auto|full  --html-mode readable|compact  --css-mode full|shared|page  --js-mode modules|shared
   --optimize  --no-optimize
   --minify  --manual  --strict  --manifest  --host HOST  --port NUMBER  --help  --version
-Use --no-minify, --no-manifest, --no-manual or --no-strict to override JSON.
-Use the Node CLI for shared JS chunks.";
+Use --no-minify, --no-manifest, --no-manual or --no-strict to override JSON.";
 
 fn init() -> Result<(), String> {
     const CONFIG: &str = "netbaui.config.json";
