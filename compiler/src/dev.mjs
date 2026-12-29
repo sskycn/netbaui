@@ -1,18 +1,39 @@
-import { watch, watchFile, unwatchFile, createReadStream, realpathSync, statSync } from 'node:fs';
+import { watch, watchFile, unwatchFile, createReadStream, existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve, extname } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { inside } from './paths.mjs';
+
+// FSEvents can miss a save while a recursive watch starts. Compare file
+// identities around the first build only, without following links or polling.
+function sourceStamp(root) {
+  try {
+    return readdirSync(root,{recursive:true,withFileTypes:true})
+      .filter(entry => !entry.isDirectory()).map(entry => {
+        const file = resolve(entry.parentPath,entry.name);
+        const {ino,mtimeNs,ctimeNs} = lstatSync(file,{bigint:true});
+        return [file,ino,mtimeNs,ctimeNs];
+      });
+  } catch {
+    // A concurrent rename can invalidate a directory listing. Recheck in the builder.
+    return null;
+  }
+}
 
 export function watchProject(app, report, delay = 90) {
   let timer, closed = false, running = false;
+  const mac = process.platform === 'darwin';
+  let startup;
   const changes = new Set();
   function schedule() {
     clearTimeout(timer);
     if (!closed) timer = setTimeout(rebuild,delay);
   }
   async function rebuild(initial = false) {
-    if (closed || running) return;
+    if (closed || running || (!initial && !changes.size)) return;
     running = true;
+    const before = startup;
+    startup = undefined;
     const names = [...changes];
     changes.clear();
     try {
@@ -26,6 +47,8 @@ export function watchProject(app, report, delay = 90) {
         watcher.close();
         watcher = observeSource();
         changes.add(null);
+      } else if (!closed && before !== undefined && (!before || !isDeepStrictEqual(before,sourceStamp(root)))) {
+        changes.add(null);
       }
       if (changes.size) schedule();
     }
@@ -33,10 +56,14 @@ export function watchProject(app, report, delay = 90) {
   let root;
   function observeSource() {
     root = app.config.src;
-    return watch(root,{recursive:true},(_,name) => {
-      changes.add(name || null);
+    const source = watch(root,{recursive:true},(event,name) => {
+      // An atomic save may report only the retired temporary filename.
+      const missing = mac && name && event === 'rename' && !existsSync(resolve(root,name));
+      changes.add(missing ? null : name || null);
       schedule();
-    }).on('error',report);
+    }).on('error',error => { if (!closed) report(error); });
+    if (mac) startup = sourceStamp(root);
+    return source;
   }
   let watcher = observeSource();
   const file = app.config.configFile;
@@ -52,6 +79,7 @@ export function watchProject(app, report, delay = 90) {
   function close() {
     if (closed) return;
     closed = true;
+    startup = undefined;
     clearTimeout(timer);
     watcher.close();
     if (file) unwatchFile(file,changed);

@@ -12,6 +12,16 @@ cd example
 "$NETBAUI_RS" build --manifest --max-compress
 ```
 
+On Windows x64, start PowerShell in the extracted archive root.
+
+```powershell
+$env:NETBAUI_RS = (Resolve-Path ./netbaui-rs.exe).Path
+Set-Location example
+& $env:NETBAUI_RS --version
+& $env:NETBAUI_RS check
+& $env:NETBAUI_RS build --manifest --max-compress
+```
+
 Serve the generated `dist/` over HTTP. For a separate project run `netbaui-rs init` in an empty directory, then `netbaui-rs dev` to preview local changes.
 
 ## Embed the same site

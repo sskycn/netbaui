@@ -186,6 +186,7 @@ Source diagnostics include a relative location, severity, code, excerpt and expa
 | NB3001–NB3002 | Resolve duplicate IDs or export names, target types and dangling references. |
 | NB4001–NB4003 | Supply missing parameters, correct slot ownership or move values out of executable contexts. |
 | NB5001–NB5002 | Resolve ownership conflicts, path overlap or invalid configuration. |
+| NB5003 | Install the Node package and compiler from the same build. Check or unset `NETBAUI_RS`, then restart the Node process. |
 
 For automation, import `compileHTML(source, {cwd, filename})` or `project({cwd, config})` from `compiler/src/index.mjs`. The former returns `html`, `actions`, `options` and `warnings` without asset injection. The latter returns a configured builder. Await `build()` for a complete build, `build({check:true})` for validation or `build({changes:["pages/index.html"]})` with all changed source-relative names for incremental work. Results include `rebuilt`, `manifest` and `warnings`. Include both old and new names for moves. If the change set is uncertain, call `build()`. Await each build before starting another. Use `stats()` for graph counts. Call `dispose()` when finished to release builder caches. A disposed builder cannot be reused.
 
@@ -194,6 +195,8 @@ For automation, import `compileHTML(source, {cwd, filename})` or `project({cwd, 
 Serve HTML as UTF-8, CSS as `text/css` and JS modules as `text/javascript` over HTTP. Preserve the tree and the configured base. For Rust applications, use the [Cargo adapter](compiler-rust.md#embed-a-site-in-a-rust-application) to include the actual output paths and encodings. For static hosts, negotiate Brotli and Gzip using the [deployment guide](compiler-rust.md#static-assets-and-http-delivery). Only site assets belong in the public directory.
 
 ## Production options
+
+Shared JS uses `_netba/c/<hash>.js` when minified and `_netba/chunks/chunk-<hash>.js` otherwise. The hash is the first 12 lowercase hexadecimal digits of SHA-256 over the emitted bytes. A static host can cache these filenames as immutable when the deployment preserves them and keeps older chunks available to open pages. Revalidate stable entry scripts, styles and HTML. Do not apply this rule to every file in the directory.
 
 Start with `pnpm build` in the checkout. Test in an independent destination.
 

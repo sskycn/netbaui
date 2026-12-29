@@ -56,6 +56,10 @@ The Playwright 1.56.1 Noble container supplies JPEG XL 0.7 while its WebKit bina
 
 To reproduce with the three browsers installed, run `pnpm check`, then `pnpm review:api`, `cmp docs/public-api.json test-results/review/public-api.json`, `cmp docs/public-api.md test-results/review/public-api.md` and `pnpm review:consumer`. The last command rebuilds into an empty directory, checks reproducibility and exercises static assets in Chromium. The type tests check package resolution outside this checkout, including invalid calls that must stay rejected.
 
+The Windows x64 job builds the MSVC executable on a native Windows runner. It checks the standalone archive, runs the CLI and HTML bridge from an offline private package installation, and builds the embedded Cargo example offline. The native and private packages are retained for seven days. For a local comparison, run [the package check](swc-validation.md#repeat-the-package-check) outside the application.
+
+Keep the protocol identifier in `compiler/src/native.mjs` and `compiler/rust/src/main.rs` in sync when the JSON bridge changes. The UI version comes from `package.json`. On macOS, the internal Node watcher compares source metadata around the first build on each new source root. It queues a full refresh if files changed during startup or an editor reports only a retired temporary name.
+
 When changing a public contract, update the component declaration next to its source, the relevant guide, the inventory catalog and the [consumer fixture](../tests/types/consumer.mts). For a release, update the package version, README headings, API index, compiler archive example and [change history](../CHANGELOG.md). Include compatibility and any migration steps in the same version entry. Build, regenerate the inventory with `pnpm review:api`, review the diff and copy both generated `public-api.json` and `public-api.md` from `test-results/review/` to `docs/`. The Markdown size column and JSON projections both use the native linker with Node’s default gzip settings for this inventory.
 
 ## Source and distribution

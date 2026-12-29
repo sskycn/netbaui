@@ -1,6 +1,7 @@
 // Exercise production decisions through the standalone CLI with no tools on PATH.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -350,6 +351,30 @@ test('the dynamic CSS cache follows script edits and ignores isolated static cla
     assert.equal(sheet()===dynamic,!suffix);
     f.run(['build','--no-precompress','--manifest','--out-dir','clean']);
     assert.deepEqual(manifest,JSON.parse(readFileSync(join(f.cwd,'clean/netbaui-manifest.json'),'utf8')));
+  }
+});
+
+test('shared chunk URLs track content changes in both filename formats', t=>{
+  const f=fixture(t);
+  for (const name of ['first','second']) {
+    f.src('pages/'+name+'.html','<script type="module" src="../'+name+'.js"></script>');
+    f.src(name+'.js','import {label} from "./text.js";document.title=label();');
+  }
+  for (const [minify,prefix] of [[true,'_netba/c/'],[false,'_netba/chunks/chunk-']]) {
+    f.config({maxCompress:false,optimize:true,jsMode:'shared',minify,precompress:false});
+    const write = text=>{
+      f.src('text.js','export function label(){return "'+text+'"}');
+      const shared=f.build().files.filter(file=>file.path.startsWith(prefix));
+      assert.equal(shared.length,1);
+      const name=shared[0].path;
+      const hash=createHash('sha256').update(readFileSync(f.path(name))).digest('hex');
+      assert.equal(name,prefix+hash.slice(0,12)+'.js');
+      for (const entry of ['first.js','second.js']) assert.ok(f.read(entry).includes(name));
+      return name;
+    };
+    const first=write('Alpha');
+    assert.equal(write('Alpha'),first);
+    assert.notEqual(write('Bravo'),first);
   }
 });
 

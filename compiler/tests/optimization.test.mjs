@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { EventEmitter } from 'node:events';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parse, parseFragment, serialize } from '../review/dom.mjs';
@@ -215,6 +217,44 @@ test('watcher follows atomic writes, edits during a build, syntax recovery and c
     assert.equal(await done,null);
     assert.equal(max,1);
   } finally { watcher.close(); }
+});
+
+test('concurrent watchers reconcile same-size atomic saves while the first build is pending', {timeout:10000}, async t => {
+  // Reproduce missing and partial FSEvents notifications without relying on timing.
+  const events = new Map();
+  if (process.platform === 'darwin') {
+    const watch = t.mock.method(fs,'watch',(root,options,notify) => {
+      events.set(root,notify);
+      return Object.assign(new EventEmitter(),{close:()=>events.delete(root)});
+    });
+    syncBuiltinESMExports();
+    t.after(()=>{watch.mock.restore(); syncBuiltinESMExports();});
+  }
+  await Promise.all(Array.from({length:5},async (_,index)=>{
+    const {create,write,src,read} = setup(t);
+    const app = create();
+    let builds = 0;
+    const updated = Promise.withResolvers();
+    const watcher = watchProject({config:app.config,dispose:app.dispose,async build(args) {
+      const result = await app.build(args);
+      if (++builds === 1) {
+        write('pages/temp','<nb-button>'+index+'</nb-button>');
+        fs.renameSync(src('pages/temp'),src(first));
+        if (index % 2) events.get(app.config.src)?.('rename','pages/temp');
+      }
+      return result;
+    }},error=>{
+      if (error) updated.reject(error);
+      else if (builds > 1) updated.resolve();
+    },25);
+    t.after(watcher.close);
+    await watcher.ready;
+    await updated.promise;
+    assert.ok(read('dist/a.html').includes('>'+index+'</button>'));
+    watcher.close();
+    assert.equal(app.stats().pages,0);
+  }));
+  assert.equal(events.size,0);
 });
 
 test('nested resource errors refer to the current importer and original source location', async t => {

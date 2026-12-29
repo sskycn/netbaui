@@ -2,13 +2,19 @@
 
 This is the release history for the private `@netba/ui` package. Each version lists relevant changes and upgrade steps. The [API index](docs/public-api.md) describes current behavior. Earlier reviews and measurements describe their own snapshots.
 
-## Unreleased
+## 0.11.0
+
+- The Node wrapper checks the native compiler's version and bridge protocol before running commands, creating builders or staging a binary. A mismatched pair reports `NB5003`. Rebuild both packages from the same revision and update or clear `NETBAUI_RS`. The private package and native archives have a new version to distinguish them from 0.10.0.
+- The Node source watcher on macOS now reconciles atomic saves during its first build and handles rename events that name only the temporary file.
+- The Windows x64 CI job builds the native executable and private package, checks the extracted distribution, runs an offline installation and embeds the example with Cargo.
 
 - Start a [blank App Shell](docs/app-shell.md#start-with-a-blank-workbench) with `netbaui init my-app --template shell` or `netbaui-rs init my-app --template shell`. It includes responsive navigation, a theme picker and one empty workbench.
 - Create an editable [admin App Shell](docs/app-shell.md#create-an-admin-project) with `netbaui init --template admin` or `netbaui-rs init --template admin`. Both accept an optional project directory. Bare `init` still creates a single page. Rebuild existing CLI packages to include the template.
 - Production commands now default to maximum compression. Use `--no-max-compress` for the previous defaults or choose explicit [settings](docs/compiler.md#production-options). The Node API and development commands keep their original defaults.
 - The [native build](docs/compiler-rust.md#build-a-project-without-node) uses Rust, SWC and the NetbaUI asset packer. It supports TypeScript modules, static CSS pruning, shared native modules, image reuse and Gzip alongside Brotli, including in Cargo builds.
 - The optional Node wrapper uses a matching platform executable. Rebuild private archives on the target build host. No compiler peers are required. See the [paired benchmark](docs/compiler-benchmark.md) before choosing a stylesheet policy.
+
+**Compatibility.** The browser API is unchanged. Keep each host's private tarball in its own directory, including in caches. The optional compiler is platform-specific. Hosts using long-lived caching for shared JS should recognize both [hashed chunk paths](docs/compiler.md#production-options). Revalidate HTML and stable entry URLs on each deployment.
 
 ## 0.10.0
 

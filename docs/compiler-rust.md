@@ -6,7 +6,21 @@ The [native CLI](../compiler/rust/src/main.rs) builds both the NetbaUI distribut
 
 ## Install the native compiler
 
-Use an archive for the OS and CPU of the **build host**, including when cross-compiling a Rust application. To produce one from a NetbaUI checkout, install the locked development tools, Rust 1.100.0 via rustup and tar. Run `pnpm pack:compiler`. This creates `artifacts/netbaui-rs-<version>-<platform>-<arch>.tar.gz` and a sibling `.sha256` file. The browser package stays separate. CI also retains the Linux x64 archive.
+Use an archive for the OS and CPU of the **build host**, including when cross-compiling a Rust application. To produce one from a NetbaUI checkout, install the locked development tools, Rust 1.100.0 via rustup and tar. Run `pnpm pack:compiler`. This creates `artifacts/netbaui-rs-<version>-<platform>-<arch>.tar.gz` and a sibling `.sha256` file. CI retains Linux x64 and Windows x64 archives for seven days.
+
+Keep the 0.11.0 SWC compiler, UI assets and optional Node wrapper together. The wrapper checks the executable's release and bridge protocol before use. If it reports `NB5003`, install a matching build or remove a stale `NETBAUI_RS` override and restart Node. Store private `.tgz` packages in separate platform directories because their filenames match.
+
+On Windows x64, place one archive and checksum in a directory and run PowerShell from that directory.
+
+```powershell
+$archive = Get-Item netbaui-rs-*-win32-x64.tar.gz
+$sha = (Get-Content "$($archive.FullName).sha256").Split(' ')[0]
+if ((Get-FileHash $archive).Hash -ne $sha) { throw 'Archive digest mismatch' }
+tar -xzf $archive.FullName
+Set-Location netbaui-rs-*-win32-x64/example
+$env:NETBAUI_RS = (Resolve-Path ../netbaui-rs.exe).Path
+& $env:NETBAUI_RS build --manifest
+```
 
 From a directory containing one archive and its checksum, verify the archive, then try the included project. On macOS use `shasum -a 256 -c` in place of `sha256sum -c`.
 
