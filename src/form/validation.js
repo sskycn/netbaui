@@ -47,9 +47,9 @@ export function validation(fields, config, view, snapshot, live) {
   }
 
   function matches(rule, trigger) {
-    const triggers = [rule.trigger ?? 'blur'].flat();
     // An upload commits both native events together, including rules listening to both.
-    return trigger === 'file' ? triggers.includes('input') || triggers.includes('change') : triggers.includes(trigger);
+    const types = [rule.trigger ?? 'blur'].flat();
+    return [trigger].flat().some(type => types.includes(type));
   }
   async function check(name, trigger, values) {
     const selected = (rules.get(name) ?? []).filter(rule =>

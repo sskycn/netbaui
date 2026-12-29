@@ -66,7 +66,7 @@ pnpm dev:admin
 
 [示例数据](../examples/applications/console/src/scripts/store.js)仅保存在当前浏览器、当前来源的 `localStorage`，键名为 `netbaui.console.demo.v1`。其他标签页已更新数据时，请刷新后再保存。示例没有接入真实设备、登录、权限服务或后端，请只填写虚构数据。
 
-运行 `pnpm build:admin` 生成静态站点。将 `examples/applications/console/site/` 的内容完整放到静态 HTTP 服务中，保留 `_netba/` 等目录。可部署在子目录，无需 Node 服务或 CDN。运行 `pnpm exec playwright test tests/admin.spec.mjs` 验证[后台流程](../tests/admin.spec.mjs)。
+运行 `pnpm build:admin` 生成静态站点。将 `examples/applications/console/site/` 的内容完整放到静态 HTTP 服务中，保留 `_netba/` 等目录。可部署在子目录，无需 Node 服务或 CDN。运行 `pnpm exec playwright test tests/admin.spec.mjs` 验证[后台流程](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/tests/admin.spec.mjs)。
 
 ## 默认布局
 

@@ -19,7 +19,7 @@ pnpm pack --pack-destination ../
 Package the executable for the consumer's build OS and CPU. Install the matching private archive as a development dependency in a separate application. The wrapper uses the bundled binary or the path in `NETBAUI_RS`. Browser imports work across platforms.
 
 ```sh
-pnpm add -D --save-exact ../netba-ui-0.11.0.tgz
+pnpm add -D --save-exact ../netba-ui-0.11.1.tgz
 pnpm exec netbaui init
 pnpm exec netbaui check
 pnpm exec netbaui build
@@ -222,3 +222,5 @@ CSS selection follows the [UI stylesheet](../src/netbaui.css) in cascade order. 
 Scripts, event attributes, native templates, recognized templating in class names and explicit JS entries trigger a conservative full fallback. An unrecognized NetbaUI class family also forces full CSS. To take responsibility for dynamic classes, set a nonempty JSON `styles` list such as `["advanced","data","feedback"]` covering **all** modules needed by your application code. The list supplements detected classes and overrides the script/template fallback. For arbitrary runtime content, use full CSS. The accepted names are `foundation layout button link divider controls field card status table modal floating disclosure feedback data form advanced application pages`. Inspect the selected sets or fallback in `analyze`. Rebuild the checkout before using changed UI sources.
 
 For shared JS, use explicit relative imports. Graphs containing non-`.js` output paths, cycles, top-level `await`, `import.meta` or local imports with query or fragment suffixes stay modular. Keep `modules` for order-sensitive side effects or code that depends on original module locations. Register dynamic entry points with `extra` or `modules`. Pure static pages still get no generated script. See [the benchmark](compiler-benchmark.md) for measured trade-offs.
+
+Local `<link rel="modulepreload">` and module scripts resolve to the same output URL, including when the source is TypeScript. Multiple URLs for the same entry in one document, such as `app.js?one` and `app.js?two`, keep the graph modular. Each entry runs separately while a shared dependency initializes once. A single versioned script URL on each page can still be linked. Readable JavaScript with a UTF-8 BOM keeps its original byte order mark when local imports are rewritten.

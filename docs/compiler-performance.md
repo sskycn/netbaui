@@ -2,7 +2,7 @@
 
 Historical measurements for 0.7.0. Use commit `4edef63` to repeat the commands below. See the [0.7.1 review](compiler-review-0.7.1.md) for a comparison of both revisions and the [production benchmark](compiler-benchmark.md) for the current native compiler.
 
-Run `pnpm build` and `pnpm benchmark:compiler`. The [benchmark](../compiler/benchmark.mjs) uses temporary directories, a shared HTML layout, two nested header and brand includes, and three instances of a custom card with a labelled input per page. The last row uses 50 instances. Each entry has a stable number. Production CSS is shared. The benchmark needs no network or browser.
+Run `pnpm build` and `pnpm benchmark:compiler`. The [benchmark](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/benchmark.mjs) uses temporary directories, a shared HTML layout, two nested header and brand includes, and three instances of a custom card with a labelled input per page. The last row uses 50 instances. Each entry has a stable number. Production CSS is shared. The benchmark needs no network or browser.
 
 The machine used macOS 27.3.1, Apple M4 arm64, 10 CPU cores, 16 GiB of memory, Node 24.22.3 and pnpm 12.4.1. Values are medians of five runs in one process. Each full run starts with a fresh compiler and empty output. The OS file cache can be warm. Timings include discovery, generation, hashing and publication. They exclude Node startup, source writes, explicit garbage collection and final equivalence checks. The public manifest was off. Each final incremental file and its manifest matched a clean build.
 

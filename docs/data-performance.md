@@ -23,7 +23,7 @@ The [0.2.0 baseline](development.md#phase-2-build-measurements) has the same int
 
 ## Reproduction
 
-Run `pnpm benchmark` with Playwright Chromium installed. The [benchmark](../scripts/benchmark.mjs) used macOS arm64, Apple M4, headless Chromium 141.0.7390.37, 1280 × 900, production modular files, a local HTTP server and a 20-row page. Each size ran twice for warm-up and nine times for measurement. The table shows medians in milliseconds. A reading below 0.1 ms includes results rounded to zero by the browser clock.
+Run `pnpm benchmark` with Playwright Chromium installed. The [benchmark](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/scripts/benchmark.mjs) used macOS arm64, Apple M4, headless Chromium 141.0.7390.37, 1280 × 900, production modular files, a local HTTP server and a 20-row page. Each size ran twice for warm-up and nine times for measurement. The table shows medians in milliseconds. A reading below 0.1 ms includes results rounded to zero by the browser clock.
 
 [Generated records](../examples/data/large/rows.js) contain a sequential numeric id, permuted sensor name and reading, and a boolean flag. Generation and module loading are excluded. Initialization includes key validation, control creation and first-page DOM insertion. First layout is the additional synchronous style and layout flush. Subsequent interface operations include a layout flush. Paint, network and human input latency are excluded. Counts include all nodes under the generated wrapper, including that wrapper, controls and text. The smaller dataset has two extra nodes because all five pages fit.
 

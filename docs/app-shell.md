@@ -59,7 +59,7 @@ The [demo store](../examples/applications/console/src/scripts/store.js) keeps fi
 
 Run `pnpm build:admin` to generate the deployable site. Serve the contents of `examples/applications/console/site/` over HTTP, preserving relative paths, including `_netba/`. The site needs no framework, Node server or CDN. With the 0.10.0 native compiler and the [example configuration](../examples/applications/console/netbaui.config.json), the nine documents, two stylesheets and 23 modules total 167,009 bytes uncompressed, 59,501 bytes with gzip or 49,433 bytes with Brotli. These totals cover all routes. Individual pages load only the modules they import.
 
-Run `pnpm exec playwright test tests/admin.spec.mjs` after building to exercise the [console tests](../tests/admin.spec.mjs).
+Run `pnpm exec playwright test tests/admin.spec.mjs` after building to exercise the [console tests](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/tests/admin.spec.mjs).
 
 ## Where controls belong
 

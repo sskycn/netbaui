@@ -135,6 +135,8 @@ Local mode retains the caller's array and row references. Processing never write
 
 Use `selection: 'single'` for native radios, `'multiple'` for checkboxes or omit for no selection. The object form is `{ mode: 'multiple', disabled: row => row.locked, crossPage: true }`. The header checkbox includes enabled rows on this page only and reports indeterminate state. By default a query change clears selection. A refresh reconciles loaded keys. Cross-page selection keeps keys across paging, search, filters and sort. Local selected rows come from the full dataset in source order. Remote selected rows include only those loaded now. The caller must ensure keys are unique across pages. Unloaded keys cannot be revalidated until loaded or explicitly cleared.
 
+After changing local data in place, call `refresh()` to discard selected rows that disappeared or became disabled, including off-page and filtered rows. Selection radios share a private group per table and do not submit with an enclosing form. Use `getSelectedKeys()` to populate an application-owned named control when submitting the selection.
+
 ```js
 const actions = [
   { label: 'View', ariaLabel: row => 'View ' + row.name, onClick: row => console.log(row.id) },

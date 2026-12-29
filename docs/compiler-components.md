@@ -2,7 +2,7 @@
 
 [Compiler guide](compiler.md) · [Native controls](components.md) · [Interactions](interactions.md) · [Data](data.md) · [Forms](forms.md) · [Advanced inputs](advanced-inputs.md) · [Applications](applications.md)
 
-The table below uses the [golden examples](../compiler/tests/mappings.json) tested against `compileHTML`. The project builder adds the stylesheet and any module references. All classes use the existing NetbaUI CSS. Events, themes, custom properties, keyboard behavior and instance cleanup follow the linked native APIs. There is no custom element registration.
+The table below uses the [golden examples](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/tests/mappings.json) tested against `compileHTML`. The project builder adds the stylesheet and any module references. All classes use the existing NetbaUI CSS. Events, themes, custom properties, keyboard behavior and instance cleanup follow the linked native APIs. There is no custom element registration.
 
 ## Ownership
 
@@ -100,7 +100,7 @@ This page needs only the HTML file and the linked stylesheet. The native form su
 
 ## Resource and accessibility inventory
 
-Each row above is covered by the [mapping fixtures](../compiler/tests/mappings.json). The groups below give the direct stylesheet families for those same inputs. See [selection rules](../compiler/rust/src/project/styles.rs) for dependencies and dynamic fallbacks. Names omit the `nb-` prefix. The application stylesheet and foundation are always present. Native semantics and author-provided ARIA persist in all output modes.
+Each row above is covered by the [mapping fixtures](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/tests/mappings.json). The groups below give the direct stylesheet families for those same inputs. See [selection rules](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/styles.rs) for dependencies and dynamic fallbacks. Names omit the `nb-` prefix. The application stylesheet and foundation are always present. Native semantics and author-provided ARIA persist in all output modes.
 
 | Components | CSS groups | Interaction and accessible structure |
 | --- | --- | --- |
@@ -118,4 +118,4 @@ Each row above is covered by the [mapping fixtures](../compiler/tests/mappings.j
 | form | form | Native submission, constraints and reset. |
 | table | table | Caption when provided, scoped column headers and tbody. Options supplied to application code. |
 
-The [project tests](../compiler/tests/optimization.test.mjs) cover selected styles and equivalent serialization. [Browser tests](../tests/compiler.spec.mjs) exercise representative compositions. Browser coverage varies by component.
+The [project tests](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/tests/optimization.test.mjs) cover selected styles and equivalent serialization. [Browser tests](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/tests/compiler.spec.mjs) exercise representative compositions. Browser coverage varies by component.

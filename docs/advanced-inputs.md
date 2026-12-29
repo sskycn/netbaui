@@ -112,6 +112,8 @@ For a checkable tree with `leafOnly: true` and `strategy: 'cascade'`, group rows
 
 TreeSelect composes the same tree with a searchable popup. Use `multiple` for checks or `leafOnly` to exclude parents. For a selected ID outside loaded data, supply `resolvePath(id, { signal })` returning ordered `{ id, label }` records. This supplies display metadata without loading or selecting every ancestor. Without the resolver, only loaded eligible IDs can be restored. Use `open()` and `close()` to control the popup.
 
+Loaded nodes take precedence over delayed labels. Loading reconciles checks without firing user events. Ineligible IDs drop out and other unresolved IDs stay selected. A disabled host or `disabled: true` starts disabled. A later `setDisabled(value)` or `update({ disabled: value })` writes the native disabled property without clearing the value. Form conditions also update that property. A disabled fieldset still takes precedence. Destruction restores the original property if it still has the last value written by the controller.
+
 Cascader uses a native select per level. `leafOnly` defaults to true. Paths are ordered arrays and appear as repeated values under the original field name in FormData. Changing an ancestor immediately clears incompatible descendants and cancels pending work. Await `setValue(path)` for paths requiring lazy loads. When a form owns the control, use [`await form.setValue(name, path)`](forms.md#population-and-state) to update dependent fields and dirty state. Replace data with `update({ context, options, value })`. Keep IDs globally unique across levels.
 
 ## Calendar and local time
@@ -174,6 +176,7 @@ const queue = createUpload('#files', {
 ```
 
 - `add(files)` accepts local File objects. `getFiles()` returns snapshots with `id`, `file`, `state` and `progress`. `start()` queues selected entries in insertion order. `autoUpload: true` starts newly added files. Existing native selections are never automatically retransmitted on initialization.
+- Register the upload in Form's `controls` to evaluate conditions and rules once per accepted change after merging files. A rejected selection that leaves the list unchanged preserves dirty state and existing errors.
 - States are `selected`, `queued`, `uploading`, `success`, `error` and `cancelled`. Three simultaneous adapters are allowed by default. `onProgress(percent)` accepts finite numbers in 0–100 and returns false for invalid or stale calls. Progress stays indeterminate until reported. `getResults()` includes only successfully resolved adapter results in entry order.
 - `cancel(id)` and `cancelAll()` abort and invalidate work immediately. An adapter that ignores cancellation holds its physical slot until it settles. Retry via `retry(id)` after settlement. There is no automatic retry. `remove(id)`, `clear()` and `update({ context, upload })` change local state only. Remote deletion and rollback belong to the caller.
 - `createImageUpload` adds lazy thumbnails and preview. `images` accepts explicit existing `{ src, alt }` metadata. Use `update({ images })` to replace context. Local file results and existing metadata stay separate. Object URLs owned by the component are revoked on removal, replacement or destruction. Caller-provided URLs stay caller-owned.

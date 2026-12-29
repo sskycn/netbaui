@@ -39,7 +39,7 @@ The whole site grew from 24 to 55 public files and from 180,764 to 185,567 bytes
 
 ### Why the graph stays modular
 
-The [write visitor and linker](../compiler/rust/src/project/chunks.rs) protect read-only imported bindings. At this revision the visitor also collects identifiers **read** inside a member assignment. Tracing the unmodified build decisions identified the imported `$` helper in a statement such as `$('#edit-title').textContent = title`. The linker declined to merge the entire graph. The traced output matched the optimized SWC output byte for byte.
+The [write visitor and linker](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/chunks.rs) protect read-only imported bindings. At this revision the visitor also collects identifiers **read** inside a member assignment. Tracing the unmodified build decisions identified the imported `$` helper in a statement such as `$('#edit-title').textContent = title`. The linker declined to merge the entire graph. The traced output matched the optimized SWC output byte for byte.
 
 A minimal reproduction uses two pages under `src/pages/`. Give the first an empty `h1` and a module script pointing to `../a.js`. Give the second an empty form and a module script pointing to `../b.js`. Put both entries and `dom.js` under `src/`. Set `{"optimize":true,"jsMode":"shared","manifest":true}` in `netbaui.config.json`.
 
@@ -76,7 +76,7 @@ The packaged `watch` command runs the native watcher. In separate checks after i
 
 ## Build measurements
 
-The [production harness](../compiler/benchmark-production/run.mjs) built the same three source trees with `maxCompress`, `manifest` and `precompress` enabled. Each host ran five samples per revision, then reversed the order for another five. Rows show medians of ten observations. Fresh output directories include CLI startup. The OS file cache was warm. The incremental Rust driver times one changed page without watcher delay. RSS is peak resident memory for a clean production build. For each host the harness checked input hashes, repeated manifests, 20 Chromium visits with screenshots and accessibility snapshots, three dark compact screenshots, lazy imports and decompressed bytes.
+The [production harness](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/benchmark-production/run.mjs) built the same three source trees with `maxCompress`, `manifest` and `precompress` enabled. Each host ran five samples per revision, then reversed the order for another five. Rows show medians of ten observations. Fresh output directories include CLI startup. The OS file cache was warm. The incremental Rust driver times one changed page without watcher delay. RSS is peak resident memory for a clean production build. For each host the harness checked input hashes, repeated manifests, 20 Chromium visits with screenshots and accessibility snapshots, three dark compact screenshots, lazy imports and decompressed bytes.
 
 | Host and fixture | Clean ms | Without precompression ms | Edit ms | RSS MiB |
 |---|---:|---:|---:|---:|

@@ -33,3 +33,24 @@ Use a CSS-aware build for the stylesheet import. A native ESM application can li
 - Use `import type` for interfaces. Package exports resolve declarations beside the corresponding ESM files. This includes component aliases, public source modules, family entries and the 12 standalone pairs under `dist/`. Keep the relative declaration tree intact for type checking. Static serving requires only the runtime assets.
 
 Declarations describe live handles. After `destroy()`, discard the handle and any detached methods. A stale call can return false. Selectors, numeric limits, uniqueness and supplied data are validated at runtime where supported. Internal helper paths, the optional CLI implementation and legacy TypeScript module resolution are outside the typed API. See the [public index](public-api.md) and [upgrade notes](../CHANGELOG.md).
+
+## Repeated fields
+
+Use `satisfies RepeatField<Row>[]` to check the [native options supported by Repeat](forms.md). The broader `Field<Row>[]` remains accepted for compatibility with existing callers. A generic type alone does not convert a text control into a numeric value.
+
+```ts
+import { createForm } from '@netba/ui/form';
+import { createRepeat, type RepeatField } from '@netba/ui/repeat';
+
+type Row = { quantity: number };
+const fields = [
+  { name: 'quantity', type: 'number', required: true, min: 1 }
+] satisfies RepeatField<Row>[];
+const form = createForm('#order');
+const rows = createRepeat<Row>('#lines', { form, fields });
+rows.add({ quantity: 2 });
+rows.destroy();
+form.destroy();
+```
+
+Start with `<form id="order"><div id="lines"></div></form>`. A blank number control reads as `null`. Include that case in your row type when reading incomplete records. DataForm callbacks such as `parse`, `rules` and `visible` are outside the native subset.

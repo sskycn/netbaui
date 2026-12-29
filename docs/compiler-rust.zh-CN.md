@@ -2,13 +2,13 @@
 
 [English](compiler-rust.md) · [项目配置](compiler.md) · [组件参考](compiler-components.md)
 
-[原生 CLI](../compiler/rust/src/main.rs) 可以构建 NetbaUI 发行包，也可以编译使用它的网站。SWC 处理 HTML、CSS、JavaScript 和 TypeScript。NetbaUI 编译器负责展开组件、解析资源依赖和发布静态文件。两种生产构建均无需 Node.js。浏览器直接使用 HTML、CSS 和原生 ES 模块，无需运行时加载器。
+[原生 CLI](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/main.rs) 可以构建 NetbaUI 发行包，也可以编译使用它的网站。SWC 处理 HTML、CSS、JavaScript 和 TypeScript。NetbaUI 编译器负责展开组件、解析资源依赖和发布静态文件。两种生产构建均无需 Node.js。浏览器直接使用 HTML、CSS 和原生 ES 模块，无需运行时加载器。
 
 ## 安装原生编译器
 
-按**运行编译器的机器**选择系统和 CPU 架构，交叉编译 Rust 应用时也按构建机选择。在 NetbaUI 仓库中安装锁定的开发工具、rustup 管理的 Rust 1.100.0 和 tar，运行 `pnpm pack:compiler`。产物为 `artifacts/netbaui-rs-<版本>-<系统>-<架构>.tar.gz` 及同名的 `.sha256` 文件。CI 将 Linux x64 和 Windows x64 工具包保留七天。
+按**运行编译器的机器**选择系统和 CPU 架构，交叉编译 Rust 应用时也按构建机选择。在 NetbaUI 仓库中安装锁定的开发工具、rustup 管理的 Rust 1.100.0 和 tar，运行 `pnpm pack:compiler`。产物为 `artifacts/netbaui-rs-<版本>-<系统>-<架构>.tar.gz` 及同名的 `.sha256` 文件。CI 将 macOS、Linux x64 和 Windows x64 工具包及各平台文件摘要清单保留七天。
 
-请配套使用 0.11.0 的 SWC 编译器、UI 资源和可选的 Node 包。Node 调用前会校验编译器版本与桥接协议。遇到 `NB5003` 时，请安装配套的工具，或清除过期的 `NETBAUI_RS` 设置后重启 Node。不同平台的私有 `.tgz` 包同名，请分目录存放。
+请配套使用 0.11.1 的 SWC 编译器、UI 资源和可选的 Node 包。Node 调用前会校验编译器版本与桥接协议。遇到 `NB5003` 时，请安装配套的工具，或清除过期的 `NETBAUI_RS` 设置后重启 Node。不同平台的私有 `.tgz` 包同名，请分目录存放。
 
 在 Windows x64 上，将工具包和校验文件放在同一目录，打开 PowerShell 并执行以下命令。
 
@@ -94,7 +94,7 @@ netbaui-rs build --no-max-compress --no-optimize --out-dir readable
 netbaui-rs dev --max-compress
 ```
 
-- 在最大压缩、代码压缩和**最简 HTML** 同时启用时，[SWC 输出器](../compiler/rust/src/project/markup.rs)直接处理展开后的树，精简符合条件的标记、内联脚本和样式，不统一折叠文本空白。遇到模板、预格式化文本、外部命名空间、事件处理属性、CSP 元数据、nonce 或 integrity 属性，或接近字节上限时，可能回退到兼容输出方式。若通过 HTTP 响应头配置 CSP 哈希，请基于最终产物计算。只编译可信 HTML 源码。
+- 在最大压缩、代码压缩和**最简 HTML** 同时启用时，[SWC 输出器](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/markup.rs)直接处理展开后的树，精简符合条件的标记、内联脚本和样式，不统一折叠文本空白。遇到模板、预格式化文本、外部命名空间、事件处理属性、CSP 元数据、nonce 或 integrity 属性，或接近字节上限时，可能回退到兼容输出方式。若通过 HTTP 响应头配置 CSP 哈希，请基于最终产物计算。只编译可信 HTML 源码。
 - **公开名称** 包括作者指定的 ID、公开的 `nb-` 类、`--nb-` 变量、入口导出和应用属性名，编译器会保留这些名称。在单个独立静态页面中，若作者代码无法观察编译器生成的 ID，则可缩短这些 ID 并同步更新其引用。
 - 页面没有交互、脚本、配置模块或显式请求的 JS 时，可实现**零 JS 输出**。开启自动绑定时，交互绑定计划相同的页面可以复用初始化模块。设置 `manual: true` 后由应用自行初始化。
 
@@ -102,11 +102,11 @@ netbaui-rs dev --max-compress
 
 `--css-mode full` 使用发行包的完整样式表。`page` 按类名前缀所属的组件和交互选择样式模块，选择结果相同的页面共用一个文件。`shared` 合并多个页面需要的样式模块。单文件编译只考虑当前入口。
 
-启用最大压缩且未显式指定 `cssMode` 时，[打包器](../compiler/rust/src/project/pack.rs)会估算每页独立冷启动一次、再共享缓存访问全站一次的总成本。开启预压缩时使用 Brotli 和 Gzip 的实际响应体积，关闭时使用快速 Gzip 估算。静态页可以独立使用较小的样式表，交互页无需包含静态页独有的类。如果冷加载节省的字节不足以抵消新增样式表的成本，编译器还会评估精简后的合并样式表。成本相同时优先共享。显式指定 `--css-mode shared` 可强制合并并关闭自动控制器分析。
+启用最大压缩且未显式指定 `cssMode` 时，[打包器](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/pack.rs)会估算每页独立冷启动一次、再共享缓存访问全站一次的总成本。开启预压缩时使用 Brotli 和 Gzip 的实际响应体积，关闭时使用快速 Gzip 估算。静态页可以独立使用较小的样式表，交互页无需包含静态页独有的类。如果冷加载节省的字节不足以抵消新增样式表的成本，编译器还会评估精简后的合并样式表。成本相同时优先共享。显式指定 `--css-mode shared` 可强制合并并关闭自动控制器分析。
 
-[控制器分析](../compiler/rust/src/project/controllers.rs)复用共享 JS 模式中已有的模块语法树。它只识别有限的本地初始化代码，包括具名控制器导入、字面量数据、简单的渲染回调和对新建链接的固定类名赋值。编译器会核对内置 UI 模块摘要和发行包样式表，保留交互后才会出现的类与所有公开 CSS 变量。外部或内联脚本、无法跟踪的 DOM 修改、无法识别的回调、已修改的 UI 模块及不支持的模块图都会沿用原有回退策略。修改已审查的 UI 源码后请重新构建 CLI，扩展分析范围前请检查动态类名的构造方式。
+[控制器分析](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/controllers.rs)复用共享 JS 模式中已有的模块语法树。它只识别有限的本地初始化代码，包括具名控制器导入、字面量数据、简单的渲染回调和对新建链接的固定类名赋值。编译器会核对内置 UI 模块摘要和发行包样式表，保留交互后才会出现的类与所有公开 CSS 变量。外部或内联脚本、无法跟踪的 DOM 修改、无法识别的回调、已修改的 UI 模块及不支持的模块图都会沿用原有回退策略。修改已审查的 UI 源码后请重新构建 CLI，扩展分析范围前请检查动态类名的构造方式。
 
-其余情况下，遇到动态标记、脚本和未知类名系列时，[样式选择器](../compiler/rust/src/project/styles.rs)会回退到完整 CSS。如果能确定运行时生成的**全部**类名，可以通过 JSON 声明额外的样式组，例如 `"styles": ["advanced", "data"]`。遇到未知静态类名系列时仍使用完整样式表。当共用同一份按需样式表的每个页面都能确定静态类名集合时，最大压缩模式可以移除无法匹配的选择器和未使用的设计变量依赖。修改样式组声明后请验证交互状态和主题。
+其余情况下，遇到动态标记、脚本和未知类名系列时，[样式选择器](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/styles.rs)会回退到完整 CSS。如果能确定运行时生成的**全部**类名，可以通过 JSON 声明额外的样式组，例如 `"styles": ["advanced", "data"]`。遇到未知静态类名系列时仍使用完整样式表。当共用同一份按需样式表的每个页面都能确定静态类名集合时，最大压缩模式可以移除无法匹配的选择器和未使用的设计变量依赖。修改样式组声明后请验证交互状态和主题。
 
 ### 跨页面共享 JavaScript
 
@@ -125,7 +125,7 @@ export const label: string = "Plots";
 
 公开入口会输出为 `scripts/app.js`。已解析的 TypeScript 导入会改用 JavaScript URL。`app.ts` 和 `app.js` 等文件若产生相同输出路径，编译器会报错。请单独运行类型检查。编译器面向浏览器 ES 模块，不提供通用 npm 解析、CommonJS 转换或框架加载器。
 
-`--js-mode modules` 在 URL 和 TypeScript 转换后保留各个模块的路径。`shared` 模式下，[链接器](../compiler/rust/src/project/chunks.rs)根据各模块的使用入口和执行顺序合并兼容的模块。SWC 可以进行多轮常量折叠、函数内联、死代码消除和内部标识符缩短。消除死代码后，链接器会检查优化后的语法树中仍然存在的动态导入，移除不可达的私有分块，同时保留增量更新需要的源文件依赖。私有分块使用内容哈希命名，请与公开入口一起部署。
+`--js-mode modules` 在 URL 和 TypeScript 转换后保留各个模块的路径。`shared` 模式下，[链接器](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/chunks.rs)根据各模块的使用入口和执行顺序合并兼容的模块。SWC 可以进行多轮常量折叠、函数内联、死代码消除和内部标识符缩短。消除死代码后，链接器会检查优化后的语法树中仍然存在的动态导入，移除不可达的私有分块，同时保留增量更新需要的源文件依赖。私有分块使用内容哈希命名，请与公开入口一起部署。
 
 压缩模式下，即使入口不同，只要使用私有辅助模块的页面集合完全一致，且这些模块初始化时没有可观察的副作用，就可以合并分块。每个懒加载入口单独计入访问集合。链接器会再次核对各入口的执行顺序和导出边界。页面引用的入口组合发生变化时，增量构建会重新计算分包方案。
 
@@ -185,7 +185,7 @@ fn main() {
 
 ## 调用 Rust 库
 
-在与 NetbaUI 仓库并列的 Rust 应用中添加[本地依赖](../compiler/rust/src/lib.rs)，按实际目录调整路径。在 `build.rs` 中调用时请使用 `[build-dependencies]`。
+在与 NetbaUI 仓库并列的 Rust 应用中添加[本地依赖](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/lib.rs)，按实际目录调整路径。在 `build.rs` 中调用时请使用 `[build-dependencies]`。
 
 ```toml
 [dependencies]
@@ -206,7 +206,7 @@ fn main() -> Result<(), Diagnostic> {
 
 ### 增量构建
 
-在依赖项中添加 `features = ["project"]` 即可使用[项目 API](../compiler/rust/src/project/mod.rs)。生成 `dist/` 后，以 NetbaUI 仓库根目录为工作目录运行以下示例。
+在依赖项中添加 `features = ["project"]` 即可使用[项目 API](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/mod.rs)。生成 `dist/` 后，以 NetbaUI 仓库根目录为工作目录运行以下示例。
 
 ```rust
 use netbaui_compiler::{BuildRequest, Diagnostic, Project, ProjectOptions};

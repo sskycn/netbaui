@@ -1,4 +1,4 @@
-# NetbaUI 0.11.0 API index
+# NetbaUI 0.11.1 API index
 
 [Changes and compatibility](../CHANGELOG.md) · [TypeScript usage](typescript.md)
 
@@ -31,7 +31,7 @@ A table paginates by default. `pagination: true` keeps defaults, `pagination: { 
 
 ## Components
 
-Each table links to the component guide. The last column shows the measured standalone minified gzip projection in bytes for JS entries. CSS-only markup shares the 7,895-byte gzip core stylesheet. `own` and `sync` are reserved adapter hooks, omitted from the user-facing method lists. See the inventory for all 303 observed method slots, including these 20 hooks.
+Each table links to the component guide. The last column shows the measured standalone minified gzip projection in bytes for JS entries. CSS-only markup shares the 7,913-byte gzip core stylesheet. `own` and `sync` are reserved adapter hooks, omitted from the user-facing method lists. See the inventory for all 303 observed method slots, including these 20 hooks.
 
 ### Native markup
 
@@ -81,31 +81,31 @@ Each table links to the component guide. The last column shows the measured stan
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
 | [`createPagination`](data.md) | Page controls | `./pagination` | getState, update, setPage, setPageSize, destroy | 2659 |
-| [`createTable`](data.md) | Local or remote DataTable | `./table` | getState, refresh, setData, setDataSource, setPage, setPageSize, setSearch, setFilter, clearFilters, setSort, clearSort, setColumnVisible, getSelectedKeys, getSelectedRows, clearSelection, reset, destroy | 12962 |
+| [`createTable`](data.md) | Local or remote DataTable | `./table` | getState, refresh, setData, setDataSource, setPage, setPageSize, setSearch, setFilter, clearFilters, setSort, clearSort, setColumnVisible, getSelectedKeys, getSelectedRows, clearSelection, reset, destroy | 12976 |
 
 ### Forms
 
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
-| [`createForm`](forms.md) | Enhance native form | `./form` | getValue, getValues, getChangedValues, getFormData, setValue, setValues, load, reset, clear, accept, isDirty, isSubmitting, isValidating, getState, validate, validateField, getErrors, getFormErrors, setErrors, clearErrors, submit, cancelSubmit, refreshFields, destroy | 6071 |
-| [`createDataForm`](forms.md) | Generate native form | `./data-form` | getValue, getValues, getChangedValues, getFormData, setValue, setValues, load, reset, clear, accept, isDirty, isSubmitting, isValidating, getState, validate, validateField, getErrors, getFormErrors, setErrors, clearErrors, submit, cancelSubmit, refreshFields, destroy | 6837 |
+| [`createForm`](forms.md) | Enhance native form | `./form` | getValue, getValues, getChangedValues, getFormData, setValue, setValues, load, reset, clear, accept, isDirty, isSubmitting, isValidating, getState, validate, validateField, getErrors, getFormErrors, setErrors, clearErrors, submit, cancelSubmit, refreshFields, destroy | 6095 |
+| [`createDataForm`](forms.md) | Generate native form | `./data-form` | getValue, getValues, getChangedValues, getFormData, setValue, setValues, load, reset, clear, accept, isDirty, isSubmitting, isValidating, getState, validate, validateField, getErrors, getFormErrors, setErrors, clearErrors, submit, cancelSubmit, refreshFields, destroy | 6868 |
 | [`createRepeat`](forms.md) | Repeat field groups | `./repeat` | add, remove, clear, load, getValues, destroy | 1797 |
 
 ### Advanced controls
 
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
-| [`createSelect`](advanced-inputs.md) | Local, multi or remote IDs | `./select` | getValue, setValue, clear, reset, focus, setDisabled, destroy, open, close, loadMore, retry, update | 6440 |
-| [`createAutoComplete`](advanced-inputs.md) | Free text suggestions | `./auto-complete` | getValue, setValue, clear, reset, focus, setDisabled, destroy, open, close, loadMore, retry, update | 6480 |
-| [`createTree`](advanced-inputs.md) | Hierarchy and checks | `./tree` | getValue, getValues, setValue, setValues, expand, collapse, clear, reset, search, focus, getPath, refresh, setDisabled, update, destroy | 3935 |
-| [`createTreeSelect`](advanced-inputs.md) | Hierarchical selection | `./tree-select` | getValue, setValue, clear, reset, focus, setDisabled, destroy, open, close, update | 7338 |
-| [`createCascader`](advanced-inputs.md) | Progressive levels | `./cascader` | getValue, setValue, clear, reset, focus, setDisabled, destroy, update, validate | 3483 |
-| [`createDatePicker`](advanced-inputs.md) | Local calendar or time | `./date-picker` | getValue, setValue, clear, reset, focus, setDisabled, destroy, validate, open, close | 5387 |
-| [`createDateRangePicker`](advanced-inputs.md) | Local calendar or time | `./date-range-picker` | getValue, setValue, clear, reset, focus, setDisabled, destroy, validate, open, close | 5399 |
-| [`createTimePicker`](advanced-inputs.md) | Local calendar or time | `./time-picker` | getValue, setValue, clear, reset, focus, setDisabled, destroy, validate | 1651 |
-| [`createDateTimePicker`](advanced-inputs.md) | Local calendar or time | `./date-time-picker` | getValue, setValue, clear, reset, focus, setDisabled, destroy, validate | 1660 |
-| [`createUpload`](advanced-inputs.md) | Local files and bounded transfers | `./upload` | getValue, setValue, clear, reset, focus, setDisabled, destroy, add, start, retry, cancel, cancelAll, remove, isPending, getFiles, getResults, update, validate | 3242 |
-| [`createImageUpload`](advanced-inputs.md) | Local files and bounded transfers | `./image-upload` | getValue, setValue, clear, reset, focus, setDisabled, destroy, add, start, retry, cancel, cancelAll, remove, isPending, getFiles, getResults, update, validate, getBaseline | 5418 |
+| [`createSelect`](advanced-inputs.md) | Local, multi or remote IDs | `./select` | getValue, setValue, clear, reset, focus, setDisabled, destroy, open, close, loadMore, retry, update | 6458 |
+| [`createAutoComplete`](advanced-inputs.md) | Free text suggestions | `./auto-complete` | getValue, setValue, clear, reset, focus, setDisabled, destroy, open, close, loadMore, retry, update | 6499 |
+| [`createTree`](advanced-inputs.md) | Hierarchy and checks | `./tree` | getValue, getValues, setValue, setValues, expand, collapse, clear, reset, search, focus, getPath, refresh, setDisabled, update, destroy | 3958 |
+| [`createTreeSelect`](advanced-inputs.md) | Hierarchical selection | `./tree-select` | getValue, setValue, clear, reset, focus, setDisabled, destroy, open, close, update | 7520 |
+| [`createCascader`](advanced-inputs.md) | Progressive levels | `./cascader` | getValue, setValue, clear, reset, focus, setDisabled, destroy, update, validate | 3524 |
+| [`createDatePicker`](advanced-inputs.md) | Local calendar or time | `./date-picker` | getValue, setValue, clear, reset, focus, setDisabled, destroy, validate, open, close | 5405 |
+| [`createDateRangePicker`](advanced-inputs.md) | Local calendar or time | `./date-range-picker` | getValue, setValue, clear, reset, focus, setDisabled, destroy, validate, open, close | 5418 |
+| [`createTimePicker`](advanced-inputs.md) | Local calendar or time | `./time-picker` | getValue, setValue, clear, reset, focus, setDisabled, destroy, validate | 1670 |
+| [`createDateTimePicker`](advanced-inputs.md) | Local calendar or time | `./date-time-picker` | getValue, setValue, clear, reset, focus, setDisabled, destroy, validate | 1679 |
+| [`createUpload`](advanced-inputs.md) | Local files and bounded transfers | `./upload` | getValue, setValue, clear, reset, focus, setDisabled, destroy, add, start, retry, cancel, cancelAll, remove, isPending, getFiles, getResults, update, validate | 3255 |
+| [`createImageUpload`](advanced-inputs.md) | Local files and bounded transfers | `./image-upload` | getValue, setValue, clear, reset, focus, setDisabled, destroy, add, start, retry, cancel, cancelAll, remove, isPending, getFiles, getResults, update, validate, getBaseline | 5433 |
 | [`createImagePreview`](advanced-inputs.md) | Image gallery | `./image-preview` | open, close, next, previous, update, destroy | 2629 |
 
 ### Application layout
@@ -126,9 +126,9 @@ Each table links to the component guide. The last column shows the measured stan
 
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
-| [`createListPage`](applications.md) | Table composition | `./list-page` | refresh, getState, destroy | 13508 |
+| [`createListPage`](applications.md) | Table composition | `./list-page` | refresh, getState, destroy | 13524 |
 | [`createDetailPage`](applications.md) | Read-only descriptions | `./detail-page` | setData, destroy | 1553 |
-| [`createFormPage`](applications.md) | Editing workflow | `./form-page` | load, reset, isDirty, getState, destroy | 7744 |
+| [`createFormPage`](applications.md) | Editing workflow | `./form-page` | load, reset, isDirty, getState, destroy | 7774 |
 | [`createDashboard`](applications.md) | Metrics and statistics | `./dashboard` | update, destroy | 1728 |
 | [`settings-page`](applications.md) | Anchored sections | `.` | .nb-settings | CSS |
 | [`auth-layout`](applications.md) | Authentication presentation | `.` | .nb-auth | CSS |
@@ -160,7 +160,7 @@ The 38 controller exports in the tables are the recommended explicit entry point
 
 ### Common tasks
 
-Counts describe the small working patterns in [the workflow](../tests/workflow.mjs), [native integration test](../tests/workflow.spec.mjs) and [application guide](applications.md). I counts named imports, K counts supplied top-level keys, L counts JS statements written one per line after imports. A record, callback, columns and menu items are application inputs. Counts exclude their definitions, test setup and teardown. Rows extending a previous instance show incremental cost. All use public entries.
+Counts describe the small working patterns in [the workflow](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/tests/workflow.mjs), [native integration test](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/tests/workflow.spec.mjs) and [application guide](applications.md). I counts named imports, K counts supplied top-level keys, L counts JS statements written one per line after imports. A record, callback, columns and menu items are application inputs. Counts exclude their definitions, test setup and teardown. Rows extending a previous instance show incremental cost. All use public entries.
 
 | Task | I / K / L | HTML and operation |
 |---|---|---|

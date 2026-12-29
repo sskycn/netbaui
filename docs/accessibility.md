@@ -10,7 +10,7 @@ The target is WCAG 2.2 AA where applicable. The host controls semantics, names, 
 - The motion token becomes zero with reduced motion. In forced colors, the switch keeps a border and uses thumb position as well as color. Check forced colors on the target platform.
 - Test at 200% text size, browser zoom, narrow viewports and long translations. Check keyboard-only use and screen reader announcements in the consuming application.
 
-The [browser suite](../tests/native.spec.mjs) checks native form submission, labels and references, focus, disabled controls, contrast samples, scaling, scrolling, reduced motion, and Chromium forced-colors emulation. Text scaling and viewport resizing are proxies for zoom. Assistive technology and real device testing remain manual.
+The [browser suite](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/tests/native.spec.mjs) checks native form submission, labels and references, focus, disabled controls, contrast samples, scaling, scrolling, reduced motion, and Chromium forced-colors emulation. Text scaling and viewport resizing are proxies for zoom. Assistive technology and real device testing remain manual.
 
 ## Optional interactions
 
@@ -20,13 +20,13 @@ The [browser suite](../tests/native.spec.mjs) checks native form submission, lab
 - Keep essential help visible. Only use tooltips for supplementary text. Verify hover, focus, moving onto the tooltip, Escape and restoration of earlier descriptions.
 - Toast and notification content uses polite status regions and leaves focus in place. Timed messages pause on hover and focus. Make important messages persistent and provide a separate path to essential actions. Inside a modal, place feedback inside that modal. Loading marks the host busy. Disable unavailable actions explicitly in custom containers.
 
-See the [interaction reference](interactions.md) and [browser checks](../tests/interaction.spec.mjs). Check real announcement timing, OS keyboard settings, touch input, zoom and high contrast in each consuming application.
+See the [interaction reference](interactions.md) and [browser checks](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/tests/interaction.spec.mjs). Check real announcement timing, OS keyboard settings, touch input, zoom and high contrast in each consuming application.
 
 ## Data components
 
 Keep a meaningful caption, column headers and scope. Use Tab for interactive controls, Enter or Space for sort buttons and Space for page checkboxes. A single selection uses native radio navigation. The column header carries aria-sort. The pager marks the current page with aria-current. Name multiple pagers distinctly using labels.pagination. Provide meaningful row keys or custom action names. Avoid hiding an active sort without telling your users.
 
-The scroll region is focusable. When a focused body control disappears the region receives focus. Menu navigation uses the [Dropdown keys](interactions.md#dropdown). Confirm reading order, sticky header clearance, zoom, announcements, localized labels and touch targets with the target assistive technology. [Data browser tests](../tests/data.spec.mjs) exercise keyboard behavior, simulated IME composition, active selection and narrow layouts.
+The scroll region is focusable. When a focused body control disappears the region receives focus. Menu navigation uses the [Dropdown keys](interactions.md#dropdown). Confirm reading order, sticky header clearance, zoom, announcements, localized labels and touch targets with the target assistive technology. [Data browser tests](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/tests/data.spec.mjs) exercise keyboard behavior, simulated IME composition, active selection and narrow layouts.
 
 ## Enhanced forms
 

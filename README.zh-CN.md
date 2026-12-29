@@ -1,6 +1,8 @@
-# NetbaUI 0.11.0
+# NetbaUI 0.11.1
 
 [版本变更与兼容性](CHANGELOG.md) · [TypeScript 使用指南](docs/typescript.md) · [持续集成](docs/development.md#continuous-integration)
+
+0.11.1 修复了懒加载树选择丢值、上传表单条件、跨页选择、键盘焦点和共享模块重复初始化等问题。表格内部单选按钮不随外层表单提交，需要提交行键时请显式映射。重复字段支持原生约束，可用 [RepeatField](docs/typescript.md#repeated-fields) 检查配置。请配套更新同一版本、同一构建平台的私有包和原生编译器。
 
 私有包已为全部 38 个控制器、手动初始化和自动绑定入口提供类型声明。升级时保留现有 CSS 和 JavaScript 导入路径即可。TypeScript 项目可从组件子路径导入类型，例如 `import type { CursorTableOptions } from '@netba/ui/table'`。使用 NodeNext 或 Bundler 解析模块。若启用样式副作用导入检查，请同时开启 `allowArbitraryExtensions`。静态部署仍只需浏览器资源。
 

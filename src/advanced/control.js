@@ -58,7 +58,10 @@ export function control(selector, setup) {
         api.sync?.();
       },
       ...api,
-      own() { api.owned = true; },
+      own(interact) {
+        api.owned = true;
+        if (interact && api.getFiles) node.addEventListener('change', interact, { signal });
+      },
       destroy() {
         api.destroy();
         restore?.forEach((undo, i) => { if ((api.inputs?.[i] ?? node).disabled === disabled) undo(); });

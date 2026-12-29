@@ -2,6 +2,16 @@
 
 This is the release history for the private `@netba/ui` package. Each version lists relevant changes and upgrade steps. The [API index](docs/public-api.md) describes current behavior. Earlier reviews and measurements describe their own snapshots.
 
+## 0.11.1
+
+- TreeSelect restores previously resolved IDs when children arrive. Disabled or ineligible nodes drop out and other unresolved IDs survive. The disabled setting now controls the native select, popup and submission together.
+- Form evaluates upload conditions, dirty state and dependent rules against the final accepted files. Local tables remove disabled cross-page selections on refresh. Internal radio groups keep native keyboard navigation and stay out of surrounding forms.
+- App Shell buttons and selected active options have visible keyboard focus in light, dark and forced colors. The optional [RepeatField type](docs/typescript.md#repeated-fields) checks the native field subset.
+- Shared builds preserve module identity across entry URL variants. Local module preloads use the final JavaScript URL. UTF-8 byte order marks no longer shift source edits or diagnostics.
+- Private archives exclude generated sites and state, include runnable compiler examples and check all packaged Markdown links. CI exercises macOS file watching and compares portable files in both archives across macOS, Linux and Windows.
+
+**Compatibility.** Rebuild the private package and native compiler together for each build host. The public browser entry points are unchanged. Map table keys to named form fields explicitly if needed. Existing Repeat options still compile. Use native controls and static constraints for repeated rows. Multiple URLs for one entry in a document can produce more files to keep dependency initialization correct.
+
 ## 0.11.0
 
 - `netbaui dev` and `netbaui-rs dev` now open a separate loopback listener for [NetbaUI Studio](docs/dev-studio.md). Preview themes and operations from a local OpenAPI or Swagger JSON file and review the generated source before applying. Pass `--no-studio` to serve only the application.

@@ -37,7 +37,7 @@ Linux 上 Chromium、Firefox 和 WebKit 主套件通过 667 项，按设计跳�
 
 公开文件由 24 个增至 55 个。显式开启最大压缩后，上述请求数不变。全站 Brotli 总量从 57,178 增至 63,549 字节。请求数变化不能直接换算成加载时延。
 
-[写入检测逻辑](../compiler/rust/src/project/chunks.rs)会把 `$('#edit-title').textContent = title` 中读取的导入函数 `$` 也当作赋值目标。链接器为保留导入绑定的只读语义，放弃了整站共享分块。两页即可复现，见[最小示例](swc-validation.md#why-the-graph-stays-modular)。
+[写入检测逻辑](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/chunks.rs)会把 `$('#edit-title').textContent = title` 中读取的导入函数 `$` 也当作赋值目标。链接器为保留导入绑定的只读语义，放弃了整站共享分块。两页即可复现，见[最小示例](swc-validation.md#why-the-graph-stays-modular)。
 
 在独立诊断副本中仅缩小成员表达式的误判范围后，四步请求降至 58 次。此实验没有修改发行代码。后续还应检查分块粒度和宿主缓存规则。宿主只对 `_netba/chunks/chunk-` 前缀应用长期缓存，SWC 的压缩分块使用 `_netba/c/`。调整时仍需验证真实导入赋值会抛错、嵌套写入、模块顺序与动态加载。
 

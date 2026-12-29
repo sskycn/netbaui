@@ -153,6 +153,8 @@ const records = contacts.getValues();
 
 `add(record?)` returns a stable fieldset ID. `remove(id)` preserves sibling identities. `clear()` removes every group and `load(records)` replaces them, returning new IDs. Each name combines a unique ID, a dot and a local key. `getValues()` returns records in DOM insertion order. Repeated groups use native constraints and flat field definitions. Load groups separately from parent records. Destroy the repeated controller before the parent.
 
+Use boolean `required`, `disabled` and `readOnly`. Repeat does not install DataForm parsers, custom rules or condition callbacks. Use `type: 'number'` for numeric values, or convert text after reading the rows. See [RepeatField](typescript.md#repeated-fields) for compile-time checking.
+
 ## Optional generation
 
 ```js

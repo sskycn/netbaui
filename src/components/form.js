@@ -34,8 +34,8 @@ function setup(form, config, signal) {
     }
     return extract(fields.get(name) ?? [], parsers.get(name));
   }
-  function changed(group) {
-    return group.some(node => !same(baseline.get(node), raw(node)));
+  function changed(group, previous = baseline) {
+    return group.some(node => !same(previous.get(node), raw(node)));
   }
   function values(onlyChanged = false, tolerateInvalid = false) {
     const entries = [];
@@ -74,17 +74,18 @@ function setup(form, config, signal) {
   function sync(options) {
     for (const adapter of adapters.values()) adapter.sync?.(options);
   }
+  function observeGroup(group, accept) {
+    for (const node of group) {
+      const value = raw(node);
+      observed.set(node, value);
+      if (accept || !baseline.has(node)) baseline.set(node, value);
+    }
+  }
   function observe(accept = false) {
     for (const [name, adapter] of adapters) {
       if (accept || !accepted.has(name)) accepted.set(name, adapter.getBaseline ? adapter.getBaseline() : adapter.getValue());
     }
-    for (const group of fields.values()) {
-      for (const node of group) {
-        const value = raw(node);
-        observed.set(node, value);
-        if (accept || !baseline.has(node)) baseline.set(node, value);
-      }
-    }
+    for (const group of fields.values()) observeGroup(group, accept);
   }
   function invalidate(names) {
     revision++;
@@ -120,9 +121,7 @@ function setup(form, config, signal) {
     const affected = [...new Set([...names, ...conditionalNames])];
     invalidate(affected);
     view.clear(affected);
-    for (const name of affected) {
-      for (const node of fields.get(name)) observed.set(node, raw(node));
-    }
+    for (const name of affected) observeGroup(fields.get(name), false);
     const current = revision;
     notify(affected);
     if (current === revision && live()) checks.interaction(affected, trigger);
@@ -148,19 +147,15 @@ function setup(form, config, signal) {
     const loading = [];
     for (const [name, group] of fields) {
       const adapter = adapters.get(name);
+      const value = reset ? accepted.get(name) : Object.hasOwn(record, name) ? record[name] : null;
       if (adapter && !adapter.range) {
-        const value = reset ? accepted.get(name) : Object.hasOwn(record, name) ? record[name] : null;
         const result = adapter.setValue(value);
         if (result === false) adapter.clear();
         if (result?.then) {
           loading.push(pendingValue(name, result, ok => {
             if (!ok) return;
             accepted.set(name, adapter.getValue());
-            for (const node of group) {
-              const current = raw(node);
-              baseline.set(node, current);
-              observed.set(node, current);
-            }
+            observeGroup(group, true);
             conditional.update();
             sync();
             notify();
@@ -168,7 +163,7 @@ function setup(form, config, signal) {
         }
       } else if (reset) {
         for (const node of group) assign(node, baseline.get(node));
-      } else populate(group, Object.hasOwn(record, name) ? record[name] : null);
+      } else populate(group, value);
     }
     conditional.update();
     sync();
@@ -204,13 +199,6 @@ function setup(form, config, signal) {
     const name = node.name;
     if (node.form !== form || !fields.get(name)?.includes(node) || !live()) return;
     const type = event.type;
-    // The picker replaces input.files before input/change. Upload accepts,
-    // merges and writes the final list in its own target change listener.
-    if (node.type === 'file' && adapters.get(name)?.element === node && (type === 'input' || type === 'change')) {
-      if (event.currentTarget === document || same(observed.get(node), raw(node))) return;
-      edit([name], 'file');
-      return;
-    }
     if (type === 'compositionstart') {
       composing.add(node);
       invalidate([name]);
@@ -223,9 +211,12 @@ function setup(form, config, signal) {
       if (!submission) checks.interaction([name], type);
       return;
     }
-    const trigger = type === 'compositionend' ? 'input' : type;
-    if (fields.get(name).some(item => !same(observed.get(item), raw(item)))) edit([name], trigger);
-    else if (type === 'change' && !submission) checks.interaction([name], type, false);
+    // Read accepted files at the target after Upload merges the picker list.
+    const upload = adapters.get(name)?.getFiles;
+    if (upload && event.currentTarget !== node) return;
+    const trigger = upload ? ['input', 'change'] : type === 'compositionend' ? 'input' : type;
+    if (changed(fields.get(name), observed)) edit([name], trigger);
+    else if (trigger === 'change' && !submission) checks.interaction([name], trigger, false);
   }
 
   function setErrors(mapping = {}, message) {
@@ -377,10 +368,7 @@ function setup(form, config, signal) {
 
   try {
     refreshFields();
-    for (const adapter of adapters.values()) {
-      adapter.own?.();
-      if (adapter.element.type === 'file') adapter.element.addEventListener('change', interact, { signal });
-    }
+    for (const adapter of adapters.values()) adapter.own?.(interact);
   } catch (error) {
     conditional.reset();
     throw error;
