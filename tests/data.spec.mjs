@@ -314,8 +314,12 @@ test('IME composition, debounced search, keyboard focus and pending teardown', a
   await expect.poll(() => page.evaluate(() => calls.length)).toBe(2);
   await expect(input).toBeFocused();
   expect(await page.evaluate(() => calls[1].query.search)).toBe('深圳');
-  await input.fill('pending');
-  await page.evaluate(() => api.destroy());
+  // Destroy before the 30 ms debounce can fire, even on a busy browser host.
+  await input.evaluate(node => {
+    node.value = 'pending';
+    node.dispatchEvent(new InputEvent('input', { bubbles: true, data: 'pending' }));
+    api.destroy();
+  });
   await page.waitForTimeout(65);
   expect(await page.evaluate(() => calls.length)).toBe(2);
 });
