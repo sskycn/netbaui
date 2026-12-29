@@ -1,4 +1,4 @@
-# NetbaUI 0.10.0 API index
+# NetbaUI 0.11.0 API index
 
 [Changes and compatibility](../CHANGELOG.md) · [TypeScript usage](typescript.md)
 

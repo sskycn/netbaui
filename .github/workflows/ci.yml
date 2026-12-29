@@ -14,6 +14,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  windows-release:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Keep the same source bytes on every build host
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - name: Install locked build tools
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
+          rustc -vV
+          npm install --global (Get-Content package.json -Raw | ConvertFrom-Json).packageManager
+          pnpm install --frozen-lockfile
+      - name: Build native and private packages
+        run: |
+          pnpm build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm pack:compiler
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm pack --pack-destination artifacts
+      - name: Verify Windows x64 installation, bridge and offline Cargo example
+        run: |
+          $archive = Get-Item artifacts/netbaui-rs-*-win32-x64.tar.gz
+          $ui = Get-Item artifacts/netba-ui-*.tgz
+          $expected = (Get-Content "$($archive.FullName).sha256").Split(' ')[0]
+          if ((Get-FileHash $archive.FullName -Algorithm SHA256).Hash -ne $expected) { throw 'Archive digest mismatch' }
+          node --test compiler/tests/package.test.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node compiler/benchmark-production/check-packages.mjs $archive.FullName $ui.FullName
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          tar -xzf $archive.FullName -C artifacts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Location artifacts/netbaui-rs-*-win32-x64/example
+          $env:NETBAUI_RS = (Resolve-Path ../netbaui-rs.exe).Path
+          cargo run --locked --offline -- index.html > embedded.html
+          if ($LASTEXITCODE -or !(Select-String -Quiet -Path embedded.html -Pattern 'nb-dialog')) { throw 'Embed failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-compiler-win32-x64
+          path: |
+            artifacts/*.tar.gz
+            artifacts/*.sha256
+            artifacts/*.tgz
+          if-no-files-found: error
+          retention-days: 7
   rust-compiler:
     runs-on: ubuntu-24.04
     timeout-minutes: 35

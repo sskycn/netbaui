@@ -1,9 +1,44 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, rmSync, cpSync, mkdirSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync, cpSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { binary, version } from '../src/native.mjs';
+
+test('native bridge rejects missing, incompatible and stale clients before reading requests', () => {
+  const api = execFileSync(binary, ['__node_api'], {encoding:'utf8'}).trim();
+  assert.equal(api, '1@'+version);
+  for (const args of [[], ['0@'+version], ['1@0.10.0']]) {
+    const result = spawnSync(binary, ['__bridge',...args], {input:'{}\n',encoding:'utf8'});
+    assert.equal(result.status,1);
+    assert.equal(result.stdout,'');
+    assert.match(result.stderr,/NB5003/);
+  }
+});
+
+test('a mismatched Node package cannot initialize, compile, or start a builder', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'netbaui version '));
+  t.after(()=>rmSync(cwd,{recursive:true,force:true}));
+  cpSync('compiler/src',join(cwd,'compiler/src'),{recursive:true});
+  writeFileSync(join(cwd,'package.json'),JSON.stringify({version:'0.10.0'}));
+  const run = args => spawnSync(process.execPath,args,{
+    cwd,encoding:'utf8',env:{...process.env, NETBAUI_RS:binary}
+  });
+  const cli = run(['compiler/src/cli.mjs','init','site']);
+  assert.equal(cli.status,1);
+  assert.match(cli.stderr,/NB5003.*NETBAUI_RS/);
+  assert.equal(existsSync(join(cwd,'site')),false);
+  const api = run(['--input-type=module','-e',`
+    import assert from 'node:assert/strict';
+    import {compileHTML,project} from './compiler/src/index.mjs';
+    import {request} from './compiler/src/native.mjs';
+    assert.throws(()=>compileHTML('test'),{code:'NB5003'});
+    assert.throws(()=>project(),{code:'NB5003'});
+    await assert.rejects(async()=>request({op:'build'}),{code:'NB5003'});
+  `]);
+  assert.equal(api.status,0,api.stderr);
+});
 
 test('shipped files support the CLI outside a checkout without build peers', () => {
   const pkg = JSON.parse(readFileSync('package.json'));

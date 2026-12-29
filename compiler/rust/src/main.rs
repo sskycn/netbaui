@@ -32,11 +32,23 @@ fn report(result: &BuildReport) {
 }
 
 fn run() -> Result<(), String> {
-    if env::args().nth(1).as_deref() == Some("__bridge") {
-        return netbaui_compiler::run_bridge();
+    let mut args = env::args().skip(1).peekable();
+    // Bump the protocol independently when the JSON request or response shape changes.
+    let api = format!("1@{UI_VERSION}");
+    match args.peek().map(String::as_str) {
+        Some("__node_api") => {
+            println!("{api}");
+            return Ok(());
+        }
+        Some("__bridge") => {
+            if args.nth(1).as_ref() != Some(&api) {
+                return Err(format!("NB5003 Expected NetbaUI Node API {api}"));
+            }
+            return netbaui_compiler::run_bridge();
+        }
+        _ => {}
     }
     let mut options = ProjectOptions::default();
-    let mut args = env::args().skip(1).peekable();
     let mut positional = vec![];
     let mut template = None;
     let mut insert = |name: &str, value: Value| {

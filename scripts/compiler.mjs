@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { binary, executable, packaged, sync, root } from '../compiler/src/native.mjs';
+import { binary, checkCompiler, executable, packaged, sync, root } from '../compiler/src/native.mjs';
 
 export function prepare() {
   let compiler = binary;
@@ -12,6 +12,7 @@ export function prepare() {
       '--manifest-path', 'compiler/rust/Cargo.toml', '--bin', 'netbaui-rs'], { stdio: 'inherit', cwd: root });
     compiler = resolve(root, process.env.CARGO_TARGET_DIR || 'compiler/rust/target', 'release', executable);
   }
+  checkCompiler(compiler);
   if (compiler !== packaged) {
     mkdirSync(dirname(packaged), { recursive: true });
     // Replacing an executable in place can leave macOS using its old code signature.

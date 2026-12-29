@@ -11,7 +11,9 @@ const [native, local, foreign] = process.argv.slice(2);
 assert.ok(native && local, 'Expected a native archive, a local UI package and optionally a foreign UI package');
 const root = mkdtempSync(join(tmpdir(), 'NetbaUI package test '));
 const executable = join(root, process.platform === 'win32' ? 'netbaui-rs.exe' : 'netbaui-rs');
-const clean = { ...process.env, NETBAUI_RS: '', PATH: '' };
+const clean = { ...process.env, NETBAUI_RS: '' };
+for (const key of Object.keys(clean)) if (key.toUpperCase() === 'PATH') delete clean[key];
+clean.PATH = '';
 const run = (bin, args, cwd, env = clean) => execFileSync(bin, args, { cwd, env, encoding: 'utf8' });
 const json = file => JSON.parse(readFileSync(file, 'utf8'));
 const files = path => readdirSync(path, { recursive: true, withFileTypes: true })
@@ -53,9 +55,12 @@ try {
     if (!archive) continue;
     const cwd = fixture(label);
     writeFileSync(join(cwd, 'package.json'), JSON.stringify({
-      private: true, devDependencies: { '@netba/ui': 'file:' + resolve(archive) }
+      private: true, devDependencies: { '@netba/ui': 'file:' + resolve(archive).replaceAll('\\','/') }
     }));
-    run('pnpm', ['install', '--offline', '--ignore-scripts', '--no-frozen-lockfile'], cwd, process.env);
+    const install = ['install', '--offline', '--ignore-scripts', '--no-frozen-lockfile'];
+    // npm installs pnpm.cmd on Windows. Only fixed arguments go to cmd.exe.
+    if (process.platform === 'win32') run('cmd.exe', ['/d','/c','pnpm',...install], cwd, process.env);
+    else run('pnpm', install, cwd, process.env);
     const pkg = join(cwd, 'node_modules/@netba/ui');
     const metadata = json(join(pkg, 'package.json'));
     assert.equal(metadata.version, reference.version);
@@ -72,6 +77,11 @@ try {
       env = { ...clean, NETBAUI_RS: executable };
     }
     assert.equal(run(process.execPath, [cli, '--version'], cwd, env).trim(), reference.version);
+    const html = run(process.execPath, ['--input-type=module', '-e', `
+      import { compileHTML } from './node_modules/@netba/ui/compiler/src/index.mjs';
+      console.log(compileHTML('<nb-button>Ready</nb-button>').html);
+    `], cwd, env);
+    assert.match(html, /<button[^>]+>Ready<\/button>/);
     run(process.execPath, [cli, ...build], cwd, env);
     assert.deepEqual(verify(cwd), reference, label);
     console.log(label, files(join(pkg, 'compiler/bin')), current.length, 'distribution files, matching build');

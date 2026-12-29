@@ -1,7 +1,6 @@
-import { readFileSync } from 'node:fs';
 import { root, request, sync, unwrap, release } from './native.mjs';
 export { definitions } from './components.mjs';
-export const version = JSON.parse(readFileSync(new URL('../../package.json',import.meta.url))).version;
+export { version } from './native.mjs';
 
 export function compileHTML(source,settings = {}) {
   const page = sync({op:'html',source,settings:{cwd:process.cwd(),

@@ -6,11 +6,13 @@ import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync,
   renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
+import { checkCompiler } from '../compiler/src/native.mjs';
 
 const pkg = JSON.parse(readFileSync('package.json'));
 const exe = process.platform === 'win32' ? 'netbaui-rs.exe' : 'netbaui-rs';
 const target = resolve(process.env.CARGO_TARGET_DIR || 'compiler/rust/target');
 const binary = join(target, 'release', exe);
+checkCompiler(binary);
 // Only stage files published by this build. dist/ can contain unrelated files.
 const runtime = JSON.parse(execFileSync(binary, ['dist', '--manifest'],
   { encoding: 'utf8', env: { ...process.env, PATH: '' } }));

@@ -1,4 +1,4 @@
-# NetbaUI 0.10.0
+# NetbaUI 0.11.0
 
 [Changes and compatibility](CHANGELOG.md) · [TypeScript guide](docs/typescript.md) · [Continuous integration](docs/development.md#continuous-integration)
 
