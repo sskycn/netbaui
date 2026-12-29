@@ -1,0 +1,27 @@
+.shell {
+  margin: 0;
+  background: var(--nb-color-bg);
+}
+.shell .nb-brand {
+  padding-inline: var(--nb-space-3);
+  min-block-size: 2.25rem;
+  gap: var(--nb-space-2);
+}
+.shell .nb-brand svg {
+  inline-size: 1.625rem;
+  block-size: 1.625rem;
+  fill: var(--nb-color-primary);
+}
+.shell :is(.nb-menu-item, [data-nb-sidebar-toggle]) svg {
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+}
+.shell .nb-app-header {
+  flex-wrap: nowrap;
+  padding-inline-start: calc(var(--nb-page-padding) - .375rem);
+}
+.shell .nb-app-header .nb-actions { flex: none; }

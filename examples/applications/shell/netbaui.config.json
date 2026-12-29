@@ -1,0 +1,7 @@
+{
+  "src": "src",
+  "outDir": "site",
+  "port": 4179,
+  "strict": true,
+  "maxCompress": true
+}

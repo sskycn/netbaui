@@ -319,7 +319,27 @@ test('init matches Node and refuses existing directories, files and dangling lin
   }
 });
 
-test('standalone admin init validates arguments and leaves occupied targets intact', () => {
+test('standalone shell init ships one empty workbench without application modules', () => {
+  const f = fixture({production:true});
+  f.run(['init','--template=shell','--ui-root','absent']);
+  assert.match(f.read('.gitignore'),/\.dist\.netbaui-state\.json/);
+  assert.deepEqual(readdirSync(f.path('src/pages')),['index.html']);
+  assert.deepEqual(readdirSync(f.path('src/scripts')),['shell.js']);
+  assert.deepEqual(readdirSync(f.path('src/layouts')).sort(),['menu.html','shell.html']);
+  assert.deepEqual(readdirSync(f.path('src/assets')),['shell.css']);
+  f.run(['check']);
+  assert.ok(!existsSync(f.path('dist')));
+  f.run(['build','--manifest']);
+  const manifest = f.manifest();
+  assert.deepEqual(manifest.pages.map(p => p.html),['index.html']);
+  assert.deepEqual(manifest.files.filter(f => f.path.endsWith('.js')).map(f => f.path),['scripts/shell.js']);
+  for (const {path} of manifest.files) {
+    assert.doesNotMatch(f.read('dist/'+path),/netbaui\.console|Netba Console|设备列表|告警|团队成员|个人资料|云栖产业园/);
+  }
+  verify(f.path('dist'),manifest);
+});
+
+test('standalone App Shell init validates arguments and leaves occupied targets intact', () => {
   const f = fixture({production:true});
   for (const args of [
     ['init','new','--template','unknown'], ['init','--template'], ['init','--template='],
@@ -332,6 +352,7 @@ test('standalone admin init validates arguments and leaves occupied targets inta
   for (const name of ['src','netbaui.config.json','APP-SHELL.md']) {
     const occupied = fixture();
     occupied.put(name,'keep');
+    occupied.run(['init','--template','shell'],/NB5001/);
     occupied.run(['init','--template','admin'],/NB5001/);
     assert.deepEqual(readdirSync(occupied.cwd),[name]);
     assert.equal(occupied.read(name),'keep');

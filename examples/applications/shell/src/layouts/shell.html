@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{nb:title}} · 管理后台</title>
+  <link rel="stylesheet" href="../assets/shell.css">
+  <script type="module" src="../scripts/shell.js"></script>
+</head>
+<body class="nb-body shell">
+  <a class="nb-skip" href="#main">跳至正文</a>
+  <nb-app data-nb-layout="sidebar" data-section="{{nb:section}}">
+    <nb-header sticky>
+      <button type="button" class="nb-button nb-button-icon nb-button-ghost" data-nb-sidebar-toggle aria-label="切换导航">
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/>
+        </svg>
+      </button>
+      <nb-breadcrumb label="当前位置">
+        <ol><nb-slot name="parents"></nb-slot><li aria-current="page">{{nb:title}}</li></ol>
+      </nb-breadcrumb>
+      <div class="nb-actions">
+        <select class="nb-select nb-select-sm" id="theme" aria-label="界面主题" autocomplete="off" hidden>
+          <option value="system">跟随系统</option>
+          <option value="light">浅色</option>
+          <option value="dark">深色</option>
+        </select>
+      </div>
+    </nb-header>
+    <nb-sidebar>
+      <a class="nb-brand" href="../pages/index.html">
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <path d="M12 1 23 7 12 13 1 7zM1 12l3-1.6 8 4.4 8-4.4 3 1.6-11 6zM1 17l3-1.6 8 4.4 8-4.4 3 1.6-11 6z"/>
+        </svg>
+        管理后台
+      </a>
+      <nb-include src="menu.html"></nb-include>
+    </nb-sidebar>
+    <nb-main id="main" class="nb-page" tabindex="-1">
+      <nb-page-header title="{{nb:title}}"><nb-slot name="actions"></nb-slot></nb-page-header>
+      <nb-slot></nb-slot>
+    </nb-main>
+  </nb-app>
+</body>
+</html>

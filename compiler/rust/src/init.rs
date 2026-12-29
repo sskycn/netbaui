@@ -15,16 +15,28 @@ const INDEX: &str = r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Welcome</title></head>
 <body><nb-card title="Welcome"><nb-button variant="primary">Start</nb-button></nb-card></body></html>
 "#;
+const MINIMAL: &[(&str, &str)] = &[("src/pages/index.html", INDEX)];
 
-// Ship the tested example in both CLIs, without scanning a developer's checkout
+// Ship the tested examples in both CLIs, without scanning a developer's checkout
 // for extra files or requiring a templates directory beside the executable.
-macro_rules! admin_files {
-    ($($name:literal),+ $(,)?) => {
-        &[$(($name, include_str!(concat!("../../../examples/applications/console/", $name)))),+]
+macro_rules! template_files {
+    ($dir:literal, $($name:literal),+ $(,)?) => {
+        &[$(($name, include_str!(concat!("../../../examples/applications/", $dir, "/", $name)))),+]
     };
 }
 
-const ADMIN: &[(&str, &str)] = admin_files![
+const SHELL: &[(&str, &str)] = template_files![
+    "shell",
+    "APP-SHELL.md",
+    "src/assets/shell.css",
+    "src/layouts/menu.html",
+    "src/layouts/shell.html",
+    "src/pages/index.html",
+    "src/scripts/shell.js",
+];
+
+const ADMIN: &[(&str, &str)] = template_files![
+    "console",
     "APP-SHELL.md",
     "src/assets/console.css",
     "src/layouts/admin.html",
@@ -61,17 +73,18 @@ fn missing(path: &Path) -> bool {
 }
 
 pub fn run(root: &Path, template: &str) -> Result<(), String> {
-    let sources: &[(&str, &str)] = match template {
-        "minimal" => &[("src/pages/index.html", INDEX)],
-        "admin" => ADMIN,
+    let (sources, app_shell) = match template {
+        "minimal" => (MINIMAL, None),
+        "shell" => (SHELL, Some("blank")),
+        "admin" => (ADMIN, Some("admin")),
         _ => {
             return Err(format!(
-                "NB5002 Unknown template {template:?}. Choose minimal or admin."
+                "NB5002 Unknown template {template:?}. Choose minimal, shell or admin."
             ));
         }
     };
     let mut files = sources.to_vec();
-    if template == "admin" && missing(&root.join(".gitignore")) {
+    if app_shell.is_some() && missing(&root.join(".gitignore")) {
         files.push((
             ".gitignore",
             "/dist/\n/.dist.netbaui-state.json\n/node_modules/\n",
@@ -111,7 +124,7 @@ pub fn run(root: &Path, template: &str) -> Result<(), String> {
         }
         mkdir(root.join("src"))?;
         mkdir(root.join("src/pages"))?;
-        if template == "admin" {
+        if app_shell.is_some() {
             for name in ["src/layouts", "src/assets", "src/scripts"] {
                 mkdir(root.join(name))?;
             }
@@ -137,8 +150,8 @@ pub fn run(root: &Path, template: &str) -> Result<(), String> {
             root.display()
         ));
     }
-    if template == "admin" {
-        println!("Created the admin App Shell. See APP-SHELL.md for setup and page examples.");
+    if let Some(kind) = app_shell {
+        println!("Created the {kind} App Shell. See APP-SHELL.md for setup and page examples.");
     }
     Ok(())
 }

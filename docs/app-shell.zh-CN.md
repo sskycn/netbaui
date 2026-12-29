@@ -6,9 +6,26 @@
 
 示例组合了现有的 `.nb-app`、AppLayout、Menu 和原生链接。服务端模板、静态 HTML 和可选编译器都能输出同一种结构。普通跳转会加载新文档，浏览器保留后退、前进、复制链接和新标签页行为。无需新增 `createAppShell`、路由器或全局状态。
 
+## 从空白工作台开始
+
+在已安装 [NetbaUI CLI](compiler.md#install-from-a-private-archive) 的父目录运行以下命令。使用项目本地安装的工具时，在命令前加 `pnpm exec`。使用[独立工具包](compiler-rust.zh-CN.md)时，将 `netbaui` 换成 `netbaui-rs`。
+
+```sh
+netbaui init my-app --template shell
+cd my-app
+netbaui check
+netbaui dev
+```
+
+打开[空白工作台](http://127.0.0.1:4177/)。在[唯一的页面](../examples/applications/shell/src/pages/index.html)的 `<nb-layout>` 内添加正文即可。[共享布局](../examples/applications/shell/src/layouts/shell.html)已提供一级标题、面包屑、桌面侧栏、移动抽屉和主题选择器。新增页面时，按项目内的 [APP-SHELL.md](../examples/applications/shell/APP-SHELL.md) 修改[菜单](../examples/applications/shell/src/layouts/menu.html)并添加页面。项目不含演示账户、模拟数据或业务模块。
+
+[交互脚本](../examples/applications/shell/src/scripts/shell.js)按首页链接路径保存主题和桌面侧栏状态。禁用浏览器存储时，更改只对当前文档有效。禁用 JavaScript 后，导航链接保持可见，主题跟随系统。停止预览后运行 `netbaui build` 生成静态站点 `dist/`。
+
+在已构建的仓库根目录运行 `pnpm dev:shell` 可以直接[预览精简版](http://127.0.0.1:4179/)。运行 `pnpm build:shell` 后可用 `pnpm exec playwright test tests/shell.spec.mjs` 验证交互。使用 0.10.0 编译器时，1 份 HTML、2 份 CSS 和 1 份 JS 共 55,594 字节，gzip 后为 14,176 字节，Brotli 后为 12,543 字节。
+
 ## 创建后台项目
 
-在已安装 [NetbaUI CLI](compiler.md#install-from-a-private-archive) 的项目目录运行以下命令。使用项目本地安装的工具时，在命令前加 `pnpm exec`。使用[独立工具包](compiler-rust.zh-CN.md)时，将 `netbaui` 换成 `netbaui-rs`。
+需要包含示例数据的九页后台时，在项目目录运行以下命令。
 
 ```sh
 netbaui init --template admin
@@ -25,7 +42,7 @@ pnpm netbaui init my-admin --template admin
 pnpm netbaui dev --config my-admin/netbaui.config.json
 ```
 
-不加参数或指定 `--template minimal` 时，仍会生成单页项目。两种模板遇到已有的 `src` 或 `netbaui.config.json` 都会停止，后台模板还会检查 `APP-SHELL.md`。仅在没有 `.gitignore` 时创建该文件。命令保留现有的包配置和依赖。模板内置于 CLI，初始化时无需下载或安装依赖。
+不加参数或指定 `--template minimal` 时，仍会生成单页项目。三种模板遇到已有的 `src` 或 `netbaui.config.json` 都会停止。两个 App Shell 模板还会检查 `APP-SHELL.md`，仅在没有 `.gitignore` 时创建该文件。命令保留现有的包配置和依赖。模板内置于 CLI，初始化时无需下载或安装依赖。
 
 生成的项目与仓库示例共用同一份源码。按项目内的 [APP-SHELL.md](../examples/applications/console/APP-SHELL.md) 修改品牌、[菜单](../examples/applications/console/src/layouts/menu.html)和页面。接入业务时可保留 `shell.js` 的通用导航，替换 `app.js` 和 `store.js` 中的账户、告警和示例数据。
 

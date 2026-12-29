@@ -254,37 +254,44 @@ test('CLI scaffolds without replacement, reports, validates and compiles indepen
   assert.match(run('compile',1),/compiler/);
 });
 
-test('admin init ships the editable console sources and the documented extension works', t => {
-  const {cwd, path, read, put} = fixture(t);
-  const cli = fileURLToPath(new URL('../src/cli.mjs',import.meta.url));
-  const run = (...args) => {
-    const result = spawnSync(process.execPath,[cli,...args],{cwd,encoding:'utf8'});
-    assert.equal(result.status,0,result.stderr);
-    return result.stdout;
-  };
-  assert.match(run('--help'), /--template minimal\|admin/);
-  put('.gitignore','keep\n');
-  put('package.json','{}');
-  run('init','--template=admin');
-  assert.equal(read('.gitignore'),'keep\n');
-  assert.equal(read('package.json'),'{}');
-  const example = fileURLToPath(new URL('../../examples/applications/console/src/',import.meta.url));
-  const files = dir => readdirSync(dir,{recursive:true}).sort();
-  assert.deepEqual(files(path('src')),files(example));
-  for (const name of files(example).filter(name => /\.(html|js|css)$/.test(name))) {
-    assert.equal(read('src/'+name),readFileSync(join(example,name),'utf8'),name);
-  }
-  assert.match(run('check'),/Verified 9 pages/);
-  assert.ok(!existsSync(path('dist')));
-  const [link, page] = [...read('APP-SHELL.md').matchAll(/```html\n([\s\S]+?)\n```/g)].map(match => match[1]);
-  const menu = 'src/layouts/menu.html';
-  put(menu,read(menu).replace('</nb-menu>',link+'\n</nb-menu>'));
-  put('src/pages/reports.html',page);
-  assert.match(run('build'),/Verified 10 pages/);
-  assert.match(read('dist/index.html'), /href="?reports\.html/);
-  assert.match(read('dist/reports.html'), /本月报表/);
-  assert.match(read('dist/reports.html'), /data-section="?reports/);
-});
+for (const [template, directory, count, name, content] of [
+  ['shell', 'shell', 1, 'about', /项目简介/],
+  ['admin', 'console', 9, 'reports', /本月报表/]
+]) {
+  test(template + ' init ships the editable sources and the documented extension works', t => {
+    const {cwd, path, read, put} = fixture(t);
+    const cli = fileURLToPath(new URL('../src/cli.mjs',import.meta.url));
+    const run = (...args) => {
+      const result = spawnSync(process.execPath,[cli,...args],{cwd,encoding:'utf8'});
+      assert.equal(result.status,0,result.stderr);
+      return result.stdout;
+    };
+    assert.match(run('--help'), /--template minimal\|shell\|admin/);
+    put('.gitignore','keep\n');
+    put('package.json','{}');
+    run('init','--template='+template);
+    assert.equal(read('.gitignore'),'keep\n');
+    assert.equal(read('package.json'),'{}');
+    const example = fileURLToPath(new URL('../../examples/applications/'+directory+'/src/',import.meta.url));
+    assert.equal(read('APP-SHELL.md'),readFileSync(join(example,'../APP-SHELL.md'),'utf8'));
+    const files = dir => readdirSync(dir,{recursive:true}).sort();
+    assert.deepEqual(files(path('src')),files(example));
+    for (const file of files(example).filter(file => /\.(html|js|css)$/.test(file))) {
+      assert.equal(read('src/'+file),readFileSync(join(example,file),'utf8'),file);
+    }
+    assert.ok(run('check').includes('Verified '+count+' pages'));
+    assert.ok(!existsSync(path('dist')));
+    const [link, page] = [...read('APP-SHELL.md').matchAll(/```html\n([\s\S]+?)\n```/g)].map(match => match[1]);
+    const menu = 'src/layouts/menu.html';
+    put(menu,read(menu).replace('</nb-menu>',link+'\n</nb-menu>'));
+    put('src/pages/'+name+'.html',page);
+    assert.ok(run('build').includes('Verified '+(count+1)+' pages'));
+    assert.match(read('dist/index.html'), new RegExp('href="?'+name+'\\.html'));
+    const output = read('dist/'+name+'.html');
+    assert.match(output, content);
+    assert.match(output, new RegExp('data-section="?'+name));
+  });
+}
 
 test('standalone example graph has no tooling, machine paths or unresolved directives', async t => {
   const {cwd,read} = fixture(t);

@@ -6,9 +6,26 @@ Use one shared layout and a real URL for each destination. A user can open a dev
 
 The shell combines existing components. Start with document navigation and ordinary links. Render the layout with plain HTML, server templates or the optional compiler. Each navigation loads a document. No new public API, router, page cache or shared application store is required.
 
+## Start with a blank workbench
+
+With the [CLI installed](compiler.md#install-from-a-private-archive), run the following commands from an existing parent directory. For a local package, prefix each command with `pnpm exec`. The [standalone archive](compiler-rust.md#install-the-native-compiler) supplies the same commands as `netbaui-rs`.
+
+```sh
+netbaui init my-app --template shell
+cd my-app
+netbaui check
+netbaui dev
+```
+
+Open [the workbench](http://127.0.0.1:4177/). The [only page](../examples/applications/shell/src/pages/index.html) sets the title and active menu ID. Put your content inside its `<nb-layout>`. The [shared layout](../examples/applications/shell/src/layouts/shell.html) supplies the heading, breadcrumb, responsive sidebar and theme picker. Edit [the menu](../examples/applications/shell/src/layouts/menu.html) and follow the generated [APP-SHELL.md](../examples/applications/shell/APP-SHELL.md) to add another page. There are no sample records, accounts or business modules.
+
+The [shell script](../examples/applications/shell/src/scripts/shell.js) saves only the theme and desktop sidebar state under a key derived from the home link's path. Blocked storage limits changes to the current document. Without JavaScript, the navigation stays visible and the theme follows the system. Stop the preview and run `netbaui build` to generate the static `dist/` site.
+
+In a built checkout, `pnpm dev:shell` previews the [same workbench](http://127.0.0.1:4179/). Run `pnpm build:shell` before `pnpm exec playwright test tests/shell.spec.mjs`. With the 0.10.0 compiler, the HTML document, two stylesheets and one script total 55,594 bytes, 14,176 bytes with gzip or 12,543 bytes with Brotli.
+
 ## Create an admin project
 
-With the [CLI installed](compiler.md#install-from-a-private-archive) in your application directory, run the following commands. For a local package, prefix each command with `pnpm exec`. The [standalone archive](compiler-rust.md#install-the-native-compiler) supplies the same commands as `netbaui-rs`.
+For a complete nine-page console with sample data, run these commands in your application directory.
 
 ```sh
 netbaui init --template admin
@@ -20,9 +37,9 @@ Open [the new project](http://127.0.0.1:4177/) and edit a page under `src/pages/
 
 To create a child directory, run `netbaui init my-admin --template admin` instead of the first command and enter `my-admin`. From a built NetbaUI checkout you can also run `pnpm netbaui init my-admin --template admin` followed by `pnpm netbaui dev --config my-admin/netbaui.config.json`. The destination's parent must exist.
 
-Bare `init` and `--template minimal` keep the single-page starter. Both templates refuse an existing `src` or `netbaui.config.json`. The admin template also protects its [APP-SHELL.md guide](../examples/applications/console/APP-SHELL.md) and creates `.gitignore` only when absent. It leaves package files and installed dependencies alone. All template files are embedded in the CLI at build time. No template download or installation step runs during initialization.
+Bare `init` and `--template minimal` keep the single-page starter. All three templates refuse an existing `src` or `netbaui.config.json`. Both App Shell templates also protect `APP-SHELL.md` and create `.gitignore` only when absent. They leave package files and installed dependencies alone. All template files are embedded in the CLI at build time. No template download or installation step runs during initialization.
 
-The generated project shares the example sources below. Start with [the menu](../examples/applications/console/src/layouts/menu.html), [the layout](../examples/applications/console/src/layouts/admin.html) and the guide's Reports example. Keep `shell.js` for navigation when you replace the demo account, alerts and data in `app.js` and `store.js`.
+The admin template shares the console sources below. Start with [the menu](../examples/applications/console/src/layouts/menu.html), [the layout](../examples/applications/console/src/layouts/admin.html) and the [guide's Reports example](../examples/applications/console/APP-SHELL.md). Keep `shell.js` for navigation when you replace the demo account, alerts and data in `app.js` and `store.js`.
 
 ## Run the console
 

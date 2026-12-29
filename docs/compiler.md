@@ -28,7 +28,7 @@ pnpm exec netbaui watch
 
 Initialize only a new project. Commit the versioned archive or use a controlled artifact store, then commit the lockfile. Deploy just the application output. Use a new archive path for a changed candidate so dependency integrity is checked again.
 
-To start with the [nine-page admin App Shell](app-shell.md#create-an-admin-project), use `pnpm exec netbaui init --template admin` in place of the plain `init` step above. The template is built into the executable. Older private archives must be rebuilt to include it.
+For a [blank App Shell](app-shell.md#start-with-a-blank-workbench), use `pnpm exec netbaui init --template shell` in place of the plain `init` step above. Use `--template admin` for the [nine-page console](app-shell.md#create-an-admin-project). Both templates are built into the executable. Rebuild older private archives to include them.
 
 ## Build a two-page site
 
@@ -120,7 +120,7 @@ Invoke `node "$cli"` in the project or `pnpm netbaui` in the checkout. A success
 
 | Command | Behavior |
 | --- | --- |
-| `init [directory] [--template minimal\|admin]` | Create a configuration and editable sources. The default is a single page in the current directory. See [admin setup](app-shell.md#create-an-admin-project) for directory and conflict handling. |
+| `init [directory] [--template minimal\|shell\|admin]` | Create editable sources for a single page (default), a blank workbench or the complete console. See [App Shell setup](app-shell.md#create-an-admin-project) for directory and conflict handling. |
 | `compile src/index.html -o dist/index.html` | Compile one document or fragment with its assets. Use a separate destination from a multi-page build. |
 | `build` | Discover HTML entries under `pages` recursively and publish a complete project. |
 | `check` | Validate the graph, generation and file ownership in memory. |
