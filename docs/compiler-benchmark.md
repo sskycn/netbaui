@@ -1,5 +1,7 @@
 # Production compiler benchmark
 
+See the [0.10.0 release comparison](swc-validation.md) for the two-host measurements, package checks and application regressions.
+
 This benchmark compares the Rust project compiler at `7d95e3b` (NetbaUI 0.9.1) and the SWC compiler with NetbaUI 0.10.0 on the same machine. Each revision supplies its matching UI distribution. The new binary includes the Cargo embedding command. The measurements cover static site builds with identical sources and `maxCompress`, `manifest` and `precompress` enabled.
 
 ## Release results
