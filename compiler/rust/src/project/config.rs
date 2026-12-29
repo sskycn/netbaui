@@ -338,7 +338,7 @@ impl Config {
         if !dist.is_dir() || fs::canonicalize(&dist).ok().as_ref() != Some(&dist) {
             return Err(invalid("Expected a built UI dist directory"));
         }
-        output::validate(&dist, &out)?;
+        output::disjoint(&dist, &out)?;
         Ok(Self {
             file,
             settings: s,

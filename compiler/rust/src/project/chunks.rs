@@ -738,6 +738,35 @@ struct LiveImports {
     unknown: bool,
 }
 
+// Dependencies of a batch already have final URLs and export names. The
+// SWC pass runs with fresh Globals and owns the tree and namespace it edits.
+struct Emission {
+    index: usize,
+    chunk: Chunk,
+    tree: Module,
+    lazy: bool,
+    live: LiveImports,
+    bytes: CompileResult<Vec<u8>>,
+}
+
+impl Emission {
+    fn run(&mut self, minify: bool) {
+        let chunk = &mut self.chunk;
+        self.bytes = transform::emit_linked(
+            std::mem::take(&mut self.tree),
+            minify,
+            Some(&mut |program| {
+                if minify && !chunk.root && chunk.exports.len() > 1 {
+                    chunk.shorthand(program);
+                }
+                if minify && self.lazy {
+                    program.visit_with(&mut self.live);
+                }
+            }),
+        );
+    }
+}
+
 impl Visit for LiveImports {
     fn visit_call_expr(&mut self, call: &CallExpr) {
         if matches!(call.callee, Callee::Import(_)) {
@@ -916,61 +945,93 @@ impl Plan {
         }
         let n = deps.len();
         deps.push((0..n).collect());
-        let Some(order) = trace(n, &deps) else {
+        let Some(mut order) = trace(n, &deps) else {
             return Ok(None);
         };
         let mut names = vec![String::new(); n];
         let mut files = Files::new();
         let mut edges = HashMap::<String, Vec<String>>::new();
+        // Schedule independent modules together. This only changes CPU
+        // scheduling, never the order of imports in a generated module.
+        let mut level = vec![0; n];
         for &i in &order[..n] {
-            let prefix = if inputs.minify {
-                "_netba/c/"
-            } else {
-                "_netba/chunks/chunk-"
-            };
-            let path = self.chunks[i]
-                .entry
-                .clone()
-                .unwrap_or_else(|| format!("{prefix}_.js"));
-            let tree = self.assemble(i, &names, &path);
-            let chunk = &mut self.chunks[i];
-            let lazy = deps[i].len() > chunk.imports.len();
-            let mut live = LiveImports::default();
-            let bytes = transform::emit_linked(
-                tree,
-                inputs.minify,
-                Some(&mut |program| {
-                    // A lone "a" often avoids an alias in many tiny consumers.
-                    if inputs.minify && !chunk.root && chunk.exports.len() > 1 {
-                        chunk.shorthand(program);
-                    }
-                    if inputs.minify && lazy {
-                        program.visit_with(&mut live);
-                    }
-                }),
-            )?;
-            if inputs.minify && lazy && !live.unknown {
-                deps[i].retain(|&j| {
-                    chunk.imports.contains_key(&j)
-                        || live.urls.contains(&paths::module_path(&path, &names[j]))
+            level[i] = deps[i].iter().map(|&d| level[d] + 1).max().unwrap_or(0);
+        }
+        order[..n].sort_by_key(|&i| level[i]);
+        let prefix = if inputs.minify {
+            "_netba/c/"
+        } else {
+            "_netba/chunks/chunk-"
+        };
+        let placeholder = format!("{prefix}_.js");
+        for batch in order[..n].chunk_by(|&a, &b| level[a] == level[b]) {
+            let mut jobs = Vec::with_capacity(batch.len());
+            for &i in batch {
+                let path = self.chunks[i]
+                    .entry
+                    .clone()
+                    .unwrap_or_else(|| placeholder.clone());
+                let tree = self.assemble(i, &names, &path);
+                let chunk = std::mem::take(&mut self.chunks[i]);
+                jobs.push(Emission {
+                    index: i,
+                    lazy: deps[i].len() > chunk.imports.len(),
+                    tree,
+                    chunk,
+                    live: LiveImports::default(),
+                    bytes: Ok(Vec::new()),
                 });
             }
-            let mut file = File::new(String::new(), bytes);
-            let name = self.chunks[i]
-                .entry
-                .clone()
-                .unwrap_or_else(|| format!("{prefix}{}.js", &file.hash[..12]));
-            // Identical module bodies can still own different registries.
-            if files.contains_key(&name) {
-                return Ok(None);
+            let largest = jobs
+                .iter()
+                .enumerate()
+                .max_by_key(|(_, j)| j.tree.body.len())
+                .unwrap()
+                .0;
+            let split = if inputs.minify && jobs[largest].tree.body.len() >= 8 {
+                1
+            } else {
+                0
+            };
+            jobs.swap(0, largest);
+            let (left, right) = jobs.split_at_mut(split);
+            super::together(left, right, |job| job.run(inputs.minify));
+            jobs.swap(0, largest);
+            for job in jobs {
+                let Emission {
+                    index: i,
+                    chunk,
+                    lazy,
+                    live,
+                    bytes,
+                    ..
+                } = job;
+                let bytes = bytes?;
+                let path = chunk.entry.as_deref().unwrap_or(&placeholder);
+                if inputs.minify && lazy && !live.unknown {
+                    deps[i].retain(|&j| {
+                        chunk.imports.contains_key(&j)
+                            || live.urls.contains(&paths::module_path(path, &names[j]))
+                    });
+                }
+                let mut file = File::new(String::new(), bytes);
+                let name = chunk
+                    .entry
+                    .clone()
+                    .unwrap_or_else(|| format!("{prefix}{}.js", &file.hash[..12]));
+                // Identical module bodies can still own different registries.
+                if files.contains_key(&name) {
+                    return Ok(None);
+                }
+                names[i] = name.clone();
+                edges.insert(
+                    name.clone(),
+                    deps[i].iter().map(|&j| names[j].clone()).collect(),
+                );
+                file.owner = format!("chunk:{name}");
+                files.insert(name, file);
+                self.chunks[i] = chunk;
             }
-            names[i] = name.clone();
-            edges.insert(
-                name.clone(),
-                deps[i].iter().map(|&j| names[j].clone()).collect(),
-            );
-            file.owner = format!("chunk:{name}");
-            files.insert(name, file);
         }
         // Keep public roots, and only the private chunks still reachable from
         // them. Source edges stay in the incremental invalidation graph.

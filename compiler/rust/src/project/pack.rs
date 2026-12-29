@@ -40,6 +40,10 @@ fn sheets(
     if !cfg.auto_css || cfg.single.is_some() || pages.is_empty() {
         return Ok(None);
     }
+    // The static sheet already used the combined class set in Project::run.
+    if next.pages.values().all(|page| page.classes.is_some()) {
+        return Ok(None);
+    }
     let mut selection = styles::Selection::default();
     let mut classes = BTreeSet::new();
     let mut count = 0;
@@ -51,7 +55,7 @@ fn sheets(
             count += 1;
         }
     }
-    if count == pages.len() || selection == styles::Selection::ALL {
+    if selection == styles::Selection::ALL {
         return Ok(None);
     }
     let path = selection.path(cfg);
@@ -317,8 +321,10 @@ pub(super) fn finish(
             }
         }
         page.assets.sort_by(|a, _, b, _| paths::order(a, b));
-        next.rendered
-            .insert(page.entry.clone(), (changes, output.clone()));
+        if retain {
+            next.rendered
+                .insert(page.entry.clone(), (changes, output.clone()));
+        }
         if files.insert(page.html.clone(), output).is_some() {
             return Err(root
                 .at

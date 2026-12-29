@@ -7,7 +7,7 @@ if [ -n "${NETBAUI_RELEASE_TIMINGS-}" ]; then
     # System tools on macOS clear the search path needed by rust-objcopy.
     lib="${1%/*}/../lib"
     case "${2-}:${3-}" in
-        --crate-name:netbaui_rs|--crate-name:netbaui_compiler)
+        --crate-name:netbaui_rs|--crate-name:netbaui_compiler|--crate-name:netbaui_encoding)
             # Cargo replays cached stderr on a fresh target. Write individual
             # timings outside that stream to count only actual invocations.
             log="$NETBAUI_RELEASE_TIMINGS/$3"

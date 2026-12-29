@@ -166,6 +166,31 @@ fn digest(bytes: &[u8]) -> String {
 
 type Files = IndexMap<String, File>;
 
+// Use at most one extra thread for independent work. Keep results in their
+// original slots and run sequentially if the host cannot start a worker.
+fn together<T: Send>(left: &mut [T], right: &mut [T], work: impl Fn(&mut T) + Sync) {
+    let run = |items: &mut [T]| items.iter_mut().for_each(&work);
+    if !left.is_empty()
+        && !right.is_empty()
+        && std::thread::available_parallelism().is_ok_and(|n| n.get() > 1)
+    {
+        let done = std::thread::scope(|scope| {
+            let worker = std::thread::Builder::new()
+                .stack_size(8 << 20)
+                .spawn_scoped(scope, || run(right));
+            if worker.is_ok() {
+                run(left);
+            }
+            worker.is_ok()
+        });
+        if done {
+            return;
+        }
+    }
+    run(left);
+    run(right);
+}
+
 #[derive(Clone)]
 struct File {
     owner: String,
@@ -495,7 +520,7 @@ impl Project {
     fn run(&mut self, check: bool, retain: bool) -> CompileResult<BuildReport> {
         let cfg = &self.config;
         let entries = self.entries()?;
-        let mut files = Files::new();
+        let mut files = Files::with_capacity(entries.len());
         let mut templates = compose::Templates::new(cfg.src.clone());
         // Incremental builds have verified every retained UI input against disk.
         // Source edits evict their own cache records. Page-specific option
@@ -506,10 +531,11 @@ impl Project {
             self.graph.resources.clone()
         };
         let mut warnings = vec![];
-        let mut pages = vec![];
+        let mut pages = Vec::with_capacity(entries.len());
         let mut scripts = vec![];
         let mut rebuilt = vec![];
         let mut next = Graph::default();
+        next.pages.reserve(entries.len());
         let mut sheets = IndexMap::<String, (styles::Selection, Option<BTreeSet<String>>)>::new();
         for (entry, dest) in &entries {
             // Navigation links affect validation after a removal, not after a body edit.
@@ -552,7 +578,13 @@ impl Project {
                     .or_insert_with(|| (styles::Selection::default(), Some(BTreeSet::new())));
                 all.merge(selection);
                 match (classes.as_mut(), &built.classes) {
-                    (Some(all), Some(names)) => all.extend(names.iter().cloned()),
+                    (Some(all), Some(names)) => {
+                        for name in names {
+                            if !all.contains(name) {
+                                all.insert(name.clone());
+                            }
+                        }
+                    }
                     _ => *classes = None,
                 }
             }
@@ -583,7 +615,9 @@ impl Project {
                     Location::project().error("NB5001", format!("Asset collides with CSS {path}"))
                 );
             }
-            next.styles.insert(key, sheet);
+            if retain {
+                next.styles.insert(key, sheet);
+            }
         }
         for page in next.pages.values() {
             // Integrity applies to the final URL even when only a cached page

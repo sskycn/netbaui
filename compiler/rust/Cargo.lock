@@ -942,9 +942,9 @@ dependencies = [
  "base64",
  "brotli",
  "ctrlc",
- "flate2",
  "getrandom 0.4.4",
  "indexmap",
+ "netbaui-encoding",
  "notify",
  "percent-encoding",
  "rustix",
@@ -976,6 +976,14 @@ dependencies = [
  "unicode-normalization",
  "ureq",
  "url",
+]
+
+[[package]]
+name = "netbaui-encoding"
+version = "0.1.0"
+dependencies = [
+ "brotli",
+ "flate2",
 ]
 
 [[package]]

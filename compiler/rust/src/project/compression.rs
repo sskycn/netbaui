@@ -2,20 +2,8 @@
 //! attempts even if the public URLs must remain different.
 use super::{File, FileRecord, Files};
 use crate::{CompileResult, html::Location};
-use brotli::{
-    BrotliCompress, BrotliCompressCustomAlloc,
-    enc::{
-        BrotliEncoderParams, StandardAlloc,
-        backward_references::BrotliEncoderMode::{BROTLI_FORCE_SIGNED_PRIOR, BROTLI_MODE_GENERIC},
-    },
-};
-use flate2::{Compression, write::GzEncoder};
-
-use std::{
-    collections::HashMap,
-    io::{self, Write},
-    rc::Rc,
-};
+pub(super) use netbaui_encoding::encode;
+use std::{collections::HashMap, rc::Rc};
 
 type Pair<T> = [Option<T>; 2];
 type Encodings = HashMap<String, Pair<Rc<File>>>;
@@ -24,6 +12,7 @@ type Encodings = HashMap<String, Pair<Rc<File>>>;
 pub(super) struct Cache {
     active: Encodings,
     retired: Encodings,
+    estimates: HashMap<String, usize>,
 }
 
 impl Cache {
@@ -47,72 +36,6 @@ impl Cache {
     }
 }
 
-pub(super) fn encode(data: &[u8]) -> io::Result<Pair<Vec<u8>>> {
-    // A second input read makes Brotli expand a short first block into a
-    // full ring buffer. Feed sub-64 KiB assets in one read and reuse the
-    // scratch space across trials. Keep larger inputs on the streaming path.
-    let mut scratch = (4097..65536)
-        .contains(&data.len())
-        .then(|| vec![0; data.len()]);
-    // Quality 9 allocates a 32 MiB match table even for tiny inputs.
-    // Compare the two high-quality encodings first. On large files the
-    // second quality-11 context pass cost more than any measured saving.
-    let mut trial = |quality, disable_literal_context_modeling, mode| {
-        let params = BrotliEncoderParams {
-            mode,
-            quality,
-            disable_literal_context_modeling,
-            size_hint: data.len(),
-            lgwin: (data.len() + 16).next_power_of_two().ilog2().clamp(10, 22) as i32,
-            ..Default::default()
-        };
-        let mut bytes = Vec::new();
-        if let Some(input) = scratch.as_mut() {
-            BrotliCompressCustomAlloc(
-                &mut &data[..],
-                &mut bytes,
-                input,
-                &mut [0; 4096],
-                &params,
-                StandardAlloc::default(),
-            )?;
-        } else {
-            BrotliCompress(&mut &data[..], &mut bytes, &params)?;
-        }
-        Ok::<_, io::Error>(bytes)
-    };
-    let mut best = trial(11, 0, BROTLI_MODE_GENERIC)?;
-    let other = trial(10, 0, BROTLI_MODE_GENERIC)?;
-    let close = other.len() <= best.len() + best.len() / 100;
-    if other.len() < best.len() {
-        best = other;
-    }
-    let mut consider = |candidate: Vec<u8>| {
-        if candidate.len() < best.len() {
-            best = candidate;
-        }
-    };
-    if data.len() <= 4096 {
-        // Short mixed-script documents favor byte context over disabling
-        // context entirely. Try an alternate prior when the first two are close.
-        let mixed =
-            data.len() >= 1024 && data.iter().filter(|b| !b.is_ascii()).count() > data.len() / 16;
-        if !mixed {
-            consider(trial(11, 1, BROTLI_MODE_GENERIC)?);
-        } else if close {
-            consider(trial(11, 0, BROTLI_FORCE_SIGNED_PRIOR)?);
-        }
-        if data.len() <= 512 {
-            consider(trial(4, 0, BROTLI_MODE_GENERIC)?);
-        }
-    }
-    let br = (best.len() < data.len()).then_some(best);
-    let mut encoder = GzEncoder::new(Vec::new(), Compression::best());
-    encoder.write_all(data)?;
-    let gzip = encoder.finish()?;
-    Ok([br, (gzip.len() < data.len()).then_some(gzip)])
-}
-
 fn eligible(path: &str) -> bool {
     const TEXT: &[&str] = &[
         "html",
@@ -129,7 +52,86 @@ fn eligible(path: &str) -> bool {
         "wasm",
     ];
     path.rsplit_once('.')
-        .is_some_and(|(_, ext)| TEXT.contains(&ext.to_ascii_lowercase().as_str()))
+        .is_some_and(|(_, ext)| TEXT.iter().any(|kind| ext.eq_ignore_ascii_case(kind)))
+}
+
+fn variants(result: std::io::Result<Pair<Vec<u8>>>) -> CompileResult<Pair<Rc<File>>> {
+    let [br, gz] = result.map_err(|e| Location::project().error("NB2005", e.to_string()))?;
+    Ok([
+        br.map(|data| Rc::new(File::new("br:".into(), data))),
+        gz.map(|data| Rc::new(File::new("gz:".into(), data))),
+    ])
+}
+
+// Cold builds only. Bound concurrent encoder memory by assigning small
+// buffers to the worker. Keep all trials on large inputs sequential.
+fn batch(files: &Files, next: &mut Cache) -> CompileResult<()> {
+    const MIN_BYTES: usize = 24 * 1024;
+    if files.len() < 4 || files.values().map(|file| file.data.len()).sum::<usize>() < MIN_BYTES {
+        return Ok(());
+    }
+    let mut missing = indexmap::IndexMap::new();
+    for (path, file) in files {
+        if eligible(path) && !next.active.contains_key(&file.hash) {
+            missing.insert(file.hash.as_str(), file.data.as_ref());
+        }
+    }
+    let bytes = missing.values().map(|data| data.len()).sum::<usize>();
+    if bytes < MIN_BYTES || missing.len() < 4 {
+        return Ok(());
+    }
+    // Finish the largest stream before starting a second encoder. This
+    // keeps its high-water mark separate from the worker's scratch space.
+    let mut remaining = bytes;
+    if let Some((hash, data)) = missing
+        .iter()
+        .max_by_key(|(_, data)| data.len())
+        .map(|(&hash, &data)| (hash, data))
+        && data.len() >= 16 * 1024
+    {
+        next.active.insert(hash.into(), variants(encode(data))?);
+        remaining -= data.len();
+        missing.shift_remove(hash);
+    }
+    let mut jobs = [vec![], vec![]];
+    let mut spare = remaining / 2;
+    for (hash, data) in missing {
+        let small = data.len() <= 4096 && data.len() <= spare;
+        if small {
+            spare -= data.len();
+        }
+        jobs[usize::from(small)].push((hash, data, None));
+    }
+    let [mut main, mut worker] = jobs;
+    super::together(&mut main, &mut worker, |(_, data, result)| {
+        *result = Some(encode(data))
+    });
+    for (hash, _, result) in main.into_iter().chain(worker) {
+        next.active.insert(hash.into(), variants(result.unwrap())?);
+    }
+    Ok(())
+}
+
+fn cached<'a>(
+    file: &File,
+    previous: &Cache,
+    next: &'a mut Cache,
+) -> CompileResult<&'a Pair<Rc<File>>> {
+    use std::collections::hash_map::Entry;
+    Ok(match next.active.entry(file.hash.clone()) {
+        Entry::Occupied(pair) => pair.into_mut(),
+        Entry::Vacant(slot) => {
+            let pair = match previous
+                .active
+                .get(&file.hash)
+                .or_else(|| previous.retired.get(&file.hash))
+            {
+                Some(pair) => pair.clone(),
+                None => variants(encode(&file.data))?,
+            };
+            slot.insert(pair)
+        }
+    })
 }
 
 // Compare both encodings, with identity fallback. Reuse the winning bytes
@@ -143,35 +145,16 @@ pub(super) fn cost(
     // An explicit opt-out should also avoid expensive Brotli trials. Use a
     // fast Gzip estimate on the same two-encoding scale for plan comparisons.
     if !precompress {
-        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
-        encoder.write_all(&file.data).expect("writing to a Vec");
-        return Ok(2 * encoder
-            .finish()
-            .expect("writing to a Vec")
-            .len()
-            .min(file.data.len()));
+        let estimate = next.estimates.entry(file.hash.clone()).or_insert_with(|| {
+            previous
+                .estimates
+                .get(&file.hash)
+                .copied()
+                .unwrap_or_else(|| netbaui_encoding::estimate(&file.data))
+        });
+        return Ok(2 * *estimate);
     }
-    if !next.active.contains_key(&file.hash) {
-        let pair = match previous
-            .active
-            .get(&file.hash)
-            .or_else(|| previous.retired.get(&file.hash))
-        {
-            Some(cached) => cached.clone(),
-            None => {
-                // The digest belongs to the encoded bytes, independent of the
-                // public URL. Reuse it for duplicates and unchanged outputs.
-                let [br, gz] = encode(&file.data)
-                    .map_err(|e| Location::project().error("NB2005", e.to_string()))?;
-                [
-                    br.map(|data| Rc::new(File::new("br:".into(), data))),
-                    gz.map(|data| Rc::new(File::new("gz:".into(), data))),
-                ]
-            }
-        };
-        next.active.insert(file.hash.clone(), pair);
-    }
-    Ok(next.active[&file.hash]
+    Ok(cached(file, previous, next)?
         .iter()
         .map(|v| v.as_ref().map_or(file.data.len(), |b| b.data.len()))
         .sum())
@@ -183,10 +166,19 @@ pub(super) fn precompress(
     next: &mut Cache,
 ) -> CompileResult<[Vec<FileRecord>; 2]> {
     let at = Location::project();
+    if previous.active.is_empty() && previous.retired.is_empty() {
+        batch(files, next)?;
+    }
     let mut records = [vec![], vec![]];
     let mut variants = Vec::new();
+    let expected = previous.active.len().min(files.len());
+    next.active.reserve(expected);
+    variants.reserve(expected * 2);
+    for list in &mut records {
+        list.reserve(expected);
+    }
     for (path, file) in files.iter().filter(|(name, _)| eligible(name)) {
-        cost(file, previous, next, true)?;
+        let pair = cached(file, previous, next)?;
         for (i, ext) in ["br", "gz"].iter().enumerate() {
             let name = format!("{path}.{ext}");
             if files.contains_key(&name) {
@@ -195,7 +187,7 @@ pub(super) fn precompress(
                     format!("Asset collides with encoded output {name}"),
                 ));
             }
-            if let Some(variant) = &next.active[&file.hash][i] {
+            if let Some(variant) = &pair[i] {
                 records[i].push(variant.record(&name));
                 variants.push((name, variant.as_ref().clone()));
             }
@@ -207,6 +199,7 @@ pub(super) fn precompress(
 
 #[test]
 fn short_blocks_match_streaming_brotli_at_buffer_boundaries() {
+    use brotli::{BrotliCompress, enc::BrotliEncoderParams};
     let source = b".row{color:var(--nb-color-primary)}".repeat(2000);
     for size in [4097, 8192, 65535, 65536, 65537] {
         let input = &source[..size];
@@ -224,6 +217,64 @@ fn short_blocks_match_streaming_brotli_at_buffer_boundaries() {
         let best = expected.iter().min_by_key(|bytes| bytes.len()).unwrap();
         assert_eq!(encode(input).unwrap()[0].as_ref().unwrap(), best);
     }
+}
+
+#[test]
+fn uncompressed_plans_cache_only_estimates_for_current_inputs() {
+    let first = File::new("sheet".into(), b"p {color:red}".repeat(100));
+    let other = File::new("trial".into(), b"p {color:green}".repeat(100));
+    let mut cold = Cache::default();
+    let cost_before = cost(&first, &Cache::default(), &mut cold, false).unwrap();
+    cost(&other, &Cache::default(), &mut cold, false).unwrap();
+    assert_eq!(cold.estimates.len(), 2);
+    assert!(cold.active.is_empty());
+    let mut next = Cache::default();
+    assert_eq!(cost(&first, &cold, &mut next, false).unwrap(), cost_before);
+    assert_eq!(next.estimates.len(), 1);
+    assert!(!next.estimates.contains_key(&other.hash));
+    assert!(next.active.is_empty());
+}
+
+#[test]
+fn cold_batch_and_cached_edits_match_serial_encodings() {
+    let mut files = Files::new();
+    for i in 0..8 {
+        let body = format!("<p>Document {i}</p>").repeat(if i == 0 { 1000 } else { 130 });
+        files.insert(
+            format!("{i}.html"),
+            File::new("page".into(), body.into_bytes()),
+        );
+    }
+    files.insert("copy.html".into(), files["1.html"].clone());
+    files.insert("image.png".into(), files["2.html"].clone());
+    let originals = files.clone();
+    let mut cold = Cache::default();
+    cost(&files["3.html"], &Cache::default(), &mut cold, true).unwrap();
+    let trial = cold.active[&files["3.html"].hash].clone();
+    let records = precompress(&mut files, &Cache::default(), &mut cold).unwrap();
+    assert_eq!(cold.active.len(), 8);
+    assert!(Rc::ptr_eq(
+        trial[0].as_ref().unwrap(),
+        cold.active[&files["3.html"].hash][0].as_ref().unwrap()
+    ));
+    assert!(!files.contains_key("image.png.br"));
+    for (name, file) in &originals {
+        if eligible(name) {
+            for (ext, expected) in ["br", "gz"].into_iter().zip(encode(&file.data).unwrap()) {
+                assert_eq!(
+                    files[&format!("{name}.{ext}")].data.as_ref(),
+                    expected.unwrap()
+                );
+            }
+        }
+    }
+    let mut warm = originals;
+    let repeated = precompress(&mut warm, &cold, &mut Cache::default()).unwrap();
+    assert_eq!(
+        serde_json::to_vec(&records).unwrap(),
+        serde_json::to_vec(&repeated).unwrap()
+    );
+    assert!(files.keys().eq(warm.keys()));
 }
 
 #[test]

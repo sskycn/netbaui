@@ -1,0 +1,12 @@
+[package]
+name = "netbaui-encoding"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+brotli = "9.1.3"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }

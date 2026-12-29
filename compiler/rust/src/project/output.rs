@@ -4,6 +4,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
+    ffi::OsString,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -17,8 +18,10 @@ fn conflict(detail: impl std::fmt::Display) -> Box<Diagnostic> {
 }
 
 // Inspect each ancestor before probing a child. Never follow an output symlink.
-fn check_directory(path: &Path, checked: &mut HashSet<PathBuf>) -> CompileResult<()> {
-    if checked.contains(path) {
+fn check_directory(path: &Path, checked: &mut HashSet<OsString>) -> CompileResult<()> {
+    // Parents repeat across many sibling outputs. Hash the exact spelling
+    // without splitting the same absolute path into components each time.
+    if checked.contains(path.as_os_str()) {
         return Ok(());
     }
     if let Some(parent) = path.parent() {
@@ -29,11 +32,11 @@ fn check_directory(path: &Path, checked: &mut HashSet<PathBuf>) -> CompileResult
         Err(e) if e.kind() == io::ErrorKind::NotFound => (),
         _ => return Err(conflict(path.display())),
     }
-    checked.insert(path.to_owned());
+    checked.insert(path.as_os_str().to_owned());
     Ok(())
 }
 
-fn inspect(path: &Path, checked: &mut HashSet<PathBuf>) -> CompileResult<Option<fs::Metadata>> {
+fn inspect(path: &Path, checked: &mut HashSet<OsString>) -> CompileResult<Option<fs::Metadata>> {
     if let Some(parent) = path.parent() {
         check_directory(parent, checked)?;
     }
@@ -51,7 +54,7 @@ fn folded(name: &str) -> String {
     name.nfc().collect::<String>().to_lowercase()
 }
 
-pub fn validate(src: &Path, out: &Path) -> CompileResult<()> {
+pub(super) fn disjoint(src: &Path, out: &Path) -> CompileResult<()> {
     if out.parent().is_none() {
         return Err(conflict(out.display()));
     }
@@ -60,6 +63,11 @@ pub fn validate(src: &Path, out: &Path) -> CompileResult<()> {
     if a.starts_with(&b) || b.starts_with(&a) {
         return Err(conflict("src and outDir must be disjoint"));
     }
+    Ok(())
+}
+
+pub(super) fn validate(src: &Path, out: &Path) -> CompileResult<()> {
+    disjoint(src, out)?;
     check_directory(out, &mut HashSet::new())
 }
 
@@ -223,11 +231,13 @@ pub(super) fn publish(
     dry_run: bool,
     last: Option<&Publication>,
 ) -> CompileResult<Publication> {
-    validate(&cfg.src, &cfg.out)?;
     let parent = cfg.out.parent().unwrap();
     let state = state_path(&cfg.out);
     let owner = paths::relative(parent, &cfg.src)?;
     let mut checked = HashSet::new();
+    // Config has already established lexical disjointness. Recheck every
+    // ancestor at publication, sharing this traversal with the state file.
+    check_directory(&cfg.out, &mut checked)?;
     let state_info = inspect(&state, &mut checked)?;
     let exists = state_info.is_some();
     let prior_state;
@@ -252,7 +262,10 @@ pub(super) fn publish(
         &prior_state
     };
     let previous = &old.files;
-    let variants: HashSet<_> = old.brotli.iter().chain(&old.gzip).collect();
+    // Only single-document builds need to identify retired variants while
+    // planning. Other builds only need this set for an unchanged publication.
+    let variants =
+        std::cell::LazyCell::new(|| old.brotli.iter().chain(&old.gzip).collect::<HashSet<_>>());
     let mut next = State {
         format: "netbaui-1".into(),
         source: owner,
@@ -261,7 +274,11 @@ pub(super) fn publish(
         gzip: vec![],
     };
     let mut changes = vec![];
-    let mut snapshots = Verified::new();
+    let mut snapshots = if cfg!(unix) && last.is_some() {
+        Verified::with_capacity(files.len())
+    } else {
+        Verified::new()
+    };
     let mut installed = vec![];
     let mut names: Vec<_> = previous.keys().collect();
     let mut prior = HashMap::new();
@@ -325,7 +342,6 @@ pub(super) fn publish(
                 return Err(conflict(name));
             }
         }
-        let variant = variants.contains(*name);
         if let Some(file) = file {
             next.files.insert((*name).clone(), file.hash.clone());
             if file.owner.starts_with("br:") {
@@ -334,7 +350,7 @@ pub(super) fn publish(
                 next.gzip.push((*name).clone());
             }
         } else if cfg.single.is_some()
-            && !(variant
+            && !(variants.contains(*name)
                 && name
                     .strip_suffix(".br")
                     .or_else(|| name.strip_suffix(".gz"))
@@ -342,6 +358,7 @@ pub(super) fn publish(
         {
             // Retain other pages and their encodings, never a stale encoding
             // of a file republished by this single-document compilation.
+            let variant = variants.contains(*name);
             next.files.insert((*name).clone(), old.unwrap().clone());
             if variant && name.ends_with(".gz") {
                 next.gzip.push((*name).clone());
@@ -387,12 +404,20 @@ pub(super) fn publish(
     }
     let data = serde_json::to_vec(&next).unwrap();
     // Publish the ownership file last. Staging and backups stay on the same filesystem.
-    changes.push(Change {
-        dest: state.clone(),
-        existed: exists,
-        data: Some(&data),
-    });
-    apply(parent, &changes, install).map_err(|e| conflict(e.to_string()))?;
+    let fresh = !exists
+        && !files.is_empty()
+        && cfg
+            .out
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
+    if !fresh || !publish_new(&cfg.out, files, &state, &data).map_err(conflict)? {
+        changes.push(Change {
+            dest: state.clone(),
+            existed: exists,
+            data: Some(&data),
+        });
+        apply(parent, &changes, install).map_err(conflict)?;
+    }
     if last.is_none() {
         return Ok(Publication::default());
     }
@@ -408,6 +433,51 @@ pub(super) fn publish(
         verified: snapshots,
         canonical: cfg.single.is_none().then(|| (digest(&data), next)),
     })
+}
+
+// A new site can be installed in two renames, independent of file count.
+// Never replace a directory or an ownership file created by another writer.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn publish_new(out: &Path, files: &Files, state: &Path, data: &[u8]) -> io::Result<bool> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    use std::io::Write;
+    let parent = out.parent().unwrap();
+    fs::create_dir_all(parent)?;
+    let stage = tempfile::Builder::new()
+        .prefix(".netbaui-stage-")
+        .tempdir_in(parent)?;
+    let tree = stage.path().join("site");
+    let record = stage.path().join("state");
+    let mut dirs = HashSet::new();
+    for (name, file) in files {
+        let path = tree.join(name);
+        let dir = path.parent().unwrap();
+        if !dirs.contains(dir) {
+            fs::create_dir_all(dir)?;
+            dirs.insert(dir.to_owned());
+        }
+        fs::File::create_new(path)?.write_all(&file.data)?;
+    }
+    fs::write(&record, data)?;
+    let install = |a: &Path, b: &Path| {
+        renameat_with(CWD, a, CWD, b, RenameFlags::NOREPLACE).map_err(io::Error::from)
+    };
+    if let Err(e) = install(&tree, out) {
+        return match e.kind() {
+            io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput => Ok(false),
+            _ => Err(e),
+        };
+    }
+    if let Err(e) = install(&record, state) {
+        install(out, &tree)?;
+        return Err(e);
+    }
+    Ok(true)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn publish_new(_: &Path, _: &Files, _: &Path, _: &[u8]) -> io::Result<bool> {
+    Ok(false)
 }
 
 // The library owns fixed public paths in its checkout. Stage all files before
@@ -453,11 +523,56 @@ fn install(from: &Path, to: &Path, exchange: bool) -> io::Result<()> {
     fs::rename(from, to)
 }
 
+// A small edit usually replaces only an HTML file, its encodings and the
+// two manifests. Each exchange leaves the backup in the temporary file.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn replace_batch(
+    parent: &Path,
+    changes: &[Change<'_>],
+    rename: &impl Fn(&Path, &Path, bool) -> io::Result<()>,
+) -> io::Result<bool> {
+    use std::{io::Write, os::unix::fs::PermissionsExt};
+    let mut staged = Vec::with_capacity(changes.len());
+    for change in changes {
+        let mut file = tempfile::Builder::new()
+            .prefix(".netbaui-stage-")
+            .permissions(fs::Permissions::from_mode(0o666))
+            .tempfile_in(parent)?;
+        file.write_all(change.data.unwrap())?;
+        staged.push(file.into_temp_path());
+    }
+    for (i, change) in changes.iter().enumerate() {
+        if let Err(e) = rename(&staged[i], &change.dest, true) {
+            let mut failed = vec![];
+            for (mut backup, old) in staged.into_iter().zip(&changes[..i]).rev() {
+                if fs::rename(&backup, &old.dest).is_err() {
+                    backup.disable_cleanup(true);
+                    failed.push(backup.to_path_buf());
+                }
+            }
+            if !failed.is_empty() {
+                return Err(io::Error::other(format!(
+                    "{e}. Rollback incomplete. Backups at {failed:?}"
+                )));
+            }
+            return if i == 0 { Ok(false) } else { Err(e) };
+        }
+    }
+    Ok(true)
+}
+
 fn apply(
     parent: &Path,
     changes: &[Change<'_>],
     rename: impl Fn(&Path, &Path, bool) -> io::Result<()>,
 ) -> io::Result<()> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if changes.len() <= 8
+        && changes.iter().all(|c| c.existed && c.data.is_some())
+        && replace_batch(parent, changes, &rename)?
+    {
+        return Ok(());
+    }
     fs::create_dir_all(parent)?;
     let staging = tempfile::Builder::new()
         .prefix(".netbaui-stage-")
@@ -542,6 +657,33 @@ fn apply(
 }
 
 #[test]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn new_site_never_replaces_an_existing_tree_or_state() {
+    let tmp = tempfile::tempdir().unwrap();
+    let out = tmp.path().join("site");
+    let state = state_path(&out);
+    let files = Files::from([(
+        "nested/post.html".into(),
+        super::File::new("page".into(), b"post".as_slice()),
+    )]);
+    fs::write(&state, b"other writer").unwrap();
+    match publish_new(&out, &files, &state, b"next") {
+        Ok(false) => return, // Filesystem does not support exclusive rename.
+        Err(e) => assert_eq!(e.kind(), io::ErrorKind::AlreadyExists),
+        Ok(true) => panic!("replaced another writer's state"),
+    }
+    assert_eq!(fs::read(&state).unwrap(), b"other writer");
+    assert!(!out.exists());
+    fs::remove_file(&state).unwrap();
+    assert!(publish_new(&out, &files, &state, b"next").unwrap());
+    assert_eq!(fs::read(out.join("nested/post.html")).unwrap(), b"post");
+    assert_eq!(fs::read(&state).unwrap(), b"next");
+    assert!(publish_new(&out, &files, &state, b"later").is_err());
+    assert_eq!(fs::read(&state).unwrap(), b"next");
+    assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
+}
+
+#[test]
 fn distribution_preflights_all_paths_and_preserves_unrelated_files() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
@@ -561,6 +703,44 @@ fn distribution_preflights_all_paths_and_preserves_unrelated_files() {
     assert_eq!(fs::read(out.join("a.js")).unwrap(), b"new");
     assert_eq!(fs::read(out.join("nested/b.js")).unwrap(), b"added");
     assert_eq!(fs::read(out.join("notes")).unwrap(), b"user");
+}
+
+#[test]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn small_replacements_restore_originals_on_a_late_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let changes = ["page", "manifest", "state"].map(|name| {
+        let dest = root.join(name);
+        fs::write(&dest, name).unwrap();
+        Change {
+            dest,
+            existed: true,
+            data: Some(b"new"),
+        }
+    });
+    let result = apply(root, &changes, |from, to, exchange| {
+        if to == root.join("state") {
+            return Err(io::Error::other("simulated failure"));
+        }
+        install(from, to, exchange)
+    });
+    assert!(result.is_err());
+    for name in ["page", "manifest", "state"] {
+        assert_eq!(fs::read_to_string(root.join(name)).unwrap(), name);
+    }
+    assert_eq!(fs::read_dir(root).unwrap().count(), 3);
+    apply(root, &changes, |from, to, exchange| {
+        if exchange {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        install(from, to, false)
+    })
+    .unwrap();
+    for change in changes {
+        assert_eq!(fs::read(change.dest).unwrap(), b"new");
+    }
+    assert_eq!(fs::read_dir(root).unwrap().count(), 3);
 }
 
 #[test]

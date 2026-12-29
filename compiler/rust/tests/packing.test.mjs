@@ -102,6 +102,31 @@ for (const mode of ['shared','modules']) test('TypeScript '+mode+' drops type-on
   assert.deepEqual(app.events,['initial','lazy']);
 });
 
+test('independent entry chunks preserve shared state, lazy imports and deterministic URLs',async t=>{
+  const f=fixture(t);
+  f.src('js/state.js','export const events=[]; export function log(value){events.push(value)}');
+  f.src('js/lazy.js','import {log} from "./state.js"; log("lazy"); export const value=42;');
+  for (const entry of ['left','right']) {
+    f.src('pages/'+entry+'.html','<script type="module" src="../js/'+entry+'.js"></script>');
+    f.src('js/'+entry+'.js',[
+      'import {events,log} from "./state.js";',
+      'export {events};',
+      ...Array.from({length:10},(_,i)=>`log("${entry}-${i}");`),
+      'export const load=()=>import("./lazy.js");'
+    ].join('\n'));
+  }
+  const built=f.build('--no-precompress');
+  assert.deepEqual(f.build('--no-precompress'),built);
+  assert.ok(built.files.some(file=>file.path.startsWith('_netba/c/')));
+  const left=await import(pathToFileURL(f.path('js/left.js')));
+  const right=await import(pathToFileURL(f.path('js/right.js')));
+  assert.equal(left.events,right.events);
+  assert.deepEqual(left.events,['left','right'].flatMap(entry=>Array.from({length:10},(_,i)=>entry+'-'+i)));
+  assert.equal((await right.load()).value,42);
+  assert.equal(await left.load(),await right.load());
+  assert.deepEqual(left.events.slice(20),['lazy']);
+});
+
 test('TypeScript and JavaScript entries cannot claim the same output',t=>{
   const f=fixture(t);
   f.src('pages/index.html','<script type="module" src="../app.ts"></script><script type="module" src="../app.js"></script>');

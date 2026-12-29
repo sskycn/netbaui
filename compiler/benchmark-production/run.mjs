@@ -85,10 +85,10 @@ function fixture(cwd, name) {
   return sha(JSON.stringify(inputs.map(p => [p, sha(readFileSync(join(src, p)))])));
 }
 
-function build(cwd, out, compressed) {
+function build(cwd, out, compressed, root = ui, cli = binary) {
   const mac = process.platform === 'darwin';
   const args = [...(mac ? ['-l'] : ['-f', '%M maximum resident set size']),
-    binary, 'build', '--ui-root', ui, '--out-dir', out, compressed ? '--precompress' : '--no-precompress'];
+    cli, 'build', '--ui-root', root, '--out-dir', out, compressed ? '--precompress' : '--no-precompress'];
   const start = performance.now();
   const result = spawnSync('/usr/bin/time', args, { cwd, encoding: 'utf8', env: nativeEnv });
   const ms = +(performance.now() - start).toFixed(3);
@@ -102,6 +102,7 @@ function linkDriver(driver, dir, mode) {
   // Match the release that produced the library. The former fat LTO build
   // supplies bitcode-only dependencies, older releases use rustc defaults.
   const flags = {
+    compact: ['-Copt-level=s', '-Clto=off', '-Ccodegen-units=8'],
     off: ['-O', '-Clto=off', '-Ccodegen-units=4'],
     fat: ['-O', '-Clto=fat', '-Ccodegen-units=1'],
     legacy: ['-O']
@@ -121,30 +122,46 @@ function editSeries(cwd, driver, root, edit) {
   return { edits: series.slice(0, runs), fresh: series.slice(runs) };
 }
 
-function pairedEdits(work, driver, control) {
+function pairedBuilds(work, driver, control) {
   const before = realpathSync(control);
   const previous = join(work, 'previous');
-  linkDriver(previous, join(before, 'compiler/rust/target/release'), 'fat');
-  const versions = { before: [previous, before], after: [driver, ui] };
-  const result = { blocks: 8, runs, workloads: {} };
+  const controlDir = join(before, 'compiler/rust/target/release');
+  const controlMode = process.env.NETBAUI_BENCH_PAIR_LTO ?? 'fat';
+  linkDriver(previous, controlDir, controlMode);
+  const versions = {
+    before: { driver: previous, root: before, cli: join(controlDir, 'netbaui-rs') },
+    after: { driver, root: ui, cli: binary }
+  };
+  const result = { blocks: 16, runs, controlMode, controlHash: sha(readFileSync(versions.before.cli)), workloads: {} };
   for (const [name, { edit }] of Object.entries(workloads)) {
-    const cwd = join(work, 'paired-' + name);
-    const inputs = fixture(cwd, name);
-    const samples = { before: [], after: [] };
-    let restored;
-    for (let block = 0; block < result.blocks; block++) {
-      for (const key of block % 2 ? ['after', 'before'] : ['before', 'after']) {
-        samples[key].push(editSeries(cwd, ...versions[key], edit));
-        const manifest = sha(readFileSync(join(cwd, 'site/netbaui-manifest.json')));
-        restored ??= manifest;
-        assert.equal(manifest, restored, name + ' restored manifest');
+    function measure(compressed) {
+      const cwd = join(work, 'paired-' + name + '-' + compressed);
+      const sourceHash = fixture(cwd, name);
+      writeFileSync(join(cwd, 'netbaui.config.json'), JSON.stringify({ ...settings, precompress: compressed }));
+      const samples = { before: [], after: [] };
+      let hashes;
+      for (let block = 0; block < result.blocks; block++) {
+        for (const key of block % 2 ? ['after', 'before'] : ['before', 'after']) {
+          const v = versions[key];
+          const out = join(cwd, 'cold-' + block + '-' + key);
+          const cold = build(cwd, out, compressed, v.root, v.cli);
+          const files = Object.fromEntries(readdirSync(out, { recursive: true }).sort()
+            .filter(p => statSync(join(out, p)).isFile()).map(p => [p, sha(readFileSync(join(out, p)))]));
+          hashes ??= files;
+          assert.deepEqual(files, hashes, name + ' cold output bytes');
+          samples[key].push({ cold, ...editSeries(cwd, v.driver, v.root, edit) });
+          const manifest = sha(readFileSync(join(cwd, 'site/netbaui-manifest.json')));
+          assert.equal(manifest, hashes['netbaui-manifest.json'], name + ' restored manifest');
+        }
       }
+      const summary = blocks => ({
+        coldMs: median(blocks.map(b => b.cold.ms)), rssBytes: median(blocks.map(b => b.cold.rssBytes)),
+        editMs: median(blocks.flatMap(b => b.edits)),
+        freshEditMs: median(blocks.flatMap(b => b.fresh)), samples: blocks
+      });
+      return { sourceHash, hashes, before: summary(samples.before), after: summary(samples.after) };
     }
-    const summary = blocks => ({
-      editMs: median(blocks.flatMap(b => b.edits)),
-      freshEditMs: median(blocks.flatMap(b => b.fresh)), samples: blocks
-    });
-    result.workloads[name] = { sourceHash: inputs, before: summary(samples.before), after: summary(samples.after) };
+    result.workloads[name] = { ...measure(true), plain: measure(false) };
   }
   return result;
 }
@@ -310,7 +327,7 @@ try {
   const version = execFileSync(binary, ['--version'], { encoding: 'utf8', env: nativeEnv }).trim();
   assert.equal(version, JSON.parse(readFileSync(join(ui, 'package.json'))).version, 'Compiler and UI must match');
   const driver = join(work, 'incremental');
-  const lto = process.env.NETBAUI_BENCH_LTO ?? 'off';
+  const lto = process.env.NETBAUI_BENCH_LTO ?? 'compact';
   const mode = lto === '0' ? 'legacy' : lto === '1' ? 'fat' : lto;
   linkDriver(driver, release, mode);
   const report = {
@@ -319,7 +336,7 @@ try {
     settings, runs, workloads: {}
   };
   if (process.env.NETBAUI_BENCH_PAIR) {
-    report.paired = pairedEdits(work, driver, process.env.NETBAUI_BENCH_PAIR);
+    report.paired = pairedBuilds(work, driver, process.env.NETBAUI_BENCH_PAIR);
   }
   const bundles = {};
   for (const [name, { edit }] of Object.entries(workloads)) {
@@ -370,6 +387,7 @@ try {
   console.log(JSON.stringify(report, null, 2));
   if (process.argv[4]) {
     const reference = JSON.parse(readFileSync(process.argv[4]));
+    if (report.paired) assert.equal(report.paired.controlHash, reference.compiler.sha256);
     assert.deepEqual(report.settings, reference.settings);
     for (const [name, result] of Object.entries(report.workloads)) {
       const checks = r => r.journeys.flat().map(({ route, screenshot, dark, accessibility }) =>
@@ -378,6 +396,8 @@ try {
       assert.equal(result.sourceHash, original.sourceHash);
       if (report.paired) {
         assert.equal(report.paired.workloads[name].sourceHash, original.sourceHash);
+        assert.equal(report.paired.workloads[name].plain.sourceHash, original.sourceHash);
+        assert.equal(report.paired.workloads[name].hashes['netbaui-manifest.json'], result.manifestHash);
         assert.equal(result.manifestHash, original.manifestHash, name + ' production manifest');
         assert.deepEqual(result.sizes, original.sizes);
         assert.deepEqual(result.journeys, original.journeys, name + ' browser transfers and snapshots');
