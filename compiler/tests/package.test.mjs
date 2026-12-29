@@ -47,7 +47,9 @@ test('shipped files support the CLI outside a checkout without build peers', () 
   try {
     const root = join(cwd, 'node_modules/@netba/ui');
     mkdirSync(root, { recursive:true });
-    for (const file of ['package.json',...pkg.files]) cpSync(file, join(root,file), { recursive:true });
+    for (const file of ['package.json', 'dist', 'compiler/src', 'compiler/bin']) {
+      cpSync(file, join(root,file), { recursive:true });
+    }
     const run = (...args) => execFileSync(process.execPath, [join('node_modules/@netba/ui',pkg.bin.netbaui),...args], {
       cwd, env: { ...process.env, NETBAUI_RS: '', PATH: '' }
     });

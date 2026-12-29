@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import assert from 'node:assert/strict';
 
 const pkg = JSON.parse(readFileSync('package.json'));
@@ -75,16 +75,22 @@ try {
     cwd: root, encoding: 'utf8', env: { ...process.env, PATH: '', NETBAUI_RS: '' }
   });
   assert.equal(version.trim(), pkg.version);
-  for (const file of ['README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'docs/typescript.md']) {
+  const documents = readdirSync(installed, { recursive: true }).filter(file => file.endsWith('.md'));
+  for (const file of ['README.md', 'README.zh-CN.md', 'CHANGELOG.md',
+    ...readdirSync('docs').filter(file => file.endsWith('.md')).map(file => join('docs', file))]) {
+    assert.ok(documents.includes(file), 'Missing document ' + file);
+  }
+  for (const file of documents) {
     const packed = join(installed, file);
     const markdown = readFileSync(packed, 'utf8');
     assert.equal(markdown, readFileSync(file, 'utf8'), file);
-    for (const [, href] of markdown.matchAll(/\]\(([^)]+)\)/g)) {
+    for (const [, href] of markdown.replace(/^```[^]*?^```/gm, '').matchAll(/\]\(([^)]+)\)/g)) {
       if (/^(?:[a-z]+:|#)/i.test(href)) continue;
-      const path = resolve(dirname(packed), href.split('#')[0]);
-      assert.ok(existsSync(path), file + ' links to missing package file ' + href);
+      const path = resolve(dirname(packed), decodeURIComponent(href.split(/[?#]/)[0]));
+      assert.ok(path.startsWith(installed + sep) && existsSync(path), file + ' links to missing package file ' + href);
     }
   }
+  console.log('Checked relative links in', documents.length, 'packaged documents.');
   copyFileSync('tests/types/consumer.mts', join(root, 'consumer.mts'));
   writeFileSync(join(root, 'inventory.mts'), checks.join('\n'));
   for (const [module, resolution] of [['NodeNext', 'NodeNext'], ['ESNext', 'Bundler']]) {

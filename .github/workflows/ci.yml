@@ -39,7 +39,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           pnpm pack:compiler
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          pnpm pack --pack-destination artifacts
+          node scripts/check-release.mjs
       - name: Verify Windows x64 installation, bridge and offline Cargo example
         run: |
           $archive = Get-Item artifacts/netbaui-rs-*-win32-x64.tar.gz
@@ -59,6 +59,43 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: native-compiler-win32-x64
+          path: |
+            artifacts/*.tar.gz
+            artifacts/*.sha256
+            artifacts/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+  macos-release:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - name: Install locked build tools
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
+          npm install --global "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile
+          echo "HOST_ARCH=$(node -p 'process.arch')" >> "$GITHUB_ENV"
+      - name: Build and verify native and private archives
+        run: |
+          pnpm build
+          pnpm pack:compiler
+          node scripts/check-release.mjs
+          node compiler/benchmark-production/check-packages.mjs artifacts/*.tar.gz artifacts/*.tgz
+          (cd artifacts && shasum -a 256 -c *.sha256)
+      - name: Exercise Node and native file watching on macOS
+        run: |
+          export NETBAUI_RS="$PWD/compiler/bin/darwin-$HOST_ARCH/netbaui-rs"
+          node --test --test-concurrency=1 --test-name-pattern='watch|rename|dev serves' compiler/tests/*.test.mjs compiler/rust/tests/project.test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-compiler-darwin-${{ env.HOST_ARCH }}
           path: |
             artifacts/*.tar.gz
             artifacts/*.sha256
@@ -121,6 +158,8 @@ jobs:
       - name: Verify the host archive and embed its example offline
         run: |
           pnpm pack:compiler
+          node scripts/check-release.mjs
+          node compiler/benchmark-production/check-packages.mjs artifacts/*.tar.gz artifacts/*.tgz
           cd artifacts
           sha256sum --check *.sha256
           tar -xzf netbaui-rs-*.tar.gz
@@ -134,6 +173,31 @@ jobs:
           path: |
             artifacts/*.tar.gz
             artifacts/*.sha256
+            artifacts/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+  release-consistency:
+    needs: [rust-compiler, macos-release, windows-release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-compiler-*-*
+          path: artifacts/platforms
+      - name: Compare all non-executable paths and SHA-256 digests
+        run: node scripts/compare-releases.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-manifests-${{ github.sha }}
+          path: artifacts/release-manifests/*.json
           if-no-files-found: error
           retention-days: 7
   rust-browsers:
