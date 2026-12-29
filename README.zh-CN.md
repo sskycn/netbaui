@@ -16,7 +16,7 @@
 
 ## 可选 HTML 编译器
 
-运行 `netbaui dev`，打开终端中的 [NetbaUI Studio](docs/dev-studio.zh-CN.md) 地址，即可调整主题、导入 OpenAPI 或 Swagger JSON，用模拟数据试用操作页面，审阅差异后写入项目。仅需应用预览时使用 `netbaui dev --no-studio`。
+运行 `netbaui dev`，打开终端中的 [NetbaUI Studio](docs/dev-studio.zh-CN.md) 地址，即可调整主题、从文件或 URL 导入 OpenAPI 或 Swagger 文档（JSON、YAML），用模拟数据试用操作页面。接口变更后可同步页面和请求逻辑，审阅差异后写入项目。仅需应用预览时使用 `netbaui dev --no-studio`。
 
 [原生编译器](docs/compiler-rust.zh-CN.md)可以在没有 Node 的使用端构建静态站点。在源码仓库运行 `pnpm pack:compiler` 即可生成适用于当前构建机器的工具包，包含配套的 UI 文件和 [Cargo 嵌入示例](docs/compiler-rust.zh-CN.md#将站点嵌入-rust-应用)。
 

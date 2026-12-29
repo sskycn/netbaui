@@ -1,4 +1,5 @@
 //! Separate loopback editor. Only the dev worker owns the project and writes files.
+mod document;
 mod generate;
 mod store;
 
@@ -47,6 +48,26 @@ impl Studio {
         let index = include_str!("index.html").replace("SESSION_TOKEN", &csrf);
         let ui = project.ui_dist().to_owned();
         let listener = server.clone();
+        // Keep slow network reads off the editor listener and the build worker.
+        // At most one active import and one pending request per dev session.
+        let (imports, jobs) = mpsc::sync_channel::<(Request, Vec<u8>, bool)>(1);
+        thread::Builder::new()
+            .name("netbaui-import".into())
+            .spawn(move || {
+                for (request, body, remote) in jobs {
+                    let (status, result) = match document::import(body, remote) {
+                        Ok(doc) => (200, doc),
+                        Err(error) => (422, json!({"error":error})),
+                    };
+                    respond(
+                        request,
+                        status,
+                        "application/json",
+                        result.to_string().as_bytes(),
+                    );
+                }
+            })
+            .map_err(|e| e.to_string())?;
         println!("NetbaUI Studio: {origin}/");
         thread::Builder::new()
             .name("netbaui-studio".into())
@@ -58,6 +79,8 @@ impl Studio {
                             && headers.next().is_none()
                     };
                     let path = req.url().to_owned();
+                    let file =
+                        path == "/document" && matches("Content-Type", "application/octet-stream");
                     if !matches("Host", &host) {
                         respond(req, 403, "text/plain", b"Forbidden");
                     } else if req.method() == &Method::Get {
@@ -96,25 +119,44 @@ impl Studio {
                             data,
                         );
                     } else if req.method() != &Method::Post
-                        || !matches!(path.as_str(), "/state" | "/plan" | "/apply")
+                        || !matches!(path.as_str(), "/state" | "/plan" | "/apply" | "/document")
                     {
                         respond(req, 405, "text/plain", b"Unsupported request");
                     } else if !matches("Origin", &origin)
                         || !matches("X-Netba-Studio", &csrf)
-                        || !matches("Content-Type", "application/json")
+                        || !(file || matches("Content-Type", "application/json"))
                     {
                         respond(req, 403, "text/plain", b"Forbidden");
                     } else {
                         let mut body = Vec::new();
-                        if req.body_length().is_some_and(|n| n > MAX_BODY)
+                        let limit = if file { document::LIMIT } else { MAX_BODY };
+                        if req.body_length().is_some_and(|n| n > limit)
                             || req
                                 .as_reader()
-                                .take(MAX_BODY as u64 + 1)
+                                .take(limit as u64 + 1)
                                 .read_to_end(&mut body)
                                 .is_err()
-                            || body.len() > MAX_BODY
+                            || body.len() > limit
                         {
                             respond(req, 413, "text/plain", b"Request too large");
+                            continue;
+                        }
+                        if path == "/document" {
+                            match imports.try_send((req, body, !file)) {
+                                Ok(()) => {}
+                                Err(mpsc::TrySendError::Full((request, _, _))) => respond(
+                                    request,
+                                    429,
+                                    "application/json",
+                                    r#"{"error":"文档读取中，请稍后重试"}"#.as_bytes(),
+                                ),
+                                Err(mpsc::TrySendError::Disconnected((request, _, _))) => respond(
+                                    request,
+                                    503,
+                                    "application/json",
+                                    r#"{"error":"请重新启动开发服务"}"#.as_bytes(),
+                                ),
+                            }
                             continue;
                         }
                         let (reply, rx) = mpsc::channel();

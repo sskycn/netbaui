@@ -10,7 +10,7 @@ function check(ok, message) {
 
 export function parseContract(doc) {
   const swagger = doc?.swagger === '2.0';
-  check(swagger || /^3\.[01]\.\d+$/.test(doc?.openapi), '请选择 OpenAPI 3.0、3.1 或 Swagger 2.0 JSON');
+  check(swagger || /^3\.[01]\.\d+$/.test(doc?.openapi), '请选择 OpenAPI 3.0、3.1 或 Swagger 2.0 的 JSON / YAML 文档');
   check(object(doc.paths), '缺少 paths 对象');
   let budget = 30000;
   function resolve(input, depth = 0) {
@@ -219,36 +219,121 @@ export function parseContract(doc) {
   return { groups:[...groups.values()], warnings };
 }
 
-// Keep presentation choices only where the new contract still permits them.
-export function reconcile(page, old, changes) {
-  if (!old) return;
-  function merge(next, previous, name) {
-    const key = f => f.place + ':' + f.name;
-    const order = previous.map(key);
-    next.sort((a,b) => (order.indexOf(key(a)) + 1 || Infinity) - (order.indexOf(key(b)) + 1 || Infinity));
-    for (const f of next) {
-      const before = previous.find(v => key(f) === key(v));
-      if (!before) { changes.push(name + ' · 新增 ' + f.name); continue; }
-      f.label = before.label;
-      if (!f.required || f.place === 'output') f.visible = before.visible;
-      if (before.kind === 'textarea' && f.kind === 'string') f.kind = before.kind;
-      if (before.kind !== f.kind || f.required !== before.required || f.nullable !== before.nullable)
-        changes.push(name + ' · 类型或约束变化 ' + f.name);
+const route = op => op.method + ' ' + op.path;
+const mappings = { rows:'列表路径', total:'总数路径', rowKey:'行键', pageKey:'页码参数', sizeKey:'每页条数参数' };
+
+// An operation ID takes precedence over a reused path. Route fallback is
+// useful for documents that acquired IDs after a page had been generated.
+function pairOperations(next, previous) {
+  const pairs = new Map();
+  const remaining = new Set(previous);
+  for (const identify of [op => op.id, route]) {
+    for (const op of next) {
+      if (pairs.has(op)) continue;
+      const prev = previous.find(o => remaining.has(o) && identify(o) === identify(op));
+      if (prev) {
+        remaining.delete(prev);
+        pairs.set(op,prev);
+      }
     }
-    for (const f of previous) if (!next.some(v => key(f) === key(v))) changes.push(name + ' · 移除 ' + f.name);
   }
+  return pairs;
+}
+
+export function resourceFor(groups, old) {
+  const matches = pairOperations(groups.flatMap(g => g.operations),old.operations);
+  const candidates = groups.filter(g => g.operations.some(op => matches.has(op)));
+  if (!candidates.length) throw new Error('原操作已移除或改名，未找到对应资源。请重新导入并核对页面标识。');
+  if (candidates.length > 1) throw new Error('原操作已拆分到不同资源。请逐项导入并核对映射。');
+  return candidates[0];
+}
+
+// Only keep the defaults needed to distinguish a project customization from
+// a contract change. Keys are tuples to avoid collisions with field names.
+function defaults(page) {
+  const result = {};
+  for (const key of Object.keys(mappings)) result[JSON.stringify(['',key])] = page[key];
+  for (const field of page.columns) result[JSON.stringify(['','column',field.name])] = field.label;
+  for (const op of page.operations) {
+    for (const key of ['label','kind','result','confirm']) result[JSON.stringify([op.id,key])] = op[key];
+    for (const field of op.fields) result[JSON.stringify([op.id,field.place,field.name])] = field.label;
+  }
+  return result;
+}
+
+export function selection(page, selected) {
+  const operations = page.operations.filter(op => selected.has(op));
+  const draft = { ...page, operations };
+  if (page.originals) {
+    const allowed = defaults(draft);
+    draft.originals = Object.fromEntries(Object.entries(page.originals)
+      .filter(([key]) => Object.hasOwn(allowed,key)));
+  }
+  return draft;
+}
+
+export function reconcile(page, old, changes) {
+  page.originals = defaults(page);
+  if (!old) return new Set(page.operations.filter(op => op.kind !== 'delete'));
+  const matched = pairOperations(page.operations,old.operations);
+  const selected = new Set();
+  function custom(before, ...keys) {
+    const original = old.originals?.[JSON.stringify(keys)];
+    return original === undefined || original !== before;
+  }
+  function merge(next, previous, name, id = '') {
+    const key = f => f.place + ':' + f.name;
+    const byKey = new Map(previous.map((f,i) => [key(f),{f,i}]));
+    const order = f => byKey.get(key(f))?.i ?? previous.length;
+    next.sort((a,b) => order(a)-order(b));
+    for (const f of next) {
+      const before = byKey.get(key(f))?.f;
+      if (!before) { changes.push(name + ' · 新增 ' + f.name + (f.required ? '（必填）' : '')); continue; }
+      byKey.delete(key(f));
+      if (custom(before.label,id,id ? f.place : 'column',f.name)) f.label = before.label;
+      if (f.label !== before.label) changes.push(name + ' · ' + f.name + ' 标题改为 ' + f.label);
+      if (!f.required || f.place === 'output') f.visible = before.visible;
+      if (before.kind === 'textarea' && f.kind === 'string' && !f.options.length) f.kind = before.kind;
+      const props = ['kind','required','nullable','writeOnly','options','min','max','minLength','maxLength'];
+      const changed = props.filter(k => JSON.stringify(f[k]) !== JSON.stringify(before[k]));
+      if (changed.length) changes.push(name + ' · 类型或约束变化 ' + f.name + ' (' + changed.join(', ') + ')');
+    }
+    for (const { f } of byKey.values()) changes.push(name + ' · 移除 ' + f.name);
+  }
+  page.slug = old.slug;
   page.title = old.title;
   page.theme = structuredClone(old.theme);
   page.base = old.base;
-  if (page.columns.some(f => f.name === old.rowKey)) page.rowKey = old.rowKey;
+  const list = page.operations.find(op => op.kind === 'list');
+  for (const [key,label] of Object.entries(mappings)) {
+    const previous = old[key];
+    const keep = key === 'rowKey' ? page.columns.some(f => f.name === previous) :
+      key === 'pageKey' || key === 'sizeKey' ? !previous || list?.fields.some(f => f.name === previous) : true;
+    if (keep && custom(previous,'',key) && (old.originals || key === 'rowKey')) page[key] = previous;
+    if (page[key] !== previous) changes.push(label + ' · ' + (previous || '空') + ' → ' + (page[key] || '空'));
+  }
   merge(page.columns, old.columns, '列');
   for (const op of page.operations) {
-    const prev = old.operations.find(o => o.id === op.id && o.method === op.method && o.path === op.path);
-    if (prev) {
-      Object.assign(op, { label:prev.label, confirm:prev.confirm, after:prev.after });
-      merge(op.fields, prev.fields, prev.label);
-    } else changes.push('新增或已改动 · ' + op.method + ' ' + op.path);
+    const prev = matched.get(op);
+    if (!prev) { changes.push('未选操作 · ' + route(op)); continue; }
+    if (op.id !== prev.id) changes.push('操作 ID · ' + prev.id + ' → ' + op.id);
+    if (route(op) !== route(prev)) changes.push('请求变化 · ' + route(prev) + ' → ' + route(op));
+    if (custom(prev.kind,prev.id,'kind') && ['create','edit','action'].includes(op.kind)
+      && (prev.kind === 'action' || (prev.kind === 'create' && op.method === 'POST' && !op.path.includes('{'))
+        || (prev.kind === 'edit' && ['PUT','PATCH'].includes(op.method) && op.path.includes('{')))) op.kind = prev.kind;
+    if (prev.kind !== op.kind || prev.path.includes('{') !== op.path.includes('{')) {
+      changes.push('操作类型或位置变化，请重新勾选 · ' + route(op));
+      continue;
+    }
+    selected.add(op);
+    op.after = prev.after;
+    for (const [k,label] of Object.entries({label:'按钮文字',confirm:'确认提示',result:'详情路径'})) {
+      if (custom(prev[k],prev.id,k)) op[k] = prev[k];
+      if (op[k] !== prev[k]) changes.push(prev.label + ' · ' + label + ' → ' + (op[k] || '空'));
+    }
+    merge(op.fields, prev.fields, prev.label, prev.id);
   }
-  for (const prev of old.operations) if (!page.operations.some(o => o.id === prev.id && o.method === prev.method && o.path === prev.path))
-    changes.push('移除或已改动 · ' + prev.method + ' ' + prev.path);
+  const retained = new Set(matched.values());
+  for (const prev of old.operations) if (!retained.has(prev)) changes.push('移除操作 · ' + route(prev));
+  return selected;
 }

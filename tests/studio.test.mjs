@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { parseContract, reconcile } from '../compiler/rust/src/dev/studio/contract.js';
+import { parseContract, reconcile, resourceFor, selection } from '../compiler/rust/src/dev/studio/contract.js';
 
 function example() {
   return JSON.parse(readFileSync(new URL('../compiler/rust/src/dev/studio/example.json',import.meta.url),'utf8'));
@@ -95,4 +95,58 @@ test('Re-import preserves names and order but restores inputs that became requir
   assert.equal(next.columns[0].label,'自定义标题');
   assert.equal(next.operations.find(o=>o.kind==='edit').fields[0].visible,true);
   assert.match(changes.join(' '),/约束变化.*DELETE/);
+});
+
+test('Sync follows IDs across route changes and carries overrides into new contract defaults',()=>{
+  const [model] = parseContract(example()).groups;
+  const chosen = reconcile(model,null,[]);
+  model.slug = 'people';
+  model.title = 'Contacts';
+  model.base = '/gateway';
+  model.columns.find(f=>f.name==='email').label = 'Mail';
+  model.operations.find(o=>o.kind==='edit').after = 'none';
+  const old = selection(model,chosen);
+  assert.doesNotMatch(JSON.stringify(old),/deleteMember/);
+  const changed = example();
+  for (const path of Object.keys(changed.paths)) {
+    changed.paths['/v2'+path] = changed.paths[path];
+    delete changed.paths[path];
+  }
+  const edit = changed.paths['/v2/members/{id}'].patch;
+  edit.summary = 'Update';
+  edit.requestBody.content['application/json'].schema.properties.role.enum.push('guest');
+  changed.components.schemas.Member.properties.email.title = 'New mail';
+  changed.components.schemas.Member.properties.name.title = 'New name';
+  const data = changed.paths['/v2/members'].get.responses[200].content['application/json'].schema.properties.data.properties;
+  data.records = data.items;
+  delete data.items;
+  const notes = [];
+  const next = resourceFor(parseContract(changed).groups,old);
+  const synced = selection(next,reconcile(next,old,notes));
+  assert.equal(synced.slug,'people');
+  assert.equal(synced.base,'/gateway');
+  assert.equal(synced.title,'Contacts');
+  assert.equal(synced.rows,'data.records');
+  assert.equal(synced.columns.find(f=>f.name==='email').label,'Mail');
+  assert.equal(synced.columns.find(f=>f.name==='name').label,'New name');
+  assert.equal(synced.operations.find(o=>o.kind==='edit').label,'Update');
+  assert.equal(synced.operations.find(o=>o.kind==='edit').after,'none');
+  assert.ok(synced.operations.every(o=>o.path.startsWith('/v2/')));
+  assert.match(notes.join(' '),/请求变化/);
+  assert.match(notes.join(' '),/options/);
+  assert.doesNotMatch(JSON.stringify(synced),/deleteMember/);
+});
+
+test('Route fallback, opt-in actions and ambiguous resources during sync',()=>{
+  const [old] = parseContract(example()).groups;
+  const changed = example();
+  delete changed.paths['/members'].post.operationId;
+  changed.paths['/members'].put = {operationId:'newAction',responses:{204:{}}};
+  const groups = parseContract(changed).groups;
+  const page = resourceFor(groups,old);
+  const selected = reconcile(page,old,[]);
+  assert(selected.has(page.operations.find(o=>o.id==='POST /members')));
+  assert(!selected.has(page.operations.find(o=>o.id==='newAction')));
+  assert.throws(()=>resourceFor([],old),/未找到/);
+  assert.throws(()=>resourceFor([{operations:page.operations.slice(0,1)},{operations:page.operations.slice(1)}],old),/不同资源/);
 });

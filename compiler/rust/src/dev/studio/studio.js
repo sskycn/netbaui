@@ -1,20 +1,21 @@
-import { parseContract, reconcile } from './contract.js';
+import { parseContract, reconcile, resourceFor, selection } from './contract.js';
 import { defaults, themeEditor } from './theme.js';
 import { preview, destroyPreview } from './preview.js';
 
 const $ = id => document.getElementById(id);
 const token = document.querySelector('[name="studio-token"]').content;
 const kinds = { list:'列表', detail:'详情', edit:'编辑', delete:'删除', create:'新增', action:'自定义操作' };
-let project, page, theme, groups, sample, selected, plan, untouched;
-let loading = 0;
+let project, page, theme, sample, selected, plan, untouched;
+let loading = 0, importing, sourceLink, editingSlug, updates = [], linked = [];
 
-async function post(path, payload = {}) {
+async function post(path, payload = {}, signal) {
+  const file = payload instanceof Blob;
   const response = await fetch('/' + path, {
-    method:'POST', headers:{ 'Content-Type':'application/json', 'X-Netba-Studio':token },
-    body:JSON.stringify(payload)
+    method:'POST', signal, headers:{ 'Content-Type':file ? 'application/octet-stream' : 'application/json', 'X-Netba-Studio':token },
+    body:file ? payload : JSON.stringify(payload)
   });
   if (!response.headers.get('Content-Type')?.includes('application/json')) {
-    throw new Error(response.status === 413 ? '配置超过 1 MiB，请减少操作或列' : 'Studio 会话已结束，请重新打开开发地址');
+    throw new Error(response.status === 413 ? file ? '接口文档不能超过 4 MiB' : '配置超过 1 MiB，请减少操作或列' : 'Studio 会话已结束，请重新打开开发地址');
   }
   const value = await response.json();
   if (!response.ok) throw new Error(value.error);
@@ -67,7 +68,7 @@ function labelled(name, input) {
   return el;
 }
 function selectedPage() {
-  return { ...page, operations:page.operations.filter(op => selected.has(op)) };
+  return selection(page,selected);
 }
 function redraw() {
   preview(selectedPage());
@@ -84,7 +85,7 @@ function ready() {
   $('attach').parentElement.hidden = local;
   $('local-note').hidden = !local;
   if (local && $('include-theme').checked) $('include-page').checked = true;
-  $('review').disabled = !$('include-page').checked && !$('include-theme').checked;
+  $('review').disabled = !!importing || !$('include-page').checked && !$('include-theme').checked;
   $('menu').disabled = !project.layout || !$('include-page').checked;
   $('attach').disabled = !$('include-theme').checked;
 }
@@ -158,16 +159,17 @@ function operation(op) {
   return wrapper;
 }
 
-function display(model, enabled, old) {
+function display(model, enabled, chosen) {
   page = model;
-  selected = new Set(page.operations.filter(op => old ?
-    old.operations.some(prev => prev.id === op.id && prev.method === op.method && prev.path === op.path) : op.kind !== 'delete'));
-  $('source').textContent = page.source;
+  selected = chosen;
+  $('source').title = $('source').textContent = page.source;
+  $('sync').hidden = sample;
+  $('sync').textContent = sourceLink ? '同步更新' : '重新选文件同步';
   $('mode').textContent = sample ? '示例数据' : '模拟数据';
   $('include-page').checked = enabled;
   $('scope').value = page.theme ? 'page' : 'project';
   renderTheme();
-  $('menu').checked = !!project.layout;
+  $('menu').checked = !!project.layout && !Object.hasOwn(project.pages,page.slug);
   const info = node('details','');
   const grid = node('div','grid');
   const list = page.operations.some(op => op.kind === 'list');
@@ -189,38 +191,131 @@ function display(model, enabled, old) {
   redraw();
 }
 
-async function readDocument(file, example = false, initial = false) {
+function showUpdates(entries = [], related = []) {
+  updates = entries;
+  linked = [];
+  $('updates').hidden = !entries.length;
+  $('updates').querySelector('summary').textContent = '接口变化 · ' + entries.length + ' 项';
+  $('updates').querySelector('ul').replaceChildren(...entries.map(line => node('li','',line)));
+  $('updates').open = entries.length > 0;
+  $('linked').hidden = !related.length;
+  $('linked').replaceChildren(node('strong','','同时更新关联页面'));
+  for (const { draft, label, notes } of related) {
+    const toggle = check(label,false,enabled => {
+      linked = linked.filter(item => item.draft !== draft);
+      if (enabled) linked.push({draft,notes});
+    });
+    toggle.append(label);
+    toggle.firstChild.disabled = !draft;
+    const details = node('details','');
+    details.append(node('summary','',draft ? notes.length + ' 项变化' : '需单独核对'),notes.join('\n'));
+    $('linked').append(toggle,details);
+  }
+}
+
+// Resolve an already generated page by its saved operations, even if the
+// user changed the slug or the document reordered or renamed its resources.
+function relatedPages(current, groups) {
+  if (!current.sourceUrl) return [];
+  const others = Object.values(project.pages).filter(old => old.slug !== current.slug &&
+    old.sourceUrl === current.sourceUrl && old.digest !== current.digest);
+  return others.map(old => {
+    const label = old.title + ' · ' + old.slug;
+    const notes = [];
+    try {
+      const next = structuredClone(resourceFor(groups,old));
+      const selected = reconcile(next,old,notes);
+      if (!selected.size) throw new Error('没有可同步的已选操作');
+      return { draft:selection(next,selected), label, notes:notes.length ? notes : ['仅更新文档摘要'] };
+    } catch (error) { return { label, notes:[error.message] }; }
+  });
+}
+
+function urlForm(open) {
+  $('url-form').hidden = !open;
+  $('from-url').setAttribute('aria-expanded',String(open));
+  $('sync-url').parentElement.hidden = !editingSlug;
+  $('sync-url').checked = false;
+  if (open) $('doc-url').focus();
+}
+
+function busy(value) {
+  $('read-url').disabled = $('sync').disabled = value;
+  $('api').setAttribute('aria-busy',String(value));
+  if (value) $('review').disabled = true;
+  else if (page) ready();
+}
+
+async function readDocument({file,url,example = false,initial = false,sync = false}) {
   const ticket = ++loading;
+  importing?.abort();
+  const controller = new AbortController();
+  importing = controller;
+  busy(true);
+  $('warnings').textContent = '';
+  $('import-status').textContent = url ? '正在从 URL 读取文档…' : '正在解析接口文档…';
   try {
-    if (file && file.size > 4*1024*1024) throw new Error('接口文档不能超过 4 MiB');
-    const raw = example ? await (await fetch('./example.json')).text() : await file.text();
-    const {groups:models, warnings} = parseContract(JSON.parse(raw));
-    if (!models.length) throw new Error(['没有可生成的接口', ...warnings.slice(0,15)].join('\n'));
-    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw)));
-    if (ticket !== loading) return;
-    const digest = Array.from(hash,n => n.toString(16).padStart(2,'0')).join('');
-    groups = models.map(model => ({ ...model, source:example ? 'team.json' : file.name, digest }));
-    sample = example;
-    $('saved').value = '';
-    $('group').replaceChildren(...groups.map((g,i) => new Option(g.title + ' · ' + g.operations[0].path,String(i))));
-    $('group-label').hidden = groups.length === 1;
-    function selectGroup(start = false) {
-      const model = structuredClone(groups[Number($('group').value)]);
-      const old = Object.hasOwn(project.pages,model.slug) ? project.pages[model.slug] : undefined;
-      const notes = [...warnings];
-      reconcile(model,old,notes);
-      $('warnings').textContent = notes.slice(0,50).join('\n');
-      untouched = start;
-      display(model,true,old);
+    if (file?.size > 4*1024*1024) throw new Error('接口文档不能超过 4 MiB');
+    let remote;
+    if (url) {
+      try { remote = new URL(url); } catch { throw new Error('请输入有效的 HTTP 或 HTTPS 文档地址'); }
+      if (!['https:','http:'].includes(remote.protocol) || remote.username || remote.password || url.includes('#'))
+        throw new Error('仅支持 HTTP 或 HTTPS 文档地址，请去掉用户名、密码和片段');
     }
-    $('group').onchange = () => selectGroup();
-    selectGroup(initial);
+    if (example) file = await (await fetch('./example.json',{signal:controller.signal})).blob();
+    const {document:doc,format,digest} = await post('document',remote ? {url:remote.href} : file,controller.signal);
+    if (ticket !== loading) return;
+    const { groups, warnings } = parseContract(doc);
+    if (!groups.length) throw new Error(['没有可生成的接口', ...warnings.slice(0,15)].join('\n'));
+    const source = remote ? remote.host + remote.pathname : example ? 'team.json' : file.name;
+    const temporary = remote?.href.includes('?');
+    if (temporary) warnings.unshift('带有查询参数，文档 URL 不会写入项目。下次请重新输入。');
+    for (const model of groups) {
+      Object.assign(model,{source,digest});
+      if (remote && !temporary) model.sourceUrl = remote.href;
+    }
+    const previous = sync ? selectedPage() : null;
+    const target = previous ? resourceFor(groups,previous) : groups[0];
+    function selectGroup(group, current) {
+      const model = structuredClone(group);
+      const saved = Object.hasOwn(project.pages,group.slug) && project.pages[group.slug];
+      let old = current;
+      if (!old && !example && saved && saved.source === source && saved.sourceUrl === model.sourceUrl) {
+        // Identical last path segments need not describe the same resource.
+        try { if (resourceFor(groups,saved) === group) old = saved; }
+        catch { /* Require an explicit project page when matching is ambiguous. */ }
+      }
+      const changes = [];
+      const selected = reconcile(model,old,changes);
+      const same = old && old.digest === digest;
+      const notes = warnings.slice(0,50);
+      if (!old && saved) notes.unshift('页面标识已被占用，请更改标识或在项目页面中同步。');
+      if (current && !selected.size) throw new Error('没有匹配的操作，请重新导入后选择。');
+      sourceLink = remote?.href;
+      sample = example;
+      untouched = initial;
+      if (!current) editingSlug = old?.slug;
+      $('saved').value = editingSlug || '';
+      $('warnings').textContent = notes.join('\n');
+      $('import-status').textContent = same ? format + ' · 文档未变化' : old ?
+        format + ' · 已载入新版，审阅后写入' : format + ' · ' + groups.length + ' 个资源';
+      showUpdates(same ? [] : changes,relatedPages(model,groups));
+      display(model,true,selected);
+    }
+    selectGroup(target,previous);
+    $('group').replaceChildren(...groups.map((g,i) => new Option(g.title + ' · ' + g.operations[0].path,String(i))));
+    $('group').value = String(groups.indexOf(target));
+    $('group-label').hidden = groups.length === 1;
+    $('group').onchange = () => selectGroup(groups[Number($('group').value)]);
+    $('doc-url').value = temporary ? '' : remote?.href || '';
+    urlForm(false);
     message(project.error,!!project.error);
   } catch (error) {
-    if (ticket !== loading) {
-      return;
-    }
-    $('warnings').textContent = '导入失败，保留原草稿\n' + error.message;
+    if (ticket !== loading) return;
+    $('import-status').textContent = '';
+    $('warnings').textContent = (sync ? '同步失败' : '导入失败') + '，保留原草稿\n' + error.message;
+  } finally {
+    if (ticket === loading) { importing = null; busy(false); }
   }
 }
 
@@ -228,11 +323,21 @@ function saved() {
   const slug = $('saved').value;
   if (!slug) return;
   ++loading;
+  importing?.abort();
+  importing = null;
+  busy(false);
   sample = false;
+  untouched = false;
   $('warnings').textContent = '';
+  $('import-status').textContent = '';
   $('group-label').hidden = true;
-  const old = project.pages[slug];
-  display(structuredClone(old),true,old);
+  const old = structuredClone(project.pages[slug]);
+  editingSlug = slug;
+  sourceLink = old.sourceUrl;
+  $('doc-url').value = sourceLink || '';
+  urlForm(false);
+  showUpdates();
+  display(old,true,new Set(old.operations));
 }
 function loadPages() {
   const pages = Object.values(project.pages);
@@ -272,8 +377,11 @@ async function review() {
   try {
     const local = $('scope').value === 'page';
     const draft = $('include-page').checked ? selectedPage() : null;
+    if (draft && draft.slug !== editingSlug && Object.hasOwn(project.pages,draft.slug)) {
+      throw new Error('页面标识已被占用，请更改标识或在项目页面中同步。');
+    }
     if (draft && local && !$('include-theme').checked) draft.theme = project.pages[page.slug]?.theme;
-    const change = { revision:project.revision, page:draft,
+    const change = { revision:project.revision, page:draft, linked:draft ? linked.map(item => item.draft) : [],
       theme:$('include-theme').checked && !local ? theme : null, menu:$('menu').checked, attach:$('attach').checked };
     const result = await post('plan',change);
     if (ticket !== loading || !$('diff').open) return;
@@ -282,6 +390,7 @@ async function review() {
     $('summary').textContent = [
       plan.changes.length ? plan.changes.length + ' 个文件有变更' : '项目已是最新，没有文件变更',
       conflict ? '检测到手工修改，请先手动合并。此次不会写入。' : '',
+      ...(draft ? updates : []), ...(draft ? linked.flatMap(({draft,notes}) => [draft.title,...notes]) : []),
       ...plan.notes, ...plan.preserved.map(file => '保留   ' + file)
     ].filter(Boolean).join('\n');
     $('changes').replaceChildren(...plan.changes.map(showChange));
@@ -301,6 +410,9 @@ async function apply() {
     $('diff').close();
     message('已写入项目，构建成功。');
     if ($('include-page').checked) {
+      showUpdates();
+      $('import-status').textContent = '已同步到项目';
+      $('saved').value = editingSlug = page.slug;
       const link = node('a','nb-link','打开 ' + page.title + ' ↗');
       link.target = '_blank';
       link.rel = 'noopener';
@@ -345,12 +457,24 @@ async function start() {
     $('screen').classList.toggle('mobile',name === 'narrow');
     for (const size of ['wide','narrow']) $(size).setAttribute('aria-pressed',String(size === name));
   };
-  $('import').onclick = () => $('file').click();
+  let syncingFile = false;
+  $('import').onclick = () => { syncingFile = false; $('file').click(); };
   $('file').onchange = () => {
-    if ($('file').files.length) readDocument($('file').files[0]);
+    if ($('file').files.length) readDocument({file:$('file').files[0],sync:syncingFile});
     $('file').value = '';
+    syncingFile = false;
   };
-  $('sample').onclick = () => readDocument(null,true);
+  $('file').oncancel = () => { syncingFile = false; };
+  $('from-url').onclick = () => urlForm($('url-form').hidden);
+  $('url-form').onsubmit = event => {
+    event.preventDefault();
+    readDocument({url:$('doc-url').value.trim(),sync:$('sync-url').checked});
+  };
+  $('sync').onclick = () => {
+    if (sourceLink) readDocument({url:sourceLink,sync:true});
+    else { syncingFile = true; $('file').click(); }
+  };
+  $('sample').onclick = () => readDocument({example:true});
   $('saved').onchange = saved;
   $('include-page').onchange = () => {
     untouched = false;
@@ -364,8 +488,8 @@ async function start() {
   $('apply').onclick = apply;
   for (const b of document.querySelectorAll('.close')) b.onclick = () => $('diff').close();
   if (Object.keys(project.pages).length) { $('saved').selectedIndex = 1; saved(); }
-  else await readDocument(null,true,true);
+  else await readDocument({example:true,initial:true});
   if (project.error) message(project.error,true);
 }
-window.addEventListener('pagehide',event => { if (!event.persisted) destroyPreview(); });
+window.addEventListener('pagehide',event => { if (!event.persisted) { importing?.abort(); destroyPreview(); } });
 start().catch(e => message(e.message,true));

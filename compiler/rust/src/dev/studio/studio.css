@@ -39,6 +39,17 @@ aside nav button[aria-pressed="true"], button.text { color: var(--blue); }
 .block { border-bottom: var(--line); padding: 1rem 1.25rem; display: grid; gap: .8rem; grid-template-columns: minmax(0, 1fr); }
 .line { justify-content: space-between; }
 .line button, .check { flex: none; }
+#api .line:has(#import) button { flex: 1; }
+#url-form, #linked { display: grid; gap: .6rem; }
+#url-form { padding: .75rem; background: #f4f7fc; border-radius: .45rem; }
+.source-line { border-radius: .4rem; padding: .5rem .65rem; background: #f4f7fc; }
+#import-status:empty { display: none; }
+#import-status { overflow-wrap: anywhere; }
+#updates, #linked { border-inline-start: 3px solid var(--blue); padding-inline-start: .65rem; }
+#updates summary { color: var(--blue); padding: .2rem 0; }
+#updates ul { margin: .35rem 0; padding-inline-start: 1.1rem; max-height: 12rem; overflow: auto; }
+#updates li, #linked details { font-size: .78rem; overflow-wrap: anywhere; white-space: pre-line; }
+#linked .check { overflow-wrap: anywhere; }
 .muted, #scheme, aside nav, .tag { color: #526481; }
 .muted, #scheme, .text, .check, #source { font-size: .78rem; }
 .check { gap: .35rem; }

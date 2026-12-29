@@ -14,7 +14,7 @@ Standard table filters accept `filter: 'boolean'`, `'text'`, `'number'` or `'dat
 
 ## Optional HTML compiler
 
-Run `netbaui dev` and open the local [NetbaUI Studio](docs/dev-studio.md) address printed in the terminal. Adjust the theme, try API operations with simulated data, then review and apply the generated source. Use `netbaui dev --no-studio` for the application preview alone.
+Run `netbaui dev` and open the local [NetbaUI Studio](docs/dev-studio.md) address printed in the terminal. Adjust themes, import OpenAPI or Swagger from a file or URL (JSON or YAML), and try operations with simulated data. Sync generated pages and requests when the API changes, then review and apply the source changes. Use `netbaui dev --no-studio` for the application preview alone.
 
 The [native compiler](docs/compiler-rust.md) builds static sites without Node on the consuming machine. Run `pnpm pack:compiler` in the source checkout for a host-specific archive and a [Cargo integration example](docs/compiler-rust.md#embed-a-site-in-a-rust-application).
 

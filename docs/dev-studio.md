@@ -2,7 +2,7 @@
 
 [简体中文](dev-studio.zh-CN.md) · [Blank App Shell](app-shell.md#start-with-a-blank-workbench) · [Native compiler](compiler-rust.md)
 
-Studio is a local editor included with `netbaui dev` and `netbaui-rs dev`. Use it to adjust project styles or turn selected operations from a local JSON document into editable browser code.
+Studio is a local editor included with `netbaui dev` and `netbaui-rs dev`. Use it to adjust project styles, generate operation pages from a file or URL, and update the pages when the API changes.
 
 ```sh
 netbaui init my-app --template shell
@@ -16,7 +16,7 @@ Open the **NetbaUI Studio** URL printed in the terminal. Each session gets a sep
 
 ## Try the workflow
 
-1. Under **接口与操作**, try the bundled members example or import a local OpenAPI 3.0, 3.1 or Swagger 2.0 JSON file. The browser parses it locally and ignores server URLs.
+1. Under **接口与操作**, try the bundled members example, choose **导入文件** or use **URL 导入**. Studio recognizes JSON and YAML by content, including URLs without extensions. It accepts OpenAPI 3.0, 3.1 and Swagger 2.0 and ignores any declared server URLs.
 2. Expand the page summary. Check the title, slug, API base, row key, pagination and response paths. The example reads rows from `data.items` and the count from `data.total`. The API base defaults to the current origin. Set a prefix such as `/api` separately from the static deployment path.
 3. Select operations. Delete starts unchecked. Expand an operation to change its text, confirmation prompt, fields and success behavior. Use the up and down buttons to reorder fields. Open a row menu in the preview, select **停用**, enter a reason and confirm. The footer shows the simulated request and refresh. Try empty results, a failed submission and reset. Preview requests stay in memory.
 4. Under **样式与主题**, edit light and dark color pairs, review contrast warnings, and set density, typography, radius, page padding and sidebar width. Switch preview width and appearance independently. Clear **生成当前操作页面** if you only want a theme.
@@ -35,15 +35,26 @@ Open the **NetbaUI Studio** URL printed in the terminal. Each session gets a sep
 
 Paths group resources. Tags suggest titles. A page can have one list. Studio supports a single path parameter occupying an entire segment, scalar query parameters, flat JSON objects, enums, booleans, numeric fields, dates, email, read-only and write-only properties, local references and simple object composition with `allOf`. Request and response controls use separate schemas. Native validation complements server validation. The table cancels stale queries. Forms prevent duplicate submissions and keep drafts on errors. Closing a dialog cancels the client's wait. The server may already have received the operation.
 
-Choose a saved mapping under **项目页面** to resume editing. Reimport matches the page slug, operation ID, method, route and field location to retain compatible titles and ordering. Review additions, removals and changed constraints, then check the paging and key mappings again. Missing or repeated operation IDs fall back to method and path. Warnings identify unsupported operations and skipped response fields. Missing row keys for row actions and incomplete paging mappings block generation.
+## Import and sync a URL
+
+1. Select **URL 导入**, enter a direct document URL such as `http://localhost:8080/v3/api-docs`, then choose **读取文档**. If you have a Swagger UI link, use the JSON or YAML address that supplies it. To try the bundled document over HTTP, append `example.json` to the current Studio URL. Choose a resource and generate the page.
+2. After an API change, select a page under **项目页面** and click **同步更新**. For a local file use **重新选文件同步**. To switch to a different URL, check **用此地址同步当前项目页面** in the URL form. Saved operations identify the resource even for a customized page slug.
+3. Check **接口变化** and the preview. Review methods, paths, fields, required inputs, enums, response paths, row keys and pagination. New operations require explicit selection. Under **同时更新关联页面**, select any other saved pages from this URL to review and build together.
+4. Under **查看变更**, inspect generated markup, request functions and settings. Only **应用到项目** writes files. Canceling or a failed read leaves the project on disk unchanged. Studio never polls the source or fetches a saved URL on startup.
+
+Studio matches operations by unique `operationId`, then by method and path. Fields match by location and name. Compatible label overrides, field order, visibility, page theme and API base survive a sync. New constraints take effect, including making newly required inputs visible. Reselect operations that changed kind or moved between page and row actions. If all matches disappear or the operations split across resources, reimport and review the mapping manually. A duplicate slug cannot overwrite an unrelated saved page. Missing row keys for row actions and incomplete paging mappings block generation.
+
+The native dev server fetches the HTTP(S) document directly, so browser CORS access to the document server is unnecessary. Use trusted URLs only. Studio skips redirects and sends no browser cookies or authorization headers. For authenticated services, download the document and import the file. A URL with a query string is available only in the current editor view. Re-enter it after reopening the project. Keep secrets out of hosts, paths and document fields.
 
 ## Project ownership
+
+Studio can read existing file mappings. Applying a new import or sync stores extra page metadata in `.netbaui/studio.json`. Older editors reject those fields. Use the same updated CLI across the team when sharing the settings file. Ordinary builds ignore Studio settings.
 
 A project theme links into a recognized layout or a complete standalone home document. Existing personal preferences take priority over template defaults. Load handwritten overrides after the generated stylesheet. For **当前生成页面**, color and size overrides apply to that page and the mode and density apply to the operation area. Unknown layouts get a standalone entry. Add its navigation link manually.
 
 | Default path | Maintenance |
 | --- | --- |
-| `.netbaui/studio.json` | Version, theme, selected operations and fields, document filename, mapping and file digests. Commit with the sources if desired. Production builds work without it |
+| `.netbaui/studio.json` | Version, theme, selected operations, fields, mapping defaults, document source and digests. URLs without query strings are saved for sync. Check whether the source can be shared before committing. Production builds work without this file |
 | `src/assets/generated/theme.css`, `src/assets/generated/members.theme.css` | Project and page CSS variable overrides |
 | `src/pages/members/index.html` | Project-owned after creation. Rename the entry title and existing navigation manually |
 | `src/layouts/generated/members.html`, `src/scripts/generated/members.js` | Managed content, field definitions and explicit operation functions |
@@ -55,7 +66,13 @@ The adapter exports `request({ operation, method, path, query, body, signal })`.
 
 ## Limits and safeguards
 
-- Import a single JSON document up to 4 MiB. YAML, remote import, external references, ambiguous unions, uploads, nested request forms, cursor pagination and automatic authentication are outside this subset. Handle specialized protocols in project code. The preview simulates common cases.
+- Import one UTF-8 JSON or YAML document up to 4 MiB. Use ordinary maps, sequences and scalars in YAML. Expand anchors, aliases and merge keys and remove explicit tags. Remote reads time out after 15 seconds. Handle external references, ambiguous unions, uploads, nested request forms and cursor pagination in project code.
 - Studio binds to `127.0.0.1` and checks the host, origin and session header. The application port has no editing endpoints. Keep credentials out of API bases, fields, enums and project settings. Studio assets, mock records, real responses and the original contract are excluded from generated pages.
 - Sources must be inside the project and separate from the output and `.netbaui`. Review checks a temporary candidate project. Symlinks and special files are refused. Ordinary sources are limited to 128 MiB together, a draft request to 1 MiB and each managed text file to 4 MiB.
 - Only the latest review is active in a session. Changed generated files, stale settings and concurrent target edits block replacement. Merge manually or use another slug. Failed builds roll back still-owned changes while preserving the last successful publication. Deselecting operations never deletes project files.
+
+## Build dependencies
+
+The native CLI's optional `project` feature uses `ureq` with Rustls for bounded HTTPS requests and `saphyr-parser` for streaming YAML events. Both direct dependencies offer MIT and Apache-2.0 licensing. The importer limits nesting and event count before constructing the JSON data model. These crates stay out of the browser and the standalone HTML expansion library.
+
+On macOS arm64 with Rust 1.100.0, the stripped CLI grew from 11,015,296 to 13,017,840 bytes with URL import and sync. The document reader runs in the native development server. Generated applications use the existing browser helper without a YAML parser or a background sync client.

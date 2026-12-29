@@ -33,13 +33,26 @@
           <div class="block">
             <div class="line"><h2>接口文档</h2><button class="text" id="sample">载入示例</button></div>
             <div class="line">
-              <button id="import" class="nb-button nb-button-outline nb-button-sm"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg>导入 JSON</button>
-              <input type="file" accept=".json,application/json" hidden id="file">
-              <span class="muted" id="source">OpenAPI / Swagger</span>
+              <button id="import" class="nb-button nb-button-outline nb-button-sm"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg>导入文件</button>
+              <input type="file" accept=".json,.yaml,.yml,application/json,application/yaml,text/yaml" hidden id="file">
+              <button id="from-url" class="nb-button nb-button-sm" aria-expanded="false" aria-controls="url-form"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></svg>URL 导入</button>
             </div>
+            <form id="url-form" hidden>
+              <label>文档 URL<input class="nb-input nb-input-sm" type="url" id="doc-url" placeholder="https://example.com/openapi.yaml" autocomplete="off" spellcheck="false" maxlength="4096" required></label>
+              <span class="muted">填写 JSON 或 YAML 原文地址。查询参数仅在本次会话中使用。</span>
+              <label class="check" hidden><input id="sync-url" type="checkbox">用此地址同步当前项目页面</label>
+              <button class="nb-button nb-button-primary nb-button-sm" id="read-url" type="submit">读取文档</button>
+            </form>
+            <div class="line source-line">
+              <span class="muted" id="source">JSON / YAML</span>
+              <button class="text" id="sync" hidden>同步更新</button>
+            </div>
+            <div class="muted" id="import-status" role="status"></div>
             <label id="group-label" hidden>资源<select class="nb-select nb-select-sm" id="group"></select></label>
             <label id="saved-label" hidden>项目页面<select class="nb-select nb-select-sm" id="saved"></select></label>
             <div id="warnings" role="alert"></div>
+            <details id="updates" hidden><summary></summary><ul></ul></details>
+            <div id="linked" hidden></div>
             <div id="mapping"></div>
           </div>
           <div class="block"><div class="line"><h2>页面操作</h2><span id="count" class="muted"></span></div><div id="operations"></div></div>

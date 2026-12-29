@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createServer } from 'node:net';
+import { createServer as http } from 'node:http';
 import { once } from 'node:events';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, existsSync, appendFileSync, rmSync } from 'node:fs';
@@ -179,4 +180,210 @@ test('A Swagger operation can use a local theme without changing the admin templ
     await expect(section).toContainText('邀请成功');
     expect(jobs).toEqual([{email:'admin@example.test',details:null}]);
   },'admin');
+});
+
+const yaml = `openapi: 3.1.0
+info: {title: Directory, version: '1'}
+paths:
+  /people:
+    get:
+      operationId: allPeople
+      tags: [通讯录]
+      responses:
+        200:
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Person'}
+    post:
+      operationId: addPerson
+      summary: 新增联系人
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Person'}
+      responses:
+        204: {description: Done}
+  /notify:
+    post:
+      operationId: notify
+      summary: 通知
+      responses:
+        204: {description: Done}
+components:
+  schemas:
+    Person:
+      type: object
+      required: [name]
+      properties:
+        id: {type: integer, readOnly: true, title: 编号}
+        name: {type: string, title: 姓名}
+`;
+
+function directoryV2() {
+  const person = {type:'object',required:['name','email'],properties:{
+    id:{type:'integer',readOnly:true,title:'编号'},
+    name:{type:'string',title:'姓名'},
+    email:{type:'string',format:'email',title:'邮箱'}
+  }};
+  const body = schema=>({content:{'application/json':{schema}}});
+  return {openapi:'3.1.0',paths:{
+    '/v2/notify':{post:{operationId:'notify',summary:'发送通知',responses:{204:{}}}},
+    '/v2/people':{
+      get:{operationId:'allPeople',responses:{200:body({type:'object',properties:{records:{type:'array',items:person}}})}},
+      post:{operationId:'addPerson',summary:'添加联系人',requestBody:body(person),responses:{204:{}}},
+      put:{operationId:'bulkEdit',summary:'批量操作',responses:{204:{}}}
+    }
+  }};
+}
+
+async function applyDraft(page) {
+  await page.locator('#review').click();
+  await expect(page.locator('#apply')).toBeEnabled();
+  await page.locator('#apply').click();
+  await expect(page.locator('#diff')).not.toBeVisible();
+  await expect(page.locator('#status')).toContainText('构建成功');
+}
+
+test('Studio imports URL YAML, syncs two saved pages from JSON and runs the new requests', async ({page},info)=>{
+  let content = yaml;
+  const reads=[];
+  const server = http((req,res)=>{
+    reads.push(req.url);
+    if (req.url === '/redirect') res.writeHead(302,{Location:'/spec'});
+    else if (req.url !== '/spec') res.writeHead(404);
+    res.end(content);
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const host = 'http://127.0.0.1:' + server.address().port;
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  try {
+    await workspace(async (studio,app,cwd)=>{
+      const meta = join(cwd,'.netbaui/studio.json');
+      await page.goto(studio);
+      await expect(page.locator('#source')).toHaveText('team.json');
+      await page.getByRole('button',{name:'URL 导入'}).click();
+      await page.getByLabel('文档 URL').fill(host+'/redirect');
+      await page.getByRole('button',{name:'读取文档'}).click();
+      await expect(page.locator('#warnings')).toContainText('跳转');
+      expect(reads).toEqual(['/redirect']);
+      await page.getByLabel('文档 URL').fill(host+'/spec');
+      await page.getByLabel('文档 URL').press('Enter');
+      await expect(page.locator('#import-status')).toContainText('YAML');
+      await expect(page.locator('#preview')).toContainText('新增联系人');
+      await page.locator('#mapping summary').click();
+      await page.getByLabel('页面标识').fill('contacts');
+      await page.getByLabel('API 基址').fill('/backend');
+      await page.locator('#columns').getByLabel('name 显示名称').fill('联系人');
+      await applyDraft(page);
+      await page.locator('#group').selectOption('1');
+      await applyDraft(page);
+      const original = readFileSync(meta,'utf8');
+      expect(JSON.parse(original).pages.contacts.sourceUrl).toBe(host+'/spec');
+      const api = join(cwd,'src/scripts/api.js');
+      appendFileSync(api,'\n// App-owned adapter\n');
+      await page.reload();
+      await expect(page.locator('#saved')).toHaveValue('contacts');
+      expect(reads).toEqual(['/redirect','/spec']);
+      await page.getByRole('button',{name:'同步更新'}).click();
+      await expect(page.locator('#import-status')).toContainText('文档未变化');
+      await page.locator('#review').click();
+      await expect(page.locator('#summary')).toContainText('没有文件变更');
+      await page.keyboard.press('Escape');
+      content = '<html>Swagger UI</html>';
+      await page.locator('#sync').click();
+      await expect(page.locator('#warnings')).toContainText('同步失败');
+      await expect(page.locator('#preview')).toContainText('新增联系人');
+      content = JSON.stringify(directoryV2());
+      await page.locator('#sync').click();
+      await expect(page.locator('#updates')).toContainText('请求变化');
+      await expect(page.locator('#updates')).toContainText('新增 email');
+      await expect(page.locator('#preview')).toContainText('联系人');
+      await expect(page.locator('#preview')).toContainText('邮箱');
+      await expect(page.getByLabel('启用 bulkEdit')).not.toBeChecked();
+      await page.locator('#linked input').check();
+      await page.screenshot({path:info.outputPath('sync.png')});
+      await page.locator('#review').click();
+      await expect(page.locator('#changes')).toContainText('generated/contacts.js');
+      await expect(page.locator('#changes')).toContainText('generated/notify.js');
+      await page.keyboard.press('Escape');
+      expect(readFileSync(meta,'utf8')).toBe(original);
+      await applyDraft(page);
+      expect(readFileSync(api,'utf8')).toContain('App-owned adapter');
+      expect(readFileSync(join(cwd,'src/scripts/generated/notify.js'),'utf8')).toContain('/v2/notify');
+      expect(readFileSync(join(cwd,'src/scripts/generated/contacts.js'),'utf8')).not.toContain(host);
+      const saved=JSON.parse(readFileSync(meta,'utf8')).pages;
+      expect(saved.contacts.digest).toBe(saved.notify.digest);
+      expect(saved.contacts.rows).toBe('records');
+      const sent=[];
+      await page.route('**/backend/v2/people',async route=>{
+        const req = route.request();
+        if (req.method()==='GET') await route.fulfill({json:{records:[{id:1,name:'Terry',email:'t@example.test'}]}});
+        else { sent.push(req.postDataJSON()); await route.fulfill({status:204}); }
+      });
+      await page.goto(app+'contacts/');
+      await expect(page.locator('table')).toContainText('t@example.test');
+      await page.getByRole('button',{name:'添加联系人'}).click();
+      await expect(page.getByRole('dialog').getByLabel('邮箱')).toHaveJSProperty('required',true);
+      await page.getByRole('dialog').getByLabel('姓名').fill('Sam');
+      await page.getByRole('dialog').getByLabel('邮箱').fill('sam@example.test');
+      await page.getByRole('dialog').getByRole('button',{name:'确认'}).click();
+      await expect.poll(()=>sent).toEqual([{name:'Sam',email:'sam@example.test'}]);
+      expect(errors).toEqual([]);
+    });
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve=>server.close(resolve));
+  }
+});
+
+test('File YAML, invalid input and URL query handling leave credentials and contracts out of state',async ({page})=>{
+  const server = http((req,res)=>res.end(JSON.stringify(directoryV2())));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  try {
+    await workspace(async(studio,app,cwd)=>{
+      await page.goto(studio);
+      await expect(page.locator('#source')).toHaveText('team.json');
+      const file = page.locator('#file');
+      await file.setInputFiles({name:'team.yml',mimeType:'application/yaml',buffer:Buffer.from(yaml)});
+      await expect(page.locator('#preview')).toContainText('新增联系人');
+      await file.setInputFiles({name:'malformed.yaml',mimeType:'text/yaml',buffer:Buffer.from('paths: [')});
+      await expect(page.locator('#warnings')).toContainText('导入失败');
+      await expect(page.locator('#source')).toHaveText('team.yml');
+      await page.locator('#mapping summary').click();
+      await page.getByLabel('页面标识').fill('contacts');
+      await applyDraft(page);
+      const chooser = page.waitForEvent('filechooser');
+      await page.getByRole('button',{name:'重新选文件同步'}).click();
+      await (await chooser).setFiles({name:'renamed.yml',mimeType:'text/yaml',buffer:Buffer.from(yaml.replace('新增联系人','添加成员'))});
+      await expect(page.locator('#updates')).toContainText('添加成员');
+      await expect(page.locator('#saved')).toHaveValue('contacts');
+      await applyDraft(page);
+      await page.locator('#from-url').click();
+      await page.locator('#doc-url').fill('http://127.0.0.1:'+server.address().port+'/spec?signature=private');
+      await page.getByLabel('用此地址同步当前项目页面').check();
+      await page.locator('#read-url').click();
+      await expect(page.locator('#warnings')).toContainText('查询参数');
+      await applyDraft(page);
+      const meta = join(cwd,'.netbaui/studio.json');
+      const config = readFileSync(meta,'utf8');
+      expect(Object.keys(JSON.parse(config).pages)).toEqual(['contacts']);
+      expect(config).not.toMatch(/signature|private|sourceUrl|openapi|application\/json/);
+      await page.locator('#sample').click();
+      await expect(page.locator('#source')).toHaveText('team.json');
+      await page.locator('#mapping summary').click();
+      await page.getByLabel('页面标识').fill('contacts');
+      await page.locator('#review').click();
+      await expect(page.locator('#summary')).toContainText('标识已被占用');
+      await expect(page.locator('#apply')).toBeDisabled();
+      expect(readFileSync(meta,'utf8')).toBe(config);
+    });
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve=>server.close(resolve));
+  }
 });

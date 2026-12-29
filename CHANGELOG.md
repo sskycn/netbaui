@@ -2,6 +2,11 @@
 
 This is the release history for the private `@netba/ui` package. Each version lists relevant changes and upgrade steps. The [API index](docs/public-api.md) describes current behavior. Earlier reviews and measurements describe their own snapshots.
 
+## Unreleased
+
+- [NetbaUI Studio](docs/dev-studio.md) imports OpenAPI 3.0, 3.1 and Swagger 2.0 from HTTP(S) URLs and local JSON or YAML files. Sync a saved page and optionally other pages from the same URL. Review field, route and request changes before applying them together. Existing file mappings can switch to a URL without recreating the page.
+- Upgrade the team’s CLI before sharing updated `.netbaui/studio.json` files. Older editors reject the new optional page fields. Application builds are unaffected.
+
 ## 0.11.1
 
 - TreeSelect restores previously resolved IDs when children arrive. Disabled or ineligible nodes drop out and other unresolved IDs survive. The disabled setting now controls the native select, popup and submission together.

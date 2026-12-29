@@ -502,6 +502,10 @@ test('Studio reviews custom roots in isolation, rejects stale writes and stays o
   assert.equal((await fetch(app+'apply',{method:'POST'})).status,405);
   await call('plan',{},403,{...headers,Origin:new URL(app).origin});
   await call('plan',{},403,{...headers,'X-Netba-Studio':''});
+  await call('document',{},403,{...headers,Origin:new URL(app).origin});
+  await call('document',{},403,{...headers,'X-Netba-Studio':''});
+  await call('document',{url:'file:///spec.yaml'},422);
+  assert.equal((await call('document',{url:editor+'example.json'})).format,'JSON');
   const {revision} = await call('state');
   const theme = {mode:'light',density:'normal',font:'serif',radius:8,padding:24,sidebar:224,size:14,colors:{primary:['#2563eb','#92bbff']}};
   const draft = { revision, theme, menu:false, attach:true };

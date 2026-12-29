@@ -14,6 +14,8 @@ pub struct Draft {
     pub revision: String,
     pub theme: Option<Theme>,
     pub page: Option<Page>,
+    #[serde(default)]
+    pub linked: Vec<Page>,
     pub attach: bool,
     pub menu: bool,
 }
@@ -190,7 +192,11 @@ pub struct Page {
     theme: Option<Theme>,
     title: String,
     source: String,
-    digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    originals: BTreeMap<String, String>,
+    pub digest: String,
     base: String,
     row_key: String,
     rows: String,
@@ -280,6 +286,9 @@ fn valid_base(s: &str) -> bool {
 
 impl Page {
     fn validate(&self) -> Result<()> {
+        if let Some(url) = &self.source_url {
+            super::document::validate_source(url)?;
+        }
         let slug = &self.slug;
         if !slug.starts_with(|c: char| c.is_ascii_lowercase())
             || slug.len() > 48

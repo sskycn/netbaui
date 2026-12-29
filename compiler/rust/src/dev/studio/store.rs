@@ -20,7 +20,7 @@ const META: &str = ".netbaui/studio.json";
 const STALE: &str = "项目文件已变化，请重新查看差异";
 const LIMIT: u64 = 4 * 1024 * 1024;
 
-fn hash(text: &str) -> String {
+pub(super) fn hash(text: &str) -> String {
     Sha256::digest(text.as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -218,8 +218,25 @@ impl Workspace {
             generate::theme(&mut self, &mut plan, &theme, draft.attach)?;
             self.state.theme = Some(theme);
         }
+        if !draft.linked.is_empty() && draft.page.is_none() {
+            return Err("同步关联页面需要当前页面".into());
+        }
         if let Some(page) = draft.page {
             generate::page(&mut self, &mut plan, &page, draft.menu, draft.attach)?;
+            let mut slugs = std::collections::HashSet::from([page.slug.clone()]);
+            for linked in draft.linked {
+                let previous = self.previous(&linked.slug).ok_or("关联页面不存在")?;
+                if !slugs.insert(linked.slug.clone())
+                    || page.source_url.is_none()
+                    || linked.source_url != page.source_url
+                    || previous.source_url != page.source_url
+                    || linked.digest != page.digest
+                {
+                    return Err("只能同步同一文档下的已生成页面".into());
+                }
+                generate::page(&mut self, &mut plan, &linked, false, false)?;
+                self.state.pages.insert(linked.slug.clone(), linked);
+            }
             self.state.pages.insert(page.slug.clone(), page);
         }
         let meta = serde_json::to_string_pretty(&self.state).map_err(|e| e.to_string())? + "\n";
@@ -327,6 +344,15 @@ impl Plan {
         Ok(())
     }
     pub fn managed(&mut self, ws: &mut Workspace, name: &str, text: String) -> Result<()> {
+        // Several pages can propose the same shared helper in one review.
+        let file = format!("{}/{name}", ws.src);
+        if self
+            .changes
+            .iter()
+            .any(|c| c.file == file && c.after == text)
+        {
+            return Ok(());
+        }
         let before = ws.source(name)?;
         let kind = if let Some(original) = &before {
             if original != &text && ws.state.hashes.get(name) != Some(&hash(original)) {
@@ -338,10 +364,18 @@ impl Plan {
             "create"
         };
         ws.state.hashes.insert(name.to_owned(), hash(&text));
-        self.record(format!("{}/{name}", ws.src), before, text, kind)
+        self.record(file, before, text, kind)
     }
     pub fn once(&mut self, ws: &Workspace, name: &str, text: String) -> Result<()> {
         let file = format!("{}/{name}", ws.src);
+        if self.preserved.contains(&file)
+            || self
+                .changes
+                .iter()
+                .any(|c| c.file == file && c.kind == "starter" && c.after == text)
+        {
+            return Ok(());
+        }
         if ws.source(name)?.is_some() {
             self.preserved.push(file);
             Ok(())
