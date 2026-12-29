@@ -61,10 +61,9 @@ impl Application for Website {
             let headers = response.headers_mut();
             headers.insert("content-type", HeaderValue::from_static(asset.content_type));
             headers.insert("cache-control", HeaderValue::from_static("no-cache"));
-            headers.insert("content-length", HeaderValue::from(asset.bytes.len()));
-            if method == "GET" {
-                *response.body_mut() = Bytes::from_static(asset.bytes);
-            }
+            // NetbaRuntime computes Content-Length from the body and suppresses
+            // HEAD payloads on the wire. Give both methods the same zero-copy view.
+            *response.body_mut() = Bytes::from_static(asset.bytes);
             Ok(response)
         })
     }

@@ -110,7 +110,7 @@ Each of the 65 checks covers a specific scope. Done requires implementation and 
 | 6.5 | Resource and performance reporting | Done | Done | Analyze reports dependencies and sizes. Browser timings require a separate measurement. |
 | 6.6 | Local release workflow | Done | Done | Integrated creation, development, testing, build, analysis, preview, staging and serving. |
 | 6.7 | Static and standalone SSR | Done | Done | Static hosting and native SSR work without build tools on the serving host. |
-| 6.8 | NetbaServer | Partial | Partial | Optional embedded static adapter. A real host and integrated SSR were not verified in this review. |
+| 6.8 | NetbaServer | Partial | Partial | Optional static hosting at the root. The old adapter reported a zero length for HEAD. Verified the updated adapter and a separate SSR process using a real host as its origin. No in-process SSR adapter or automated deployment. |
 | 6.9 † | Remote publishing | Missing | Missing | No built-in upload or traffic switch. Deployment requires a chosen host and rollback process. |
 
 ## 7. Stability
@@ -134,6 +134,7 @@ Each of the 65 checks covers a specific scope. Done requires implementation and 
 5. Generated views and handwritten consumers use the same transport bindings with strict input declarations. The application validates raw responses. Studio lists the last compiled pages, searches and previews them without replacing open drafts.
 6. The original handover link returned 404 only in SSR mode. An explicit `/brief.html` current-shift route coexists with `/shifts/:id`. NB7008 now checks manifest links in `release DIR --ssr FILE`, `preview --check --ssr FILE` and `serve --check --ssr FILE`. Ordinary server startup is unchanged. Test dynamic and absolute URLs separately.
 7. Upgrading a copy from 0.12.0 changed eight managed files, covering state, page modules, shared helper, request bindings and declarations. Handwritten files matched byte for byte, a second sync was clean and the result matched the project in the new kit. Both versions passed testing, analysis, builds, staging and static and SSR configuration checks.
+8. NetbaServer 0.1 (`4c4c414`) with its pinned NetbaRuntime (`7769724`) recomputes the response length and suppresses the HEAD payload. The old adapter cleared the body too early. With the updated adapter, both compiler versions produced a 4,420-byte GET and a HEAD declaring 4,420 bytes with no payload. Verified six static pages, CSS, JavaScript, 404, 405 and private file exclusion. A separate host instance served fixture JSON for the native SSR process under `/ops/`. Current and parameterized shifts and escaping passed. Active connections, sockets, tasks and retained I/O bytes reached zero after shutdown. See the [host check](workflow.md#netbaserver).
 
 ## Measured cold visits
 
@@ -154,4 +155,4 @@ Local stylesheet links now allow a static UI group without shortening observable
 
 Replace the native executable and UI together. In a project copy review `openapi`, apply `openapi --write --expect HASH` and verify `openapi --check` when using generation. Run `test`, `release` and `preview --check`. Include the private route file in both release steps for SSR. Keep the previous sources, Studio metadata, tools and release together for rollback.
 
-The next acceptance checks in stage order are consistent error locations across interfaces, route reachability under multiple mounts, nested and cursor-based API fixtures, reversible page and project edits, cold versus persistent cache costs, production source locations and real NetbaServer host integration, then a documented support matrix with historical upgrade and rollback tests.
+The next acceptance checks in stage order are consistent error locations across interfaces, route reachability under multiple mounts, nested and cursor-based API fixtures, reversible page and project edits, cold versus persistent cache costs, production source locations and host subpath and encoding tests, then a documented support matrix with historical upgrade and rollback tests.

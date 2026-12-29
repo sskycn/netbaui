@@ -150,3 +150,13 @@ The following checks used macOS arm64, Rust 1.100.0 and Node 24.22.3 for contrib
 | Compatibility | The old 0.11.1 shell rebuilt and verified on 0.12.0. Version mismatches were rejected. NodeNext and Bundler consumers passed. The clean consumer reproduced 181 files, 24 standalone entries and 38 controller contracts. |
 
 See [development checks](development.md) for commands. The macOS Firefox launcher timed out before page execution. The three-engine CI job is an independent check. Static diagnostics and browser automation do not certify screen-reader or hardware compatibility.
+
+## NetbaServer
+
+To repeat the optional host integration test, use a source checkout, the same contributor tools as the Rust tests, an extracted native package and a local NetbaServer 0.1 checkout with its Cargo dependencies available. From the NetbaUI repository root run the following command.
+
+```sh
+NETBAUI_RS=/path/to/netbaui-rs node scripts/review/netbaserver.mjs /path/to/netbaserver
+```
+
+The script uses the checkout's current example adapter with the specified compiler. It creates a temporary Cargo project, embeds Fleetdesk, checks response lengths on the wire and runs the standalone renderer against a loopback NetbaServer API fixture. No production endpoints are used. When upgrading an existing host, copy the updated `example/netbaserver.rs` and rebuild it. The runtime needs the same byte view for HEAD and GET to compute the correct length.

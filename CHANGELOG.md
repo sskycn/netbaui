@@ -4,6 +4,7 @@ This is the release history for the private `@netba/ui` package. Each version li
 
 ## 0.13.0
 
+- The optional NetbaServer example preserves the GET length on HEAD without sending the body. Copy the updated `example/netbaserver.rs` into existing hosts and rebuild them.
 - The private native kit includes Fleetdesk, a six-page operations project first built with the original 0.12.0 archive. Its source, fictional data and HTTP adapter stay out of unrelated builds.
 - Front Matter accepts `section` for App Shell navigation. Local stylesheet links now allow script-free pages to use smaller UI stylesheets. Table action buttons keep the menu icon on one line.
 - OpenAPI generates standalone `<slug>.requests.js` modules with TypeScript declarations. Review the first sync with the new compiler, including new files and the shared filter reset control. Studio lists compiled pages without replacing editor drafts.

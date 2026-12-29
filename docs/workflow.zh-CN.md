@@ -114,3 +114,13 @@ netbaui-rs preview --out-dir site-v1
 | 兼容 | 0.11.1 工作台可用 0.12.0 重建并验证，版本混用会被拒绝。NodeNext、Bundler 均通过。独立消费验证复现 181 个文件，覆盖 24 个独立入口和 38 个控制器 |
 
 命令见[开发指南](development.md)。本机 Firefox 在页面执行前启动超时，三浏览器 CI 单独验证。静态规则与浏览器自动化不涵盖真实读屏软件或全部硬件。
+
+## NetbaServer
+
+开发者可选择复测宿主集成。准备 Rust 测试所需的贡献者工具、已解压的原生包和可解析 Cargo 依赖的本地 NetbaServer 0.1 源码。在 NetbaUI 仓库根目录运行以下命令。
+
+```sh
+NETBAUI_RS=/path/to/netbaui-rs node scripts/review/netbaserver.mjs /path/to/netbaserver
+```
+
+脚本使用当前仓库的适配器示例和指定的原生编译器，在临时 Cargo 项目中嵌入澄川运维，核对 HTTP 实际长度，再让独立 SSR 服务请求回环地址上的 NetbaServer 测试接口。过程不连接生产服务。已有宿主需复制新版 `example/netbaserver.rs` 后重新编译。运行时通过共享的静态字节计算 GET 与 HEAD 长度，仅为 GET 发送正文。
