@@ -16,6 +16,14 @@ Open the **NetbaUI Studio** URL printed in the terminal. Each session gets a sep
 
 For batch generation and CI checks, use [`netbaui openapi`](openapi-cli.md). The editor and CLI share `.netbaui/studio.json`. Reload Studio after writing changes from the command line.
 
+## Compose a static page
+
+In **静态页面**, choose a saved page or create one with a lowercase slug and title. Pick a vertical stack or responsive grid. Click a heading, paragraph, card, note or badge to append it, or drop it at a position. Select a block with Enter or Space to edit its text. Use **上移**, **下移** or **删除** without dragging. **手机宽度** constrains the preview to 376 CSS pixels at the default font size.
+
+**内容区 HTML** edits the same blocks, one element per line. Use the displayed tags, classes and escaped text. Invalid source keeps the previous preview and disables review. The server receives typed blocks and escapes their text. It never executes editor source. Each page holds 1–60 blocks of up to 500 characters. Undo and redo retain up to 60 local edits. Switching pages retains drafts in the open dialog and resets history. Closing discards unapplied drafts.
+
+**审阅页面** checks a temporary build. **应用到项目** writes a standalone, script-free page at `<pages>/<slug>.html` and records its blocks and digest in `.netbaui/studio.json`. Reopen it from the same selector. Handwritten pages cannot be imported here. Concurrent edits and changes to managed HTML stop synchronization. Keep custom files separate and add links in the host navigation. Upgrade all editors before saving the optional documents field. The editor module loads on demand (7,116 bytes, 2,740 gzip -9) and stays out of published sites.
+
 ## Try the workflow
 
 1. Under **接口与操作**, try the bundled members example, choose **导入文件** or use **URL 导入**. Studio recognizes JSON and YAML by content, including URLs without extensions. It accepts OpenAPI 3.0, 3.1 and Swagger 2.0 and ignores any declared server URLs.

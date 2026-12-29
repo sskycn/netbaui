@@ -170,6 +170,7 @@ impl Studio {
                             "/" => ("text/html", index.as_bytes()),
                             "/studio.css" => ("text/css", include_bytes!("studio.css")),
                             "/studio.js" => ("text/javascript", include_bytes!("studio.js")),
+                            "/pages.js" => ("text/javascript", include_bytes!("pages.js")),
                             "/batch.js" => ("text/javascript", include_bytes!("batch.js")),
                             "/controls.js" => ("text/javascript", include_bytes!("controls.js")),
                             "/designer.js" => ("text/javascript", include_bytes!("designer.js")),

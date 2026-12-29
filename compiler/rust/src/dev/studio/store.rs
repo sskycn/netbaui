@@ -1,7 +1,7 @@
 //! Review a bounded set of generated files before publishing on the dev thread.
 use super::{
     Result,
-    generate::{self, Draft, Page, Theme},
+    generate::{self, Document, Draft, Page, Theme},
     nonce,
 };
 use netbaui_compiler::{BuildRequest, Project, ProjectOptions};
@@ -33,6 +33,8 @@ struct State {
     version: u8,
     theme: Option<Theme>,
     pages: BTreeMap<String, Page>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    documents: BTreeMap<String, Document>,
     hashes: BTreeMap<String, String>,
 }
 
@@ -147,6 +149,7 @@ impl Workspace {
                 version: 1,
                 theme: None,
                 pages: BTreeMap::new(),
+                documents: BTreeMap::new(),
                 hashes: BTreeMap::new(),
             },
         };
@@ -183,6 +186,7 @@ impl Workspace {
     pub fn describe(&self, diagnostic: Option<&str>) -> Value {
         json!({"name":self.root.file_name().unwrap_or_default().to_string_lossy(),"url":self.url,
             "layout":self.layout,"theme":self.state.theme,"pages":self.state.pages,
+            "documents":self.state.documents,"palette":generate::PALETTE,
             "revision":self.revision,"error":diagnostic})
     }
     pub fn source(&self, file: &str) -> Result<Option<String>> {
@@ -196,6 +200,32 @@ impl Workspace {
     pub fn plan(self, draft: Draft, options: &ProjectOptions) -> Result<Plan> {
         if draft.revision != self.revision {
             return Err(STALE.into());
+        }
+        if let Some(document) = draft.document {
+            if draft.page.is_some()
+                || draft.theme.is_some()
+                || !draft.linked.is_empty()
+                || draft.menu
+                || draft.attach
+            {
+                return Err("请单独审阅静态页面".into());
+            }
+            let mut ws = self;
+            let mut plan = ws.empty_plan()?;
+            let html = document.html()?;
+            let slug = &document.slug;
+            let name = format!("{}/{slug}.html", ws.pages);
+            if ws.previous(slug).is_some()
+                || ws
+                    .source(&format!("{}/{slug}/index.html", ws.pages))?
+                    .is_some()
+                || (!ws.state.documents.contains_key(slug) && ws.source(&name)?.is_some())
+            {
+                return Err("该页面已存在，请更换页面标识".into());
+            }
+            plan.managed(&mut ws, &name, html)?;
+            ws.state.documents.insert(slug.clone(), document);
+            return ws.finish(plan, options);
         }
         if draft.theme.is_none() && draft.page.is_none() {
             return Err("请选择主题或页面".into());
@@ -267,6 +297,10 @@ impl Workspace {
         for page in pages {
             self.state.pages.insert(page.slug.clone(), page);
         }
+        self.finish(plan, options)
+    }
+
+    fn finish(self, mut plan: Plan, options: &ProjectOptions) -> Result<Plan> {
         let meta = serde_json::to_string_pretty(&self.state).map_err(|e| e.to_string())? + "\n";
         if meta.len() > LIMIT as usize {
             return Err("Studio 配置过大".into());
@@ -528,6 +562,7 @@ mod tests {
                 version: 1,
                 theme: None,
                 pages: BTreeMap::new(),
+                documents: BTreeMap::new(),
                 hashes: BTreeMap::new(),
             },
             url: String::new(),

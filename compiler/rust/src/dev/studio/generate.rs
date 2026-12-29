@@ -14,6 +14,7 @@ pub struct Draft {
     pub revision: String,
     pub theme: Option<Theme>,
     pub page: Option<Page>,
+    pub document: Option<Document>,
     #[serde(default)]
     pub linked: Vec<Page>,
     pub attach: bool,
@@ -329,25 +330,108 @@ pub(super) fn valid_base(s: &str) -> bool {
         && !path.contains('{')
 }
 
+fn check_slug(slug: &str) -> Result<()> {
+    if !slug.starts_with(|c: char| c.is_ascii_lowercase())
+        || slug.len() > 48
+        || !slug
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        || matches!(
+            slug,
+            "api" | "shell" | "app" | "resource" | "con" | "aux" | "prn" | "nul"
+        )
+    {
+        return Err("页面标识必须为小写字母开头的英文、数字或短横线，且不得为保留名".into());
+    }
+    Ok(())
+}
+
+// The editor renders and parses only these text blocks. Never take tag names,
+// attributes or arbitrary source from the browser.
+pub(super) const PALETTE: &[(&str, &str, &str)] = &[
+    ("heading", "h2", "nb-heading"),
+    ("text", "p", ""),
+    ("card", "article", "nb-card nb-card-body"),
+    ("note", "p", "nb-alert nb-alert-info"),
+    ("badge", "span", "nb-badge nb-badge-primary"),
+];
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Block {
+    kind: String,
+    text: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Document {
+    pub slug: String,
+    title: String,
+    grid: bool,
+    blocks: Vec<Block>,
+}
+
+impl Document {
+    pub fn html(&self) -> Result<String> {
+        use std::fmt::Write;
+        check_slug(&self.slug)?;
+        if !valid_text(Some(&self.title), 80) || !(1..=60).contains(&self.blocks.len()) {
+            return Err("请填写标题，并保留 1 至 60 个内容块".into());
+        }
+        let title = escape(&self.title);
+        let layout = if self.grid {
+            "nb-grid nb-grid-auto"
+        } else {
+            "nb-stack"
+        };
+        let mut html = format!(
+            r#"<!doctype html>
+<html lang="zh-CN" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{title}</title>
+</head>
+<body class="nb-body">
+  <main class="nb-container">
+    <h1 class="nb-heading">{title}</h1>
+    <div class="{layout}">
+"#
+        );
+        for block in &self.blocks {
+            let (_, tag, class) = PALETTE
+                .iter()
+                .find(|(kind, _, _)| *kind == block.kind)
+                .ok_or("不支持的内容块")?;
+            if !valid_text(Some(&block.text), 500) {
+                return Err("内容块需要 1 至 500 个字符的单行文本".into());
+            }
+            let attr = if class.is_empty() {
+                String::new()
+            } else {
+                format!(r#" class="{class}""#)
+            };
+            writeln!(html, "      <{tag}{attr}>{}</{tag}>", escape(&block.text)).unwrap();
+        }
+        html.push_str(
+            "    </div>
+  </main>
+</body>
+</html>
+",
+        );
+        Ok(html)
+    }
+}
+
 impl Page {
     pub(super) fn validate(&self) -> Result<()> {
         self.validate_dictionaries()?;
         if let Some(url) = &self.source_url {
             super::document::validate_source(url)?;
         }
-        let slug = &self.slug;
-        if !slug.starts_with(|c: char| c.is_ascii_lowercase())
-            || slug.len() > 48
-            || !slug
-                .bytes()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-            || matches!(
-                slug.as_str(),
-                "api" | "shell" | "app" | "resource" | "con" | "aux" | "prn" | "nul"
-            )
-        {
-            return Err("页面标识必须为小写字母开头的英文、数字或短横线，且不得为保留名".into());
-        }
+        check_slug(&self.slug)?;
         if self.title.trim().is_empty()
             || !valid_base(&self.base)
             || self.title.chars().count() > 80

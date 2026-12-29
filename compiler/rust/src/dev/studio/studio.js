@@ -279,20 +279,21 @@ function allowApply() {
   $('apply').disabled = !plan || !plan.changes.length || plan.changes.some(c=>c.kind==='conflict') ||
     (plan.requiresConfirmation && !$('confirm-batch').checked);
 }
-async function review(configOnly = false) {
+async function review(configOnly = false, documentDraft = null) {
+  const isBatch = !documentDraft && batching();
   const ticket = ++loading;
   plan=null;
-  $('heading').textContent = batching() ? configOnly ? '保存清单' : '批量同步预览' : '查看变更';
-  $('apply').textContent = batching() ? configOnly ? '保存清单' : '应用并同步' : '应用到项目';
+  $('heading').textContent = isBatch ? configOnly ? '保存清单' : '批量同步预览' : '查看变更';
+  $('apply').textContent = isBatch ? configOnly ? '保存清单' : '应用并同步' : '应用到项目';
   $('confirm-behavior').hidden=true;
   $('confirm-batch').checked=false;
   $('changes').replaceChildren();
   $('summary').textContent = '正在检查候选项目…';
   $('apply').disabled = true;
-  $(configOnly ? 'batch-save' : 'review').focus({preventScroll:true});
+  $(documentDraft ? 'page-review' : configOnly ? 'batch-save' : 'review').focus({preventScroll:true});
   $('diff').showModal();
   try {
-    if (batching()) {
+    if (isBatch) {
       const result=await batch.review(configOnly);
       if (ticket!==loading || !$('diff').open) return;
       plan=result;
@@ -310,7 +311,7 @@ async function review(configOnly = false) {
       return;
     }
     const local = $('scope').value === 'page';
-    const draft = $('include-page').checked ? selectedPage() : null;
+    const draft = !documentDraft && $('include-page').checked ? selectedPage() : null;
     if (draft && stalePage && draft.slug===editingSlug) {
       throw new Error('批量同步已更新此页面，单页草稿已保留。请重新选择项目页面或同步当前草稿后再查看变更。');
     }
@@ -318,11 +319,13 @@ async function review(configOnly = false) {
       throw new Error('页面标识已被占用，请更改标识或在项目页面中同步。');
     }
     if (draft && local && !$('include-theme').checked) draft.theme = project.pages[page.slug]?.theme;
-    const change = { revision:project.revision, page:draft, linked:draft ? linked.map(item => item.draft) : [],
+    const change = documentDraft ? {revision:project.revision, document:documentDraft, menu:false, attach:false} :
+      { revision:project.revision, page:draft, linked:draft ? linked.map(item => item.draft) : [],
       theme:$('include-theme').checked && !local ? theme : null, menu:$('menu').checked, attach:$('attach').checked };
     const result = await post('plan',change);
     if (ticket !== loading || !$('diff').open) return;
     plan = result;
+    plan.document = documentDraft;
     const conflict = plan.changes.some(c => c.kind === 'conflict');
     $('summary').textContent = [
       plan.changes.length ? plan.changes.length + ' 个文件有变更' : '项目已是最新，没有文件变更',
@@ -363,6 +366,16 @@ async function apply() {
     }
     batch.projectChanged();
     $('diff').close();
+    if (plan.document) {
+      $('pages-editor').close();
+      message('已生成静态页面，构建成功。');
+      const link = node('a','nb-link','打开 ' + plan.document.title + ' ↗');
+      link.href = project.url + plan.document.slug + '.html';
+      link.target = '_blank';
+      link.rel = 'noopener';
+      $('status').append(link);
+      return;
+    }
     message('已写入项目，构建成功。');
     if ($('include-page').checked) {
       showUpdates();
@@ -393,6 +406,11 @@ function renderTheme() {
 }
 async function start() {
   project = await post('state');
+  $('edit-pages').disabled = false;
+  $('edit-pages').onclick = async () => {
+    const { openPages } = await import('./pages.js');
+    openPages(project, draft => review(false, draft));
+  };
   loadPages();
   theme = structuredClone(project.theme) || defaults();
   $('scope').onchange = () => {
