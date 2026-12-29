@@ -52,7 +52,7 @@ netbaui-rs preview --out-dir site-v1
 
 Test includes static accessibility and obsolete element checks. Release builds and verifies a new directory relative to the configuration. Use a fresh name for each version. Keep the manifest for the read-only server and private SSR configuration outside the public site. Update the entire tool directory as a unit. Rebuild with the matching compiler before switching a site to a new server. Keep the previous release and tool together for rollback.
 
-For a NetbaServer 0.1 application, use the optional example/netbaserver.rs module in a host crate with bytes 1 and http 1. Register Website before planning and add an instance using the website module with an HTTP endpoint. Its root serves index.html. It maps exact ASCII paths to identity bytes. The runtime derives Content-Length from the same static bytes for GET and HEAD and only sends a body for GET. The ordinary Cargo example has no server dependency.
+For a NetbaServer 0.1 application, use the optional example/netbaserver.rs module in a host crate with bytes 1 and http 1. Register Website before planning and add an instance using the website module with an HTTP endpoint. With a matching compiler the configured base (default /) serves index.html. Exact ASCII paths support identity, Brotli and Gzip negotiation and 406 responses. Set precompress to true to embed smaller variants. The runtime derives Content-Length from the same static bytes for GET and HEAD and only sends a body for GET. The ordinary Cargo example has no server dependency.
 
 ## Fleetdesk operations console
 

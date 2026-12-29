@@ -72,6 +72,38 @@ test('compose, edit source and review a responsive static page without replacing
   });
 });
 
+test('every palette block round-trips through source, Rust generation and reopening',async({page})=>{
+  await workspace(async(studio,app,cwd)=>{
+    await page.goto(studio);
+    await page.locator('#edit-pages').click();
+    await page.getByLabel('静态页标识').fill('palette');
+    const buttons=page.locator('#page-palette button');
+    await expect(buttons).toHaveCount(8);
+    for(const button of await buttons.all()){
+      await button.click();
+      const text='海 🌿 & "A" <tag> ';
+      await page.locator('#page-text').fill(text+((await button.textContent()).includes('代码')?'{{nb:value}}':'{value}'));
+    }
+    const source=page.locator('#page-code');
+    const html=await source.inputValue();
+    expect(html).toContain('<code>海 🌿 &amp; &quot;A&quot; &lt;tag&gt; &#123;&#123;nb:value&#125;&#125;</code>');
+    const final=html+'\n<blockquote>'+'🌿'.repeat(500)+'</blockquote>';
+    await source.fill('<p>&#123;&#123;nb:value&#125;&#125;</p>');
+    await expect(page.locator('#code-error')).toContainText('代码');
+    await source.fill(final);
+    await expect(page.locator('#code-error')).toBeEmpty();
+    await page.locator('#page-review').click();
+    await page.locator('#apply').click();
+    const file=join(cwd,'src/pages/palette.html');
+    await expect.poll(()=>existsSync(file)).toBe(true);
+    expect(readFileSync(file,'utf8')).toContain(final.split('\n').map(line=>'      '+line).join('\n'));
+    await page.locator('#edit-pages').click();
+    await page.locator('#page-choice').selectOption('palette');
+    await expect(source).toHaveValue(final);
+    expect(await (await page.request.get(app+'palette.html')).text()).not.toContain('<script');
+  });
+});
+
 test('the native generator rejects unsupported blocks and occupied paths',async({request})=>{
   await workspace(async(studio,app,cwd)=>{
     const headers=await studioHeaders(studio);
@@ -82,7 +114,10 @@ test('the native generator rejects unsupported blocks and occupied paths',async(
     const plan=document=>post('plan',{revision,menu:false,attach:false,document});
     const source={slug:'welcome',title:'Welcome',grid:false,blocks:[{kind:'text',text:'Hello'}]};
     for (const invalid of [{slug:'../other'},{slug:'index'},{blocks:[{kind:'script',text:'Hello'}]},{blocks:[]}]) {
-      expect((await plan({...source,...invalid})).status()).toBe(409);
+      const failed=await plan({...source,...invalid});
+      expect(failed.status()).toBe(409);
+      const {error,diagnostic}=await failed.json();
+      expect(diagnostic).toMatchObject({severity:'error',message:error,code:expect.stringMatching(/^NB\d{4}$/)});
     }
     const path=join(cwd,'src/pages/welcome.html');
     writeFileSync(path,'<p>Handwritten</p>');
@@ -123,6 +158,10 @@ test('project pages list live outputs under the configured base without replacin
       await page.keyboard.press('Escape');
       expect(error).toContain('NB6001');
     }).toPass({timeout:5000});
+    const state=await page.request.post(studio+'state',{headers:await studioHeaders(studio),data:{}});
+    const {error,diagnostic}=await state.json();
+    expect(diagnostic).toMatchObject({code:'NB6001',file:'pages/guide.nbhtml',severity:'error',message:error});
+    expect(error).toContain([diagnostic.file,diagnostic.line,diagnostic.column].join(':'));
     await expect(field).toHaveValue('/draft');
   });
 });

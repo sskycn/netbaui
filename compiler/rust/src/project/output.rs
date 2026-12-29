@@ -196,6 +196,8 @@ fn snapshot(_: &fs::Metadata, _: &str, _: Option<&fs::Metadata>) -> Option<Snaps
 #[derive(Default, Serialize, Deserialize)]
 struct State {
     format: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    encoder: String,
     source: String,
     files: IndexMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -227,6 +229,90 @@ fn read_state(bytes: &[u8], path: &Path, owner: &str) -> CompileResult<State> {
         }
     }
     Ok(old)
+}
+
+// Index only complete pairs from the last multi-page publication. Leave
+// ownership, collision checks and writes to publish(), even on a cache hit.
+pub(super) struct Encoded {
+    root: PathBuf,
+    pairs: HashMap<String, (String, String, String)>,
+}
+
+impl Encoded {
+    pub fn open(cfg: &Config) -> Option<Self> {
+        let path = state_path(&cfg.out);
+        inspect(&path, &mut HashSet::new()).ok()??;
+        let owner = paths::relative(cfg.out.parent()?, &cfg.src).ok()?;
+        let old = read_state(&fs::read(&path).ok()?, &path, &owner).ok()?;
+        if old.encoder != env!("NETBA_ENCODER") {
+            return None;
+        }
+        let gzip: HashSet<_> = old.gzip.iter().collect();
+        let mut pairs = HashMap::new();
+        for br in &old.brotli {
+            let name = br.strip_suffix(".br")?;
+            let gz = format!("{name}.gz");
+            if !gzip.contains(&gz) || !paths::safe_name(name) {
+                continue;
+            }
+            let hash = old.files.get(name)?;
+            pairs.insert(
+                hash.clone(),
+                (
+                    name.into(),
+                    old.files.get(br)?.clone(),
+                    old.files.get(&gz)?.clone(),
+                ),
+            );
+        }
+        Some(Self {
+            root: cfg.out.clone(),
+            pairs,
+        })
+    }
+
+    pub fn take(&mut self, file: &super::File) -> Option<[Rc<super::File>; 2]> {
+        let (path, br, gz) = self.pairs.remove(&file.hash)?;
+        let load = |ext: &str, hash: &str| {
+            let data = paths::read_bounded(
+                &self.root,
+                &format!("{path}.{ext}"),
+                &Location::project(),
+                file.data.len().checked_sub(1)?,
+            )
+            .ok()?;
+            let encoded = super::File::new(format!("{ext}:"), data);
+            (encoded.hash == hash).then(|| Rc::new(encoded))
+        };
+        let br = load("br", &br)?;
+        let gz = load("gz", &gz)?;
+        netbaui_encoding::matches(&file.data, &br.data, &gz.data).then_some([br, gz])
+    }
+}
+
+#[test]
+fn published_pairs_are_consumed_once_by_original_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = super::File::new(
+        "src:old".into(),
+        "A repeatable asset. ".repeat(81).into_bytes(),
+    );
+    let [br, gz] = netbaui_encoding::encode(&input.data)
+        .unwrap()
+        .map(Option::unwrap);
+    fs::write(dir.path().join("old.br"), &br).unwrap();
+    fs::write(dir.path().join("old.gz"), &gz).unwrap();
+    let mut encoded = Encoded {
+        root: dir.path().canonicalize().unwrap(),
+        pairs: HashMap::from([(input.hash.clone(), ("old".into(), digest(&br), digest(&gz)))]),
+    };
+    let changed = super::File::new("src:old".into(), b"changed".to_vec());
+    assert!(encoded.take(&changed).is_none());
+    let renamed = super::File::new("src:new".into(), input.data.clone());
+    let pair = encoded.take(&renamed).expect("same content, different URL");
+    assert_eq!(pair[0].data.as_ref(), br);
+    assert_eq!(pair[1].data.as_ref(), gz);
+    assert!(encoded.take(&input).is_none());
 }
 
 struct Change<'a> {
@@ -297,6 +383,11 @@ pub(super) fn publish(
         std::cell::LazyCell::new(|| old.brotli.iter().chain(&old.gzip).collect::<HashSet<_>>());
     let mut next = State {
         format: "netbaui-1".into(),
+        encoder: if cfg.settings.precompress && cfg.single.is_none() {
+            env!("NETBA_ENCODER").into()
+        } else {
+            String::new()
+        },
         source: owner,
         files: IndexMap::new(),
         brotli: vec![],
@@ -428,6 +519,7 @@ pub(super) fn publish(
     if dry_run
         || (exists
             && changes.is_empty()
+            && old.encoder == next.encoder
             && (unchanged_names || previous.len() == next.files.len())
             && variants.len() == next.brotli.len() + next.gzip.len()
             && next

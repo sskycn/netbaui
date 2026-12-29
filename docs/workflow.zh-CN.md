@@ -2,6 +2,8 @@
 
 [English](workflow.md) · [原生 CLI](compiler-rust.zh-CN.md) · [Studio](dev-studio.zh-CN.md)
 
+后续进展见[七阶段清单与验收结果](workflow-progress.zh-CN.md)，涵盖本地项目管理、模板文字属性、嵌套数据、编码复用、宿主验证和回滚。
+
 NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具。使用者可以只引入 CSS，也可以独立加载浏览器模块，按需使用项目工具。应用负责提供接口、权限与业务逻辑。
 
 最新的逐项结论、升级步骤、测试与遗留问题见[0.12.0 复审和 0.13.0 验证](audit-0.12.0.zh-CN.md)。
@@ -83,11 +85,13 @@ netbaui-rs preview --out-dir site-v1
 
 `test` 按页面渲染方式检查。SSG 检查代入模型后的最终 HTML，只检查实际输出的条件分支和循环内容。循环中重复的问题按源码位置合并，并指回原页面、布局或组件。SSR 在构建时没有请求数据，检查所有可能分支。CSR 只检查静态外壳，不执行脚本。检查会提示缺少语言、标题、移动端视口、图片替代文本、按钮、表单控件、链接名称以及使用过时元素等问题。NB7001 至 NB7007 和 NB7101 使该命令退出码为 1，使用 JSON 时也需读取 warnings。原有 check 行为不变。这些静态规则无法覆盖动态内容、所有可访问名称、对比度或浏览器特性，需要另测键盘、读屏和目标浏览器。
 
+`test` 还会报告缺少标题或无障碍名称的 iframe（NB7009）和没有名称的空白折叠标题（NB7010）。这两项检查会跳过隐藏子树，`check` 和 `build` 的行为不变。
+
 `preview` 是只读 [serve](serve-cli.zh-CN.md) 的别名。`release DIRECTORY` 从源码重新构建，在已存在的父目录下暂存并验证完整清单与文件，成功后安装到相对配置文件的**新目录**，保留 dist 和旧版。不要同时传入 --out-dir、--no-manifest 或监听参数。命令只生成本地版本。CI 中先运行 test，按版本区分目录。
 
 - 静态托管时按 base 部署公开资源，配置[预压缩协商](compiler-rust.zh-CN.md)和错误页状态，保留清单供内部使用。
 - 独立 SSR 使用 `netbaui-rs release site-v1 --ssr netbaui.ssr.json`，然后运行 `netbaui-rs serve --out-dir site-v1 --ssr netbaui.ssr.json`。保留站点清单，私有路由与上游环境变量留在服务端。验证不发出上游请求，切换流量前需实测动态路由。
-- Rust 宿主可复用 [Cargo embed](compiler-rust.zh-CN.md)。[NetbaServer 示例](../compiler/examples/cargo/netbaserver.rs) 使用编译生成的资源表。在使用 NetbaServer 0.1、bytes 1 和 http 1 的宿主中复用示例 build.rs、web/ 与配置，将文件复制为 src/website.rs 并声明 `mod website;`。规划前调用 `registry.register(website::Website)?;`，为 website 实例设置 HTTP 或 HTTPS 端点。示例在根路径按 ASCII 路径精确提供未压缩的 GET 与 HEAD 响应。宿主管理访问策略和接口。动态渲染也可将私有 SSR 上游指向应用提供的 HTTP 接口。
+- Rust 宿主可复用 [Cargo embed](compiler-rust.zh-CN.md)。[NetbaServer 示例](../compiler/examples/cargo/netbaserver.rs) 使用编译生成的资源表。在使用 NetbaServer 0.1、bytes 1 和 http 1 的宿主中复用示例 build.rs、web/ 与配置，将文件复制为 src/website.rs 并声明 `mod website;`。规划前调用 `registry.register(website::Website)?;`，为 website 实例设置 HTTP 或 HTTPS 端点。示例使用配套编译器生成的 `site::BASE` 和 `site::select_encoding`，在配置的 `base`（默认 `/`）下按 ASCII 路径精确处理 GET 与 HEAD。按请求选择可用的预压缩文件，设置 `Vary: Accept-Encoding`，无可用表示时返回 406，挂载路径之外返回 404。宿主管理访问策略和接口。动态渲染也可将私有 SSR 上游指向应用提供的 HTTP 接口。
 
 同一台 macOS 主机清空 PATH，以绝对路径运行三页工作坊，预热一次、测量五次，含进程启动的中位数为 check 44.87 ms、test 45.01 ms、带清单的 build 44.88 ms、新目录 release 47.49 ms。
 

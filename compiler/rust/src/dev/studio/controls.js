@@ -50,3 +50,35 @@ export function labelled(name, input) {
   el.append(input);
   return el;
 }
+
+// Each editor owns its own history. Keep snapshots in the tab, never on disk.
+export function editHistory(undo, redo, snapshot, restore) {
+  const past = [], future = [];
+  function update() {
+    undo.disabled = !past.length;
+    redo.disabled = !future.length;
+  }
+  function move(from, to, button, other) {
+    if (!from.length) return;
+    const focused = document.activeElement === button;
+    to.push(snapshot());
+    restore(from.pop());
+    update();
+    if (focused && button.disabled) other.focus();
+  }
+  undo.onclick = () => move(past, future, undo, redo);
+  redo.onclick = () => move(future, past, redo, undo);
+  update();
+  return {
+    remember() {
+      if (past.length >= 60) past.shift();
+      past.push(snapshot());
+      future.length = 0;
+      update();
+    },
+    clear() {
+      past.length = future.length = 0;
+      update();
+    }
+  };
+}

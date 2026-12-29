@@ -101,7 +101,12 @@
         </section>
         <section id="theme" hidden>
           <div class="block">
-            <div class="line"><h2>外观设置</h2><button id="reset" class="text">全部重置</button></div>
+            <div class="line">
+              <h2>外观设置</h2>
+              <button id="theme-undo" class="text" aria-label="撤销主题修改" disabled>撤销</button>
+              <button id="theme-redo" class="text" aria-label="重做主题修改" disabled>重做</button>
+              <button id="reset" class="text">全部重置</button>
+            </div>
             <label>作用范围<select id="scope" class="nb-select nb-select-sm"><option value="project">项目默认</option><option value="page">当前生成页面</option></select></label>
             <div id="appearance" class="grid"></div>
             <label class="check"><input id="include-theme" type="checkbox">生成主题</label>

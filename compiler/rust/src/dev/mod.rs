@@ -1,6 +1,6 @@
 mod preview;
 mod studio;
-pub(crate) use studio::openapi;
+pub(crate) use studio::{openapi, projects};
 
 use netbaui_compiler::{BuildRequest, Project};
 use notify::{Config, Event, RecommendedWatcher, RecursiveMode, Watcher};
@@ -22,14 +22,53 @@ enum Message {
     Stop,
 }
 
+// macOS can replay creation and write events from immediately before
+// registration. Our initial full build already sees those files. For the
+// startup burst only, require both high-resolution change time and mtime
+// to predate registration. Always forward renames, deletions and rescans.
+#[cfg(target_os = "macos")]
+fn before_watch(path: &Path, started: std::time::SystemTime) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(info) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    let Ok(start) = started.duration_since(std::time::UNIX_EPOCH) else {
+        return false;
+    };
+    (info.is_file() || info.is_dir())
+        && info.ctime_nsec() > 0
+        && (info.ctime(), info.ctime_nsec())
+            < (start.as_secs() as i64, i64::from(start.subsec_nanos()))
+        && info.modified().is_ok_and(|modified| modified < started)
+}
+
 fn observe(root: &Path, tx: &Sender<Message>) -> Result<RecommendedWatcher, String> {
     let sender = tx.clone();
+    #[cfg(target_os = "macos")]
+    let started = std::time::SystemTime::now();
     let mut watcher = RecommendedWatcher::new(
         move |event: notify::Result<Event>| {
             // Compiling opens every dependency. Do not enqueue our own reads.
             if let Ok(e) = &event
                 && e.kind.is_access()
                 && !e.need_rescan()
+            {
+                return;
+            }
+            #[cfg(target_os = "macos")]
+            if let Ok(e) = &event
+                && !e.need_rescan()
+                && matches!(
+                    e.kind,
+                    notify::EventKind::Create(_)
+                        | notify::EventKind::Modify(
+                            notify::event::ModifyKind::Data(_)
+                                | notify::event::ModifyKind::Metadata(_)
+                        )
+                )
+                && e.paths.len() == 1
+                && started.elapsed().is_ok_and(|d| d < Duration::from_secs(1))
+                && before_watch(&e.paths[0], started)
             {
                 return;
             }
@@ -95,7 +134,7 @@ impl Pending {
 }
 
 pub fn run(
-    mut project: Project,
+    project: Project,
     serve: bool,
     reload: bool,
     editor: Option<netbaui_compiler::ProjectOptions>,
@@ -108,14 +147,32 @@ pub fn run(
     .map_err(|e| e.to_string())?;
     let config = project.config();
     let preview = serve.then(|| Preview::start(&config, reload)).transpose()?;
-    let mut studio = editor
+    let studio = editor
         .map(|options| studio::Studio::start(options, &project, tx.clone()))
         .transpose()?;
+    worker(project, preview, studio, tx, rx, None)
+}
+
+// A project owns one build queue even when launched from a multi-project workspace.
+fn worker(
+    mut project: Project,
+    preview: Option<Preview>,
+    mut studio: Option<studio::Studio>,
+    tx: Sender<Message>,
+    rx: mpsc::Receiver<Message>,
+    ready: Option<Sender<Result<String, String>>>,
+) -> Result<(), String> {
+    let config = project.config();
     let file = config.file.to_owned();
     let mut settings = fs::read(&file).ok();
     let mut root = config.src.to_owned();
     let mut id = identity(&root);
     let mut watcher = Some(observe(&root, &tx)?);
+    if let (Some(ready), Some(editor)) = (ready, studio.as_ref()) {
+        ready
+            .send(Ok(editor.url()))
+            .map_err(|_| "Project manager closed")?;
+    }
     let mut pending = Pending {
         full: true,
         deadline: Some(Instant::now()),
@@ -145,7 +202,7 @@ pub fn run(
             if let Some(studio) = &mut studio {
                 match &result {
                     Ok(report) => studio.published(&report.manifest),
-                    Err(e) => studio.diagnostic = Some(e.to_string()),
+                    Err(e) => studio.diagnostic = Some(e.clone()),
                 }
             }
             let config = project.config();
@@ -184,4 +241,25 @@ pub fn run(
     }
     drop(watcher);
     Ok(())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn startup_replay_never_hides_a_new_write_with_restored_mtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("entry.html");
+    fs::write(&path, "old").unwrap();
+    let old = fs::metadata(&path).unwrap().modified().unwrap();
+    std::thread::sleep(Duration::from_millis(10));
+    let started = std::time::SystemTime::now();
+    assert!(before_watch(&path, started));
+    fs::write(&path, "new").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    assert!(!before_watch(&path, started));
+    assert!(!before_watch(&dir.path().join("missing"), started));
 }

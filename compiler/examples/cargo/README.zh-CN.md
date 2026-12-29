@@ -24,7 +24,7 @@ test 增加静态可访问性和过时标签检查。release 在配置文件旁�
 
 进入解压后的 example 目录，运行 `cargo run --locked --offline -- index.html`。可分别追加 br 或 gzip 选择编码。标准输出为正文，标准错误流显示响应头信息。自有项目可复用 build.rs、配置、web/ 和 src/main.rs 中的 include!。资源表仅按解码后的相对路径精确查找，HTTP 路由、访问策略和编码协商由宿主管理。
 
-NetbaServer 0.1 宿主可选用 example/netbaserver.rs。宿主依赖 bytes 1 和 http 1，规划前注册 Website，为 website 实例设置 HTTP 端点。示例在根路径提供首页，按 ASCII 路径返回未压缩资源。GET 与 HEAD 共享静态字节，宿主按其长度填写 Content-Length，只为 GET 发送正文。普通 Cargo 示例独立运行。
+NetbaServer 0.1 宿主可选用 example/netbaserver.rs。宿主依赖 bytes 1 和 http 1，规划前注册 Website，为 website 实例设置 HTTP 端点。请使用配套编译器。示例在配置的 base（默认 /）提供首页，按 ASCII 路径查找资源，支持原文、Brotli 和 Gzip 协商以及 406 响应。将 precompress 设为 true 可嵌入较小的压缩变体。GET 与 HEAD 共享静态字节，宿主按其长度填写 Content-Length，只为 GET 发送正文。普通 Cargo 示例独立运行。
 
 ## 澄川运维后台
 

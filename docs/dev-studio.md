@@ -16,6 +16,14 @@ Open the **NetbaUI Studio** URL printed in the terminal. Each session gets a sep
 
 For batch generation and CI checks, use [`netbaui openapi`](openapi-cli.md). The editor and CLI share `.netbaui/studio.json`. Reload Studio after writing changes from the command line.
 
+## Manage local projects
+
+Run `netbaui-rs studio DIRECTORY` with an existing, trusted workspace directory. Open the printed **NetbaUI Projects** URL. The launcher lists immediate child directories containing `netbaui.config.json`. Names start with a letter or digit and contain only letters, digits, `-` and `_` (128 UTF-8 bytes maximum). Symbolic links are excluded. **创建项目** uses `init` and requires a new directory. **启动** starts the same development tools as `dev --reload`. Each editor opens in a separate tab. Keep the tab open to retain its unsaved draft. Refreshing the manager leaves those tabs running.
+
+Up to four projects can run at once. Source and output must stay inside their project. The launcher pins these directories and assigns independent loopback ports without editing configuration. Stop and reopen the project to change roots. Save before stopping. Ctrl+C ends all sessions. The manager has no project deletion or arbitrary directory browser. A normal `dev` session does not enable project management.
+
+Failed editor reviews retain `error` text and include a `diagnostic` object. The page list exposes the last build failure in the same form alongside the last successful routes.
+
 ## Browse compiled pages
 
 Choose **项目页面** to search the last successful build by title, source, path or rendering mode. The list includes handwritten and generated pages, error documents and static previews of SSR templates. Search for **零 JS** to filter script-free results. Links open a new tab. Reopen to refresh the read-only list. Failed builds keep the last successful output with a diagnostic. Closing restores focus without replacing drafts.
@@ -24,11 +32,11 @@ The **清空筛选** button resets filters, dependent options and paging. Requir
 
 ## Compose a static page
 
-In **静态页面**, choose a saved page or create one with a lowercase slug and title. Pick a vertical stack or responsive grid. Click a heading, paragraph, card, note or badge to append it, or drop it at a position. Select a block with Enter or Space to edit its text. Use **上移**, **下移** or **删除** without dragging. **手机宽度** constrains the preview to 376 CSS pixels at the default font size.
+In **静态页面**, choose a saved page or create one with a lowercase slug and title. Pick a vertical stack or responsive grid. Click a heading, subheading, paragraph, card, note, badge, quotation or code block to append it, or drop it at a position. Select a block with Enter or Space to edit its text. Use **上移**, **下移** or **删除** without dragging. **手机宽度** constrains the preview to 376 CSS pixels at the default font size.
 
-**内容区 HTML** edits the same blocks, one element per line. Use the displayed tags, classes and escaped text. Invalid source keeps the previous preview and disables review. The server receives typed blocks and escapes their text. It never executes editor source. Each page holds 1–60 blocks of up to 500 characters. Undo and redo retain up to 60 local edits. Switching pages retains drafts in the open dialog and resets history. Closing discards unapplied drafts.
+**内容区 HTML** edits the same blocks, one element per line. Use the displayed tags, classes and escaped text. Invalid source keeps the previous preview and disables review. The server receives typed blocks and escapes their text. It never executes editor source. Each page holds 1–60 blocks of up to 500 characters. Undo and redo retain up to 60 local edits. Switching pages retains drafts in the open dialog and resets history. Closing discards unapplied drafts. Use a code block for literal `{{nb:…}}` examples. Those tokens are reserved for template parameters in other blocks and titles.
 
-**审阅页面** checks a temporary build. **应用到项目** writes a standalone, script-free page at `<pages>/<slug>.html` and records its blocks and digest in `.netbaui/studio.json`. Reopen it from the same selector. Handwritten pages cannot be imported here. Concurrent edits and changes to managed HTML stop synchronization. Keep custom files separate and add links in the host navigation. Upgrade all editors before saving the optional documents field. The editor module loads on demand (7,119 bytes, 2,749 with Node 24 gzip level 9) and stays out of published sites.
+**审阅页面** checks a temporary build. **应用到项目** writes a standalone, script-free page at `<pages>/<slug>.html` and records its blocks and digest in `.netbaui/studio.json`. Reopen it from the same selector. Handwritten pages cannot be imported here. Concurrent edits and changes to managed HTML stop synchronization. Keep custom files separate and add links in the host navigation. Upgrade all editors before saving the optional documents field. The editor module loads on demand (7,183 bytes, 2,849 with Node 24 gzip level 9) and stays out of published sites.
 
 ## Try the workflow
 
@@ -119,6 +127,8 @@ Studio manages the default manifest and regular files inside the project. It rej
 
 ## Contract mapping
 
+The [response mapping rules](openapi-cli.md) apply to the CLI and Studio. A cursor query such as `cursor` or `pageToken` without numeric paging produces a warning. The field remains available. The application must retrieve later responses.
+
 | Example | Initial behavior |
 | --- | --- |
 | `GET /members` | Query controls, [table](data.md), empty and retry states. Read a root array or a nested collection. Page locally when server paging is unset |
@@ -144,6 +154,8 @@ The native dev server fetches the HTTP(S) document, so browser CORS access to th
 Use trusted URLs only. Studio skips redirects and sends no browser cookies or API authorization headers. For authenticated services, download the document and import the file. A URL with a query string is available only in the current editor view. Re-enter it after reopening the project. Keep secrets out of hosts, paths and document fields.
 
 ## Project ownership
+
+Use **撤销** and **重做** under **外观设置** to review up to 60 theme edits, including presets and resets. A continuous slider or color drag counts as one change. A new edit clears redo. Switching the selected page or theme scope starts a new history. Preview-only appearance changes do not change the saved theme.
 
 Studio can read existing file mappings. Applying a new import or sync stores extra page metadata in `.netbaui/studio.json`. Older editors reject those fields. Use the same updated CLI across the team when sharing the settings file. Ordinary builds ignore Studio settings.
 

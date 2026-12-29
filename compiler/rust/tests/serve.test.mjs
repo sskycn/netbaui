@@ -484,6 +484,43 @@ test('release validation checks scope, every arm and the exact preview independe
   }
 });
 
+test('SSG and SSR bind whole native labels and validate the final attribute context',network,async t=>{
+  const f=fixture(t);
+  const body=document([
+    '<h1 title = "@Model.name" aria-label=\'@(Model.label ?? "Overview")\'>@Model.name</h1>',
+    '@foreach (var row in Model.rows) {',
+    '<p title="@row.name">@row.name</p>',
+    '}'
+  ].join('\n'));
+  const model={name:'A " \'<&> 茶',rows:[{name:'East'},{name:'West'}]};
+  f.put(page,body);
+  f.put('src/pages/local.nbhtml','---\nrender: ssg\nmodel: ../local.json\n---\n'+body);
+  f.put('src/local.json',model);
+  await upstream(t,f,(_,res)=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(model));});
+  for(const mode of ['readable','compact','minimal']){
+    f.cli(['build','--html-mode',mode]);
+    f.cli(check);
+    assert.match(f.read('dist/local.html'),/title="A &quot; &#39;&lt;&amp;&gt; 茶" aria-label="Overview"/);
+    assert.match(f.read('dist/farm.html'),/title="" aria-label="Overview"/);
+  }
+  const site=await f.start();
+  const response=await fetch(site.url+'farms/east');
+  assert.equal(response.status,200);
+  const html=await response.text();
+  assert.equal(html,f.read('dist/local.html'));
+  assert.match(html,/<p title="East">East<\/p>\s*<p title="West">West<\/p>/);
+  const broken=f.json(manifest);
+  const plan=broken.ssr.templates['farm.html'];
+  plan.html=plan.html.replace('aria-label=','onclick=');
+  plan.hash=createHash('sha256').update(JSON.stringify([plan.html,plan.ops])).digest('hex');
+  f.put(manifest,broken);
+  f.cli(check,/NB6003/);
+  for (const attr of ['title=@Model.name','title="Hi @Model.name"','title="@Model.name!"','onclick="@Model.name"','style="@Model.name"','data-x="@Model.name"']) {
+    f.put(page,document('<p '+attr+'>Label</p>'));
+    f.cli(['check'],/farm.nbhtml:2:\d+ error NB6002/);
+  }
+});
+
 test('page modes coexist under a base and error pages preserve HTTP status',network,async t=>{
   const f=fixture(t);
   f.put('src/pages/list.nbhtml','---\nrender: ssg\nmodel: ../list.json\n---\n'+document(

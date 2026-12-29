@@ -1,3 +1,5 @@
+import { editHistory } from './controls.js';
+
 const colors = {
   primary:['主色','#2563eb','#92bbff'], 'on-primary':['主色上的文字','#ffffff','#101828'],
   'primary-hover':['悬停','#1d4ed8','#b2ceff'], 'primary-active':['按下','#1e40af','#77aaff'],
@@ -32,6 +34,19 @@ function shade(value, scale) {
 
 export function themeEditor(theme, changed) {
   const screen = byId('screen');
+  let editing;
+  const history = editHistory(byId('theme-undo'), byId('theme-redo'), () => structuredClone(theme), previous => {
+    editing = null;
+    Object.assign(theme, previous);
+    build();
+    changed();
+  });
+  // A continuous colour or range drag is one edit.
+  function remember(input) {
+    if (!input || editing !== input) history.remember();
+    editing = input;
+    if (input) input.onchange = input.onblur = () => { editing = null; };
+  }
   const pair = name => theme.colors[name] || colors[name].slice(1);
   function render() {
     screen.dataset.nbTheme = byId('scheme').value || theme.mode;
@@ -53,7 +68,7 @@ export function themeEditor(theme, changed) {
   }
   const update = () => { render(); changed(); };
   byId('scheme').onchange = render;
-  byId('reset').onclick = () => { Object.assign(theme,defaults()); build(); changed(); };
+  byId('reset').onclick = () => { remember(); Object.assign(theme,defaults()); build(); changed(); };
   function build() {
     for (const id of ['palette','colors','metrics','appearance']) byId(id).replaceChildren();
     for (const [key,name,choices] of [
@@ -66,7 +81,7 @@ export function themeEditor(theme, changed) {
       input.className = 'nb-select nb-select-sm';
       for (const [value,text] of Object.entries(choices)) input.add(new Option(text,value));
       input.value = theme[key];
-      input.onchange = () => { theme[key] = input.value; update(); };
+      input.onchange = () => { remember(); theme[key] = input.value; update(); };
       label.append(name,input);
       byId(key === 'font' ? 'metrics' : 'appearance').append(label);
     }
@@ -75,6 +90,7 @@ export function themeEditor(theme, changed) {
       swatch.style.backgroundColor = light;
       swatch.setAttribute('aria-label',name + '预设');
       swatch.onclick = () => {
+        remember();
         Object.assign(theme.colors,{ primary:[light,dark], 'primary-hover':[shade(light,.84),shade(dark,1.1)],
           'primary-active':[shade(light,.74),shade(dark,.93)], focus:[light,dark] });
         palette(); update();
@@ -91,7 +107,7 @@ export function themeEditor(theme, changed) {
       field.value = theme[key];
       field.setAttribute('aria-label',name);
       const display = () => { output.textContent = name + ' · ' + theme[key] + ' px'; };
-      field.oninput = () => { theme[key] = Number(field.value); display(); update(); };
+      field.oninput = () => { remember(field); theme[key] = Number(field.value); display(); update(); };
       display();
       label.append(output,field);
       byId('metrics').append(label);
@@ -110,7 +126,7 @@ export function themeEditor(theme, changed) {
         field.type = 'color';
         field.value = pair(key)[index];
         field.setAttribute('aria-label',(index ? '深色' : '浅色') + name);
-        field.oninput = () => { const next = [...pair(key)]; next[index] = field.value; theme.colors[key] = next; update(); };
+        field.oninput = () => { remember(field); const next = [...pair(key)]; next[index] = field.value; theme.colors[key] = next; update(); };
         row.append(field);
       }
       const reset = document.createElement('button');
@@ -118,6 +134,7 @@ export function themeEditor(theme, changed) {
       reset.setAttribute('aria-label','重置' + name);
       reset.textContent = '恢复';
       reset.onclick = () => {
+        remember();
         delete theme.colors[key];
         row.querySelectorAll('input').forEach((input,i) => { input.value = pair(key)[i]; });
         update();

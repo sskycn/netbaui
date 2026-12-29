@@ -1,7 +1,7 @@
-import { node, action } from './controls.js';
+import { node, action, editHistory } from './controls.js';
 
 const $ = name => document.getElementById('page-' + name);
-const names = { heading:'小标题', text:'正文', card:'卡片', note:'提示', badge:'徽标' };
+const names = { heading:'小标题', text:'正文', card:'卡片', note:'提示', badge:'徽标', subheading:'三级标题', quote:'引用', code:'代码' };
 const entities = { '&':'amp', '<':'lt', '>':'gt', '"':'quot', '{':'#123', '}':'#125' };
 const escape = text => text.replace(/[&<>"{}]/g, c=>'&'+entities[c]+';');
 const decode = text => text.replace(/&(amp|lt|gt|quot|#123|#125);/g, (_,name)=>
@@ -24,25 +24,18 @@ export function openPages(project, review) {
     line = line.trim();
     const match = palette.find(p=>line.startsWith(p.open) && line.endsWith(p.close));
     const value = match && line.slice(match.open.length,-match.close.length);
-    if (!value?.trim() || /[<>]|&(?!(?:amp|lt|gt|quot|#123|#125);)/.test(value) || decode(value).length>500) {
+    const text=value && decode(value);
+    if (!text?.trim() || /[<>]|&(?!(?:amp|lt|gt|quot|#123|#125);)/.test(value) ||
+        /\p{Cc}/u.test(text) || Array.from(text).length>500) {
       throw new Error('请检查第 '+(i+1)+' 行的标签、样式或文本。');
     }
-    return { kind:match.kind,text:decode(value) };
+    if (match.kind!=='code' && text.includes('{{nb:')) throw new Error('模板参数示例请使用代码块');
+    return { kind:match.kind,text };
   });
 
   let draft, index, saved, drag, invalid, source;
-  const undo = [], redo = [];
   const snapshot = () => ({draft:structuredClone(draft), index, source, invalid});
-  function remember() {
-    if (undo.length>=60) undo.shift();
-    undo.push(snapshot());
-    redo.length=0;
-  }
-  function restore(from,to) {
-    if (!from.length) return;
-    to.push(snapshot());
-    selectSnapshot(from.pop());
-  }
+  const { remember, clear } = editHistory($('undo'), $('redo'), snapshot, selectSnapshot);
   function selectSnapshot(previous) {
     draft=previous.draft;
     index=previous.index;
@@ -54,7 +47,7 @@ export function openPages(project, review) {
   function start(slug) {
     if (draft) drafts.set(saved, snapshot());
     saved=slug;
-    undo.length=redo.length=0;
+    clear();
     if (drafts.has(slug)) {
       selectSnapshot(drafts.get(slug));
       return;
@@ -104,8 +97,6 @@ export function openPages(project, review) {
   function draw(keepSource=false) {
     const {blocks,slug,title,grid}=draft;
     const blocked=!!invalid;
-    $('undo').disabled=!undo.length;
-    $('redo').disabled=!redo.length;
     $('slug').disabled=!!saved;
     $('slug').value=slug;
     $('title').value=title;
@@ -118,9 +109,10 @@ export function openPages(project, review) {
     $('up').disabled=blocked || index===0;
     $('down').disabled=blocked || index===blocks.length-1;
     for (const button of $('palette').children) button.disabled=blocked || blocks.length>=60;
-    $('review').disabled=blocked || !$('slug').validity.valid || !title.trim() || blocks.some(b=>!b.text.trim());
+    const reserved=title.includes('{{nb:') || blocks.some(b=>b.kind!=='code' && b.text.includes('{{nb:'));
+    $('review').disabled=blocked || reserved || !$('slug').validity.valid || !title.trim() || blocks.some(b=>!b.text.trim());
     $('code').setAttribute('aria-invalid',String(blocked));
-    document.getElementById('code-error').textContent=invalid;
+    document.getElementById('code-error').textContent=invalid || (reserved?'模板参数示例请使用代码块':'');
     if (!keepSource) $('code').value=code(blocks);
     source=$('code').value;
     preview.className=grid?'nb-grid nb-grid-auto':'nb-stack';
@@ -168,8 +160,6 @@ export function openPages(project, review) {
     draw();
     preview.children[index].focus();
   };
-  $('undo').onclick=()=>restore(undo,redo);
-  $('redo').onclick=()=>restore(redo,undo);
   for (const key of ['slug','title','layout','text']) $(key).oninput=()=>{
     remember();
     if (key==='text') draft.blocks[index].text=$(key).value;

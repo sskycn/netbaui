@@ -58,6 +58,43 @@ for (const version of ['3.0.3','3.1.0']) mapping('Studio reads OpenAPI ' + versi
   assert.doesNotMatch(JSON.stringify(groups),/example\.invalid|private|secret/);
 });
 
+mapping('nested list, count and detail envelopes use the same paths as generated requests', async parseContract=>{
+  const doc=example();
+  const json=path=>doc.paths[path].get.responses[200].content['application/json'];
+  const object=properties=>({type:'object',properties});
+  const list=json('/members').schema.properties.data.properties;
+  doc.components.schemas.Page=object({records:list.items,pagination:object({totalCount:list.total})});
+  const payload=object({page:{$ref:'#/components/schemas/Page'}});
+  json('/members').schema=object({status:{type:'integer'},payload});
+  const detail=json('/members/{id}');
+  detail.schema=object({data:object({result:detail.schema})});
+  const {groups:[page],warnings}=await parseContract(doc);
+  assert.deepEqual(warnings,[]);
+  assert.equal(page.rows,'payload.page.records');
+  assert.equal(page.total,'payload.page.pagination.totalCount');
+  assert.equal(page.pageKey,'page');
+  const op=page.operations.find(o=>o.kind==='detail');
+  assert.equal(op.result,'data.result');
+  assert.ok(op.fields.some(f=>f.name==='name'));
+  const query=doc.paths['/members'].get.parameters;
+  query.find(field=>field.name==='page').name='cursor';
+  const cursor=await parseContract(doc);
+  assert.ok(cursor.warnings.some(w=>w.includes('cursor') && w.includes('游标')));
+  assert.equal(cursor.groups[0].pageKey,'');
+  assert.ok(cursor.groups[0].operations.find(op=>op.kind==='list').fields.some(f=>f.name==='cursor'));
+  json('/members').schema.properties.result=payload;
+  const conflict=await parseContract(doc);
+  assert.ok(conflict.warnings.some(w=>w.includes('payload') && w.includes('result')));
+  assert.ok(!conflict.groups.some(p=>p.columns.length));
+  delete json('/members').schema.properties.result;
+  payload.writeOnly=true;
+  assert.ok(!(await parseContract(doc)).groups.some(p=>p.columns.length));
+  delete payload.writeOnly;
+  doc.components.schemas.Page=object({page:{$ref:'#/components/schemas/Page'}});
+  const cycle=await parseContract(doc);
+  assert.ok(cycle.warnings.some(w=>w.includes('递归')));
+});
+
 mapping('Swagger path parameters, query overrides, array response, allOf, body and fallback ID', async (parseContract,reconcile) => {
   const schema = { $ref:'#/definitions/Account' };
   const doc = {

@@ -95,6 +95,25 @@ pub fn encode(data: &[u8]) -> io::Result<[Option<Vec<u8>>; 2]> {
     Ok([br, (gzip.len() < data.len()).then_some(gzip)])
 }
 
+// Verify previously published bytes against the current uncompressed input.
+// Never allocate an output buffer based on a persisted size or archive header.
+pub fn matches(source: &[u8], br: &[u8], gz: &[u8]) -> bool {
+    fn equal(mut decoded: impl std::io::Read, source: &[u8]) -> bool {
+        let mut scratch = [0u8; 8192];
+        for chunk in source.chunks(scratch.len()) {
+            let buf = &mut scratch[..chunk.len()];
+            if decoded.read_exact(buf).is_err() || buf != chunk {
+                return false;
+            }
+        }
+        matches!(decoded.read(&mut scratch), Ok(0))
+    }
+    let mut gzip = flate2::bufread::GzDecoder::new(gz);
+    equal(&mut gzip, source)
+        && gzip.into_inner().is_empty()
+        && equal(brotli::Decompressor::new(br, 4096), source)
+}
+
 #[test]
 fn variants_round_trip_across_trial_boundaries() {
     use std::io::Read;
@@ -102,6 +121,10 @@ fn variants_round_trip_across_trial_boundaries() {
     for size in [512, 1024, 2047, 2048, 2049, 4096, 4097, 65535, 65536] {
         let input = &source.as_bytes()[..size];
         let [br, gz] = encode(input).unwrap().map(Option::unwrap);
+        assert!(matches(input, &br, &gz));
+        assert!(!matches(&input[1..], &br, &gz));
+        assert!(!matches(input, &br[..br.len() - 1], &gz));
+        assert!(!matches(input, &br, &gz[..gz.len() - 1]));
         let mut output = vec![];
         brotli::Decompressor::new(&br[..], 4096)
             .read_to_end(&mut output)

@@ -197,6 +197,8 @@ Source diagnostics include a relative location, severity, code, excerpt and expa
 | NB7006 | Provide an explicit or wrapping label, aria label, labelledby reference or title for the control. Placeholder and option text do not count. |
 | NB7007 | Give a link with an href visible text or an accessible name. |
 | NB7008 | During SSR release verification, add a public route for the linked template preview or change the link to a public URL. |
+| NB7009 | Give an exposed iframe a title or an accessible name. |
+| NB7010 | Give the first visible summary of a disclosure text or an accessible name. |
 | NB7101 | Replace obsolete elements with standard HTML and CSS. |
 | NB5003 | Install the Node package and compiler from the same build. Check or unset `NETBAUI_RS`, then restart the Node process. |
 

@@ -114,7 +114,7 @@ header    = "@if" "(" condition ")" "{"
 
 ### HTML and layout boundaries
 
-1. Recognize syntax in HTML text in the source before entity decoding and parameter substitution. Treat scripts, styles, HTML comments, `pre`, `code`, `textarea`, `template`, other raw text elements and foreign namespaces as literal. CSS `@media` stays intact. Reject bindings in tag names, attribute names or values and component parameters, including `href`, `class`, `style` and handlers. Keep `{{nb:…}}` for static parameters.
+1. Recognize syntax in HTML text in the source before entity decoding and parameter substitution. Treat scripts, styles, HTML comments, `pre`, `code`, `textarea`, `template`, other raw text elements and foreign namespaces as literal. CSS `@media` stays intact. For a native element use a whole quoted binding such as `<p title="@Model.note" aria-label='@(Model.label ?? "Details")'>` or `<img alt="@row.label" src="./photo.png">`. Only `title`, `aria-label` and image `alt` are supported. No interpolation in URLs, event handlers, styles, classes, tag names, component arguments or literal contexts. Attribute values escape both quotes as well as text metacharacters. Use matching build and serve binaries. Earlier verifiers reject the new placement. Keep `{{nb:…}}` for static parameters.
 2. Allow direct text interpolation in the document's `head > title` and in `h1`–`h6`, `p`, `span`, `dd`, `th`, `td` and `li`. Text may sit beside markup. Escape `&`, `<` and `>` once when writing data. Never reparse the result. Use a `<span>` for text in other body elements.
 3. Put each block header, `}`, `} else {`, `} else if (…) {` or `} @empty {` on its own line. Allow indentation and omit the directive line from output. Each arm contains complete sibling elements under one parent. Reject boundaries crossing elements, files or slots. Put row loops inside an explicit `<tbody>`. Close the innermost open block first.
 4. Lower `layout` to `nb-layout` at build time. A top-level `@section footer {` in the page supplies a direct `<nb-slot name="footer">`. Remaining content supplies the default slot. A `.nbhtml` layout uses `@RenderBody()` and `@RenderSection("footer")` in whole child positions as reserved directives for default and named outlets. Require exactly one default outlet. A missing named input leaves an empty outlet. Reject duplicate inputs, duplicate outlets and unused sections.
@@ -124,7 +124,7 @@ Allow `@section` only at the top level of pages declaring a layout. Keep layout 
 
 | Invalid source | Build diagnostic and suggested change |
 | --- | --- |
-| `<a href="@Model.url">` | Request data cannot set attributes. Use a static link with a dynamic label, such as `<a href="./index.html"><span>@Model.farm.name</span></a>` |
+| `<a href="@Model.url">` | Request data cannot set URLs. Use a static link with a dynamic label, such as `<a href="./index.html"><span>@Model.farm.name</span></a>` |
 | `@Model.farm.name.trim()` | Method calls are invalid. Return a formatted field from the application |
 | `@plot.name` inside `@empty` | An empty array has no current item. Write a message in the empty branch |
 

@@ -45,6 +45,8 @@ enum Op {
         path: Vec<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         fallback: Option<Value>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        attribute: Option<String>,
     },
     If {
         path: Vec<String>,
@@ -109,12 +111,20 @@ fn prepare(
     ops: &[Op],
     locations: &[Location],
 ) -> CompileResult<RenderPlan> {
-    let root = parser::parse(Rc::new(Origin {
-        file: file.into(),
-        input: Rc::from(html),
-        chain: vec![],
-    }))?;
-    plan::prepare(&root, html, ops, locations)
+    let mut attributes = std::collections::HashMap::new();
+    let root = parser::parse_with_attributes(
+        Rc::new(Origin {
+            file: file.into(),
+            input: Rc::from(html),
+            chain: vec![],
+        }),
+        Some(&mut |element, index, value, span| {
+            if value.contains(PREFIX) {
+                attributes.insert((element, index), span);
+            }
+        }),
+    )?;
+    plan::prepare(&root, html, ops, locations, attributes)
 }
 
 // The same packed bytes may have different model values or typed operations.
@@ -286,6 +296,13 @@ fn reserved(name: &str) -> bool {
             | "var"
             | "in"
     )
+}
+
+fn label_attribute(tag: &str, key: &str) -> bool {
+    !literal(tag)
+        && !tag.contains('-')
+        && !matches!(tag, "link" | "base" | "meta" | "head" | "html" | "title")
+        && (matches!(key, "title" | "aria-label") || tag == "img" && key == "alt")
 }
 
 fn literal(tag: &str) -> bool {

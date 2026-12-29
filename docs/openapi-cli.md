@@ -4,6 +4,8 @@
 
 `netbaui openapi` and the standalone `netbaui-rs openapi` share one interface and exit codes. Run the same command for initial generation and incremental syncs. **Preview is the default. Only `--write` changes files.** Generation reads the named documents and never invokes business operations. Rebuild older private archives from this checkout and install the matching CLI first.
 
+The native CLI and Studio keep the top-level `data` convention. For nested responses they follow a single `data`, `payload`, `result` or `page` wrapper alongside metadata. For example `payload.page.records` can use `payload.page.meta.count`. A numeric `total`, `totalCount` or `count` beside the collection wins over a count under `pagination` or `meta`. Detail responses use their own path, for example `data.result`. Check the generated mapping before writing. Use explicit `rows` and `total` paths for ambiguous collections. Cursor protocols remain application code. When numeric paging is unavailable, `cursor`, `pageToken`, `nextCursor` and `continuationToken` generate a review warning.
+
 ## Generate from direct inputs
 
 Supply one or more local files or HTTP(S) URLs in an existing project. The CLI recognizes UTF-8 JSON and YAML by content and accepts OpenAPI 3.0, 3.1 and Swagger 2.0. Use a direct document URL. Swagger UI pages are unsupported.

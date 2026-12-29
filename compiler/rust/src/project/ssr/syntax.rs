@@ -459,7 +459,7 @@ impl Scanner<'_> {
         Ok(())
     }
 
-    fn output(&mut self, i: usize) -> CompileResult<usize> {
+    fn output(&mut self, i: usize, attribute: Option<String>) -> CompileResult<usize> {
         let src = &self.origin.input;
         let rest = &src[i + 1..];
         let loc = at(self.origin, i);
@@ -471,6 +471,9 @@ impl Scanner<'_> {
         };
         let name = word(rest);
         if matches!(name, "RenderBody" | "RenderSection") {
+            if attribute.is_some() {
+                return Err(invalid());
+            }
             if self.entry || !self.blocks.is_empty() {
                 return Err(loc.error(
                     "NB6002",
@@ -519,6 +522,9 @@ impl Scanner<'_> {
         };
         let path = path(key).ok_or_else(invalid)?;
         if path[0] == "Page" {
+            if attribute.is_some() {
+                return Err(invalid());
+            }
             if path.len() != 2
                 || fallback.is_some()
                 || !self.source.params.iter().any(|(k, _)| k == &path[1])
@@ -530,7 +536,16 @@ impl Scanner<'_> {
             }
             self.replace(i, end, &format!("{{{{nb:{}}}}}", path[1]));
         } else {
-            self.emit(i, end, loc, Op::Text { path, fallback });
+            self.emit(
+                i,
+                end,
+                loc,
+                Op::Text {
+                    path,
+                    fallback,
+                    attribute,
+                },
+            );
         }
         Ok(end)
     }
@@ -597,10 +612,34 @@ impl Scanner<'_> {
                             }
                         }
                         if opaque.is_empty() && b == b'@' && binding(src, j) {
-                            return Err(at(self.origin, j).error(
-                                "NB6002",
-                                "SSR bindings are not allowed in tags or attributes",
-                            ));
+                            let invalid = || {
+                                at(self.origin,j).error("NB6002",
+                                "Use a whole quoted title, aria-label or img alt binding on a native element")
+                            };
+                            let delimiter = quote
+                                .filter(|q| !closing && j > from && bytes[j - 1] == *q)
+                                .ok_or_else(invalid)?;
+                            let head = &src[from..j - 1];
+                            let tag = head.split_ascii_whitespace().next().ok_or_else(invalid)?;
+                            let key = head
+                                .trim_end()
+                                .strip_suffix('=')
+                                .and_then(|s| s.split_ascii_whitespace().next_back())
+                                .ok_or_else(invalid)?;
+                            if !super::label_attribute(
+                                &tag.to_ascii_lowercase(),
+                                &key.to_ascii_lowercase(),
+                            ) {
+                                return Err(invalid());
+                            }
+                            let end = self.output(j, Some(key.to_ascii_lowercase()))?;
+                            if bytes.get(end) != Some(&delimiter)
+                                || bytes[j..end].contains(&delimiter)
+                            {
+                                return Err(invalid());
+                            }
+                            j = end;
+                            continue;
                         }
                         j += 1;
                     }
@@ -638,7 +677,7 @@ impl Scanner<'_> {
                     continue;
                 }
                 if binding(src, i) {
-                    i = self.output(i)?;
+                    i = self.output(i, None)?;
                     continue;
                 }
             }

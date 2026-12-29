@@ -92,6 +92,10 @@ impl Workspace {
     }
     pub fn open(options: &ProjectOptions) -> Result<Self> {
         let project = Project::open(options.clone()).map_err(|e| e.to_string())?;
+        Self::from_project(&project)
+    }
+
+    pub(super) fn from_project(project: &Project) -> Result<Self> {
         let config = project.config();
         let root = fs::canonicalize(config.file.parent().ok_or("缺少项目根目录")?)
             .map_err(|e| e.to_string())?;

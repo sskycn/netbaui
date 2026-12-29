@@ -1,5 +1,5 @@
 //! Optional host example. Copy into a NetbaServer application that uses build.rs.
-//! Serve the embedded sample at / with exact, ASCII asset paths.
+//! Serve exact ASCII asset paths under the compiled base.
 use bytes::Bytes;
 use http::{HeaderValue, StatusCode};
 use netbaserver::{
@@ -8,7 +8,6 @@ use netbaserver::{
 };
 use std::sync::Arc;
 
-#[allow(dead_code)] // The identity-only example leaves precompressed variants to the host.
 mod site {
     include!(concat!(env!("OUT_DIR"), "/netbaui.rs"));
 }
@@ -53,17 +52,43 @@ impl Application for Website {
                     .insert("allow", HeaderValue::from_static("GET, HEAD"));
                 return Ok(response);
             }
-            let path = request.uri().path().strip_prefix('/').unwrap_or("");
-            let Some(asset) = site::get(if path.is_empty() { "index.html" } else { path }) else {
+            let asset = request
+                .uri()
+                .path()
+                .strip_prefix(site::BASE)
+                .and_then(|path| site::get(if path.is_empty() { "index.html" } else { path }));
+            let Some(asset) = asset else {
                 *response.status_mut() = StatusCode::NOT_FOUND;
                 return Ok(response);
             };
+            let accepted = request
+                .headers()
+                .get_all("accept-encoding")
+                .iter()
+                .filter_map(|value| value.to_str().ok());
+            response
+                .headers_mut()
+                .insert("vary", HeaderValue::from_static("Accept-Encoding"));
+            let Some(coding) =
+                site::select_encoding(accepted, asset.brotli.is_some(), asset.gzip.is_some())
+            else {
+                *response.status_mut() = StatusCode::NOT_ACCEPTABLE;
+                return Ok(response);
+            };
             let headers = response.headers_mut();
+            let bytes = match coding {
+                "br" => asset.brotli,
+                "gzip" => asset.gzip,
+                _ => None,
+            };
+            if bytes.is_some() {
+                headers.insert("content-encoding", HeaderValue::from_static(coding));
+            }
             headers.insert("content-type", HeaderValue::from_static(asset.content_type));
             headers.insert("cache-control", HeaderValue::from_static("no-cache"));
             // NetbaRuntime computes Content-Length from the body and suppresses
             // HEAD payloads on the wire. Give both methods the same zero-copy view.
-            *response.body_mut() = Bytes::from_static(asset.bytes);
+            *response.body_mut() = Bytes::from_static(bytes.unwrap_or(asset.bytes));
             Ok(response)
         })
     }

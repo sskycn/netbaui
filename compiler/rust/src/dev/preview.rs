@@ -287,6 +287,14 @@ impl Preview {
         })
     }
 
+    pub fn port(&self) -> u16 {
+        self.server
+            .server_addr()
+            .to_ip()
+            .expect("TCP listener")
+            .port()
+    }
+
     pub fn published(&self, config: &ProjectConfig<'_>, manifest: &Manifest) {
         let base = if config.base.is_empty() {
             "/"

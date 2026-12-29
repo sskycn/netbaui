@@ -4,6 +4,12 @@ This is the release history for the private `@netba/ui` package. Each version li
 
 ## Unreleased
 
+- `netbaui-rs studio DIRECTORY` creates and opens independent local projects. Static page editing adds subheadings, quotations and code. Theme edits now support undo and redo.
+- Native release and preview verification accept `--json`. Studio and OpenAPI retain their previous error text and add source diagnostics.
+- SSG and SSR support quoted labels on native elements. Rebuild and serve new attribute bindings with the same kit. `test` adds NB7009 and NB7010 for unnamed frames and disclosure summaries.
+- OpenAPI recognizes nested response envelopes and warns about cursor parameters without numeric paging. Review `openapi --json` before regenerating.
+- Multi-page builds can reuse verified Brotli and Gzip pairs after a restart. The NetbaServer example uses the compiled base and negotiates encodings. macOS watch filters old startup events. See the [verification record and upgrade checks](docs/workflow-progress.md).
+
 - The native compiler limits simultaneous encoder buffers, retains compact linked inputs and compares compression candidates by size. Eligible HTML pages can preload large static imports. The [third performance review](docs/performance-round3.md) reports peak memory, transfer sizes, load time and first paint.
 - Fleetdesk declares its runtime CSS groups. Automatic CSS grouping can still isolate script-free pages in mixed sites. Studio omits unused detail input settings from newly generated page modules. Existing projects need no configuration or API changes.
 

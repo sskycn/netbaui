@@ -74,8 +74,16 @@ try {
   const fleetReport = JSON.parse(fleetCLI('test','--json'));
   assert.equal(fleetReport.manifest.pages.length,6);
   assert.equal(fleetReport.manifest.pages.filter(page=>page.scriptFree).length,3);
-  fleetCLI('release','verified','--ssr','netbaui.ssr.json');
-  fleetCLI('preview','--out-dir','verified','--check');
+  const published = JSON.parse(fleetCLI('release','verified','--ssr','netbaui.ssr.json','--json'));
+  assert.deepEqual(published.manifest,fleetReport.manifest);
+  const verified = JSON.parse(fleetCLI('preview','--out-dir','verified','--ssr','netbaui.ssr.json','--check','--json'));
+  assert.equal(verified.verified,true);
+  assert.equal(verified.base,'/ops/');
+  // Restart twice with a managed destination and compare every output hash
+  // with the clean release, including the compressed representations.
+  for (let attempt=0; attempt<2; attempt++) {
+    assert.deepEqual(JSON.parse(fleetCLI('build','--manifest','--json')).manifest,published.manifest);
+  }
   const cwd = join(install, 'example');
   const run = (...args) => execFileSync(join(install, exe), args,
     { cwd, encoding: 'utf8', env: { ...process.env, PATH: '' } });

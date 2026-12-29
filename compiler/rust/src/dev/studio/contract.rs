@@ -263,12 +263,87 @@ impl<'a> Reader<'a> {
                 .properties
                 .get(part)
                 .ok_or_else(|| format!("找不到响应路径 · {path}"))?;
+            let write_only = child["writeOnly"] == true;
             model = self.schema(child, 0)?;
-            if model.raw["writeOnly"] == true {
+            if write_only || model.raw["writeOnly"] == true {
                 return Err(format!("不能读取只写字段 · {path}"));
             }
         }
         Ok(model)
+    }
+
+    // Preserve the original data envelope priority. Only descend through
+    // additional wrappers when no peer could be a business field.
+    fn envelope(&self, root: &Schema<'a>, explicit: bool) -> Result<(Option<Schema<'a>>, String)> {
+        let mut current = None;
+        let mut prefix = String::new();
+        for _ in 0..12 {
+            let model = current.as_ref().unwrap_or(root);
+            let mut next = None;
+            let data = prefix.is_empty() && model.properties.contains_key("data");
+            let wrapper = |key: &str| matches!(key, "data" | "payload" | "result" | "page");
+            let metadata = |key: &str| {
+                matches!(
+                    key,
+                    "status"
+                        | "code"
+                        | "message"
+                        | "success"
+                        | "timestamp"
+                        | "requestId"
+                        | "meta"
+                        | "pagination"
+                )
+            };
+            if !data
+                && model
+                    .properties
+                    .keys()
+                    .any(|key| !wrapper(key) && !metadata(key))
+            {
+                return Ok((current, prefix));
+            }
+            for (&name, &raw) in &model.properties {
+                if !wrapper(name) || (data && name != "data") {
+                    continue;
+                }
+                let schema = self.schema(raw, 0)?;
+                if schema.kind != "array" && schema.properties.is_empty() {
+                    return Ok((current, prefix));
+                }
+                if raw["writeOnly"] == true || schema.raw["writeOnly"] == true {
+                    return Err(format!("不能读取只写字段 · {name}"));
+                }
+                if let Some((other, _)) = next {
+                    if explicit {
+                        return Ok((current, prefix));
+                    }
+                    return Err(format!("响应路径不唯一 · {other} / {name}，请指定 rows"));
+                }
+                next = Some((name, schema));
+            }
+            let Some((name, schema)) = next else {
+                return Ok((current, prefix));
+            };
+            if !prefix.is_empty() {
+                prefix.push('.');
+            }
+            prefix.push_str(name);
+            current = Some(schema);
+        }
+        Err("响应模型递归或层级过深".into())
+    }
+
+    fn count(&self, model: &Schema<'a>) -> Option<&'a str> {
+        model.properties.iter().find_map(|(&name, &field)| {
+            (matches!(name, "total" | "totalCount" | "count")
+                && field["writeOnly"] != true
+                && self.resolve(field).is_ok_and(|p| {
+                    p["writeOnly"] != true
+                        && matches!(p["type"].as_str(), Some("number" | "integer"))
+                }))
+            .then_some(name)
+        })
     }
 
     fn response(
@@ -294,22 +369,29 @@ impl<'a> Reader<'a> {
             return Err("需要明确且唯一的成功响应模型".into());
         }
         let root = self.json_model(item)?;
-        let inner = root
-            .properties
-            .get("data")
-            .map(|data| self.schema(data, 0))
-            .transpose()?
-            .filter(|s| s.kind == "array" || !s.properties.is_empty());
-        let (model, prefix) = match &inner {
-            Some(data) => (data, "data"),
-            None => (&root, ""),
-        };
-        let path = |name: &str| {
-            [prefix, name]
-                .into_iter()
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join(".")
+        // An explicit array path can identify a list inside a non-standard
+        // envelope. Never apply a list mapping to row detail responses.
+        let paths = self
+            .paths
+            .get(location)
+            .or_else(|| self.paths.get(action.id.as_str()))
+            .copied()
+            .unwrap_or_default();
+        let explicit = paths
+            .rows
+            .filter(|_| !action.path.contains('{'))
+            .and_then(|p| {
+                self.at_path(&root, p)
+                    .ok()
+                    .filter(|m| m.kind == "array")
+                    .map(|m| (p, m.raw))
+            });
+        let (inner, prefix) = self.envelope(&root, explicit.is_some())?;
+        let model = inner.as_ref().unwrap_or(&root);
+        let path = |name: &str| match (prefix.as_str(), name) {
+            ("", _) => name.to_owned(),
+            (_, "") => prefix.clone(),
+            _ => format!("{prefix}.{name}"),
         };
         let arrays: Vec<_> = model
             .properties
@@ -330,23 +412,6 @@ impl<'a> Reader<'a> {
                 } else {
                     None
                 }
-            });
-        // An explicit array path can identify a list inside a non-standard
-        // envelope. Never apply a list mapping to row detail responses.
-        let paths = self
-            .paths
-            .get(location)
-            .or_else(|| self.paths.get(action.id.as_str()))
-            .copied()
-            .unwrap_or_default();
-        let explicit = paths
-            .rows
-            .filter(|_| !action.path.contains('{'))
-            .and_then(|p| {
-                self.at_path(&root, p)
-                    .ok()
-                    .filter(|m| m.kind == "array")
-                    .map(|m| (p, m.raw))
             });
         if model.kind == "array" || array.is_some() || explicit.is_some() {
             if action.path.contains('{') {
@@ -373,14 +438,25 @@ impl<'a> Reader<'a> {
                     return Err(format!("总数路径必须指向数字 · {total}"));
                 }
                 list.total = total.to_owned();
-            } else if let Some((name, _)) = model.properties.iter().find(|(name, field)| {
-                matches!(**name, "total" | "totalCount" | "count")
-                    && self.resolve(field).is_ok_and(|p| {
-                        p["writeOnly"] != true
-                            && matches!(p["type"].as_str(), Some("number" | "integer"))
-                    })
-            }) {
+            } else if let Some(name) = self.count(model) {
                 list.total = path(name);
+            } else {
+                for name in ["pagination", "meta"] {
+                    if let Some(raw) = model.properties.get(name)
+                        && raw["writeOnly"] != true
+                        && let Ok(nested) = self.schema(raw, 0)
+                        && nested.raw["writeOnly"] != true
+                        && let Some(count) = self.count(&nested)
+                    {
+                        if !list.total.is_empty() {
+                            self.warnings
+                                .push(format!("{location} · 总数路径不唯一，请指定 total"));
+                            list.total.clear();
+                            break;
+                        }
+                        list.total = path(&format!("{name}.{count}"));
+                    }
+                }
             }
             list.row_key = list
                 .columns
@@ -408,6 +484,14 @@ impl<'a> Reader<'a> {
                     .warnings
                     .push(format!("{location} · 请确认分页参数与总数路径")),
             }
+            if list.page_key.is_empty()
+                && let Some(cursor) =
+                    param(&["cursor", "pageToken", "nextCursor", "continuationToken"])
+            {
+                self.warnings.push(format!(
+                    "{location} · {cursor} 是游标参数，请由应用处理后续请求。生成页仅展示单次响应"
+                ));
+            }
             action.kind = "list".into();
         } else {
             let fields = self.fields(model, "output", location)?;
@@ -416,7 +500,7 @@ impl<'a> Reader<'a> {
             }
             action.fields.extend(fields);
             action.kind = "detail".into();
-            action.result = prefix.into();
+            action.result = prefix;
         }
         Ok(())
     }

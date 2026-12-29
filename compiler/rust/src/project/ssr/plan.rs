@@ -30,6 +30,7 @@ struct Block {
 }
 
 struct Check<'a> {
+    attributes: HashMap<(usize, usize), std::ops::Range<usize>>,
     html: &'a str,
     ops: &'a [Op],
     locations: &'a [Location],
@@ -49,8 +50,10 @@ pub(super) fn prepare(
     html: &str,
     ops: &[Op],
     locations: &[Location],
+    attributes: HashMap<(usize, usize), std::ops::Range<usize>>,
 ) -> CompileResult<RenderPlan> {
     let mut check = Check {
+        attributes,
         html,
         ops,
         locations,
@@ -123,7 +126,7 @@ impl<'a> Check<'a> {
         let end = start + token.len();
         if !self.html[start..].starts_with(&token)
             || control == matches!(op, Op::Text { .. })
-            || (!control && end > n.text_end as usize)
+            || (n.tag == "#text" && end > n.text_end as usize)
             || std::mem::replace(&mut self.seen[index], true)
             || self.slots.last().is_some_and(|prev| prev.end > start)
         {
@@ -149,7 +152,14 @@ impl<'a> Check<'a> {
                 }
                 Some(path)
             }
-            Op::Text { path, fallback } => {
+            Op::Text {
+                path,
+                fallback,
+                attribute,
+            } => {
+                if attribute.is_some() == (n.tag == "#text") {
+                    return Err(invalid());
+                }
                 if fallback.as_ref().is_some_and(|v| !scalar(v)) {
                     return Err(bad());
                 }
@@ -259,7 +269,39 @@ impl<'a> Check<'a> {
                 return Err(n.at.error("NB6003", "Duplicate id in SSR template"));
             }
         }
-        for (key, value) in &n.attrs {
+        for (index, (key, value)) in n.attrs.iter().enumerate() {
+            if let Some(span) = self.attributes.remove(&(n.at.offset, index)) {
+                let bad = || n.at.error("NB6003", "Invalid SSR attribute binding");
+                let raw = self.html.get(span.clone()).ok_or_else(bad)?;
+                let field = raw
+                    .strip_prefix(key)
+                    .and_then(|s| s.strip_prefix('='))
+                    .ok_or_else(bad)?;
+                // Compact packing may omit quotes. Replace the complete field,
+                // including any original quotes, with a quoted, escaped value.
+                let quoted = field.starts_with('"');
+                if opaque
+                    || !super::label_attribute(tag, key)
+                    || !value.starts_with(PREFIX)
+                    || if quoted {
+                        field.strip_prefix('"').and_then(|s| s.strip_suffix('"')) != Some(value)
+                    } else {
+                        field != value
+                    }
+                {
+                    return Err(bad());
+                }
+                let start = span.start + key.len() + 1;
+                self.mark(n, n, start + usize::from(quoted), false, true)?;
+                let slot = self.slots.last_mut().ok_or_else(bad)?;
+                if !matches!(&slot.op,Op::Text {attribute:Some(attr),..} if attr==key)
+                    || slot.end != span.end - usize::from(quoted)
+                {
+                    return Err(bad());
+                }
+                slot.start = start;
+                slot.end = span.end;
+            }
             match key.as_str() {
                 "for"
                 | "list"
@@ -436,7 +478,7 @@ impl<'a, F: FnMut(usize)> Render<'a, F> {
         Some(())
     }
 
-    fn text(&mut self, value: &Value) -> Option<()> {
+    fn text(&mut self, value: &Value, attribute: bool) -> Option<()> {
         match value {
             Value::Bool(_) | Value::Number(_) => self.append(value.to_string().as_bytes()),
             Value::String(s) => {
@@ -444,6 +486,9 @@ impl<'a, F: FnMut(usize)> Render<'a, F> {
                 let mut start = 0;
                 for (i, b) in bytes.iter().enumerate() {
                     let entity = match b {
+                        b'"' if attribute => "&quot;",
+                        b'\'' if attribute => "&#39;",
+                        b'\r' if attribute => "&#13;",
                         b'&' => "&amp;",
                         b'<' => "&lt;",
                         b'>' => "&gt;",
@@ -468,16 +513,30 @@ impl<'a, F: FnMut(usize)> Render<'a, F> {
             let slot = &slots[i];
             self.append(&bytes[cursor..slot.start])?;
             match &slot.op {
-                Op::Text { path, fallback } => {
+                Op::Text {
+                    path,
+                    fallback,
+                    attribute,
+                } => {
+                    let quoted = attribute.is_some();
+                    if quoted {
+                        self.append(b"\"")?;
+                    }
                     if self.model.is_some() {
                         let value = self.get(path)?;
-                        self.text(if value.is_null() {
-                            fallback.as_ref()?
-                        } else {
-                            value
-                        })?;
+                        self.text(
+                            if value.is_null() {
+                                fallback.as_ref()?
+                            } else {
+                                value
+                            },
+                            quoted,
+                        )?;
                     } else if let Some(v) = fallback {
-                        self.text(v)?
+                        self.text(v, quoted)?
+                    }
+                    if quoted {
+                        self.append(b"\"")?;
                     }
                 }
                 Op::If { .. } => {

@@ -4,6 +4,7 @@ mod dictionary;
 mod document;
 mod generate;
 pub(crate) mod openapi;
+pub(crate) mod projects;
 mod store;
 mod sync;
 
@@ -101,7 +102,7 @@ fn edit(
 pub(super) struct Studio {
     server: Arc<Server>,
     options: ProjectOptions,
-    pub diagnostic: Option<String>,
+    pub diagnostic: Option<netbaui_compiler::Diagnostic>,
     routes: Vec<Value>,
 }
 
@@ -112,6 +113,10 @@ fn nonce() -> Result<String> {
 }
 
 impl Studio {
+    pub fn url(&self) -> String {
+        format!("http://{}/", self.server.server_addr())
+    }
+
     pub fn start(options: ProjectOptions, project: &Project, tx: Sender<Message>) -> Result<Self> {
         let server = Arc::new(Server::http(("127.0.0.1", 0)).map_err(|e| e.to_string())?);
         let host = server.server_addr().to_string();
@@ -140,7 +145,7 @@ impl Studio {
                     };
                     let (status, result) = match result {
                         Ok(doc) => (200, doc),
-                        Err(error) => (error_status, json!({"error":error})),
+                        Err(error) => (error_status, crate::diagnostic::editor_error(error)),
                     };
                     respond(
                         request,
@@ -156,11 +161,7 @@ impl Studio {
             .name("netbaui-studio".into())
             .spawn(move || {
                 for mut req in listener.incoming_requests() {
-                    let matches = |name: &'static str, val: &str| {
-                        let mut headers = req.headers().iter().filter(|h| h.field.equiv(name));
-                        headers.next().is_some_and(|h| h.value.as_str() == val)
-                            && headers.next().is_none()
-                    };
+                    let matches = |name, val: &str| header_is(&req, name, val);
                     let path = req.url().to_owned();
                     let file =
                         path == "/document" && matches("Content-Type", "application/octet-stream");
@@ -272,7 +273,7 @@ impl Studio {
                         }
                         let (code, response) = match dispatch(&tx, None) {
                             Ok(value) => (200, value),
-                            Err(error) => (409, json!({"error":error})),
+                            Err(error) => (409, crate::diagnostic::editor_error(error)),
                         };
                         respond(
                             req,
@@ -311,7 +312,9 @@ impl Studio {
     pub fn handle(&mut self, call: Call, project: &mut Project, preview: &Preview) {
         let result = store::Workspace::open(&self.options).and_then(|workspace| {
             let Some(review) = call.review else {
-                let mut state = workspace.describe(self.diagnostic.as_deref());
+                let mut state =
+                    workspace.describe(self.diagnostic.as_ref().map(|e| e.message.as_str()));
+                state["diagnostic"] = json!(self.diagnostic);
                 state["routes"] = json!(self.routes);
                 state["src"] = json!(workspace.src);
                 return Ok(state);
@@ -342,6 +345,11 @@ impl Drop for Studio {
     fn drop(&mut self) {
         self.server.unblock();
     }
+}
+
+fn header_is(request: &Request, name: &'static str, value: &str) -> bool {
+    let mut headers = request.headers().iter().filter(|h| h.field.equiv(name));
+    headers.next().is_some_and(|h| h.value.as_str() == value) && headers.next().is_none()
 }
 
 fn respond(request: Request, status: u16, mime: &str, body: &[u8]) {

@@ -4,6 +4,8 @@
 
 `netbaui serve` and `netbaui-rs serve` serve an existing release. By default all published pages are static. Add `--ssr FILE` to render selected pages using fresh JSON from your application.
 
+With the native CLI, `release DIR --json` returns the build report after verification. `preview --check --json` and `serve --check --json` return `verified`, `base` and `files`. On failure read `code`, `severity`, `file`, `line`, `column` and `message` from the JSON `error` object. The diagnostic remains on stderr. Non-source errors use `project` at 1:1. A running listener does not accept `--json`.
+
 Write [SSR templates](ssr-templates.md) in `.nbhtml` with YAML Front Matter and Razor-style expressions.
 
 One build can serve a static guide at `/guide/` and a different HTML document for each farm at `/guide/farms/:id`. The server fetches the selected record and fills the title, heading and details before sending the response. Changing a record takes effect on the next request. The browser can follow links with JavaScript disabled.

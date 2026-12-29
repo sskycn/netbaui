@@ -354,6 +354,9 @@ pub(super) const PALETTE: &[(&str, &str, &str)] = &[
     ("card", "article", "nb-card nb-card-body"),
     ("note", "p", "nb-alert nb-alert-info"),
     ("badge", "span", "nb-badge nb-badge-primary"),
+    ("subheading", "h3", "nb-heading"),
+    ("quote", "blockquote", ""),
+    ("code", "code", ""),
 ];
 
 #[derive(Serialize, Deserialize)]
@@ -378,6 +381,14 @@ impl Document {
         check_slug(&self.slug)?;
         if !valid_text(Some(&self.title), 80) || !(1..=60).contains(&self.blocks.len()) {
             return Err("请填写标题，并保留 1 至 60 个内容块".into());
+        }
+        if self.title.contains("{{nb:")
+            || self
+                .blocks
+                .iter()
+                .any(|b| b.kind != "code" && b.text.contains("{{nb:"))
+        {
+            return Err("模板参数示例请使用代码块".into());
         }
         let title = escape(&self.title);
         let layout = if self.grid {

@@ -51,7 +51,11 @@ test('OpenAPI discovers local resources with no project and diagnoses invalid fl
   for(const flags of [['--list','--check'],['--write','--check'],['--batch',file,'teams.json'],['--expect','old'],['--menu'],['--unknown'],['--list','bad.yaml'],['--list','file:///spec.yaml'],['--list','https://example.test/doc?key=private']]){
     const report = call(flags,1);
     assert.equal(report.status,'blocked');
-    assert.equal(report.diagnostics.at(-1).level,'error');
+    const issue=report.diagnostics.at(-1);
+    assert.equal(issue.level,'error');
+    assert.equal(issue.severity,issue.level);
+    assert.match(issue.code,/^NB[0-9]{4}$/);
+    assert.ok(issue.file && issue.line>0 && issue.column>0);
     assert.doesNotMatch(JSON.stringify(report),/private/);
   }
   assert(!existsSync(path(state)));

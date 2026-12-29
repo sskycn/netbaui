@@ -73,6 +73,7 @@ fn named(node: &Node) -> bool {
 struct Labels<'a> {
     targets: HashSet<&'a str>,
     fields: Vec<&'a Node>,
+    unnamed: Vec<&'a Node>,
 }
 
 impl<'a> Labels<'a> {
@@ -85,6 +86,21 @@ impl<'a> Labels<'a> {
             return;
         }
         match node.tag.as_str() {
+            "iframe"
+                if !explicit_name(node)
+                    && !matches!(node.attr("role"), Some("none" | "presentation")) =>
+            {
+                self.unnamed.push(node)
+            }
+            "details" => {
+                if let Some(summary) = node.children.iter().find(|n| n.tag == "summary")
+                    && !summary.has("hidden")
+                    && summary.attr("aria-hidden") != Some("true")
+                    && !named(summary)
+                {
+                    self.unnamed.push(summary);
+                }
+            }
             "label" if node.children.iter().any(named) => {
                 if let Some(target) = node.attr("for") {
                     if !target.is_empty() {
@@ -135,6 +151,21 @@ fn check(
                 &field.at,
                 "NB7006",
                 "Associate a label or accessible name with this form control",
+            );
+        }
+    }
+    for node in labels.unnamed {
+        if node.tag == "iframe" {
+            report(
+                &node.at,
+                "NB7009",
+                "Give the embedded frame a title or accessible name",
+            );
+        } else {
+            report(
+                &node.at,
+                "NB7010",
+                "Provide summary text or an accessible name for this disclosure",
             );
         }
     }

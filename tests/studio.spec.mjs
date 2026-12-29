@@ -153,6 +153,82 @@ test('A Swagger operation can use a local theme without changing the admin templ
   },'admin');
 });
 
+test('theme history groups drags, invalidates redo and isolates page and project scope',async({page})=>{
+  await workspace(async(studio,_,cwd)=>{
+    await page.goto(studio);
+    await page.locator('#theme-tab').click();
+    const undo=page.getByRole('button',{name:'撤销主题修改'});
+    const redo=page.getByRole('button',{name:'重做主题修改'});
+    const mode=page.getByLabel('默认外观');
+    await expect(undo).toBeDisabled();
+    await mode.selectOption('dark');
+    const range=page.locator('#metrics input[type=range]').first();
+    const initial=await range.inputValue();
+    await range.evaluate(input=>{
+      for(const value of [input.min,input.max]){
+        input.value=value;
+        input.dispatchEvent(new Event('input'));
+      }
+      input.dispatchEvent(new Event('change'));
+    });
+    await undo.focus();
+    await page.keyboard.press('Enter');
+    await expect(range).toHaveValue(initial);
+    await expect(mode).toHaveValue('dark');
+    await undo.click();
+    await expect(mode).toHaveValue('system');
+    await redo.click();
+    await expect(page.locator('#screen')).toHaveAttribute('data-nb-theme','dark');
+    await page.getByLabel('紫色预设').click();
+    await expect(redo).toBeDisabled();
+    const primary=page.getByLabel('浅色主色',{exact:true});
+    const color=await primary.inputValue();
+    await page.locator('#reset').click();
+    await expect(primary).not.toHaveValue(color);
+    await undo.click();
+    await expect(primary).toHaveValue(color);
+    await page.locator('#scope').selectOption('page');
+    await expect(undo).toBeDisabled();
+    await mode.selectOption('light');
+    await page.locator('#scope').selectOption('project');
+    await expect(mode).toHaveValue('dark');
+    await expect(undo).toBeDisabled();
+    await expect(redo).toBeDisabled();
+    expect(existsSync(join(cwd,'.netbaui/studio.json'))).toBe(false);
+  });
+});
+
+test('generated pages request nested rows, counts and details from the user API', async ({page})=>{
+  await workspace(async (_,app,cwd)=>{
+    const doc=JSON.parse(readFileSync(join(root,'compiler/rust/src/dev/studio/example.json'),'utf8'));
+    const json=path=>doc.paths[path].get.responses[200].content['application/json'];
+    const object=properties=>({type:'object',properties});
+    const {items,total}=json('/members').schema.properties.data.properties;
+    json('/members').schema=object({payload:object({page:object({records:items,meta:object({count:total})})})});
+    const detail=json('/members/{id}');
+    detail.schema=object({data:object({result:detail.schema})});
+    writeFileSync(join(cwd,'members.json'),JSON.stringify(doc));
+    execFileSync(binary,['--ui-root',root,'openapi','members.json','--write'],{cwd});
+    const requests=[];
+    await page.route(/\/members(?:[/?]|$)/,async route=>{
+      const url=new URL(route.request().url());
+      if(url.pathname==='/members'){
+        requests.push(url.searchParams.get('page'));
+        return route.fulfill({json:{payload:{page:{records:[{id:7,name:'Nested'}],meta:{count:1}}}}});
+      }
+      if(url.pathname==='/members/7') return route.fulfill({json:{data:{result:{id:7,name:'Details loaded'}}}});
+      return route.continue();
+    });
+    await expect.poll(()=>existsSync(join(cwd,'dist/members/index.html'))).toBe(true);
+    await page.goto(app+'members/');
+    await expect.poll(()=>requests).toEqual(['1']);
+    await expect(page.locator('table')).toContainText('Nested');
+    await page.locator('tbody button').first().click();
+    await page.getByText('详情',{exact:true}).click();
+    await expect(page.getByRole('dialog')).toContainText('Details loaded');
+  });
+});
+
 test('The CLI and Studio share field overrides, source identity, menu links and request logic', async ({page})=>{
   await workspace(async (studio,app,cwd)=>{
     const cli = (...args)=>JSON.parse(execFileSync(binary,[

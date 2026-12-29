@@ -114,7 +114,7 @@ header    = "@if" "(" condition ")" "{"
 
 ### HTML 和布局边界
 
-1. 在源码的 HTML 文本上下文识别语法，先于实体解码和参数替换。脚本、样式、HTML 注释、`pre`、`code`、`textarea`、`template`、其他原始文本元素和外部命名空间保持字面内容。CSS 中的 `@media` 不受影响。禁止将绑定写到标签名、属性名、属性值或组件参数中，包括 `href`、`class`、`style` 和事件。静态参数继续使用 `{{nb:…}}`。
+1. 在源码的 HTML 文本上下文识别语法，先于实体解码和参数替换。脚本、样式、HTML 注释、`pre`、`code`、`textarea`、`template`、其他原始文本元素和外部命名空间保持字面内容。CSS 中的 `@media` 不受影响。原生元素可使用完整的带引号绑定，例如 `<p title="@Model.note" aria-label='@(Model.label ?? "详情")'>` 或 `<img alt="@row.label" src="./photo.png">`。仅允许 `title`、`aria-label` 和图片的 `alt`。不支持 URL、事件、样式、类名、标签名、组件参数和字面内容。属性值额外转义单双引号。请使用配套的构建与部署程序，旧版验证器会拒绝这些新位置。静态参数继续使用 `{{nb:…}}`。
 2. 最终允许插值的位置是 `head` 中的 `title` 以及 `h1`–`h6`、`p`、`span`、`dd`、`th`、`td`、`li` 的直接文本。文本可与普通标记并列。插入数据时只转义一次 `&`、`<`、`>`，不重新解析结果。其他正文位置可加 `<span>`。
 3. 控制块头、`}`、`} else {`、`} else if (…) {`、`} @empty {` 各自独占一行，允许缩进。指令行本身不输出。每个分支包含同一父节点下完整的兄弟元素，不能跨标签、文件或插槽。表格行循环放在显式 `<tbody>` 内。嵌套块按最近未闭合块配对。
 4. `layout` 在构建期展开为 `nb-layout`。页面顶层 `@section footer {` 对应直接子节点 `<nb-slot name="footer">`，其余内容进入默认插槽。`.nbhtml` 布局中 `@RenderBody()` 和 `@RenderSection("footer")` 各自占据完整子节点位置，分别对应默认和命名插槽。二者是保留指令。默认出口必须恰好一个，命名出口缺少输入时为空，重复声明、重复出口和未消费的分区报错。
@@ -124,7 +124,7 @@ header    = "@if" "(" condition ")" "{"
 
 | 无效写法 | 构建诊断和修改建议 |
 | --- | --- |
-| `<a href="@Model.url">` | 请求数据不能写入属性。用静态链接和动态文字，例如 `<a href="./index.html"><span>@Model.farm.name</span></a>` |
+| `<a href="@Model.url">` | 请求数据不能写入 URL。用静态链接和动态文字，例如 `<a href="./index.html"><span>@Model.farm.name</span></a>` |
 | `@Model.farm.name.trim()` | 不允许方法调用。应用返回格式化后的字段 |
 | `@empty` 中使用 `@plot.name` | 空数组没有当前项。在空分支中写出提示文字 |
 

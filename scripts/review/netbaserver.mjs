@@ -17,6 +17,7 @@ const server = resolve(process.argv[2]);
 const sample = join(root,'compiler/examples/cargo');
 const work = mkdtempSync(join(tmpdir(),'netbaui-host-'));
 const app = join(work,'fleetdesk');
+const base = process.argv[3] || '/ops/';
 // The embedded output is owned by its source root. Each fixture needs its own Cargo OUT_DIR.
 const target = join(work,'target');
 
@@ -31,7 +32,7 @@ function buildHost() {
   copyFileSync(new URL('netbaserver.rs',import.meta.url),join(work,'src/main.rs'));
   copyFileSync(join(sample,'build.rs'),join(work,'build.rs'));
   cpSync(join(app,'src'),join(work,'web'),{recursive:true});
-  writeFileSync(join(work,'netbaui.config.json'),JSON.stringify({src:'web',base:'/',manifest:true}));
+  writeFileSync(join(work,'netbaui.config.json'),JSON.stringify({src:'web',base,manifest:true,precompress:true}));
   copyFileSync(join(server,'Cargo.lock'),join(work,'Cargo.lock'));
   writeFileSync(join(work,'Cargo.toml'),readFileSync(join(sample,'Cargo.toml'),'utf8')+`
 [dependencies]
@@ -56,28 +57,44 @@ async function check(url,status,contains,method='GET') {
 }
 
 // Fetch discards HEAD bodies. Read the wire to check the actual bytes.
-async function head(url,size) {
+async function head(url,size,encoding='identity') {
   const {hostname,port} = new URL(url);
   const socket = connect(Number(port),hostname);
   socket.setTimeout(5000,()=>socket.destroy(Error('HEAD timed out')));
-  socket.write('HEAD / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n');
+  socket.write('HEAD '+base+' HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: '+encoding+'\r\nConnection: close\r\n\r\n');
   let wire = '';
   for await (const chunk of socket) wire+=chunk.toString('latin1');
   assert.match(wire,/^HTTP\/1\.1 200 /);
   assert.equal(wire.indexOf('\r\n\r\n'),wire.length-4);
   assert.equal(Number(/^content-length:\s*(\d+)/im.exec(wire)?.[1]),size);
-  console.log('HEAD / 200',size,'declared, 0 sent');
+  assert.equal(/^content-encoding:\s*(\w+)/im.exec(wire)?.[1] || 'identity',encoding);
+  console.log('HEAD',base,encoding,200,size,'declared, 0 sent');
 }
 
 async function verify(site,origin) {
+  if (base!=='/') {
+    await check(site+'/',404);
+    await check(site+base.slice(0,-1)+'x/',404);
+  }
+  site+=base;
   const home = await check(site,200,'澄川运维');
   await head(site,Buffer.byteLength(home));
+  for(const [accept,encoding] of [['gzip,br','br'],['gzip;q=1, br;q=0.3','gzip'],['br;q=0, *;q=0.5','gzip'],['identity','identity']]){
+    const res=await fetch(site,{headers:{'Accept-Encoding':accept},signal:AbortSignal.timeout(5000)});
+    assert.equal(res.status,200);
+    assert.equal(res.headers.get('content-encoding') || 'identity',encoding);
+    assert.equal(res.headers.get('vary').toLowerCase(),'accept-encoding');
+    assert.equal(await res.text(),home);
+    await head(site,Number(res.headers.get('content-length')),encoding);
+  }
+  const unacceptable=await fetch(site,{headers:{'Accept-Encoding':'*;q=0'},signal:AbortSignal.timeout(5000)});
+  assert.equal(unacceptable.status,406);
   for (const [path,value] of [
     ['devices/index.html','设备台账'],['orders/index.html','维护工单'],
     ['guide.html','值班手册'],['brief.html','交班简报预览'],['errors/404.html','未找到页面'],
     ['assets/shell.css','.shell'],['scripts/overview.js','/api/summary']
-  ]) await check(site+'/'+path,200,value);
-  for (const path of ['missing','netbaui-manifest.json','netbaui.ssr.json']) await check(site+'/'+path,404);
+  ]) await check(site+path,200,value);
+  for (const path of ['missing','index.html.br','index.html.gz','netbaui-manifest.json','netbaui.ssr.json']) await check(site+path,404);
   await check(site,405,null,'POST');
   const ssr = await startSite(compiler,app,{FLEETDESK_ORIGIN:origin},['--out-dir','site','--ssr','netbaui.ssr.json']);
   try {

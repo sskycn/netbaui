@@ -273,7 +273,8 @@ impl Origin {
 #[derive(Serialize)]
 struct Diagnostic {
     level: &'static str,
-    message: String,
+    #[serde(flatten)]
+    issue: crate::diagnostic::Issue,
 }
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -296,7 +297,7 @@ impl Report {
     fn warn(&mut self, message: String) {
         self.diagnostics.push(Diagnostic {
             level: "warning",
-            message,
+            issue: crate::diagnostic::Issue::new(message, "warning", "NB8002"),
         });
     }
     fn describe(&self) {
@@ -353,7 +354,7 @@ impl Report {
             );
         }
         for d in &self.diagnostics {
-            eprintln!("{}  {}", d.level, display(&d.message));
+            eprintln!("{}  {}", d.level, display(&d.issue.message));
         }
         println!(
             "{} · {} pages · {} files",
@@ -857,7 +858,7 @@ pub(crate) fn run(args: Vec<String>, options: ProjectOptions) -> ExitCode {
         Err(message) => {
             report.diagnostics.push(Diagnostic {
                 level: "error",
-                message,
+                issue: crate::diagnostic::Issue::new(message, "error", "NB8002"),
             });
             ExitCode::FAILURE
         }

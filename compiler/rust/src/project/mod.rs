@@ -670,6 +670,9 @@ impl Project {
                 }
             }
         }
+        if self.full && cfg.single.is_none() && cfg.settings.precompress {
+            next.compressed.published = output::Encoded::open(cfg);
+        }
         pack::finish(cfg, &mut pages, &mut files, &self.graph, &mut next, retain)?;
         let ssr = ssr::index(
             cfg,

@@ -1408,6 +1408,31 @@ test('UTF-8 BOM and non-ASCII text retain JS rewrite spans and dependency diagno
   f.run(['check'], /app.js:2:9 error NB2001/);
 });
 
+test('JSON diagnostics agree across check, release and preview verification',()=>{
+  const f=fixture();
+  const command=(...args)=>spawnSync(binary,args,{cwd:f.cwd,encoding:'utf8',env:{...process.env,PATH:''}});
+  const failure=(...args)=>{
+    const p=command(...args,'--json');
+    assert.equal(p.status,1);
+    return JSON.parse(p.stdout).error;
+  };
+  f.src('pages/index.html','<p>Hello</p>\n<nb-unknown></nb-unknown>');
+  const source=failure('check');
+  assert.equal(source.code,'NB1001');
+  assert.deepEqual(failure('release','site'),source);
+  assert.equal(existsSync(f.path('site')),false);
+  assert.equal(failure('check','--nonsense').code,'NB5002');
+  assert.equal(failure('serve','--check').code,'NB8003');
+  f.src('pages/index.html','<p>OK</p>');
+  assert.equal(JSON.parse(command('release','site','--json').stdout).manifest.pages.length,1);
+  for(const name of ['preview','serve']) {
+    const result=JSON.parse(command(name,'--out-dir','site','--check','--json').stdout);
+    assert.equal(result.verified,true);
+    assert.equal(result.base,'/');
+  }
+  assert.equal(failure('release','site').code,'NB5001');
+});
+
 test('project JSON reports use the same manifest, warnings and source diagnostics as the compiler',()=>{
   const f = fixture();
   f.put('project/site.json','{"src":"web","pages":"views","outDir":"public","manifest":true}');
@@ -1620,4 +1645,65 @@ test('SSR audits all possible branches and CSR checks just the static shell',()=
   assert.deepEqual(JSON.parse(r.stdout).warnings.map(w=>[w.code,w.file,w.line]).sort(),[
     ['NB7004','pages/live.nbhtml',6],['NB7005','pages/live.nbhtml',8],['NB7006','pages/client.nbhtml',4]
   ]);
+});
+
+test('restarting the compiler reuses only verified variants and matches a clean publication',()=>{
+  const f=fixture({production:true});
+  const build=['build','--manifest'];
+  const state='.dist.netbaui-state.json';
+  const page=text=>'<p>'+text.repeat(240)+'</p>';
+  f.src('pages/index.html',page('Hello World'));
+  f.src('pages/other.html',page('Are you there?'));
+  f.run(build);
+  const before=f.manifest();
+  const saved=JSON.parse(f.read(state));
+  assert.match(saved.encoder,/^[a-f0-9]{64}$/);
+  f.run(build);
+  assert.deepEqual(f.manifest(),before);
+  f.src('pages/other.html',page('New content'));
+  f.run(build);
+  f.run([...build,'--out-dir','clean']);
+  assert.deepEqual(f.manifest(),f.manifest('clean'));
+  verify(f.path('dist'),f.manifest());
+  const variant='index.html.br';
+  const br=readFileSync(f.path('dist/'+variant));
+  f.put('dist/'+variant,'broken');
+  f.run(build,/NB5001/);
+  assert.equal(f.read('dist/'+variant),'broken');
+  const changed=JSON.parse(f.read(state));
+  // Even an internally consistent ownership record cannot vouch for decoded bytes.
+  changed.files[variant]=hash('broken');
+  f.put(state,JSON.stringify(changed));
+  f.run(build);
+  assert.deepEqual(readFileSync(f.path('dist/'+variant)),br);
+  for(const encoder of [undefined,'obsolete']){
+    f.put(state,JSON.stringify({...JSON.parse(f.read(state)),encoder}));
+    f.run(build);
+    assert.equal(JSON.parse(f.read(state)).encoder,saved.encoder);
+    assert.deepEqual(f.manifest(),f.manifest('clean'));
+  }
+  rmSync(f.path('dist/index.html.gz'));
+  f.run(build);
+  verify(f.path('dist'),f.manifest());
+});
+
+test('test checks visible frames and disclosure names after SSG rendering with original locations',()=>{
+  const f=fixture({production:true});
+  f.src('pages/report.nbhtml',[
+    '---','render: ssg','model: ../model.json','---',
+    '<!doctype html><html lang="en"><head><title>Report</title><meta name="viewport" content="width=device-width"></head><body><main>','@if (Model.show) {','<iframe></iframe>','}',
+    '<details><summary><span>@Model.label</span></summary>Info</details>',
+    '<section hidden><iframe></iframe><details><summary></summary></details></section>',
+    '<iframe aria-label="Calendar"></iframe><details><summary><img alt="Open"></summary></details></main></body></html>'
+  ].join('\n'));
+  f.src('model.json',JSON.stringify({show:true,label:' '}));
+  f.run(['check']);
+  const result=spawnSync(binary,['test','--json'],{cwd:f.cwd,encoding:'utf8',env:{...process.env,PATH:''}});
+  assert.deepEqual(JSON.parse(result.stdout).warnings.map(w=>[w.code,w.file,w.line,w.column]),[
+    ['NB7009','pages/report.nbhtml',7,1],['NB7010','pages/report.nbhtml',9,10]
+  ]);
+  assert.equal(result.status,1);
+  f.src('model.json',JSON.stringify({show:false,label:'Date'}));
+  f.run(['test']);
+  assert.equal(existsSync(f.path('dist')),false);
 });

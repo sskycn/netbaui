@@ -16,6 +16,20 @@ fn main() {
         println!("cargo::rustc-env=NETBA_UI_VERSION={version}");
         embed_styles();
         controller_inputs();
+        // A changed codec, trial policy or target must not reuse older wire bytes.
+        use sha2::{Digest, Sha256};
+        let mut fingerprint = Sha256::new();
+        fingerprint.update(std::env::var("TARGET").unwrap());
+        for path in ["Cargo.lock", "encoding/Cargo.toml", "encoding/lib.rs"] {
+            println!("cargo::rerun-if-changed={path}");
+            fingerprint.update(std::fs::read(path).unwrap());
+        }
+        let key: String = fingerprint
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        println!("cargo::rustc-env=NETBA_ENCODER={key}");
     }
 }
 

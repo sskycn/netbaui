@@ -10,12 +10,22 @@ type Encodings = HashMap<String, Pair<Rc<File>>>;
 
 #[derive(Default)]
 pub(super) struct Cache {
+    pub(super) published: Option<super::output::Encoded>,
     active: Encodings,
     retired: Encodings,
     estimates: HashMap<String, usize>,
 }
 
 impl Cache {
+    fn restore(&mut self, file: &File) {
+        if let Some(disk) = &mut self.published
+            && !self.active.contains_key(&file.hash)
+            && let Some(pair) = disk.take(file)
+        {
+            self.active.insert(file.hash.clone(), pair.map(Some));
+        }
+    }
+
     // Undoing a small edit should not run every encoder again. Only retain
     // replaced content from one successful build, never an unbounded history.
     pub fn remember(&mut self, previous: &mut Self) {
@@ -73,6 +83,7 @@ pub(super) fn batch<'a>(
 ) -> CompileResult<()> {
     let mut missing = indexmap::IndexMap::new();
     for file in inputs {
+        next.restore(file);
         if file.data.len() < 65536
             && !next.active.contains_key(&file.hash)
             && !previous.active.contains_key(&file.hash)
@@ -112,6 +123,7 @@ fn cached<'a>(
     next: &'a mut Cache,
 ) -> CompileResult<&'a Pair<Rc<File>>> {
     use std::collections::hash_map::Entry;
+    next.restore(file);
     Ok(match next.active.entry(file.hash.clone()) {
         Entry::Occupied(pair) => pair.into_mut(),
         Entry::Vacant(slot) => {
@@ -188,6 +200,7 @@ pub(super) fn precompress(
             }
         }
     }
+    next.published = None;
     files.extend(variants);
     Ok(records)
 }

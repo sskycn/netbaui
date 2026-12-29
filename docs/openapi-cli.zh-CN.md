@@ -4,6 +4,8 @@
 
 `netbaui openapi` 和原生 `netbaui-rs openapi` 使用相同的参数和退出码。首次运行生成页面，再次运行按同一来源和保存的映射增量同步。**默认预览，只有 `--write` 会写入。** 命令只读取指定的接口文档，不调用业务接口。使用旧版私有包时，请先用当前源码重新构建并安装匹配的 CLI。
 
+原生 CLI 和 Studio 保留顶层 `data` 优先规则。嵌套响应可逐层识别元数据旁唯一的 `data`、`payload`、`result` 或 `page`，例如列表 `payload.page.records` 和总数 `payload.page.meta.count`。同层数字字段 `total`、`totalCount`、`count` 优先于 `pagination` 或 `meta` 内的数字。详情独立推断，例如 `data.result`。写入前请检查映射，歧义列表请明确配置 `rows` 与 `total`。游标协议仍由应用处理。未识别出数字分页时，`cursor`、`pageToken`、`nextCursor`、`continuationToken` 会触发审阅提示。
+
 ## 一次性生成
 
 在已有项目中直接传入一份或多份文件或 URL。支持 OpenAPI 3.0、3.1 和 Swagger 2.0，按内容识别 UTF-8 JSON 或 YAML。URL 指向原始文档，不能使用 Swagger UI 网页。

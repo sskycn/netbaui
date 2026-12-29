@@ -159,13 +159,17 @@ impl<I: ParserInput> ParserInput for Recorder<'_, I> {
     }
 }
 
-struct Tree {
+// The release verifier uses SWC's exact attribute spans. Ordinary parses
+// neither retain offsets nor allocate a side table for every element.
+type AttributeVisitor<'a> = &'a mut dyn FnMut(usize, usize, &str, std::ops::Range<usize>);
+struct Tree<'a> {
+    attribute: Option<AttributeVisitor<'a>>,
     origin: Rc<Origin>,
     tags: Tags,
     seen: HashSet<usize>,
 }
 
-impl Tree {
+impl Tree<'_> {
     fn at(&self, offset: usize) -> Location {
         Location {
             origin: self.origin.clone(),
@@ -216,7 +220,13 @@ impl Tree {
                     n.attrs = e
                         .attributes
                         .into_iter()
-                        .map(|a| {
+                        .enumerate()
+                        .map(|(index, a)| {
+                            if let Some(visit) = &mut self.attribute
+                                && let Some(value) = &a.value
+                            {
+                                visit(start(span), index, value, start(a.span)..end(a.span));
+                            }
                             let name = match a.prefix {
                                 Some(prefix) => format!("{prefix}:{}", a.name),
                                 None => a.name.to_string(),
@@ -258,8 +268,13 @@ impl Tree {
     }
 }
 
-fn parse_mode(origin: Rc<Origin>, document: bool) -> CompileResult<Node> {
+fn parse_mode(
+    origin: Rc<Origin>,
+    document: bool,
+    attribute: Option<AttributeVisitor<'_>>,
+) -> CompileResult<Node> {
     let mut tree = Tree {
+        attribute,
         origin: origin.clone(),
         tags: Tags::default(),
         seen: HashSet::new(),
@@ -303,7 +318,7 @@ fn parse_mode(origin: Rc<Origin>, document: bool) -> CompileResult<Node> {
             .error("NB2004", "HTML nesting exceeds 200 levels"));
     }
     if !document && tree.tags.document {
-        return parse_mode(origin, true);
+        return parse_mode(origin, true, tree.attribute);
     }
     if let Some((pos, msg)) = tree.tags.invalid.take() {
         return Err(tree.at(pos).error("NB1004", msg));
@@ -356,6 +371,13 @@ fn parse_mode(origin: Rc<Origin>, document: bool) -> CompileResult<Node> {
 }
 
 pub fn parse(origin: Rc<Origin>) -> CompileResult<Node> {
+    parse_with_attributes(origin, None)
+}
+
+pub(crate) fn parse_with_attributes(
+    origin: Rc<Origin>,
+    attribute: Option<AttributeVisitor<'_>>,
+) -> CompileResult<Node> {
     let first = origin
         .input
         .trim_start()
@@ -366,5 +388,5 @@ pub fn parse(origin: Rc<Origin>) -> CompileResult<Node> {
         first.to_ascii_lowercase().as_str(),
         "<!doctype" | "<html" | "<head" | "<body"
     );
-    parse_mode(origin, document)
+    parse_mode(origin, document, attribute)
 }

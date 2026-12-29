@@ -30,6 +30,7 @@ Serve an existing release created by netbaui-rs build --manifest.
   --port PORT     Listen on this port (default 4177)
   --ssr FILE      Render routes from a private JSON file outside the published directory
   --check         Verify files and settings without listening or fetching data
+  --json          Print a structured verification report with --check
 
 With .nbhtml templates, an explicit build base and the configured origin variable set:
   netbaui-rs serve --ssr netbaui.ssr.json --check
@@ -178,6 +179,7 @@ pub fn publish(
     mut options: ProjectOptions,
     directory: &str,
     routes: Option<PathBuf>,
+    json: bool,
 ) -> Result<(), String> {
     options.overrides.insert("manifest".into(), true.into());
     options.overrides.insert("outDir".into(), directory.into());
@@ -201,7 +203,9 @@ pub fn publish(
     let report = Project::production(options.clone())
         .and_then(|project| project.build_once(BuildRequest::Full))
         .map_err(|e| e.to_string())?;
-    super::report(&report);
+    if !json {
+        super::report(&report);
+    }
     let verified = Site::load(options, routes, true)?;
     drop(verified);
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -212,14 +216,30 @@ pub fn publish(
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     std::fs::rename(&site, &target).map_err(|e| format!("NB5001 Cannot install release: {e}"))?;
-    println!("Verified release at {}", target.display());
+    if json {
+        println!("{}", serde_json::to_string(&report).unwrap());
+    } else {
+        println!("Verified release at {}", target.display());
+    }
     Ok(())
 }
 
-pub fn run(options: ProjectOptions, routes: Option<PathBuf>, check: bool) -> Result<(), String> {
+pub fn run(
+    options: ProjectOptions,
+    routes: Option<PathBuf>,
+    check: bool,
+    json: bool,
+) -> Result<(), String> {
     let site = Arc::new(Site::load(options, routes, check)?);
     if check {
-        println!("Verified release at {}", site.base);
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({"verified":true,"base":site.base,"files":site.files.len()})
+            );
+        } else {
+            println!("Verified release at {}", site.base);
+        }
         return Ok(());
     }
     let server = Arc::new(

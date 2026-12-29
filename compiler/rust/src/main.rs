@@ -1,7 +1,9 @@
 mod dev;
+mod diagnostic;
 mod embed;
 mod init;
 mod media;
+mod negotiation;
 mod serve;
 
 use netbaui_compiler::{BuildReport, BuildRequest, Project, ProjectOptions, UI_VERSION};
@@ -20,6 +22,7 @@ const HELP: &str = "NetbaUI front-end toolkit · Rust compiler and native Web
   netbaui-rs init [directory] [--template minimal|shell|admin|workshop]
     minimal (default) creates a single page. shell creates a blank App Shell.
     admin creates the nine-page App Shell. workshop combines SSG, CSR and a custom 404.
+  netbaui-rs studio DIRECTORY  (manage projects under one trusted local directory)
   netbaui-rs openapi [SOURCE... | --batch FILE] [--menu] [--list | --write | --check] [--json]
   Run netbaui-rs openapi --help for page generation and incremental sync.
   netbaui-rs embed (Cargo build script, writes to OUT_DIR)
@@ -31,7 +34,7 @@ const HELP: &str = "NetbaUI front-end toolkit · Rust compiler and native Web
   netbaui-rs serve [--ssr FILE] [--check]  (alias: preview)
     Run netbaui-rs serve --help for release and listener options.
   dev starts a local Studio for themes and OpenAPI pages. Use --no-studio for preview only.
-  --json  Print a structured build, check, test, analyze or compile report\n  --ui-root DIR  --config FILE  --src DIR  --pages DIR  --out-dir DIR  --base /path/
+  --json  Print a structured build, check, test, analyze, compile, release or serve --check report\n  --ui-root DIR  --config FILE  --src DIR  --pages DIR  --out-dir DIR  --base /path/
   --asset-mode auto|full  --html-mode readable|compact|minimal  --css-mode full|shared|page  --js-mode modules|shared
   --optimize  --no-optimize  --max-compress  --no-max-compress  --precompress  --no-precompress
   --minify  --manual  --strict  --manifest  --host HOST  --port NUMBER  --help  --version
@@ -250,8 +253,17 @@ fn run() -> Result<ExitCode, String> {
         println!("{HELP}");
         return Ok(ExitCode::SUCCESS);
     };
-    if json && !matches!(command, "check" | "test" | "build" | "analyze" | "compile") {
-        return Err("NB5002 Use --json with check, test, build, analyze or compile".into());
+    if json
+        && !matches!(
+            command,
+            "check" | "test" | "build" | "analyze" | "compile" | "release"
+        )
+        && !(check && matches!(command, "serve" | "preview"))
+    {
+        return Err(
+            "NB5002 Use --json with check, test, build, analyze, compile, release or serve --check"
+                .into(),
+        );
     }
     let request = match command {
         "release" if positional.len() == 2 && options.output.is_none() => {
@@ -265,7 +277,7 @@ fn run() -> Result<ExitCode, String> {
             {
                 return Err("NB5002 release requires a new directory and a manifest, without listener options".into());
             }
-            return serve::publish(options, &positional[1], ssr).map(|()| ExitCode::SUCCESS);
+            return serve::publish(options, &positional[1], ssr, json).map(|()| ExitCode::SUCCESS);
         }
         "serve" | "preview" if positional.len() == 1 && options.output.is_none() => {
             if let Some(key) = duplicate {
@@ -278,7 +290,7 @@ fn run() -> Result<ExitCode, String> {
             {
                 return Err("NB5002 serve accepts only published site and listener options".into());
             }
-            return serve::run(options, ssr, check).map(|()| ExitCode::SUCCESS);
+            return serve::run(options, ssr, check, json).map(|()| ExitCode::SUCCESS);
         }
         "dist"
             if positional.len() == 1
@@ -299,6 +311,15 @@ fn run() -> Result<ExitCode, String> {
         {
             let dir = positional.get(1).map(String::as_str).unwrap_or(".");
             return init::run(Path::new(dir), template.as_deref().unwrap_or("minimal"))
+                .map(|()| ExitCode::SUCCESS);
+        }
+        "studio"
+            if positional.len() == 2
+                && options.output.is_none()
+                && options.config.is_none()
+                && options.overrides.is_empty() =>
+        {
+            return dev::projects::run(Path::new(&positional[1]), options.ui_root)
                 .map(|()| ExitCode::SUCCESS);
         }
         "embed" if positional.len() == 1 && options.output.is_none() => {
@@ -386,6 +407,17 @@ fn main() -> ExitCode {
     match run() {
         Ok(code) => code,
         Err(error) => {
+            let flags = || env::args().skip(1).take_while(|s| s != "--");
+            if flags().any(|s| s == "--json") {
+                let deployment =
+                    flags().any(|s| matches!(s.as_str(), "serve" | "preview" | "release"));
+                let issue = diagnostic::Issue::new(
+                    error.clone(),
+                    "error",
+                    if deployment { "NB8003" } else { "NB5002" },
+                );
+                println!("{}", serde_json::json!({"error":issue}));
+            }
             eprintln!("{error}");
             ExitCode::FAILURE
         }
