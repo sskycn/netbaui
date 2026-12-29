@@ -2,6 +2,8 @@
 
 Run commands from the repository root. Rust builds the library and compiles sites. The browser loads plain CSS, JavaScript and static assets.
 
+The [Studio design proposal](dev-studio.md) ([中文方案](dev-studio.zh-CN.md)) describes a possible development editor for themes and API-driven pages. The current CLI provides static preview and source watching.
+
 ## Native library build
 
 Use Rustup and the pinned Rust toolchain. These commands require no Node.js installation.
