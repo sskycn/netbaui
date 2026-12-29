@@ -14,7 +14,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { brotliDecompressSync } from 'node:zlib';
 import { transform } from 'lightningcss';
+import { parse, serialize } from 'parse5';
 import { analyze, project, version } from '../../src/index.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -54,7 +56,17 @@ function verify(dir,manifest) {
   assert.equal(expected.size,manifest.files.length);
   const files = readdirSync(dir,{recursive:true}).filter(f=>statSync(join(dir,f)).isFile())
     .map(f=>f.replaceAll('\\','/')).sort();
-  assert.deepEqual(files,[...expected.keys(),'netbaui-manifest.json'].sort());
+  const variants = manifest.brotli ?? [];
+  assert.deepEqual(files,[...expected.keys(),...variants.map(f=>f.path),'netbaui-manifest.json'].sort());
+  for (const {path,bytes,hash:digest} of variants) {
+    assert.ok(path.endsWith('.br'));
+    const original = path.slice(0,-3);
+    assert.ok(bytes < expected.get(original).bytes,path);
+    const compressed = readFileSync(join(dir,path));
+    assert.equal(compressed.length,bytes);
+    assert.equal(hash(compressed),digest);
+    assert.deepEqual(brotliDecompressSync(compressed),readFileSync(join(dir,original)),path);
+  }
   const totals = {html:0,css:0,js:0,other:0};
   for (const {path,bytes,hash:digest} of expected.values()) {
     const data = readFileSync(join(dir,path));
@@ -339,7 +351,7 @@ function compareClean(f,dir='dist',args=[]) {
   f.run(['build','--manifest',...args,'--out-dir',clean]);
   const actual = f.manifest(dir);
   verify(f.path(dir),actual);
-  for (const path of ['netbaui-manifest.json',...actual.files.map(file=>file.path)]) {
+  for (const path of ['netbaui-manifest.json',...actual.files.map(file=>file.path),...(actual.brotli??[]).map(file=>file.path)]) {
     assert.deepEqual(readFileSync(f.path(dir+'/'+path)),readFileSync(join(clean,path)),path);
   }
 }
@@ -750,4 +762,167 @@ test('shared JS watch recovers from link errors and retires obsolete chunks on p
   compareClean(f,'dist',args);
   assert.ok(!f.manifest().files.some(file=>isChunk(file.path)));
   await proc.stop('SIGTERM');
+});
+
+test('maximum compression preserves the DOM, CSS, public entries and all decoded bytes',async () => {
+  const f = fixture();
+  cpSync(join(root,'compiler/examples/src'),f.path('src'),{recursive:true});
+  f.src('pages/edge.html','<!doctype html><html lang="zh"><head><title>A &amp; B</title></head><body>'+
+    '<p title="a &quot;b&quot; &amp; c" data-key="茶,100%!?">1 &gt; 0&nbsp; 茶</p><p> B </p>'+
+    '<ul><li>a</li><!--between--><li>b</li> \n<li>c</li></ul>'+
+    '<table><thead><tr><th>H</th></tr></thead><tbody><tr><td>a</td><td>b</td></tr></tbody></table>'+
+    '<select><optgroup label="A"><option>1</option><option>2</option></optgroup></select>'+
+    '<pre>\n\n  hello &amp; &lt;world&gt;</pre><textarea>\n\n  a   b</textarea>'+
+    '<template><div title="a"> &lt; </div></template><svg viewBox="0 0 2 2"><title>X</title></svg>'+
+    '<script type="application/json"> {"a": "1 > 0"} </script><style>p { white-space: pre }</style></body></html>');
+  const flags = ['--max-compress','--manifest'];
+  const reference = (await project({cwd:f.cwd,optimize:true,jsMode:'shared',manifest:true}).build()).manifest;
+  const dom = reference.pages.map(p=>serialize(parse(f.read('dist/'+p.html))));
+  f.run(['build',...flags]);
+  const m = f.manifest();
+  verify(f.path('dist'),m);
+  assert.deepEqual(m.pages.map(p=>serialize(parse(f.read('dist/'+p.html)))),dom);
+  assert.ok(m.totals.html < reference.totals.html);
+  assert.deepEqual(m.files.filter(f=>f.path.endsWith('.css')),reference.files.filter(f=>f.path.endsWith('.css')));
+  for (const ext of ['html','js','css','svg']) assert.ok(m.brotli.some(f=>f.path.endsWith('.'+ext+'.br')),ext);
+  assert.ok(m.files.some(f=>isChunk(f.path)));
+  assert.ok(!m.files.some(f=>isChunk(f.path) && f.path.includes('/chunk-')));
+  assert.ok(m.files.filter(f=>f.path.endsWith('.js')).every(file=>!f.read('dist/'+file.path).includes('@__PURE__')));
+  assert.ok(!f.read('dist/netbaui-manifest.json').includes('\n'));
+  const byName = new Map(m.files.map(f=>[f.path,f.bytes]));
+  const saved = m.brotli.reduce((n,f)=>n+byName.get(f.path.slice(0,-3))-f.bytes,0);
+  const total = Object.values(m.totals).reduce((a,b)=>a+b);
+  assert.ok(f.run(['analyze',...flags]).includes((total-saved)+' bytes with identity fallback, '+saved+' bytes saved'));
+  f.run(['build',...flags,'--no-precompress']);
+  const {brotli,...plain} = m;
+  assert.deepEqual(f.manifest(),plain);
+  assert.ok(brotli.every(file=>!existsSync(f.path('dist/'+file.path))));
+  await project({cwd:f.cwd,optimize:true,jsMode:'shared',manifest:true}).build();
+  assert.deepEqual(f.manifest(),reference);
+  verify(f.path('dist'),reference);
+});
+
+test('Brotli is independent of minification and respects reservations, opt-outs and modified outputs',()=>{
+  const f = fixture();
+  f.src('pages/index.html','<nb-card title="Example">Text</nb-card>');
+  f.src('data.json','{"a":"'+ 'ab'.repeat(200)+'"}');
+  f.src('tiny.txt','a');
+  f.src('photo.png',Buffer.alloc(4096));
+  f.put('netbaui.config.json',JSON.stringify({manifest:true,maxCompress:true,minify:false,htmlMode:'readable',
+    cssMode:'full',jsMode:'modules',extra:['tiny.txt','photo.png','data.json']}));
+  f.run(['check']);
+  assert.ok(!existsSync(f.path('dist')));
+  f.run(['build']);
+  const m = f.manifest();
+  verify(f.path('dist'),m);
+  assert.ok(f.read('dist/index.html').includes('class="nb-card"'));
+  assert.ok(m.brotli.some(f=>f.path==='_netba/netbaui.css.br'));
+  assert.ok(m.brotli.some(f=>f.path==='data.json.br'));
+  assert.ok(!m.brotli.some(f=>/tiny|photo/.test(f.path)));
+  f.run(['build','--no-max-compress','--precompress']);
+  assert.deepEqual(f.manifest(),m);
+  f.put('dist/data.json.br','user edit');
+  f.run(['build','--no-precompress'],/NB5001/);
+  assert.equal(f.read('dist/data.json.br'),'user edit');
+  const clash = fixture();
+  clash.src('pages/index.html','<a href="../index.html.br">Download</a>');
+  clash.src('index.html.br','user asset');
+  clash.run(['build','--precompress'],/NB5001/);
+  assert.ok(!existsSync(clash.path('dist')));
+});
+
+test('single-file builds retire only their own encodings across Node and Rust',async()=>{
+  const f = fixture();
+  for (const id of ['a','b','c']) {
+    f.src('pages/'+id+'.html','<p>'+id.repeat(300)+'</p>');
+    f.run(['compile','src/pages/'+id+'.html','--precompress']);
+  }
+  const encoded = id=>existsSync(f.path('dist/'+id+'.html.br'));
+  assert.ok(encoded('a') && encoded('b') && encoded('c'));
+  f.src('pages/a.html','<p>edited</p>');
+  await project({cwd:f.cwd,input:'src/pages/a.html'}).build();
+  assert.ok(!encoded('a') && encoded('b') && encoded('c'));
+  f.run(['compile','src/pages/b.html']);
+  assert.ok(!encoded('b') && encoded('c'));
+});
+
+test('minified shared entries defer side effects only when required by import order',async()=>{
+  const f = fixture();
+  for(const id of ['a','b']) f.src('pages/'+id+'.html','<script type="module" src="../'+id+'.js"></script>');
+  f.src('log.js','export const events=[];');
+  f.src('before.js','import {events} from "./log.js"; events.push("before");');
+  f.src('shared.js','import {events} from "./log.js"; events.push("shared"); export {events};');
+  f.src('a.js','import "./before.js"; import {events} from "./shared.js"; events.push("a"); export {events};');
+  f.src('b.js','import {events} from "./shared.js"; events.push("b"); export {events};');
+  for(const [first,second,expected] of [['a','b',['before','shared','a','b']],['b','a',['shared','b','before','a']]]) {
+    f.run(['build','--minify','--js-mode','shared','--out-dir',first]);
+    const load = name => import(pathToFileURL(f.path(first+'/'+name+'.js')));
+    const one = await load(first), two = await load(second);
+    assert.equal(one.events,two.events);
+    assert.deepEqual(one.events,expected);
+  }
+});
+
+test('dev negotiates published Brotli variants and updates them after edits',watchTest,async t=>{
+  const f = fixture();
+  const socket = await listen();
+  const port = socket.address().port;
+  await new Promise(resolve=>socket.close(resolve));
+  f.src('pages/index.html','<p>'+'hello'.repeat(100)+'</p>');
+  const proc=start(t,f,'dev','--base','/demo/','--manifest','--port',String(port),'--precompress');
+  const url=await proc.next(/^http:/);
+  await proc.next(/^Verified 1 page/);
+  const get = (encoding,method='GET')=>fetch(url+'?test=1',{method,headers:{'Accept-Encoding':encoding},signal:AbortSignal.timeout(3000)});
+  for(const [encoding,br] of [['identity',false],['gzip, br',true],['BR;q=1',true],['*;q=1, br;q=0',false],
+      ['br;q=0.2, identity;q=0.8',false]]) {
+    const response=await get(encoding);
+    assert.equal(response.headers.get('vary'),'Accept-Encoding');
+    assert.equal(response.headers.get('content-encoding'),br?'br':null);
+    assert.equal(response.headers.get('content-type'),'text/html');
+    assert.equal(await response.text(),f.read('dist/index.html'));
+  }
+  assert.equal((await get('identity;q=0, br;q=0')).status,406);
+  const head=await get('br','HEAD');
+  assert.equal(head.headers.get('content-encoding'),'br');
+  assert.equal(Number(head.headers.get('content-length')),statSync(f.path('dist/index.html.br')).size);
+  f.src('pages/index.html','<p>'+'updated'.repeat(100)+'</p>');
+  await proc.next(/^Verified 1 page.*compiled 1/);
+  assert.equal(await (await get('br')).text(),f.read('dist/index.html'));
+  compareClean(f,'dist',['--base','/demo/','--precompress']);
+  await proc.stop('SIGTERM');
+});
+
+test('minified initializers preserve lookup order, custom IDs and different trigger targets',()=>{
+  const f = fixture();
+  const tip = id=>'<nb-tooltip id="'+id+'" text="Help">?</nb-tooltip>';
+  const open = (id,target)=>'<nb-button id="'+id+'" open="'+target+'">More</nb-button>';
+  const range = Array.from({length:100},(_,i)=>'nb-'+(i+5));
+  const custom = ['nb-01','nb-2','nb-4','custom'];
+  f.src('pages/index.html',range.map(tip).join('')+open('a','one')+open('b','one')+open('c','two')+
+    custom.map(tip).join('')+'<dialog id="one"></dialog><dialog id="two"></dialog>');
+  // Observe the generated module's calls with a minimal consumer, independently
+  // of the UI library's own DOM queries.
+  f.put('ui/package.json',JSON.stringify({version,exports:{}}));
+  f.put('ui/dist/netbaui.min.css','button{}');
+  f.put('ui/dist/components/tooltip.js','export const tooltip={init(host){console.log("tip",host.id)}}');
+  f.put('ui/dist/components/dialog.js','export const dialog={init(target){return {toggle(host){console.log(target,host.id)}}}}');
+  f.put('probe.mjs',[
+    'globalThis.document = { getElementById(id) {',
+    '  console.log("get",id);',
+    '  return {id,matches:()=>false,addEventListener(type,fn){',
+    '    fn({currentTarget:this,preventDefault(){}});',
+    '  }};',
+    '}};',
+    'await import("./dist/index.init.js");'
+  ].join('\n'));
+  for (const mode of ['modules','shared']) {
+    f.run(['build','--ui-root','ui','--minify','--js-mode',mode]);
+    const result = spawnSync(process.execPath,['probe.mjs'],{cwd:f.cwd,encoding:'utf8'});
+    assert.equal(result.status,0,result.stderr);
+    const tips = ids=>ids.flatMap(id=>['get '+id,'tip '+id]);
+    assert.deepEqual(result.stdout.trim().split(/\r?\n/),[
+      ...tips(range),'get a','#one a','get b','#one b','get c','#two c',...tips(custom)
+    ]);
+    assert.ok(!f.read('dist/index.init.js').includes('nb-104'));
+  }
 });

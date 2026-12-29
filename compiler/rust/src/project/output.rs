@@ -112,6 +112,8 @@ struct State {
     format: String,
     source: String,
     files: IndexMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    brotli: Vec<String>,
 }
 
 struct Change<'a> {
@@ -153,6 +155,7 @@ pub(super) fn publish(
     let state_info = inspect(&state, &mut checked)?;
     let exists = state_info.is_some();
     let mut previous = HashMap::new();
+    let mut variants = HashSet::new();
     if exists {
         let invalid = || conflict(state.display());
         let old: State = serde_json::from_slice(&fs::read(&state).map_err(|_| invalid())?)
@@ -160,6 +163,7 @@ pub(super) fn publish(
         if old.format != "netbaui-1" || paths::logical(Path::new(&old.source))? != owner {
             return Err(invalid());
         }
+        variants.extend(old.brotli);
         for (name, hash) in old.files {
             let key = paths::logical(Path::new(&name))?;
             if hash.len() != 64
@@ -174,6 +178,7 @@ pub(super) fn publish(
         format: "netbaui-1".into(),
         source: owner,
         files: IndexMap::new(),
+        brotli: vec![],
     };
     let mut changes = vec![];
     let mut snapshots = Verified::new();
@@ -234,10 +239,24 @@ pub(super) fn publish(
                 return Err(conflict(name));
             }
         }
+        let variant = variants.contains(*name);
         if let Some(file) = file {
             next.files.insert((*name).clone(), file.hash.clone());
-        } else if cfg.single.is_some() {
+            if file.owner.starts_with("br:") {
+                next.brotli.push((*name).clone());
+            }
+        } else if cfg.single.is_some()
+            && !(variant
+                && name
+                    .strip_suffix(".br")
+                    .is_some_and(|source| files.contains_key(source)))
+        {
+            // Retain other pages and their encodings, never a stale encoding
+            // of a file republished by this single-document compilation.
             next.files.insert((*name).clone(), old.unwrap().clone());
+            if variant {
+                next.brotli.push((*name).clone());
+            }
             continue;
         }
         let existed = existing.is_some();
@@ -255,7 +274,13 @@ pub(super) fn publish(
             });
         }
     }
-    if dry_run || (exists && changes.is_empty() && previous.len() == next.files.len()) {
+    if dry_run
+        || (exists
+            && changes.is_empty()
+            && previous.len() == next.files.len()
+            && variants.len() == next.brotli.len()
+            && next.brotli.iter().all(|p| variants.contains(p)))
+    {
         return Ok(snapshots);
     }
     let data = serde_json::to_vec(&next).unwrap();

@@ -31,7 +31,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             html_mode: match case.html_mode.as_deref() {
                 None | Some("readable") => HtmlMode::Readable,
                 Some("compact") => HtmlMode::Compact,
-                Some(_) => return Err("Expected readable or compact".into()),
+                Some("minimal") => HtmlMode::Minimal,
+                Some(_) => return Err("Expected readable, compact or minimal".into()),
             },
             depth: case.depth.unwrap_or(defaults.depth),
             max_bytes: case.max_bytes.unwrap_or(defaults.max_bytes),

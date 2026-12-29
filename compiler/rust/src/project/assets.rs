@@ -1,6 +1,6 @@
 use super::{Config, File, Files, Module, PageRecord, paths, styles::Selection, transform};
 use crate::{
-    CompileResult, CompiledHtml,
+    Action, CompileResult, CompiledHtml,
     html::{Location, Node, Origin},
 };
 use indexmap::{IndexMap, IndexSet};
@@ -56,6 +56,33 @@ impl Queue {
     }
 }
 
+// Use a counter only if it reproduces every ID exactly. Custom IDs, leading
+// zeros and gaps must survive the same way as a single explicit lookup.
+fn hosts(group: &[Action]) -> (String, String) {
+    if group.len() == 1 {
+        return (String::new(), serde_json::to_string(&group[0].id).unwrap());
+    }
+    if let Some(start) = group[0]
+        .id
+        .strip_prefix("nb-")
+        .and_then(|s| s.parse::<u32>().ok())
+        && let Ok(count) = u32::try_from(group.len())
+        && let Some(end) = start.checked_add(count)
+        && group
+            .iter()
+            .zip(start..end)
+            .all(|(action, i)| action.id == format!("nb-{i}"))
+    {
+        return (
+            format!("for (let i = {start}; i < {end}; i++) "),
+            r#""nb-" + i"#.into(),
+        );
+    }
+    let ids: Vec<_> = group.iter().map(|a| &a.id).collect();
+    let ids = serde_json::to_string(&ids).unwrap();
+    (format!("for (const id of {ids}) "), "id".to_owned())
+}
+
 fn initializer(
     cfg: &Config,
     page: &CompiledHtml,
@@ -77,14 +104,33 @@ fn initializer(
             Ok(())
         };
     let toggle = |kind: &str| matches!(kind, "dialog" | "drawer" | "collapse");
-    let repeated = page.actions.iter().filter(|a| toggle(&a.kind)).count() > 1;
+    // Only combine adjacent identical operations. Each lookup must still run
+    // after the previous initializer, which may have changed the DOM.
+    let groups = || {
+        page.actions
+            .chunk_by(|a, b| cfg.settings.minify && a.kind == b.kind && a.target == b.target)
+    };
+    let repeated = groups()
+        .filter(|group| toggle(&group[0].kind))
+        .nth(1)
+        .is_some();
+    let lookup =
+        if cfg.settings.minify && cfg.settings.asset_mode == "auto" && groups().nth(1).is_some() {
+            calls.push("const byId = id => document.getElementById(id);".into());
+            "byId"
+        } else {
+            "document.getElementById"
+        };
     const LISTENER: &str = ".addEventListener(\"click\", event => {\n  if (event.defaultPrevented || event.currentTarget.matches(\":disabled,[aria-disabled=true]\")) return;\n  event.preventDefault();\n  ";
-    for action in &page.actions {
+    for group in groups() {
+        let action = &group[0];
         let kind = action.kind.as_str();
-        let host = format!(
-            "document.getElementById({})",
-            serde_json::to_string(&action.id).unwrap()
-        );
+        if cfg.settings.asset_mode == "full" && !matches!(kind, "app" | "menu") {
+            scan = true;
+            continue;
+        }
+        let (prefix, id) = hosts(group);
+        let host = format!("{lookup}({id})");
         if matches!(kind, "app" | "menu") {
             let (module, factory) = if kind == "app" {
                 ("components/app-layout.js", "createAppLayout")
@@ -92,21 +138,19 @@ fn initializer(
                 ("components/menu.js", "createMenu")
             };
             import(module, factory, &mut imports)?;
-            calls.push(format!("{factory}({host});"));
-        } else if cfg.settings.asset_mode == "full" {
-            scan = true;
+            calls.push(format!("{prefix}{factory}({host});"));
         } else {
             import(&format!("components/{kind}.js"), kind, &mut imports)?;
             if toggle(kind) {
                 let target = serde_json::to_string(&action.target).unwrap();
                 if repeated {
                     imports.entry("bind".to_owned()).or_insert_with(||format!("function bind(host, component, target) {{\n  host{LISTENER}component.init(target).toggle(event.currentTarget, \"trigger\");\n  }});\n}}"));
-                    calls.push(format!("bind({host}, {kind}, {target});"));
+                    calls.push(format!("{prefix}bind({host}, {kind}, {target});"));
                 } else {
-                    calls.push(format!("{host}{LISTENER}{kind}.init({target}).toggle(event.currentTarget, \"trigger\");\n}});"));
+                    calls.push(format!("{prefix}{host}{LISTENER}{kind}.init({target}).toggle(event.currentTarget, \"trigger\");\n}});"));
                 }
             } else {
-                calls.push(format!("{kind}.init({host});"));
+                calls.push(format!("{prefix}{kind}.init({host});"));
             }
         }
     }

@@ -36,12 +36,18 @@ export function publish(config, files, check, verified) {
   const stateInfo = checkPath(state,false,checked);
   const owner = logicalRelative(parent, config.src);
   let previous = {};
+  const variants = new Set();
   if (stateInfo) {
     let stored;
     try { stored = JSON.parse(readFileSync(state,'utf8')); } catch { conflict(state); }
     if (stored?.format !== 'netbaui-1' || typeof stored.source !== 'string' ||
         logical(stored.source) !== owner || !stored.files) conflict(state);
     previous = stored.files;
+    // A single-document handoff from Rust must retire the previous encoding
+    // of this page while retaining those belonging to unrelated pages.
+    if (config.single && Array.isArray(stored.brotli)) {
+      for (const name of stored.brotli) variants.add(name);
+    }
     // Older Windows builds wrote native separators, sometimes mixed with '/'.
     if (sep !== '/') {
       previous = Object.create(null);
@@ -52,7 +58,7 @@ export function publish(config, files, check, verified) {
       }
     }
   }
-  const next = {}, changes = [];
+  const next = {}, changes = [], brotli = [];
   const fold = name => name.normalize().toLowerCase();
   // Validate both snapshots independently. A retired file may have the same
   // portable name as its replacement, but two live outputs must never do so.
@@ -95,7 +101,11 @@ export function publish(config, files, check, verified) {
     }
     if (item) next[name] = item.hash;
     // A single-document compile must not retire unrelated pages in the same directory.
-    else if (config.single) { next[name] = old; continue; }
+    else if (config.single && !(variants.has(name) && name.endsWith('.br') && files.has(name.slice(0,-3)))) {
+      next[name] = old;
+      if (variants.has(name)) brotli.push(name);
+      continue;
+    }
     if (existing ? old !== item?.hash : item) changes.push({name,dest,existing,data:item?.data});
   }
   if (check || (!changes.length && stateInfo && Object.keys(previous).length === Object.keys(next).length)) return snapshots;
@@ -103,7 +113,7 @@ export function publish(config, files, check, verified) {
   const staging = mkdtempSync(join(parent,'.netbaui-stage-'));
   const applied = [];
   try {
-    changes.push({dest:state,existing:stateInfo,data:JSON.stringify({format:'netbaui-1',source:owner,files:next})});
+    changes.push({dest:state,existing:stateInfo,data:JSON.stringify({format:'netbaui-1',source:owner,files:next,brotli:brotli.length ? brotli : undefined})});
     for (const [index, change] of changes.entries()) {
       change.stage = join(staging,'next-' + index);
       change.backup = join(staging,'old-' + index);

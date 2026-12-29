@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse, parseFragment, serialize } from 'parse5';
 import { compileHTML, definitions, version } from '../../src/index.mjs';
 
 const here = fileURLToPath(new URL('../', import.meta.url));
@@ -166,11 +167,12 @@ add('<nb-button></nb-button>',{maxBytes:37,htmlMode:'compact'});
 add('<div>'.repeat(201));
 
 function compare() {
-  const data=cases.map(({input})=>JSON.stringify(input)).join('\n')+'\n';
+  const inputs=cases.map(({input})=>input);
+  const data=[...inputs,...inputs.map(input=>({...input,htmlMode:'minimal'}))].map(input=>JSON.stringify(input)).join('\n')+'\n';
   const lines=execFileSync('cargo',['run','--quiet','--locked','--example','compile_html'],{
     cwd:here, input:data, encoding:'utf8', maxBuffer:16*1024*1024
   }).trimEnd().split('\n');
-  assert.equal(lines.length,cases.length);
+  assert.equal(lines.length,cases.length*2);
   let errors=0, warnings=0, failures=0;
   for (const [i,{input,expected}] of cases.entries()) {
     const actual=JSON.parse(lines[i]);
@@ -179,12 +181,22 @@ function compare() {
     try {
       assert.deepEqual(actual,expected);
       if (expected.options) assert.deepEqual(Object.keys(actual.options),Object.keys(expected.options));
+      // Minimal HTML can differ in syntax only. Keep whitespace, comments,
+      // element namespaces, diagnostics, bindings and option values observable.
+      const minimal=JSON.parse(lines[i+cases.length]);
+      if (expected.code) assert.deepEqual(minimal,expected);
+      else {
+        const parser=/<(!doctype|html|head|body)\b/i.test(expected.html) ? parse : parseFragment;
+        assert.ok(Buffer.byteLength(minimal.html)<=Buffer.byteLength(expected.html));
+        assert.deepEqual({...minimal,html:serialize(parser(minimal.html))},
+          {...expected,html:serialize(parser(expected.html))});
+      }
     } catch (error) {
       failures++;
       console.error(input.filename ?? input.source.slice(0,110),input.htmlMode ?? 'readable',error.message.slice(0,1200));
     }
   }
-  console.log('Node',version,'vs Rust |',cases.length,'cases,',errors,'errors expected,',warnings,'warnings expected,',failures,'differences');
+  console.log('Node',version,'vs Rust |',cases.length,'cases in both exact and minimal comparisons,',errors,'errors expected,',warnings,'warnings expected,',failures,'differences');
   assert.equal(failures,0);
 }
 

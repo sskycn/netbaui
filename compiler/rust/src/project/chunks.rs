@@ -3,8 +3,8 @@ use super::{File, Files, Module, PageRecord, paths};
 use crate::{CompileResult, html::Location};
 use indexmap::{IndexMap, IndexSet};
 use rolldown::{
-    Bundler, BundlerOptions, InputItem, OutputFormat, Platform, PreserveEntrySignatures,
-    RawMinifyOptions, SanitizeFilename, TsConfig,
+    Bundler, BundlerOptions, CommentsOptions, ExperimentalOptions, InputItem, OutputFormat,
+    Platform, PreserveEntrySignatures, RawMinifyOptions, SanitizeFilename, TsConfig,
     plugin::{
         HookLoadArgs, HookLoadOutput, HookLoadReturn, HookResolveIdArgs, HookResolveIdOutput,
         HookResolveIdReturn, HookUsage, Plugin, PluginContext, SharedLoadPluginContext,
@@ -85,8 +85,26 @@ async fn bundle(
         format: Some(OutputFormat::Esm),
         preserve_entry_signatures: Some(PreserveEntrySignatures::Strict),
         strict_execution_order: Some(true),
+        // Defer only modules that need a wrapper to maintain evaluation order.
+        experimental: minify.then_some(ExperimentalOptions {
+            on_demand_wrapping: Some(true),
+            ..Default::default()
+        }),
+        comments: minify.then_some(CommentsOptions {
+            legal: true,
+            annotation: false,
+            jsdoc: false,
+        }),
         entry_filenames: Some("[name].js".to_owned().into()),
-        chunk_filenames: Some("_netba/chunks/chunk-[hash].js".to_owned().into()),
+        chunk_filenames: Some(
+            if minify {
+                "_netba/chunks/[hash].js"
+            } else {
+                "_netba/chunks/chunk-[hash].js"
+            }
+            .to_owned()
+            .into(),
+        ),
         sanitize_filename: Some(SanitizeFilename::Boolean(false)),
         minify: Some(RawMinifyOptions::Bool(minify)),
         ..Default::default()
@@ -228,7 +246,11 @@ pub(super) fn split(
                 .get(&name)
                 .ok_or_else(|| at.error("NB2005", format!("Missing bundled entry {name}")))?;
             for path in imports.iter().rev() {
-                pending.push((path.clone(), format!("shared import of {name}")));
+                // An entry can now import another entry directly (e.g. page
+                // options). Visit it as a root to keep its public asset reason.
+                if !roots.contains(path) {
+                    pending.push((path.clone(), format!("shared import of {name}")));
+                }
             }
             page.assets.insert(name, why);
         }

@@ -142,7 +142,7 @@ pub fn run(mut project: Project, serve: bool) -> Result<(), String> {
             match result {
                 Ok(report) => {
                     if let Some(server) = &preview {
-                        server.published(&config);
+                        server.published(&config, &report.manifest.brotli);
                     }
                     super::report(&report);
                 }

@@ -1,6 +1,7 @@
 //! Optional file-based compiler. Plan all pages in memory before publishing any output.
 mod assets;
 mod chunks;
+mod compression;
 mod config;
 mod output;
 mod paths;
@@ -49,6 +50,9 @@ pub struct Manifest {
     pub pages: Vec<PageRecord>,
     pub files: Vec<FileRecord>,
     pub totals: Totals,
+    /// Alternative encodings, excluded from the uncompressed file count and totals.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub brotli: Vec<FileRecord>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -110,6 +114,25 @@ impl Manifest {
             html + css + js + other,
             no_js.join(", ")
         );
+        if !self.brotli.is_empty() {
+            let originals: HashMap<_, _> = self
+                .files
+                .iter()
+                .map(|f| (f.path.as_str(), f.bytes))
+                .collect();
+            let saved: usize = self
+                .brotli
+                .iter()
+                .map(|f| originals[f.path.trim_end_matches(".br")] - f.bytes)
+                .sum();
+            write!(
+                text,
+                "\nBrotli: {} variants, {} bytes with identity fallback, {saved} bytes saved",
+                self.brotli.len(),
+                html + css + js + other - saved
+            )
+            .unwrap();
+        }
         for page in &self.pages {
             write!(text, "\n{} ← {}", page.html, page.dependencies.join(", ")).unwrap();
             for (name, why) in &page.assets {
@@ -148,6 +171,14 @@ struct File {
     module: Option<Module>,
 }
 impl File {
+    fn record(&self, path: &str) -> FileRecord {
+        FileRecord {
+            path: path.to_owned(),
+            bytes: self.data.len(),
+            hash: self.hash.clone(),
+        }
+    }
+
     fn new(owner: String, data: impl Into<Rc<[u8]>>) -> Self {
         let data = data.into();
         let hash = digest(&data);
@@ -180,6 +211,7 @@ struct Graph {
     ui_resources: HashMap<String, Rc<assets::Resource>>,
     styles: HashMap<(styles::Selection, bool), File>,
     bundle: Option<Rc<chunks::Bundle>>,
+    compressed: compression::Cache,
     verified: output::Verified,
 }
 
@@ -483,22 +515,29 @@ impl Project {
                     "js" | "cjs" | "mjs" => totals.js += bytes,
                     _ => totals.other += bytes,
                 }
-                FileRecord {
-                    path: path.clone(),
-                    bytes,
-                    hash: file.hash.clone(),
-                }
+                file.record(path)
             })
             .collect();
+        let brotli = if cfg.settings.precompress {
+            compression::precompress(&mut files, &self.graph.compressed, &mut next.compressed)?
+        } else {
+            vec![]
+        };
         let manifest = Manifest {
             version: UI_VERSION,
             pages,
             files: records,
             totals,
+            brotli,
         };
         if cfg.settings.manifest {
-            let mut data = serde_json::to_vec_pretty(&manifest).unwrap();
-            data.push(b'\n');
+            let data = if cfg.settings.max_compress {
+                serde_json::to_vec(&manifest).unwrap()
+            } else {
+                let mut data = serde_json::to_vec_pretty(&manifest).unwrap();
+                data.push(b'\n');
+                data
+            };
             if files
                 .insert(
                     "netbaui-manifest.json".into(),

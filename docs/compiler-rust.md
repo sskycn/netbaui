@@ -52,8 +52,24 @@ netbaui-rs compile src/pages/index.html -o preview/index.html
 ```
 
 - `check` and `analyze` validate the same in-memory plan and output ownership without writing. `analyze` adds dependency, component and byte totals. The manifest excludes its own size.
-- `build` discovers pages. `compile` takes one HTML input and preserves other owned outputs. Both support readable or compact HTML, the three CSS modes, both JS modes, `assetMode` auto or full, `manual`, `modules`, `extra`, `base` and the existing file ownership format. Use separate output directories for comparisons.
+- `build` discovers pages. `compile` takes one HTML input and preserves other owned outputs. Both support the three HTML and CSS modes, both JS modes, `assetMode` auto or full, `manual`, `modules`, `extra`, `base` and the existing file ownership format. Use separate output directories for comparisons.
 - `--optimize` defaults to compact HTML, minification and shared CSS. Explicit config and command line settings override the preset. JavaScript stays modular unless you opt into shared chunks.
+
+### Minimize transfer size
+
+```sh
+netbaui-rs analyze --max-compress
+netbaui-rs build --max-compress --manifest
+netbaui-rs dev --max-compress
+```
+
+The Rust-only `--max-compress` preset enables minification, minimal HTML, shared CSS, shared ES modules and Brotli precompression. It also compacts the optional manifest. Explicit mode and boolean settings take precedence. Use `--no-max-compress` to disable the preset. The JSON equivalents are `maxCompress`, `htmlMode` and `precompress`. Prefer CLI flags when sharing a configuration with Node.
+
+- `--html-mode minimal` or `HtmlMode::Minimal` shortens attribute and entity spellings and omits selected optional end tags. It preserves whitespace, comments, templates, and inline script and style text. Serve UTF-8. Size limits still apply before shortening.
+- Minified initializers combine consecutive operations only for identical components and targets. An ID range must match every original ID. Each lookup and call runs in document order. Minified shared builds use Rolldown's experimental on-demand wrapping under strict execution order, omit optimizer annotations and shorten private chunk names.
+- `--precompress` also works independently. The project-only Rust `brotli` encoder (9.1.3 in the lockfile, BSD-3-Clause AND MIT) tries qualities 9, 10 and 11, including 11 without literal context modeling. It keeps a `.br` sibling only when smaller for HTML, CSS, JS, SVG, JSON, text, XML, web manifests and Wasm. Incremental builds reuse results by content digest. This costs build time and disk space. Use `--max-compress --no-precompress` for a smaller directory or when the server handles compression.
+
+Keep original URLs. The preview server negotiates Brotli using `Accept-Encoding`. Configure the production server to do the same over HTTPS, keep the original MIME type, send `Content-Encoding: br` for encoded responses and `Vary: Accept-Encoding` for both representations. Deploy the originals and variants together. The manifest lists variants with hashes and sizes in `brotli` when present. Its `files`, `totals` and page dependencies count originals once. `analyze` also reports the size of one copy of each asset using Brotli where available. This excludes headers, the manifest and any cache effects.
 
 ### Share JavaScript across pages
 
@@ -120,19 +136,21 @@ With the example configuration at UI 0.9.1, both implementations produced 11 pag
 | Example output in bytes | HTML | CSS | JS | Other | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Node | 17,243 | 40,473 | 91,981 | 271 | 149,968 |
-| Rust | 17,243 | 40,473 | 90,609 | 271 | 148,596 |
+| Rust | 17,243 | 40,473 | 90,493 | 271 | 148,480 |
 | Node with `--optimize --js-mode shared` | 16,343 | 40,473 | 89,095 | 271 | 146,182 |
-| Rust with `--optimize --js-mode shared` | 16,343 | 40,473 | 90,765 | 271 | 147,852 |
+| Rust with `--optimize --js-mode shared` | 16,343 | 40,473 | 87,510 | 271 | 144,597 |
+| Rust with `--max-compress`, originals | 16,123 | 40,473 | 87,510 | 271 | 144,377 |
+| Rust with `--max-compress`, negotiated bodies | 5,498 | 7,390 | 33,606 | 180 | 46,674 |
 
-In shared JS mode, Rust emitted 43 files including 14 chunks. Node emitted 42 files including 13 chunks. Chunk boundaries, names and JS bytes can differ. Tests execute both outputs to check live exports, module identity, evaluation order and lazy imports.
+In shared JS mode, Rust emitted 41 files including 12 chunks, down from 43 files and 14 chunks at `520e077`. Node emitted 42 files including 13 chunks. Tests execute both outputs to check live exports, module identity, evaluation order and lazy imports. In maximum compression mode the 40 smaller variants added 46,625 bytes on disk. The remaining 49-byte module uses its original bytes. Separately, 100 consecutive `<nb-tooltip text="Help">Help</nb-tooltip>` elements reduced the minified modular initializer from 4,149 to 120 bytes compared with `520e077`.
 
-On the same site, per-page selection reduced the Rust index stylesheet from 39,543 to 17,176 bytes. Total CSS grew from 40,473 to 112,307 bytes because distinct sets repeat common rules. Shared CSS included the full sheet for the dynamic pages. With `--optimize`, the Rust site totaled 147,696 bytes.
+On the same site, per-page selection reduced the Rust index stylesheet from 39,543 to 17,176 bytes. Total CSS grew from 40,473 to 112,307 bytes because distinct sets repeat common rules. Shared CSS included the full sheet for the dynamic pages. With `--optimize`, the Rust site totaled 147,580 bytes.
 
 ### Reproduce the project benchmark
 
 After `pnpm build`, run `pnpm benchmark:compiler:rust` and `pnpm benchmark:compiler` separately. The [Rust benchmark](../compiler/rust/examples/benchmark.rs) checks rebuilt page counts and compares the final incremental manifest and files with a clean build. The first fixture matches the [Node benchmark](../compiler/benchmark.mjs) with three cards on each of 1,000 pages. The second uses the 11 example pages with `--optimize --js-mode shared`.
 
-These are five-run medians in milliseconds on one Apple M4 running macOS arm64, UI 0.9.1, Rust 1.100.0 release and Node 24.22.3. The baseline uses the same Rust benchmark on `df3a5ad`. Timings include publication and exclude process startup, fixture writes and the clean comparison. They vary with the filesystem and machine load.
+These are five-run medians in milliseconds on one Apple M4 running macOS arm64, UI 0.9.1, Rust 1.100.0 release and Node 24.22.3. This historical comparison uses `df3a5ad` and `520e077` before Brotli support. Timings include publication and exclude process startup, fixture writes and the clean comparison. They vary with the filesystem and machine load.
 
 | Workload | Rust before | Rust after | Node |
 | --- | ---: | ---: | ---: |
@@ -162,6 +180,8 @@ Rust tests check the shared fixtures byte for byte. The [differential test](../c
 Compatibility is bounded by these tests. SWC and parse5 can recover malformed native HTML differently. Rust additionally checks the 200-level limit across composed markup and keeps parameters literal inside legacy raw text elements (`xmp`, `noembed`, `noframes`, `plaintext`). Treat input as trusted project source. Native scripts and handlers are preserved.
 
 The parser adapter isolates the pinned SWC crates (Apache-2.0) to retain source positions and HTML recovery. Serde (MIT or Apache-2.0) supplies serialization. The JSON driver is a development target. These dependencies add no browser code.
+
+The same 701 inputs also run with minimal HTML. The tests compare parsed HTML trees after serialization with the same parser and keep exact checks on diagnostics, bindings and options. The project tests independently decode every example variant with Node and compare its bytes with the original.
 
 ## One page through the compiler
 

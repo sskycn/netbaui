@@ -59,6 +59,8 @@ pub(super) struct Settings {
     pub css_mode: String,
     pub js_mode: String,
     optimize: bool,
+    pub max_compress: bool,
+    pub precompress: bool,
     pub styles: Vec<String>,
     pub modules: Vec<String>,
     pub extra: Vec<String>,
@@ -88,6 +90,8 @@ impl Default for Settings {
             css_mode: "full".into(),
             js_mode: "modules".into(),
             optimize: false,
+            max_compress: false,
+            precompress: false,
             styles: vec![],
             modules: vec![],
             extra: vec![],
@@ -184,15 +188,21 @@ impl Config {
         })?;
         let explicit_src = options.overrides.contains_key("src");
         json.extend(options.overrides);
-        if json.get("optimize") == Some(&Value::Bool(true)) {
+        let maximum = json.get("maxCompress") == Some(&Value::Bool(true));
+        if maximum {
+            json.entry("htmlMode").or_insert("minimal".into());
+            json.entry("jsMode").or_insert("shared".into());
+            json.entry("precompress").or_insert(true.into());
+        }
+        if maximum || json.get("optimize") == Some(&Value::Bool(true)) {
             json.entry("minify").or_insert(true.into());
             json.entry("htmlMode").or_insert("compact".into());
             json.entry("cssMode").or_insert("shared".into());
         }
         let s: Settings =
             serde_json::from_value(Value::Object(json)).map_err(|e| invalid(&e.to_string()))?;
-        if !matches!(s.html_mode.as_str(), "readable" | "compact") {
-            return Err(invalid("Expected htmlMode readable or compact"));
+        if !matches!(s.html_mode.as_str(), "readable" | "compact" | "minimal") {
+            return Err(invalid("Expected htmlMode readable, compact or minimal"));
         }
         if !matches!(s.css_mode.as_str(), "full" | "page" | "shared") {
             return Err(invalid("Expected cssMode full, shared or page"));
@@ -340,10 +350,10 @@ impl Config {
             filename: entry.into(),
             strict: s.strict,
             manual: s.manual,
-            html_mode: if s.html_mode == "compact" {
-                HtmlMode::Compact
-            } else {
-                HtmlMode::Readable
+            html_mode: match s.html_mode.as_str() {
+                "minimal" => HtmlMode::Minimal,
+                "compact" => HtmlMode::Compact,
+                _ => HtmlMode::Readable,
             },
             depth: s.depth,
             max_bytes: s.max_bytes,

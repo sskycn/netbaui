@@ -52,8 +52,24 @@ netbaui-rs compile src/pages/index.html -o preview/index.html
 ```
 
 - `check` 和 `analyze` 在内存中生成并校验构建结果与输出归属，不写入文件。`analyze` 还会列出依赖、组件用量和体积。清单不计自身大小。
-- `build` 自动发现页面。`compile` 接受单个 HTML 文件，保留其他已管理的产物。支持可读和紧凑 HTML、三种 CSS 模式、两种 JS 模式、`assetMode` 的 auto 和 full、`manual`、`modules`、`extra`、`base` 以及原有输出状态格式。对比两个实现时建议使用不同输出目录。
+- `build` 自动发现页面。`compile` 接受单个 HTML 文件，保留其他已管理的产物。支持三种 HTML 模式、三种 CSS 模式、两种 JS 模式、`assetMode` 的 auto 和 full、`manual`、`modules`、`extra`、`base` 以及原有输出状态格式。对比两个实现时建议使用不同输出目录。
 - `--optimize` 默认启用紧凑 HTML、压缩和共享 CSS。配置文件和命令行显式选项可以覆盖预设。共享 JS 分块需要单独启用。
+
+### 极限压缩与静态部署
+
+```sh
+netbaui-rs analyze --max-compress
+netbaui-rs build --max-compress --manifest
+netbaui-rs dev --max-compress
+```
+
+Rust 专用的 `--max-compress` 预设开启 JS 和 CSS 压缩、最小化 HTML、共享 CSS、共享 ES 模块和 Brotli 预压缩。启用清单时也会压缩清单的 JSON 排版。显式设置的模式和布尔值优先。用 `--no-max-compress` 关闭此预设。JSON 对应的配置项为 `maxCompress`、`htmlMode` 和 `precompress`。与 Node 共用配置文件时，建议通过 Rust 命令行传入这些选项。
+
+- `--html-mode minimal` 或 `HtmlMode::Minimal` 缩短属性和实体写法，省略部分可选结束标签。保留文本空白、注释、模板、内联脚本和样式内容。请使用 UTF-8。字节上限仍按压缩前的 HTML 计算。
+- 压缩初始化脚本时，只合并相邻且组件类型和目标相同的操作。连续编号必须与每个原始 ID 完全匹配。查找和初始化仍按原顺序逐项执行。压缩共享 JS 时，Rolldown 在严格执行顺序下启用实验性的按需包装，去掉优化器标注并缩短内部分块名。
+- `--precompress` 可独立使用。仅项目构建功能依赖 Rust 的 `brotli` 编码器（锁定版本 9.1.3，BSD-3-Clause AND MIT）。编译器尝试质量等级 9、10、11，以及关闭字面量上下文建模的 11 级。对 HTML、CSS、JS、SVG、JSON、文本、XML、Web 应用清单和 Wasm，只保留小于原文件的最佳 `.br` 副本。增量构建按内容摘要复用结果。预压缩会增加构建时间和磁盘占用。只需缩小原文件或服务器已有压缩功能时，使用 `--max-compress --no-precompress`。
+
+页面继续引用原 URL。预览服务根据 `Accept-Encoding` 选择 Brotli 或原文件。生产服务器应通过 HTTPS 提供同样的协商，保留原文件的 MIME 类型，压缩响应设置 `Content-Encoding: br`，两种响应都设置 `Vary: Accept-Encoding`。原文件和压缩副本需同步部署。清单的 `brotli` 记录压缩文件路径、哈希和大小，未生成副本时省略该字段。`files`、`totals` 和页面依赖只统计原文件。`analyze` 还会按每个资源传输一次、优先使用 Brotli 计算总量，不计响应头、清单和缓存影响。
 
 ### 跨页面共享 JavaScript
 
@@ -120,19 +136,21 @@ fn main() -> Result<(), Diagnostic> {
 | 示例产物，单位为字节 | HTML | CSS | JS | 其他 | 总计 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Node | 17,243 | 40,473 | 91,981 | 271 | 149,968 |
-| Rust | 17,243 | 40,473 | 90,609 | 271 | 148,596 |
+| Rust | 17,243 | 40,473 | 90,493 | 271 | 148,480 |
 | Node 加 `--optimize --js-mode shared` | 16,343 | 40,473 | 89,095 | 271 | 146,182 |
-| Rust 加 `--optimize --js-mode shared` | 16,343 | 40,473 | 90,765 | 271 | 147,852 |
+| Rust 加 `--optimize --js-mode shared` | 16,343 | 40,473 | 87,510 | 271 | 144,597 |
+| Rust 加 `--max-compress`，原文件 | 16,123 | 40,473 | 87,510 | 271 | 144,377 |
+| Rust 加 `--max-compress`，协商后的响应体 | 5,498 | 7,390 | 33,606 | 180 | 46,674 |
 
-启用共享 JS 后，Rust 生成 43 个文件，其中 14 个分块。Node 生成 42 个文件，其中 13 个分块。分块边界、文件名和 JS 字节可能不同。测试会执行两种产物，核对导出的实时绑定、模块单例、执行顺序和懒加载。
+启用共享 JS 后，Rust 从 `520e077` 的 43 个文件、14 个分块降为 41 个文件、12 个分块。Node 生成 42 个文件，其中 13 个分块。测试会执行两种产物，核对导出的实时绑定、模块单例、执行顺序和懒加载。极限压缩额外生成 40 个副本，占用 46,625 字节，剩下的 49 字节模块直接使用原文件。另一个样例连续放置 100 个 `<nb-tooltip text="Help">Help</nb-tooltip>`，压缩后的模块化初始化脚本从 `520e077` 的 4,149 字节降至 120 字节。
 
-在同一示例中，按页选择使 Rust 版首页的 CSS 从 39,543 字节降至 17,176 字节。不同样式组合会重复包含公共规则，全站 CSS 从 40,473 字节增至 112,307 字节。共享模式因动态页面回退到完整样式。使用 `--optimize` 的 Rust 站点总计 147,696 字节。
+在同一示例中，按页选择使 Rust 版首页的 CSS 从 39,543 字节降至 17,176 字节。不同样式组合会重复包含公共规则，全站 CSS 从 40,473 字节增至 112,307 字节。共享模式因动态页面回退到完整样式。使用 `--optimize` 的 Rust 站点总计 147,580 字节。
 
 ### 复测项目构建性能
 
 完成 `pnpm build` 后，分别运行 `pnpm benchmark:compiler:rust` 和 `pnpm benchmark:compiler`。[Rust 基准](../compiler/rust/examples/benchmark.rs)检查重编译页数，并把最后一次增量构建的清单和文件与全新构建逐字节比较。第一组与 [Node 基准](../compiler/benchmark.mjs)使用相同的 1,000 页项目，每页 3 张卡片。第二组使用仓库中的 11 个示例页并开启 `--optimize --js-mode shared`。
 
-以下是同一台 Apple M4 上 5 次运行的中位数，单位为毫秒。环境为 macOS arm64、UI 0.9.1、Rust 1.100.0 发布构建和 Node 24.22.3。优化前的数据来自在 `df3a5ad` 上运行的同一份 Rust 基准。计时覆盖发布过程，不含进程启动、测试源码写入和全新构建对照。文件系统和机器负载会影响结果。
+以下是同一台 Apple M4 上 5 次运行的中位数，单位为毫秒。环境为 macOS arm64、UI 0.9.1、Rust 1.100.0 发布构建和 Node 24.22.3。此处历史数据对比引入 Brotli 之前的 `df3a5ad` 和 `520e077`。计时覆盖发布过程，不含进程启动、测试源码写入和全新构建对照。文件系统和机器负载会影响结果。
 
 | 场景 | Rust 优化前 | Rust 优化后 | Node |
 | --- | ---: | ---: | ---: |
@@ -162,6 +180,8 @@ Rust 测试逐字节核对共享样例。[差异测试](../compiler/rust/tests/c
 兼容结论限于已测范围。SWC 和 parse5 处理畸形原生 HTML 时可能存在差异。Rust 还对组合后的 HTML 检查 200 层上限，并在 `xmp`、`noembed`、`noframes`、`plaintext` 的原始文本中保留参数原文。请仅编译可信项目源码，原生脚本和事件属性会保留。
 
 解析适配层使用锁定版本的 SWC（Apache-2.0）跟踪位置和 HTML 恢复结果。Serde（MIT 或 Apache-2.0）负责序列化。JSON 测试程序仅用于开发。这些依赖不会进入浏览器。
+
+同样的 701 组输入也会运行最小化 HTML 模式。测试用同一解析器重新序列化并比较 DOM，诊断、交互绑定和选项仍需精确匹配。项目测试用 Node 独立解压每个示例副本，逐字节比对原文件。
 
 ## 一条输入如何生成页面
 

@@ -13,8 +13,8 @@ const HELP: &str = "NetbaUI Rust HTML compiler
   netbaui-rs compile src/index.html -o dist/index.html
   netbaui-rs build | check | analyze | watch | dev
   --ui-root DIR  --config FILE  --src DIR  --pages DIR  --out-dir DIR  --base /path/
-  --asset-mode auto|full  --html-mode readable|compact  --css-mode full|shared|page  --js-mode modules|shared
-  --optimize  --no-optimize
+  --asset-mode auto|full  --html-mode readable|compact|minimal  --css-mode full|shared|page  --js-mode modules|shared
+  --optimize  --no-optimize  --max-compress  --no-max-compress  --precompress  --no-precompress
   --minify  --manual  --strict  --manifest  --host HOST  --port NUMBER  --help  --version
 Use --no-minify, --no-manifest, --no-manual or --no-strict to override JSON.";
 
@@ -131,12 +131,26 @@ fn run() -> Result<(), String> {
                 if inline.is_some()
                     || !matches!(
                         name,
-                        "manifest" | "manual" | "strict" | "minify" | "optimize"
+                        "manifest"
+                            | "manual"
+                            | "strict"
+                            | "minify"
+                            | "optimize"
+                            | "max-compress"
+                            | "precompress"
                     )
                 {
                     return Err(format!("NB5002 Unknown option {arg}\n{HELP}"));
                 }
-                insert(name, Value::Bool(name == flag));
+                let enabled = name == flag;
+                insert(
+                    if name == "max-compress" {
+                        "maxCompress"
+                    } else {
+                        name
+                    },
+                    Value::Bool(enabled),
+                );
             }
         }
     }

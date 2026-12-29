@@ -41,6 +41,7 @@ jobs:
           pnpm build:compiler:rust
           cargo run --locked --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs -- build --ui-root . --config compiler/examples/netbaui.config.json --css-mode page --out-dir ../../test-results/rust-page
           cargo run --locked --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs -- build --ui-root . --config compiler/examples/netbaui.config.json --optimize --js-mode shared --out-dir ../../test-results/rust-shared
+          cargo run --locked --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs -- build --ui-root . --config compiler/examples/netbaui.config.json --max-compress --out-dir ../../test-results/rust-max
       - uses: actions/upload-artifact@v4
         with:
           name: rust-example-site
@@ -48,6 +49,7 @@ jobs:
             test-results/rust-site/
             test-results/rust-page/
             test-results/rust-shared/
+            test-results/rust-max/
           if-no-files-found: error
           retention-days: 1
   rust-browsers:
@@ -74,7 +76,7 @@ jobs:
           npm install --global "$(node -p 'require("./package.json").packageManager')"
           pnpm install --frozen-lockfile
           bash .github/scripts/webkit-noble.sh
-          for site in rust-site rust-page rust-shared; do
+          for site in rust-site rust-page rust-shared rust-max; do
             NETBA_COMPILER_ROOT="test-results/$site" pnpm exec playwright test tests/compiler.spec.mjs --output="test-results/$site-browser"
           done
   verify:

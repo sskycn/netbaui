@@ -200,16 +200,28 @@ pub fn void(tag: &str) -> bool {
     )
 }
 
-fn escape(output: &mut String, value: &str, attr: bool) {
-    for c in value.chars() {
-        match c {
-            '&' => output.push_str("&amp;"),
-            '\u{a0}' => output.push_str("&nbsp;"),
-            '"' if attr => output.push_str("&quot;"),
-            '<' if !attr => output.push_str("&lt;"),
-            '>' if !attr => output.push_str("&gt;"),
-            _ => output.push(c),
+// Only omit end tags at a known HTML boundary. Text (even just a newline)
+// and comments count as siblings, so they cannot move into the element.
+fn optional_end(parent: &str, tag: &str, next: Option<&str>) -> bool {
+    match (parent, tag) {
+        ("#document", "html") | ("html", "body") => next.is_none(),
+        ("html", "head") => next == Some("body"),
+        ("ul" | "ol" | "menu", "li") => matches!(next, None | Some("li")),
+        ("dl", "dt") => matches!(next, Some("dt" | "dd")),
+        ("dl", "dd") => matches!(next, None | Some("dt" | "dd")),
+        ("select" | "datalist" | "optgroup", "option") => {
+            matches!(next, None | Some("option" | "optgroup"))
         }
+        ("select", "optgroup") => matches!(next, None | Some("optgroup")),
+        ("table", "thead") => matches!(next, Some("tbody" | "tfoot")),
+        ("table", "tbody") => matches!(next, None | Some("tbody" | "tfoot")),
+        ("table", "tfoot") => next.is_none(),
+        ("thead" | "tbody" | "tfoot", "tr") => matches!(next, None | Some("tr")),
+        ("tr", "td" | "th") => matches!(next, None | Some("td" | "th")),
+        ("div" | "section" | "article" | "main" | "li" | "body" | "aside" | "form" | "td", "p") => {
+            next.is_none_or(|tag| contains("p div section ul ol table hr h1 h2 h3 h4 h5 h6", tag))
+        }
+        _ => false,
     }
 }
 
@@ -217,14 +229,57 @@ struct Writer {
     out: String,
     saved: usize,
     max: usize,
+    mode: HtmlMode,
 }
 
 impl Writer {
-    fn node(&mut self, n: &Node, raw: bool, compact: bool, inert: bool) -> CompileResult<()> {
+    fn escape(&mut self, value: &str, attr: bool, minimal: bool) {
+        for c in value.chars() {
+            match c {
+                '&' => self.out.push_str("&amp;"),
+                '\u{a0}' if !minimal => self.out.push_str("&nbsp;"),
+                '"' if attr && minimal => {
+                    self.out.push_str("&#34;");
+                    self.saved += 1;
+                }
+                '"' if attr => self.out.push_str("&quot;"),
+                '<' if !attr => self.out.push_str("&lt;"),
+                '>' if !attr && !minimal => self.out.push_str("&gt;"),
+                _ => {
+                    if c == '\u{a0}' {
+                        self.saved += 4;
+                    }
+                    if c == '>' && !attr {
+                        self.saved += 3;
+                    }
+                    self.out.push(c);
+                }
+            }
+        }
+    }
+
+    fn children(&mut self, n: &Node, raw: bool, inert: bool) -> CompileResult<()> {
+        for (i, child) in n.children.iter().enumerate() {
+            let omit = self.mode == HtmlMode::Minimal
+                && !inert
+                && !n.foreign
+                && !child.foreign
+                && optional_end(
+                    &n.tag,
+                    &child.tag,
+                    n.children.get(i + 1).map(|c| c.tag.as_str()),
+                );
+            self.node(child, raw, omit, inert)?;
+        }
+        Ok(())
+    }
+
+    fn node(&mut self, n: &Node, raw: bool, omit: bool, inert: bool) -> CompileResult<()> {
         let tag = n.tag.as_str();
+        let minimal = self.mode == HtmlMode::Minimal && !inert && !n.foreign;
         match tag {
             "#text" if raw => self.out.push_str(&n.text),
-            "#text" => escape(&mut self.out, &n.text, false),
+            "#text" => self.escape(&n.text, false, minimal),
             "#comment" => {
                 self.out.push_str("<!--");
                 self.out.push_str(&n.text);
@@ -235,26 +290,26 @@ impl Writer {
                 self.out.push_str(&n.text);
                 self.out.push('>');
             }
-            "#document" | "#fragment" => {
-                for child in &n.children {
-                    self.node(child, false, compact, false)?;
-                }
-            }
+            "#document" | "#fragment" => self.children(n, false, false)?,
             _ => {
                 self.out.push('<');
                 self.out.push_str(tag);
                 for (key, value) in &n.attrs {
                     self.out.push(' ');
                     self.out.push_str(key);
-                    if compact
+                    if self.mode != HtmlMode::Readable
                         && !inert
                         && !n.foreign
                         && key
                             .bytes()
                             .all(|b| b.is_ascii_alphanumeric() || b"_:-".contains(&b))
-                        && value
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b"_.:#/-".contains(&b))
+                        && value.bytes().all(|b| {
+                            if minimal {
+                                b > b' ' && !b"\"'`=<> &{}".contains(&b)
+                            } else {
+                                b.is_ascii_alphanumeric() || b"_.:#/-".contains(&b)
+                            }
+                        })
                     {
                         if value.is_empty() {
                             self.saved += 3;
@@ -262,10 +317,13 @@ impl Writer {
                             self.saved += 2;
                             self.out.push('=');
                             self.out.push_str(value);
+                            if minimal {
+                                self.saved += 4 * value.matches('\u{a0}').count();
+                            }
                         }
                     } else {
                         self.out.push_str("=\"");
-                        escape(&mut self.out, value, true);
+                        self.escape(value, true, minimal);
                         self.out.push('"');
                     }
                 }
@@ -280,12 +338,14 @@ impl Writer {
                         self.out.push('\n');
                     }
                     let raw = !n.foreign && raw_text(tag);
-                    for child in &n.children {
-                        self.node(child, raw, compact, inert || n.inert())?;
+                    self.children(n, raw, inert || n.inert() || (minimal && tag == "noscript"))?;
+                    if omit {
+                        self.saved += tag.len() + 3;
+                    } else {
+                        self.out.push_str("</");
+                        self.out.push_str(tag);
+                        self.out.push('>');
                     }
-                    self.out.push_str("</");
-                    self.out.push_str(tag);
-                    self.out.push('>');
                 }
             }
         }
@@ -302,9 +362,10 @@ pub fn serialize(root: &Node, options: &HtmlOptions) -> CompileResult<String> {
         out: String::new(),
         saved: 0,
         max: options.max_bytes,
+        mode: options.html_mode,
     };
     writer
-        .node(root, false, options.html_mode == HtmlMode::Compact, false)
+        .node(root, false, false, false)
         .map_err(|_| root.at.error("NB2004", "Generated HTML exceeds byte limit"))?;
     Ok(writer.out)
 }

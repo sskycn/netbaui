@@ -28,6 +28,8 @@ pub enum HtmlMode {
     #[default]
     Readable,
     Compact,
+    /// Shorten attributes and omit optional end tags without collapsing text nodes.
+    Minimal,
 }
 
 /// Input paths, validation policy and per-page limits. The entry need not exist on disk.
