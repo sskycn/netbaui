@@ -2,7 +2,7 @@
 
 NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具，覆盖项目创建、页面设计、组件开发、数据对接、编译优化、调试预览和构建发布。原生 CLI 无需 Node.js，UI 组件库可独立使用。
 
-[开发流程与架构](docs/workflow.zh-CN.md) · [原生工具安装](docs/compiler-rust.zh-CN.md) · [版本变更与兼容性](CHANGELOG.md) · [TypeScript 使用指南](docs/typescript.md) · [持续集成](docs/development.md#continuous-integration)
+[快速入门与文档导航](docs/getting-started.zh-CN.md) · [开发流程与架构](docs/workflow.zh-CN.md) · [原生工具安装](docs/compiler-rust.zh-CN.md) · [版本变更与兼容性](CHANGELOG.md) · [TypeScript 使用指南](docs/typescript.md) · [持续集成](docs/development.md#continuous-integration)
 
 安装配套的原生工具后，运行 `netbaui-rs init site --template workshop`，进入 site 目录并执行 `netbaui-rs dev --reload`。已有项目请阅读 [从 0.12.0 升级](docs/audit-0.12.0.zh-CN.md#升级与后续验收顺序)。
 
