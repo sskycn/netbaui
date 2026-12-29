@@ -6,7 +6,7 @@ mod serve;
 
 use netbaui_compiler::{BuildReport, BuildRequest, Project, ProjectOptions, UI_VERSION};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::{env, path::Path, process::ExitCode};
 
 const HELP: &str = "NetbaUI front-end toolkit · Rust and native Web
@@ -27,6 +27,57 @@ const HELP: &str = "NetbaUI front-end toolkit · Rust and native Web
   --optimize  --no-optimize  --max-compress  --no-max-compress  --precompress  --no-precompress
   --minify  --manual  --strict  --manifest  --host HOST  --port NUMBER  --help  --version
 Use --no-minify, --no-manifest, --no-manual or --no-strict to override JSON.";
+
+// Count each output URL once per page. This includes reachable lazy imports
+// and explicit extras. Actual browser traffic depends on the navigation.
+#[derive(serde::Serialize)]
+struct Transfer<'a> {
+    html: &'a str,
+    files: usize,
+    identity: usize,
+    brotli: usize,
+    gzip: usize,
+}
+
+fn transfer(report: &BuildReport) -> Vec<Transfer<'_>> {
+    let manifest = &report.manifest;
+    let mut sizes: HashMap<_, _> = manifest
+        .files
+        .iter()
+        .map(|file| (file.path.as_str(), [file.bytes; 3]))
+        .collect();
+    for (slot, variants) in [(1, &manifest.brotli), (2, &manifest.gzip)] {
+        for variant in variants {
+            if let Some((name, _)) = variant.path.rsplit_once('.')
+                && let Some(row) = sizes.get_mut(name)
+            {
+                row[slot] = variant.bytes;
+            }
+        }
+    }
+    manifest
+        .pages
+        .iter()
+        .map(|page| {
+            let mut total = Transfer {
+                html: &page.html,
+                files: 0,
+                identity: 0,
+                brotli: 0,
+                gzip: 0,
+            };
+            for name in std::iter::once(&page.html).chain(page.assets.keys()) {
+                if let Some([identity, br, gz]) = sizes.get(name.as_str()) {
+                    total.files += 1;
+                    total.identity += identity;
+                    total.brotli += br;
+                    total.gzip += gz;
+                }
+            }
+            total
+        })
+        .collect()
+}
 
 fn report(result: &BuildReport) {
     for warning in &result.warnings {
@@ -238,7 +289,24 @@ fn run() -> Result<ExitCode, String> {
     if json {
         match result {
             Ok(report) => {
-                println!("{}", serde_json::to_string(&report).unwrap());
+                if command == "analyze" {
+                    #[derive(serde::Serialize)]
+                    struct Analysis<'a> {
+                        #[serde(flatten)]
+                        report: &'a BuildReport,
+                        transfer: Vec<Transfer<'a>>,
+                    }
+                    println!(
+                        "{}",
+                        serde_json::to_string(&Analysis {
+                            report: &report,
+                            transfer: transfer(&report)
+                        })
+                        .unwrap()
+                    );
+                } else {
+                    println!("{}", serde_json::to_string(&report).unwrap());
+                }
                 return Ok(ExitCode::SUCCESS);
             }
             Err(error) => {
@@ -250,6 +318,13 @@ fn run() -> Result<ExitCode, String> {
     let result = result.map_err(|e| e.to_string())?;
     report(&result);
     if command == "analyze" {
+        println!("Page graph bytes including lazy assets (identity / Brotli / Gzip)");
+        for row in transfer(&result) {
+            println!(
+                "  {} ({} files)  {} / {} / {}",
+                row.html, row.files, row.identity, row.brotli, row.gzip
+            );
+        }
         println!("{}", result.manifest.analyze());
     }
     Ok(ExitCode::SUCCESS)

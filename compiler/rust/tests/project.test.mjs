@@ -1383,7 +1383,10 @@ test('project JSON reports use the same manifest, warnings and source diagnostic
   assert.deepEqual(before.rebuilt,['views/home.html']);
   assert.deepEqual(before.warnings,[]);
   assert(!existsSync(f.path('project/public')));
-  assert.deepEqual(JSON.parse(f.run(['analyze',...flags])),before);
+  const {transfer,...analysis}=JSON.parse(f.run(['analyze',...flags]));
+  assert.deepEqual(analysis,before);
+  const bytes=before.manifest.files.reduce((n,f)=>n+f.bytes,0);
+  assert.deepEqual(transfer,[{html:'home.html',files:2,identity:bytes,brotli:bytes,gzip:bytes}]);
   assert.deepEqual(JSON.parse(f.run(['build',...flags])),before);
   assert.deepEqual(f.manifest('project/public'),before.manifest);
   f.put('project/web/views/home.html','<p>One</p>\n<nb-missing></nb-missing>');
@@ -1395,4 +1398,21 @@ test('project JSON reports use the same manifest, warnings and source diagnostic
   assert.equal(error.severity,'error');
   assert.deepEqual(f.manifest('project/public'),before.manifest);
   f.run(['serve','--json'],/NB5002/);
+});
+
+test('per-page transfer counts every reachable URL once with encoding fallback',()=>{
+  const f=fixture({production:true});
+  f.src('pages/a.html','<img src="../logo.png" alt=""><img src="../logo.png" alt="">');
+  f.src('pages/b.html','<p>'+('Example '.repeat(150))+'</p>');
+  f.src('logo.png',Buffer.from([1,2,3]));
+  const {manifest,transfer}=JSON.parse(f.run(['analyze','--json']));
+  assert.equal(transfer.length,2);
+  for (const {html,assets} of manifest.pages) {
+    const files=[html,...Object.keys(assets)];
+    const bytes=(variants,ext)=>files.reduce((n,path)=>n+(variants?.find(v=>v.path===path+ext)
+      ?? manifest.files.find(v=>v.path===path)).bytes,0);
+    assert.deepEqual(transfer.find(row=>row.html===html),{html,files:files.length,identity:bytes(),
+      brotli:bytes(manifest.brotli,'.br'),gzip:bytes(manifest.gzip,'.gz')});
+  }
+  assert(!existsSync(f.path('dist')));
 });

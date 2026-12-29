@@ -142,4 +142,69 @@ fn main() {
     println!("Median of {RUNS} builds, excluding process startup");
     measure(false);
     measure(true);
+    static_models();
+}
+
+// Each page reads a different local object. An edit to one model must not
+// require parsing the other packed pages or reading their data again.
+fn static_models() {
+    let temp = tempfile::tempdir().unwrap();
+    let src = temp.path().join("src");
+    fs::create_dir_all(src.join("pages")).unwrap();
+    for i in 0..200 {
+        fs::write(
+            src.join(format!("pages/{i}.nbhtml")),
+            format!(
+                r#"---
+render: ssg
+model: ../{i}.json
+---
+<!doctype html><html lang="en"><head><title>Inventory</title></head>
+<body><main><h1>@Model.title</h1><ul>
+@foreach (var item in Model.items) {{
+<li>@item</li>
+}}
+</ul></main></body></html>"#
+            ),
+        )
+        .unwrap();
+        fs::write(
+            src.join(format!("{i}.json")),
+            r#"{"title":"A","items":[1,2,3,4,5]}"#,
+        )
+        .unwrap();
+    }
+    let options = ProjectOptions {
+        cwd: temp.path().into(),
+        ui_root: Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")),
+        ..Default::default()
+    };
+    let mut project = Project::open(options.clone()).unwrap();
+    let initial = project.build(BuildRequest::Full).unwrap();
+    assert_eq!(initial.manifest.totals.js, 0);
+    let mut samples = vec![];
+    for i in 0..RUNS {
+        let model = format!("{i}.json");
+        fs::write(src.join(&model), r#"{"title":"B","items":[]}"#).unwrap();
+        let start = Instant::now();
+        let report = project
+            .build(BuildRequest::Changed(vec![model.into()]))
+            .unwrap();
+        samples.push(start.elapsed());
+        assert_eq!(report.rebuilt, [format!("pages/{i}.nbhtml")]);
+    }
+    let actual = project.build(BuildRequest::Changed(vec![])).unwrap();
+    let clean = Project::open(options)
+        .unwrap()
+        .build_once(BuildRequest::Check)
+        .unwrap();
+    assert_eq!(
+        serde_json::to_vec(&actual.manifest).unwrap(),
+        serde_json::to_vec(&clean.manifest).unwrap()
+    );
+    samples.sort_unstable();
+    println!(
+        "200 SSG pages, one model edit {:.2} ms",
+        samples[RUNS / 2].as_secs_f64() * 1000.0
+    );
 }

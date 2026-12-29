@@ -49,3 +49,11 @@ NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具。使�
 从 `@netba/ui/resource` 导入 `createResource(load, { maxAge: 30000 })`。read(key) 调用用户提供的 `load(key, { signal })`，同键合并进行中的请求，切换键取消旧请求。将 signal 传给适配器，并处理 Promise 拒绝和 AbortError。get 与 subscribe 提供 idle、loading、ready 和 error 状态。默认不缓存，maxAge 以毫秒设置最近一次成功结果的可复用时长。clear 取消并清空，destroy 释放资源。按视图隔离，权限变化时清空，避免保存凭据和敏感数据。用 textContent 和具备名称的 output 反馈结果。
 
 OpenAPI 每页生成受管的 `scripts/generated/<slug>.types.d.ts`。可通过 `import type { Row, Operations } from './generated/projects.types.js'` 导入，用 `Operations['createProject']['body']` 约束提交参数。类型覆盖支持的扁平字段、必填、枚举、可空值及映射后的列表和详情，写操作返回值为 unknown。运行时仍需校验。类型文件不发布，手工修改后同步会提示冲突。
+
+## 单页传输与增量编译
+
+`netbaui-rs analyze --json` 的 transfer 按页面列出 HTML 和去重资源 URL 的原始、Brotli、Gzip 字节，包含未压缩回退、延迟模块和显式额外文件。SSR 统计的是静态预览。外部资源、接口响应和响应头另计。
+
+在 macOS arm64、Rust 1.100.0 上，`pnpm benchmark:compiler:rust` 的 200 页 SSG 单模型编辑中位数从 9.51 ms 降至 1.30 ms，5 次编辑后与全量构建的清单一致。只有依赖节点未变且最终打包哈希相同才复用结果。每代图额外保留的模板输出不超过 maxBytes，一次性构建不保留。
+
+运行 `pnpm build` 和 `pnpm benchmark:workflow`。Chromium 141 在本地回环地址上用 5 个新上下文测得日程页中位加载时间 3.5 ms、正文 768 字节、零脚本。计数页 4.4 ms、正文 7,690 字节，其中 JS 446 字节。合成点击 1,000 次的同步分发和文本更新耗时 1.6 ms，不含绘制。部署环境需要单独实测。

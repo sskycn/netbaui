@@ -256,6 +256,7 @@ struct Graph {
     controller_sheet: Option<controllers::Sheet>,
     compressed: compression::Cache,
     rendered: HashMap<String, (pack::Rewrites, File)>,
+    template_outputs: HashMap<String, ssr::Rendered>,
     published: output::Publication,
 }
 
@@ -680,7 +681,7 @@ impl Project {
             }
         }
         pack::finish(cfg, &mut pages, &mut files, &self.graph, &mut next, retain)?;
-        let ssr = ssr::index(cfg, &pages, &next, &mut files)?;
+        let ssr = ssr::index(cfg, &pages, &self.graph, &mut next, &mut files, retain)?;
         // A one-shot CLI build only needs the planned bytes and any encodings
         // already tried by the packer. Free the trees before peak encoder use.
         if !retain {

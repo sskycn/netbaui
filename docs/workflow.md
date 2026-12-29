@@ -78,3 +78,18 @@ export function connect(output, load) {
 ```
 
 [OpenAPI generation](openapi-cli.md) writes a type-only sibling for each page. For example, import `Row` and `Operations` with `import type { Row, Operations } from './generated/projects.types.js'`. Use `Operations['createProject']['body']` or `Operations['listProjects']['query']`. The result describes the mapped rows or detail fields after the adapter unwraps the response. Mutations have an unknown result. Types cover the supported flat fields, enum values, nullable values and required properties. Runtime validation remains necessary. The type files follow the same manual-edit conflict checks and stay out of production.
+
+## Per-page transfer and incremental work
+
+Run `netbaui-rs analyze --json`. Each `transfer` entry counts one HTML file plus distinct manifest asset URLs. The identity, brotli and gzip columns count body bytes including fallback. Lazy modules and explicit extras count even if a visitor skips them. External traffic, headers, dynamic API responses and the private SSR configuration are excluded. The report measures the static preview for an SSR page. No analysis code is shipped.
+
+On macOS arm64, Rust 1.100.0, `pnpm benchmark:compiler:rust` changed one model in a 200-page SSG project in **1.30 ms** median over five edits, down from **9.51 ms** before reusing packed template output. The benchmark compares the resulting manifest to a clean build. Cached HTML requires both an unchanged dependency node and an identical packed hash, including rewritten CSS and chunk URLs. The graph retains at most maxBytes of additional template output per generation. Single-use builds retain none.
+
+Run `pnpm build` and `pnpm benchmark:workflow` in the checkout. Chromium 141.0.7390.37 on loopback measured these medians across five fresh browser contexts. The script checks measured encoded body bytes against the Brotli report.
+
+| Page | Requests | Body bytes | JS bytes | Load event end | 1,000 synthetic clicks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Schedule | 2 | 768 | 0 | 3.5 ms | — |
+| Counter | 3 | 7,690 | 446 | 4.4 ms | 1.6 ms |
+
+These observations depend on hardware, caching and network conditions. The click loop includes synchronous dispatch and text changes, excluding paint. Use deployment measurements for performance budgets.

@@ -641,3 +641,58 @@ model: ../data/items.json
         serde_json::to_vec(&clean.manifest).unwrap()
     );
 }
+
+#[test]
+fn reused_templates_match_clean_builds_after_same_markup_binding_changes() {
+    let (temp, options) = fixture();
+    let root = temp.path();
+    put(
+        root,
+        "netbaui.config.json",
+        r#"{"base":"/","manifest":true,"precompress":true}"#,
+    );
+    let dynamic = "<!doctype html><html><head><title>Test</title></head><body><p>@Model.one</p></body></html>";
+    put(root, "src/pages/live.nbhtml", dynamic);
+    put(
+        root,
+        "src/pages/static.nbhtml",
+        &format!("---\nrender: ssg\nmodel: ../values.json\n---\n{dynamic}"),
+    );
+    put(root, "src/values.json", r#"{"one":"first"}"#);
+    let mut project = Project::open(options.clone()).unwrap();
+    let first = project.build(Full).unwrap();
+    let unchanged = project.build(Changed(vec![])).unwrap();
+    assert!(unchanged.rebuilt.is_empty());
+    assert_eq!(
+        serde_json::to_vec(&first.manifest).unwrap(),
+        serde_json::to_vec(&unchanged.manifest).unwrap()
+    );
+    put(
+        root,
+        "src/pages/live.nbhtml",
+        &dynamic.replace("Model.one", "Model.two"),
+    );
+    put(root, "src/values.json", r#"{"one":"second"}"#);
+    let next = project
+        .build(Changed(vec![
+            "pages/live.nbhtml".into(),
+            "values.json".into(),
+        ]))
+        .unwrap();
+    assert_eq!(next.rebuilt.len(), 2);
+    let clean = Project::open(options).unwrap().build_once(Check).unwrap();
+    assert_eq!(
+        serde_json::to_vec(&next.manifest).unwrap(),
+        serde_json::to_vec(&clean.manifest).unwrap()
+    );
+    assert!(
+        fs::read_to_string(root.join("dist/static.html"))
+            .unwrap()
+            .contains("second")
+    );
+    assert!(
+        serde_json::to_string(&next.manifest.ssr)
+            .unwrap()
+            .contains("two")
+    );
+}

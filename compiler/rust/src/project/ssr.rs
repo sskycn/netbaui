@@ -108,29 +108,57 @@ impl SsrTemplate {
     }
 }
 
-// Build positions from the final packed bytes, after shared CSS and asset
-// rewrites. Keep the marked file in the graph, publish only its preview.
+// The same packed bytes may have different model values or typed operations.
+// Reuse only an unchanged source graph node with the same final packed hash.
+#[derive(Clone)]
+pub(super) struct Rendered {
+    packed: String,
+    output: File,
+    checksum: Option<String>,
+}
+
 pub(super) fn index(
     cfg: &Config,
     records: &[PageRecord],
-    graph: &Graph,
+    previous: &Graph,
+    graph: &mut Graph,
     files: &mut Files,
+    retain: bool,
 ) -> CompileResult<Option<SsrManifest>> {
     let mut templates = IndexMap::new();
+    // Keep at most one document budget of output bytes across this generation.
+    let mut budget = if retain { cfg.settings.max_bytes } else { 0 };
     for page in records {
-        let Some(source) = &graph.pages[&page.entry].ssr else {
+        let built = &graph.pages[&page.entry];
+        let Some(source) = &built.ssr else {
             continue;
         };
         let file = &mut files[&page.html];
-        let html = std::str::from_utf8(&file.data)
-            .map_err(|_| Location::project().error("NB6003", "Expected UTF-8 in SSR template"))?;
-        let mut template = SsrTemplate {
-            html: html.to_owned(),
-            ops: source.ops.clone(),
-            hash: String::new(),
-        };
+        if let Some(cached) = previous.template_outputs.get(&page.entry)
+            && previous
+                .pages
+                .get(&page.entry)
+                .is_some_and(|old| Rc::ptr_eq(old, built))
+            && cached.packed == file.hash
+        {
+            if let Some(hash) = &cached.checksum {
+                let mut template = source.template(file)?;
+                template.hash.clone_from(hash);
+                templates.insert(page.html.clone(), template);
+            }
+            *file = cached.output.clone();
+            if retain && file.data.len() <= budget {
+                budget -= file.data.len();
+                graph
+                    .template_outputs
+                    .insert(page.entry.clone(), cached.clone());
+            }
+            continue;
+        }
+        let mut template = source.template(file)?;
         let plan = template.plan(&page.entry, &source.locations)?;
-        if source.render.as_deref() == Some("ssg") {
+        let packed = retain.then(|| file.hash.clone());
+        let checksum = if source.render.as_deref() == Some("ssg") {
             let model = source.read_model(cfg)?;
             let output = plan.render(&model).ok_or_else(|| {
                 source
@@ -154,20 +182,36 @@ pub(super) fn index(
                 ));
             }
             *file = File::new(file.owner.clone(), output);
-            continue;
+            None
+        } else {
+            let preview = plan
+                .preview()
+                .filter(|bytes| bytes.len() <= cfg.settings.max_bytes)
+                .ok_or_else(|| {
+                    Location::project().error(
+                        "NB2004",
+                        format!("SSR preview exceeds byte limit for {}", page.entry),
+                    )
+                })?;
+            template.hash = template.checksum();
+            *file = File::new(file.owner.clone(), preview);
+            let checksum = retain.then(|| template.hash.clone());
+            templates.insert(page.html.clone(), template);
+            checksum
+        };
+        if let Some(packed) = packed
+            && file.data.len() <= budget
+        {
+            budget -= file.data.len();
+            graph.template_outputs.insert(
+                page.entry.clone(),
+                Rendered {
+                    packed,
+                    output: file.clone(),
+                    checksum,
+                },
+            );
         }
-        let preview = plan
-            .preview()
-            .filter(|bytes| bytes.len() <= cfg.settings.max_bytes)
-            .ok_or_else(|| {
-                Location::project().error(
-                    "NB2004",
-                    format!("SSR preview exceeds byte limit for {}", page.entry),
-                )
-            })?;
-        template.hash = template.checksum();
-        *file = File::new(file.owner.clone(), preview);
-        templates.insert(page.html.clone(), template);
     }
     Ok((!templates.is_empty()).then(|| SsrManifest {
         version: 2,
@@ -212,6 +256,16 @@ fn literal(tag: &str) -> bool {
 }
 
 impl Source {
+    fn template(&self, file: &File) -> CompileResult<SsrTemplate> {
+        let html = std::str::from_utf8(&file.data)
+            .map_err(|_| Location::project().error("NB6003", "Expected UTF-8 in SSR template"))?;
+        Ok(SsrTemplate {
+            html: html.to_owned(),
+            ops: self.ops.clone(),
+            hash: String::new(),
+        })
+    }
+
     pub(super) fn configure(
         &mut self,
         cfg: &Config,
