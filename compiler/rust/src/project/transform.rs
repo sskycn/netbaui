@@ -228,7 +228,7 @@ pub(super) fn emit(tree: Module, minify: bool) -> CompileResult<Vec<u8>> {
 pub(super) fn emit_linked(
     mut tree: Module,
     minify: bool,
-    inspect: Option<&mut dyn FnMut(&Program)>,
+    inspect: Option<&mut dyn FnMut(&mut Program)>,
 ) -> CompileResult<Vec<u8>> {
     GLOBALS.set(&Globals::new(), || {
         tree.visit_mut_with(&mut ClearMarks);
@@ -246,7 +246,7 @@ fn print(
     mut program: Program,
     cm: Lrc<SourceMap>,
     marks: Option<(Mark, Mark)>,
-    inspect: Option<&mut dyn FnMut(&Program)>,
+    inspect: Option<&mut dyn FnMut(&mut Program)>,
 ) -> CompileResult<Vec<u8>> {
     let minify = marks.is_some();
     if let Some((unresolved_mark, top_level_mark)) = marks {
@@ -303,7 +303,7 @@ fn print(
     }
     program.mutate(fixer(None));
     if let Some(inspect) = inspect {
-        inspect(&program);
+        inspect(&mut program);
     }
     let mut bytes = Vec::new();
     swc_ecma_codegen::Emitter {

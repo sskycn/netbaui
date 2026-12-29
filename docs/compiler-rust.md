@@ -113,6 +113,8 @@ The public entry becomes `scripts/app.js`. Resolved TypeScript imports use JavaS
 
 In minified builds, private helpers with inert initializers can share a chunk when exactly the same pages load them through different entries. Every lazy entry is also treated as a separate visit. The linker rechecks the observable evaluation order of each entry, keeps entry namespaces separate and invalidates the plan if a page changes its set of entries.
 
+When several entries import two adjacent private chunks and the second already starts by importing the first, the second can forward the first chunk's live bindings. The linker limits the number of extra specifiers to keep the shared file small. It can also reuse the final SWC local names in a private export list and update downstream imports before emission. Single-export helpers retain a stable short alias. Public and lazy entry namespaces keep their original names.
+
 If the linker cannot preserve module behavior, it keeps module boundaries. Examples include cyclic static imports, `import.meta`, top-level `await`, computed imports and URL-sensitive references. Computed paths still require explicit assets.
 
 ### Static assets and HTTP delivery
@@ -125,7 +127,11 @@ Maximum compression can reuse identical images in static HTML when their URL is 
 
 Set `"inlineAssets": true` in JSON only when the server's CSP permits `data:` images. By default the compiler keeps image files separate. The option allows it to consider unshared, self-contained raster images up to 4 KiB on eligible static pages. It compares the compressed HTML before and after inlining against the bytes and estimated request overhead saved.
 
-`--precompress` tries Brotli qualities 9–11, including two quality-11 configurations, and Gzip at best compression. It writes a `.br` or `.gz` sibling only if that encoding saves bytes. Eligible files include HTML, CSS, JS, JSON, SVG, text, XML, web manifests and Wasm. Use `--no-precompress` when the server handles encoding or to reduce build time and disk use. In that case the packer compares plans with a fast Gzip estimate and writes no encoded variants.
+`--precompress` compares Brotli qualities 11 and 10 and uses Gzip at best compression. Files up to 4 KiB can also use a second literal context model. For short documents with substantial multibyte text, the encoder tries a signed byte context when quality 10 is competitive. Files up to 512 bytes also try quality 4. This avoids the quality-9 encoder's fixed 32 MiB match table. The winning encoding can vary by file.
+
+The compiler writes a `.br` or `.gz` sibling only if that encoding saves bytes. Eligible files include HTML, CSS, JS, JSON, SVG, text, XML, web manifests and Wasm. Use `--no-precompress` when the server handles encoding or to reduce build time and disk use. In that case the packer compares plans with a fast Gzip estimate and writes no encoded variants.
+
+An incremental project can reuse encoded results by content digest. It keeps up to 16 replaced results totaling at most 64 KiB for one additional successful incremental build. On Unix the project also verifies the path and file metadata of UI inputs outside the source tree. It rechecks content when the filesystem cannot reliably distinguish changes or a snapshot differs. Output collision checks still cover the entire publication.
 
 - Deploy originals and variants together. Keep the original URL and MIME type. Negotiate `Accept-Encoding`, send `Content-Encoding: br` or `Content-Encoding: gzip` for encoded responses and `Vary: Accept-Encoding` for all variants. Use the original as a fallback when the client accepts identity encoding.
 - Revalidate stable URLs such as HTML, entry scripts, shared styles and initializers. Initializer names may identify a binding plan even when linked bytes change. Reserve immutable caching for final content-addressed files.

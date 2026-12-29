@@ -307,17 +307,62 @@ fn shared_modules_follow_entry_changes_and_modified_ui_sources() {
     app.build(Changed(vec!["pages/c.html".into()])).unwrap();
     assert!(!dep.exists());
 
+    // The immutable-looking UI input is outside src. Warm the verification
+    // cache and change its bytes without changing its length or mtime.
+    assert!(app.build(Changed(vec![])).unwrap().rebuilt.is_empty());
+    let ui = root.join("ui/dist/demo.js");
+    let modified = ui.metadata().unwrap().modified().unwrap();
     put(
         root,
         "ui/dist/demo.js",
         r#"export const text = "replaced";"#,
     );
+    fs::File::options()
+        .write(true)
+        .open(ui)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
     let report = app.build(Changed(vec![])).unwrap();
     assert_eq!(report.rebuilt.len(), 3);
     assert!(main().contains("replaced"));
     put(root, "dist/main.js", "edited externally");
     assert_eq!(app.build(Changed(vec![])).unwrap_err().code, "NB5001");
     assert_eq!(main(), "edited externally");
+}
+
+#[cfg(unix)]
+#[test]
+fn cached_ui_does_not_follow_a_replaced_parent_directory() {
+    let (dir, options) = fixture();
+    let root = dir.path();
+    put(
+        root,
+        "ui/package.json",
+        &format!(r#"{{"version":"{UI_VERSION}","exports":{{"./demo":"./dist/lib/demo.js"}}}}"#),
+    );
+    put(root, "ui/dist/lib/demo.js", "export const value=1;");
+    put(
+        root,
+        "src/app.js",
+        r#"export {value} from "@netba/ui/demo";"#,
+    );
+    put(
+        root,
+        "src/pages/c.html",
+        r#"<script type="module" src="../app.js"></script>"#,
+    );
+    let mut app = Project::open(options).unwrap();
+    app.build(Full).unwrap();
+    app.build(Changed(vec![])).unwrap();
+    let parent = root.join("ui/dist/lib");
+    let moved = root.join("ui/dist/moved");
+    fs::rename(&parent, &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, &parent).unwrap();
+    assert_eq!(app.build(Changed(vec![])).unwrap_err().code, "NB2003");
+    fs::remove_file(&parent).unwrap();
+    fs::rename(moved, parent).unwrap();
+    assert_eq!(app.build(Changed(vec![])).unwrap().rebuilt.len(), 3);
 }
 
 #[test]

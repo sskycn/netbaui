@@ -247,6 +247,62 @@ test('writes to read-only imports throw while exporter updates stay live',async 
   assert.equal(entry.count,1);
 });
 
+test('adjacent imports share private live bindings without changing public namespaces',async t=>{
+  const f=fixture(t);
+  const page=name=>f.src('pages/'+name+'.html','<script type="module" src="../'+name+'.js"></script>');
+  f.src('state.js','export let count=0; export function bump(){ count++ }');
+  f.src('view.js','import {count} from "./state.js"; export function read(){return count}');
+  for (const entry of ['one','two']) {
+    page(entry);
+    f.src(entry+'.js',`
+      import {bump as increment, count} from "./state.js";
+      import {read as current} from "./view.js";
+      export {increment, count as ticks, current};
+    `);
+  }
+  page('audit');
+  f.src('audit.js','export {count} from "./state.js";');
+  const m=f.build('--no-precompress');
+  const chunks=m.files.filter(file=>file.path.startsWith('_netba/c/'));
+  assert.equal(chunks.length,2);
+  for (const name of ['one','two']) {
+    assert.equal(f.read(name+'.js').match(/_netba\/c\//g).length,1);
+  }
+  const load=name=>import(pathToFileURL(f.path(name+'.js')));
+  const [one,two,audit]=await Promise.all(['one','two','audit'].map(load));
+  assert.deepEqual(Object.keys(one),['current','increment','ticks']);
+  assert.equal(one.current,two.current);
+  one.increment();
+  assert.deepEqual([two.ticks,two.current(),audit.count],[1,1,1]);
+  two.increment();
+  assert.equal(one.ticks,2);
+  // Exposing the intermediary as an entry must hide the forwarded bindings.
+  page('view');
+  f.build('--no-precompress');
+  assert.deepEqual(Object.keys(await load('view')),['read']);
+  assert.match(f.read('one.js'),/view\.js/);
+});
+
+test('forwarding cannot move initialization past an earlier dependency of the intermediary',async t=>{
+  const f=fixture(t);
+  f.src('log.js','export const log=[];');
+  f.src('state.js','import {log} from "./log.js"; log.push("state"); export {log}');
+  f.src('init.js','import {log} from "./log.js"; log.push("init");');
+  f.src('view.js','import "./init.js"; import {log} from "./state.js"; export const start=log.slice();');
+  for (const name of ['one','two','observer','setup']) {
+    f.src('pages/'+name+'.html','<script type="module" src="../'+name+'.js"></script>');
+  }
+  f.src('observer.js','export {log} from "./state.js";');
+  f.src('setup.js','import "./init.js";');
+  for (const name of ['one','two']) {
+    f.src(name+'.js','import {log} from "./state.js"; import {start} from "./view.js"; export {log,start};');
+  }
+  f.build('--no-precompress');
+  const one=await import(pathToFileURL(f.path('one.js')));
+  assert.deepEqual(one.start,['state','init']);
+  assert.deepEqual(one.log,one.start);
+});
+
 test('example site stays within the measured transfer budgets with no JS on static pages',t=>{
   const f=fixture(t);
   cpSync(join(root,'compiler/examples/src'),join(f.cwd,'src'),{recursive:true});
@@ -260,10 +316,26 @@ test('example site stays within the measured transfer budgets with no JS on stat
   };
   // All example imports are eager. The Chromium benchmark also checks this
   // budget with an HTTP cache and verifies the second traversal.
-  const agri=new Set(['index','farms','devices','farm','settings'].flatMap(name=>visit('agri/'+name+'.html')));
-  assert.ok(sum(wire.keys())<=46674,'whole site: '+sum(wire.keys()));
-  assert.ok(sum(agri)<=38314,'Agri: '+sum(agri));
-  assert.ok(agri.size<32);
+  const agri=new Set();
+  const tour=()=>{
+    const steps=[];
+    for (const name of ['index','farms','devices','farm','settings']) {
+      const files=visit('agri/'+name+'.html');
+      const misses=files.filter(path=>path.endsWith('.html') || !agri.has(path));
+      steps.push(sum(misses));
+      for (const path of files) agri.add(path);
+    }
+    return steps;
+  };
+  const first=tour();
+  // Keep the first two gains at 107443d and beat the earlier warm tail.
+  for (const [i,limit] of [14105,12652,906,1226,7013].entries()) {
+    assert.ok(first[i]<=limit,'Agri step '+i+': '+first[i]);
+  }
+  assert.ok(sum(wire.keys())<=46501,'whole site: '+sum(wire.keys()));
+  assert.ok(sum(agri)<=35938,'Agri: '+sum(agri));
+  assert.ok(agri.size<=27);
+  assert.ok(tour().reduce((n,bytes)=>n+bytes,0)<=3428);
   assert.ok(sum(visit('index.html'))<=2597);
   assert.ok(sum(visit('static/index.html'))<=2688);
   for (const name of ['index','native','static/index','static/about']) {

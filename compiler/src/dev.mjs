@@ -1,4 +1,4 @@
-import { watch, watchFile, unwatchFile, createReadStream, realpathSync, statSync } from 'node:fs';
+import { watch, watchFile, unwatchFile, createReadStream, existsSync, realpathSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve, extname } from 'node:path';
 import { inside } from './paths.mjs';
@@ -13,10 +13,14 @@ export function watchProject(app, report, delay = 90) {
   async function rebuild(initial = false) {
     if (closed || running) return;
     running = true;
+    // A recursive watcher can report only the vanished temporary file of
+    // an atomic save. In that case the destination is unknown. Fall back
+    // to a rescan instead of publishing the previous page as up to date.
     const names = [...changes];
     changes.clear();
     try {
-      const result = await app.build({changes:initial || names.includes(null) ? undefined : names});
+      const rescan = initial || names.some(name => !name || !existsSync(resolve(root,name)));
+      const result = await app.build({changes:rescan ? undefined : names});
       if (!closed) report(null,result);
     } catch (error) {
       if (!closed) report(error);

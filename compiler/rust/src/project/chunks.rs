@@ -49,6 +49,63 @@ struct Chunk {
     body: Vec<Vec<ModuleItem>>,
     entry: Option<String>,
     root: bool,
+    names: HashMap<Atom, Atom>,
+}
+
+impl Chunk {
+    // Private namespaces are never observable. When SWC leaves a single
+    // named export list, publish its short locals directly. Consumers are
+    // emitted after their dependencies and can import the final names.
+    fn shorthand(&mut self, program: &mut Program) {
+        let Program::Module(module) = program else {
+            return;
+        };
+        let Some(ModuleItem::ModuleDecl(ModuleDecl::ExportNamed(list))) = module.body.last_mut()
+        else {
+            return;
+        };
+        if list.src.is_some() || list.specifiers.len() != self.exports.len() {
+            return;
+        }
+        let mut names = HashMap::new();
+        let mut locals = HashSet::new();
+        for s in &list.specifiers {
+            let ExportSpecifier::Named(ExportNamedSpecifier {
+                orig: ModuleExportName::Ident(local),
+                exported,
+                ..
+            }) = s
+            else {
+                return;
+            };
+            let name = match exported {
+                Some(ModuleExportName::Ident(id)) => &id.sym,
+                None => &local.sym,
+                _ => return,
+            };
+            if local.sym.len() > 2 || !locals.insert(&local.sym) || !self.exports.contains_key(name)
+            {
+                return;
+            }
+            names.insert(name.clone(), local.sym.clone());
+        }
+        self.names = names;
+        for s in &mut list.specifiers {
+            if let ExportSpecifier::Named(named) = s {
+                named.exported = None;
+            }
+        }
+    }
+
+    fn private_export(&mut self, id: &Id) -> Atom {
+        debug_assert!(!self.root);
+        if let Some((name, _)) = self.exports.iter().find(|(_, v)| *v == id) {
+            return name.clone();
+        }
+        let name: Atom = short(self.exports.len()).into();
+        self.exports.insert(name.clone(), id.clone());
+        name
+    }
 }
 
 struct Plan {
@@ -464,12 +521,8 @@ impl Plan {
             let chunk = &mut self.chunks[from];
             let alias = if chunk.root {
                 key.clone()
-            } else if let Some((name, _)) = chunk.exports.iter().find(|(_, v)| **v == id) {
-                name.clone()
             } else {
-                let name: Atom = short(chunk.exports.len()).into();
-                chunk.exports.insert(name.clone(), id.clone());
-                name
+                chunk.private_export(&id)
             };
             self.chunks[to]
                 .imports
@@ -716,7 +769,7 @@ impl VisitMut for Lazy<'_> {
 
 impl Plan {
     fn assemble(&mut self, i: usize, names: &[String], path: &str) -> Module {
-        let chunk = &mut self.chunks[i];
+        let chunk = &self.chunks[i];
         let mut body = vec![];
         let mut seen = HashSet::new();
         for (&dep, bindings) in &chunk.imports {
@@ -730,7 +783,7 @@ impl Plan {
                         span: SP,
                         is_type_only: false,
                         imported: Some(ModuleExportName::Ident(Ident::new_no_ctxt(
-                            key.clone(),
+                            self.chunks[dep].names.get(key).unwrap_or(key).clone(),
                             SP,
                         ))),
                     })
@@ -752,6 +805,7 @@ impl Plan {
                 .into(),
             );
         }
+        let chunk = &mut self.chunks[i];
         for (&m, mut items) in chunk.members.iter().zip(chunk.body.drain(..)) {
             if !self.units[m].lazy.is_empty() {
                 items.visit_mut_with(&mut Lazy(&self.units[m].lazy, &self.owner, names, path));
@@ -793,7 +847,65 @@ impl Plan {
         tree
     }
 
+    // When several entries import A, B and B starts by importing A, let B
+    // forward A's live bindings. The depth-first evaluation order is identical
+    // even when an earlier sibling has already evaluated either dependency.
+    // Only public entries consume this rewrite and only private chunks forward.
+    fn share_imports(&mut self) {
+        let mut pairs = IndexMap::<_, Vec<_>>::new();
+        for (i, entry) in self.chunks.iter().enumerate() {
+            if entry.entry.is_none() {
+                continue;
+            }
+            let mut keys = entry.imports.keys().copied();
+            let Some(mut dep) = keys.next() else { continue };
+            for via in keys {
+                let shared = &self.chunks[via];
+                if !self.chunks[dep].root
+                    && !shared.root
+                    && shared.imports.keys().next() == Some(&dep)
+                {
+                    pairs.entry((dep, via)).or_default().push(i);
+                    break;
+                }
+                dep = via;
+            }
+        }
+        for ((dep, via), entries) in pairs {
+            if entries.len() < 2 {
+                continue;
+            }
+            // A removed import saves about 40 raw bytes. Allow up to four
+            // extra named specifiers per URL, leaving room for longer aliases.
+            let shared = &self.chunks[via];
+            let bindings: HashSet<_> = entries
+                .iter()
+                .flat_map(|&i| self.chunks[i].imports[&dep].keys())
+                .collect();
+            let added = bindings.len()
+                + bindings
+                    .iter()
+                    .filter(|id| !shared.imports[&dep].contains_key(**id))
+                    .count();
+            if added > 4 * entries.len() {
+                continue;
+            }
+            for i in entries {
+                let mut bindings = self.chunks[i].imports.shift_remove(&dep).unwrap();
+                let shared = &mut self.chunks[via];
+                for (id, name) in &mut bindings {
+                    shared.imports[&dep].insert(id.clone(), name.clone());
+                    *name = shared.private_export(id);
+                }
+                self.chunks[i].imports[&via].extend(bindings);
+            }
+        }
+    }
+
     fn render(mut self, inputs: Inputs) -> CompileResult<Option<Bundle>> {
+        if inputs.minify {
+            self.share_imports();
+        }
         let mut deps = Vec::new();
         for chunk in &self.chunks {
             let mut edges: IndexSet<_> = chunk.imports.keys().copied().collect();
@@ -821,24 +933,28 @@ impl Plan {
                 .clone()
                 .unwrap_or_else(|| format!("{prefix}_.js"));
             let tree = self.assemble(i, &names, &path);
-            let imports = &self.chunks[i].imports;
-            let bytes = if inputs.minify && deps[i].len() > imports.len() {
-                let mut live = LiveImports::default();
-                let bytes = transform::emit_linked(
-                    tree,
-                    true,
-                    Some(&mut |program| program.visit_with(&mut live)),
-                )?;
-                if !live.unknown {
-                    deps[i].retain(|&j| {
-                        imports.contains_key(&j)
-                            || live.urls.contains(&paths::module_path(&path, &names[j]))
-                    });
-                }
-                bytes
-            } else {
-                transform::emit(tree, inputs.minify)?
-            };
+            let chunk = &mut self.chunks[i];
+            let lazy = deps[i].len() > chunk.imports.len();
+            let mut live = LiveImports::default();
+            let bytes = transform::emit_linked(
+                tree,
+                inputs.minify,
+                Some(&mut |program| {
+                    // A lone "a" often avoids an alias in many tiny consumers.
+                    if inputs.minify && !chunk.root && chunk.exports.len() > 1 {
+                        chunk.shorthand(program);
+                    }
+                    if inputs.minify && lazy {
+                        program.visit_with(&mut live);
+                    }
+                }),
+            )?;
+            if inputs.minify && lazy && !live.unknown {
+                deps[i].retain(|&j| {
+                    chunk.imports.contains_key(&j)
+                        || live.urls.contains(&paths::module_path(&path, &names[j]))
+                });
+            }
             let hash = super::digest(&bytes);
             let name = self.chunks[i]
                 .entry
@@ -887,11 +1003,6 @@ pub(super) fn split(
     let at = Location::project();
     let mut entries: Vec<_> = scripts.iter().flatten().cloned().collect();
     super::unique(&mut entries);
-    let sources: Files = files
-        .iter()
-        .filter(|(_, f)| f.module.is_some())
-        .map(|(name, file)| (name.clone(), file.clone()))
-        .collect();
     let mut page_roots = vec![];
     if minify {
         let index: HashMap<_, _> = entries
@@ -913,8 +1024,9 @@ pub(super) fn split(
     let inputs = Inputs {
         pages: page_roots,
         entries,
-        modules: sources
+        modules: files
             .iter()
+            .filter(|(_, file)| file.module.is_some())
             .map(|(p, f)| (p.clone(), f.hash.clone()))
             .collect(),
         minify,
@@ -922,6 +1034,11 @@ pub(super) fn split(
     let bundle = match previous {
         Some(last) if last.inputs == inputs => last.clone(),
         _ => {
+            let sources: Files = files
+                .iter()
+                .filter(|(_, f)| f.module.is_some())
+                .map(|(name, file)| (name.clone(), file.clone()))
+                .collect();
             let Some(mut plan) = Plan::new(&sources, &inputs.entries, &inputs.pages) else {
                 return Ok(None);
             };

@@ -2,13 +2,60 @@
 
 See the [0.10.0 release comparison](swc-validation.md) for the two-host measurements, package checks and application regressions.
 
+## Warm Agri visits and incremental builds
+
+**The last three Agri pages now cost 9,087 Brotli bytes in seven requests.** They cost 9,181 bytes at `107443d`, including the 36-byte increase over `e2f1b9e`. The new result saves 94 bytes against the last compiler and 58 bytes against the earlier 9,145-byte total. All five steps improved individually. No example source, public entry path or HTTP cache policy changed.
+
+The control is `163da4b`, including both App Shell templates. Its site sizes and requests match `107443d`. Both releases used the same [harness](../compiler/benchmark-production/run.mjs), Rust 1.100.0, Node 24.22.3 and Chromium 141.0.7390.37 on macOS arm64 (Apple M4). All 41 full-page screenshot and accessibility pairs matched, as did three dark compact screenshots. Chromium initially produced two different hashes on each build for the same select. The difference affected 17 antialiased pixels at the edge of the input, by one channel level at most. Disabling partial and GPU rasterization and using one raster thread yielded identical hashes on 24 alternating visits. Both measured builds use that setup. The browser received only HTML on the entire second tour.
+
+| HTTP response bodies | Control B | Updated B | Requests each |
+| --- | ---: | ---: | ---: |
+| Agri dashboard | 14,105 | 14,068 | 13 |
+| Farms after dashboard | 12,652 | 12,645 | 7 |
+| Devices next | 918 | 895 | 2 |
+| Farm detail next | 1,233 | 1,210 | 2 |
+| Settings next | 7,030 | 6,982 | 3 |
+| First five pages | 35,938 | 35,800 | 27 |
+| Repeat five pages | 3,428 | 3,415 | 5 |
+| All 11 cold starts summed | 132,211 | 131,876 | 95 |
+| Static lookup | 2,597 | 2,597 | 2 |
+| Static guide | 2,688 | 2,688 | 2 |
+| Journey starting at the lookup | 26,845 | 26,796 | 25 |
+| Journey starting at dialogs | 16,172 | 16,139 | 11 |
+
+The three page entry scripts saved 14, 19 and 52 bytes. The settings bootstrap grew by four bytes. The devices and detail documents saved nine and four bytes respectively. The linker forwards live imports through an existing shared dependency and reuses SWC's short local names in private multi-export chunks. Trying the same alias change for single-export helpers increased the 32-page mixed workload by 112 bytes over the control. Keeping their original aliases avoided that cost.
+
+| Site | Raw B | Brotli B | Common Gzip level 9 B | Native Gzip B |
+| --- | ---: | ---: | ---: | ---: |
+| Examples | 143,797 → 143,563 | 46,501 → 46,358 | 53,608 → 53,499 | 53,709 → 53,593 |
+| Static | 20,391 → 20,391 | 7,364 → 7,364 | 9,993 → 9,993 | 10,058 → 10,058 |
+| Mixed | 76,903 → 76,903 | 21,348 → 21,347 | 25,793 → 25,793 | 25,877 → 25,877 |
+
+The stripped executable went from **16,117,584 to 12,416,960 bytes** (23.0% smaller). Fat LTO with one code generation unit adds time to linking a release. These five-run medians measure the resulting compiler running on projects. The smaller Brotli search avoids the quality-9 match table. It does not guarantee that every possible input compresses better. UI file verification, chunk reuse and a bounded cache of replaced encodings reduce repeated work. The fresh edits each change the output to previously unseen bytes.
+
+| Site | Clean ms | Without precompression ms | Alternating edits ms | Fresh edits ms | Peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Examples | 347.98 → 217.98 | 60.07 → 50.29 | 6.27 → 3.28 | 6.56 → 5.42 | 58.11 → 24.08 |
+| Static | 72.42 → 68.03 | 13.26 → 14.71 | 3.21 → 2.33 | 3.33 → 3.65 | 44.67 → 12.50 |
+| Mixed | 178.26 → 169.68 | 20.49 → 23.37 | 4.14 → 4.76 | 3.98 → 9.25 | 51.61 → 18.89 |
+
+The five-sample mixed result varied substantially. Its five new fresh edits ranged from 6.09 to 12.04 ms. We repeated the incremental test separately after the browser suites finished. Each of eight blocks ran both versions once, alternating which went first. Each invocation used the same fixture and Rust driver, one untimed full build, five alternating edits and five fresh edits. The driver checked the rebuilt entry and restored manifest each time. These local runs used the workspace sandbox for both versions. Compare within each table because startup, file access and machine load vary.
+
+| Median of 40 edits per version and series | Alternating ms | Fresh ms |
+| --- | ---: | ---: |
+| Examples | 7.49 → 3.77 | 7.41 → 5.85 |
+| Static | 3.74 → 2.38 | 3.60 → 3.38 |
+| Mixed | 4.79 → 2.57 | 4.56 → 4.08 |
+
+In the separate Node development watcher, a macOS atomic save sometimes reported only the vanished temporary path. The watcher now requests a rescan when the changed path is missing. The atomic replacement and config recovery test passed ten consecutive runs. The native CLI watcher and the timed Rust API do not use this helper.
+
 ## Cache and transfer follow-up
 
-**The example site now ships 46,501 Brotli bytes.** The five-page Agri tour transfers 35,938 bytes in 27 requests. Both figures are below the pre-SWC measurements. The lookup still costs 2,597 bytes and makes two requests with zero JS.
+**At `107443d` the example site shipped 46,501 Brotli bytes.** The five-page Agri tour transfers 35,938 bytes in 27 requests. Both figures are below the pre-SWC measurements. The lookup still costs 2,597 bytes and makes two requests with zero JS.
 
 All columns use the same 11 example inputs. The first column uses the recorded pre-SWC run below. The next three were measured consecutively on the same Mac with the [expanded harness](../compiler/benchmark-production/run.mjs). The app layout changed in `63140ae`. The `e2f1b9e` control uses that updated UI distribution with the unchanged `82551ee` compiler. Compare the last two columns to isolate this change.
 
-| Measure | Pre-SWC `7d95e3b` | SWC `82551ee` | Updated layout `e2f1b9e` | Current |
+| Measure | Pre-SWC `7d95e3b` | SWC `82551ee` | Updated layout `e2f1b9e` | `107443d` |
 | --- | ---: | ---: | ---: | ---: |
 | Example files | 41 | 43 | 43 | 37 |
 | Raw bytes | 144,377 | 154,027 | 154,122 | 143,797 |
@@ -42,7 +89,7 @@ Response bodies are counted once per actual HTTP response with Brotli or identit
 | Lookup → dashboard → dialogs → select → guide → lookup | 28,842 → 26,845 | 29 → 25 |
 | Dialogs → lookup → native → dialogs | 18,205 → 16,172 | 15 → 11 |
 
-The last three Agri steps add 36 bytes in total. The first two save 2,900 bytes. The second traversal fetched only HTML. After an interactive visit, the first static lookup still downloads its own sheet. The mixed workload also retains its separate static sheet, costing 1,553 bytes on the first static visit and 185 bytes on its repeat. The mixed lazy click transfers 50 bytes once and zero on subsequent visits. The 32-page static site remains at 7,364 Brotli bytes with zero JS. Mixed remains at 21,348 Brotli bytes.
+At `107443d` the last three Agri steps added 36 bytes in total. The [warm visit update](#warm-agri-visits-and-incremental-builds) above covers the subsequent fix. The first two saved 2,900 bytes. The second traversal fetched only HTML. After an interactive visit, the first static lookup still downloads its own sheet. The mixed workload also retains its separate static sheet, costing 1,553 bytes on the first static visit and 185 bytes on its repeat. The mixed lazy click transfers 50 bytes once and zero on subsequent visits. The 32-page static site remains at 7,364 Brotli bytes with zero JS. Mixed remains at 21,348 Brotli bytes.
 
 ### Build costs with the updated layout
 
@@ -117,7 +164,7 @@ The static site emitted zero JavaScript in both builds. Its CSS shrank from 17,7
 
 ## Reproduce
 
-Use two separate release directories. Substitute the control revision above for `7d95e3b` when reproducing the cache and transfer follow-up. Run these commands from the new checkout on macOS or Linux with Rustup, Node 24, pnpm and `/usr/bin/time` installed. Linux needs the GNU version of `time`. The JavaScript harness starts Chromium, collects measurements and verifies compressed files. The measured project builds run the native CLI or Rust API with an empty `PATH`.
+Use two separate release directories. For earlier comparisons substitute the control revision above for `163da4b`. For a pre-SWC control, run `pnpm install --frozen-lockfile` and `pnpm build` in that checkout in place of its native `dist` command. Run these commands from the new checkout on macOS or Linux with Rustup, Node 24, pnpm and `/usr/bin/time` installed. Linux needs the GNU version of `time`. The JavaScript harness starts Chromium, collects measurements and verifies compressed files. The measured project builds run the native CLI or Rust API with an empty `PATH`.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -128,22 +175,21 @@ build_release() {
     --manifest-path compiler/rust/Cargo.toml --lib --bin netbaui-rs
 }
 before=$(mktemp -d)
-git archive 7d95e3b | tar -xf - -C "$before"
+git archive 163da4b | tar -xf - -C "$before"
 (
   cd "$before" &&
-  pnpm install --frozen-lockfile &&
-  pnpm build &&
-  build_release
+  build_release &&
+  compiler/rust/target/release/netbaui-rs dist
 )
 build_release
 compiler/rust/target/release/netbaui-rs dist
-node compiler/benchmark-production/run.mjs "$before" > "$before/before.json"
+NETBAUI_BENCH_LTO=0 node compiler/benchmark-production/run.mjs "$before" > "$before/before.json"
 node compiler/benchmark-production/run.mjs . compiler/rust/target/release \
   "$before/before.json" > "$before/after.json"
 echo "$before"
 ```
 
-The arguments select the UI root, release directory and optional reference JSON. The default release directory is `compiler/rust/target/release` under the given root. With a reference, different fixture hashes, browser screenshots or accessibility snapshots fail the run. Keep the browser version, fonts, display settings and host identical. The JSON includes all timing samples, input and executable hashes, per-request URLs and encodings, native compression sizes, and separate builds that change one optimization setting at a time.
+The arguments select the UI root, release directory and optional reference JSON. Set `NETBAUI_BENCH_LTO=0` when linking the driver to a pre-LTO release. For the current release the driver uses the same fat LTO and single code generation unit as the CLI. Driver compilation is outside the timed region. The default release directory is `compiler/rust/target/release` under the given root. With a reference, different fixture hashes, browser screenshots or accessibility snapshots fail the run. Keep the browser version, fonts, display settings and host identical. The JSON includes all timing samples, input and executable hashes, per-request URLs and encodings, native compression sizes, and separate builds that change one optimization setting at a time.
 
 ## Workloads and measurements
 
@@ -151,8 +197,8 @@ The arguments select the UI root, release directory and optional reference JSON.
 * **Static** renders 32 pages using a shared card, input, tag and button. The harness checks for zero JavaScript and verifies the input's accessible label. After each screenshot it applies the dark theme and compact density and captures a second image.
 * **Mixed** renders 24 interactive pages and eight static pages. The interactive pages use a dialog, two paths to identical SVG data, per-page module entries, a shared helper and a dynamic import. The benchmark opens the dialog, dismisses it with Escape and checks the text loaded on demand.
 
-Site totals count each manifest file once, excluding the manifest, ownership state and separate copies of compressed responses. Brotli uses the actual emitted sidecar or the original bytes. The baseline has no native Gzip, so the comparable Gzip column uses Node zlib at level 9 on both sets of files, falling back to the original when smaller. The harness decodes each emitted sidecar and compares the result with the original.
+Site totals count each manifest file once, excluding the manifest, ownership state and separate copies of compressed responses. Brotli uses the actual emitted sidecar or the original bytes. The original pre-SWC baseline has no native Gzip, so the comparable Gzip column uses Node zlib at level 9 on both sets of files, falling back to the original when smaller. The harness decodes each emitted sidecar and compares the result with the original.
 
-Browser measurements use headless Chromium at 1280 × 900 with reduced motion. Each journey starts in a fresh browser context. A local HTTP server serves HTML with `no-store` and other assets with a one-hour cache lifetime. It records response body bytes and actual requests, excluding HTTP headers, TLS, browser-generated favicon requests and cache hits. The mixed workload counts the click that loads the lazy module separately. The benchmark compares full-page PNGs and Playwright ARIA snapshots before interaction. This covers the listed desktop visits only.
+Browser measurements use headless Chromium at 1280 × 900 with reduced motion. Each journey starts in a fresh browser context. A local HTTP server serves HTML with `no-store` and other assets with a one-hour cache lifetime. It records response body bytes and actual requests, excluding HTTP headers, TLS, browser-generated favicon requests and cache hits. The mixed workload counts the click that loads the lazy module separately. The benchmark waits for enhanced controls, fonts and a paint before comparing full-page PNGs and Playwright ARIA snapshots. No tolerance is applied to screenshot hashes. This covers the listed desktop visits only.
 
-Build times and peak resident set size (RSS) are medians of five samples. Each clean build starts a new CLI process, writes a fresh directory and includes startup, publication and the timing wrapper. The OS file cache stays warm. The second timing series disables static precompression. A small [Rust driver](../compiler/benchmark-production/incremental.rs) links against each release library and times only `Project::build(Changed)` for alternating edits to one page. The driver verifies the rebuilt entry and the restored manifest. The harness also checks that five clean production manifests match byte for byte.
+Build times and peak resident set size (RSS) are medians of five samples. Each clean build starts a new CLI process, writes a fresh directory and includes startup, publication and the timing wrapper. The OS file cache stays warm. The second timing series disables static precompression. A small [Rust driver](../compiler/benchmark-production/incremental.rs) links against each release library and times only `Project::build(Changed)` for two series of edits to one page. The first alternates between two texts. The second writes a different value on each run to measure cache misses. The driver verifies the rebuilt entry and the restored manifest. The harness also checks that five clean production manifests match byte for byte.

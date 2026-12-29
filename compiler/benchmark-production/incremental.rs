@@ -21,16 +21,30 @@ fn main() {
     app.build(BuildRequest::Full).unwrap();
     let manifest = Path::new("site/netbaui-manifest.json");
     let first = fs::read(manifest).unwrap();
-    for i in 0..runs {
-        fs::write(&path, if i % 2 == 0 { &change } else { &original }).unwrap();
+    // Measure undo/redo and edits that have never been compressed separately.
+    for i in 0..runs * 2 {
+        let restored = i < runs && i % 2 != 0;
+        let fresh;
+        let input = if i >= runs {
+            fresh = original.replacen(&from, &format!("{to} {}", i - runs), 1);
+            &fresh
+        } else if restored {
+            &original
+        } else {
+            &change
+        };
+        fs::write(&path, input).unwrap();
         let start = Instant::now();
         let report = app
             .build(BuildRequest::Changed(vec![entry.clone().into()]))
             .unwrap();
         let elapsed = start.elapsed().as_secs_f64() * 1000.;
         assert_eq!(report.rebuilt, [entry.as_str()]);
-        assert_eq!(fs::read(manifest).unwrap() == first, i % 2 != 0);
+        assert_eq!(fs::read(manifest).unwrap() == first, restored);
         println!("{elapsed:.3}");
     }
     fs::write(path, original).unwrap();
+    app.build(BuildRequest::Changed(vec![entry.into()]))
+        .unwrap();
+    assert_eq!(fs::read(manifest).unwrap(), first);
 }
