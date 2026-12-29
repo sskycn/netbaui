@@ -1,0 +1,15 @@
+---
+render: ssg
+model: ../data/sessions.json
+layout: ../layouts/site.nbhtml
+title: Workshop
+description: This week's sessions
+---
+<ul>
+@foreach (var session in Model.sessions) {
+  <li>@session.name</li>
+} @empty {
+  <li>No sessions scheduled</li>
+}
+</ul>
+<a class="nb-link" href="./counter.nbhtml">Count visitors</a>

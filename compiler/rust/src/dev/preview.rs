@@ -14,13 +14,24 @@ struct Site {
     base: String,
     brotli: HashSet<PathBuf>,
     gzip: HashSet<PathBuf>,
+    has_404: bool,
 }
 
 impl Site {
     fn open(&self, request: &Request) -> Option<ResponseBox> {
         let decoded = request_path(request.url().split('?').next()?)?;
         let name = decoded.strip_prefix(&self.base)?;
-        let mut path = self.root.join(index_path(name).as_ref());
+        let path = self.root.join(index_path(name).as_ref());
+        self.file(request, path, 200).or_else(|| {
+            if self.has_404 {
+                self.file(request, self.root.join("errors/404.html"), 404)
+            } else {
+                None
+            }
+        })
+    }
+
+    fn file(&self, request: &Request, mut path: PathBuf, status: u16) -> Option<ResponseBox> {
         // Compare with the originally validated directory, including all ancestors.
         if fs::canonicalize(&path).ok()? != path || !path.is_file() {
             return None;
@@ -42,6 +53,7 @@ impl Site {
             }
         }
         let mut response = Response::from_file(File::open(path).ok()?)
+            .with_status_code(status)
             .with_header(Header::from_bytes("Content-Type", content_type).unwrap())
             .with_header(Header::from_bytes("Cache-Control", "no-store").unwrap());
         if br || gzip {
@@ -109,6 +121,7 @@ impl Preview {
         *current = Some(Site {
             root: config.out_dir.to_owned(),
             base: base.to_owned(),
+            has_404: manifest.pages.iter().any(|p| p.html == "errors/404.html"),
             brotli: manifest
                 .brotli
                 .iter()

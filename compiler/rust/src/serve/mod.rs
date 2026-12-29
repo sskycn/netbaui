@@ -55,7 +55,15 @@ fn error(status: u16) -> ResponseBox {
     response.boxed()
 }
 
-fn static_response(req: &Request, name: &str, asset: &Asset) -> ResponseBox {
+fn page_error(site: &Site, req: &Request, status: u16) -> ResponseBox {
+    let path = format!("errors/{status}.html");
+    if let Some(asset) = site.files.get(&path) {
+        return static_response(req, &path, asset, status);
+    }
+    error(status)
+}
+
+fn static_response(req: &Request, name: &str, asset: &Asset, status: u16) -> ResponseBox {
     let Some(encoding) = negotiate(req, asset.br.is_some(), asset.gzip.is_some()) else {
         return error(406);
     };
@@ -64,21 +72,29 @@ fn static_response(req: &Request, name: &str, asset: &Asset) -> ResponseBox {
         "gzip" => asset.gzip.as_ref().unwrap(),
         _ => &asset.original,
     };
-    let cached = req
-        .headers()
-        .iter()
-        .filter(|h| h.field.equiv("If-None-Match"))
-        .flat_map(|h| h.value.as_str().split(','))
-        .map(str::trim)
-        .any(|s| s == "*" || s.strip_prefix("W/").unwrap_or(s) == selected.etag);
+    let cached = status == 200
+        && req
+            .headers()
+            .iter()
+            .filter(|h| h.field.equiv("If-None-Match"))
+            .flat_map(|h| h.value.as_str().split(','))
+            .map(str::trim)
+            .any(|s| s == "*" || s.strip_prefix("W/").unwrap_or(s) == selected.etag);
     let Ok(file) = selected.open() else {
         return error(500);
     };
     let mut response = Response::from_file(file)
         .with_chunked_threshold(usize::MAX)
-        .with_status_code(if cached { 304 } else { 200 })
+        .with_status_code(if cached { 304 } else { status })
         .with_header(header("Content-Type", mime(Path::new(name))))
-        .with_header(header("Cache-Control", "no-cache"))
+        .with_header(header(
+            "Cache-Control",
+            if status == 200 {
+                "no-cache"
+            } else {
+                "no-store"
+            },
+        ))
         .with_header(header("ETag", &selected.etag));
     if asset.br.is_some() || asset.gzip.is_some() {
         response.add_header(header("Vary", "Accept-Encoding"));
@@ -122,19 +138,21 @@ fn dispatch(request: Request, site: &Site, jobs: &mpsc::SyncSender<Job>) {
         if let Err(mpsc::TrySendError::Full(job) | mpsc::TrySendError::Disconnected(job)) =
             jobs.try_send(job)
         {
-            let _ = job.request.respond(error(503));
+            let response = page_error(site, &job.request, 503);
+            let _ = job.request.respond(response);
         }
         return;
     }
     let file = index_path(name);
     let response = match site.files.get(file.as_ref()) {
-        Some(asset) => static_response(&request, &file, asset),
-        None => error(404),
+        Some(asset) => static_response(&request, &file, asset, 200),
+        None => page_error(site, &request, 404),
     };
     let _ = request.respond(response);
 }
 
-fn render(renderer: &ssr::Renderer, job: Job) {
+fn render(site: &Site, job: Job) {
+    let renderer = site.renderer.as_ref().unwrap();
     let now = Instant::now();
     let query = job.request.url().split_once('?').map_or("", |(_, s)| s);
     let response = match renderer.render(job.index, &job.name, query) {
@@ -143,7 +161,7 @@ fn render(renderer: &ssr::Renderer, job: Job) {
             .with_header(header("Content-Type", "text/html; charset=utf-8"))
             .with_header(header("Cache-Control", "private, no-store"))
             .boxed(),
-        Err(status) => error(status),
+        Err(status) => page_error(site, &job.request, status),
     };
     eprintln!(
         "SSR {} {} {}ms",
@@ -185,7 +203,7 @@ pub fn run(options: ProjectOptions, routes: Option<PathBuf>, check: bool) -> Res
                             // Release the receiver before doing any blocking I/O.
                             let next = queue.lock().unwrap().recv();
                             let Ok(job) = next else { break };
-                            render(site.renderer.as_ref().unwrap(), job);
+                            render(&site, job);
                         }
                     })
                     .map_err(|e| e.to_string())?,

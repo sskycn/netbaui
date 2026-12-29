@@ -5,7 +5,7 @@ mod syntax;
 pub use plan::RenderPlan;
 pub(crate) use syntax::Source;
 
-use super::{File, Files, Graph, PageRecord, digest};
+use super::{Config, File, Files, Graph, PageRecord, digest, paths};
 use crate::{
     CompileResult,
     html::{self, Location, Node, Origin},
@@ -111,8 +111,7 @@ impl SsrTemplate {
 // Build positions from the final packed bytes, after shared CSS and asset
 // rewrites. Keep the marked file in the graph, publish only its preview.
 pub(super) fn index(
-    base: &str,
-    max: usize,
+    cfg: &Config,
     records: &[PageRecord],
     graph: &Graph,
     files: &mut Files,
@@ -130,10 +129,36 @@ pub(super) fn index(
             ops: source.ops.clone(),
             hash: String::new(),
         };
-        let preview = template
-            .plan(&page.entry, &source.locations)?
+        let plan = template.plan(&page.entry, &source.locations)?;
+        if source.render.as_deref() == Some("ssg") {
+            let model = source.read_model(cfg)?;
+            let output = plan.render(&model).ok_or_else(|| {
+                source
+                    .model
+                    .as_ref()
+                    .map(|(_, loc)| loc)
+                    .or_else(|| source.locations.first())
+                    .unwrap_or(&Location::project())
+                    .error(
+                        "NB6004",
+                        format!(
+                            "Cannot render {}. Check model fields, types and iteration limits",
+                            page.entry
+                        ),
+                    )
+            })?;
+            if output.len() > cfg.settings.max_bytes {
+                return Err(Location::project().error(
+                    "NB2004",
+                    format!("SSG output exceeds byte limit for {}", page.entry),
+                ));
+            }
+            *file = File::new(file.owner.clone(), output);
+            continue;
+        }
+        let preview = plan
             .preview()
-            .filter(|bytes| bytes.len() <= max)
+            .filter(|bytes| bytes.len() <= cfg.settings.max_bytes)
             .ok_or_else(|| {
                 Location::project().error(
                     "NB2004",
@@ -146,7 +171,7 @@ pub(super) fn index(
     }
     Ok((!templates.is_empty()).then(|| SsrManifest {
         version: 2,
-        base: base.into(),
+        base: cfg.settings.base.clone(),
         templates,
     }))
 }
@@ -187,6 +212,74 @@ fn literal(tag: &str) -> bool {
 }
 
 impl Source {
+    pub(super) fn configure(
+        &mut self,
+        cfg: &Config,
+        entry: &str,
+        deps: &mut std::collections::HashSet<String>,
+        root: &mut Node,
+    ) -> CompileResult<()> {
+        match self.render.as_deref() {
+            Some("ssg") => {
+                if let Some((name, loc)) = &mut self.model {
+                    if !name.ends_with(".json")
+                        || paths::external(name)
+                        || name.contains(['\\', '?', '#'])
+                    {
+                        return Err(
+                            loc.error("NB6001", "Expected a relative .json model inside src")
+                        );
+                    }
+                    *name = paths::dependency(entry, name, loc)?;
+                    deps.insert(name.clone());
+                }
+            }
+            Some("csr") => {
+                if let Some(loc) = self.locations.first() {
+                    return Err(loc.error(
+                        "NB6002",
+                        "Read client data in a module. CSR shells accept only static Page values",
+                    ));
+                }
+                let mut module = false;
+                root.visit(&mut |node| {
+                    module |= node.tag == "script"
+                        && node
+                            .attr("type")
+                            .is_some_and(|t| t.eq_ignore_ascii_case("module"))
+                        && node.attr("src").is_some_and(|s| !s.trim().is_empty());
+                    Ok(())
+                })?;
+                if !module {
+                    return Err(root
+                        .at
+                        .error("NB6001", "CSR requires a script with type=module and src"));
+                }
+            }
+            _ if !cfg.settings.manifest || cfg.settings.base.is_empty() => {
+                return Err(root.at.error(
+                    "NB5002",
+                    format!("{entry} requires --manifest and an explicit base such as /"),
+                ));
+            }
+            _ => (),
+        }
+        Ok(())
+    }
+
+    fn read_model(&self, cfg: &Config) -> CompileResult<Value> {
+        let Some((name, at)) = &self.model else {
+            return Ok(Value::Object(Default::default()));
+        };
+        let bytes = paths::read_bounded(&cfg.src, name, at, cfg.settings.max_bytes)?;
+        let value: Value = serde_json::from_slice(&bytes)
+            .map_err(|e| at.error("NB6004", format!("Invalid model {name}: {e}")))?;
+        if !value.is_object() {
+            return Err(at.error("NB6004", format!("Expected a JSON object in {name}")));
+        }
+        Ok(value)
+    }
+
     // Some enhancements only have a generated ID after component expansion.
     // Check them here, while their original locations are still available.
     pub(super) fn check_components(

@@ -66,6 +66,8 @@ The first northern plot produces the equivalent of `<li>East &lt;A&gt; · 0 ha</
 
 ## Entries and Front Matter
 
+This guide covers the default SSR mode. For `render: ssg` with a local JSON `model`, `render: csr` with a browser entry, the static `description` parameter and custom error pages, see [per-page rendering](workflow.md#per-page-rendering-and-navigation). Only SSR needs an explicit base and manifest.
+
 - Discover `.nbhtml` entries under the project's `pages/` and retain subdirectories. Reject collisions such as `farm.nbhtml` and `farm.html`. Keep ordinary `.html` and `.htm` parsing unchanged. Both kinds of page can share a site. Reject `data-nb-ssr` anywhere in the expanded tree of a new template.
 - A page can omit Front Matter. After an optional UTF-8 BOM, recognize an opening line of exactly `---` only on the first line. Require a closing line of exactly `---`. Accept LF and CRLF. Subsequent occurrences in the body are literal. Accept a single YAML mapping. Reject missing delimiters, unknown or duplicate keys, anchors, aliases, merge keys, explicit tags and non-string values. Quote text that looks like a number or boolean.
 - Only pages declare Front Matter. Treat the header as data. Keep routes, upstream settings, request headers and credentials out of it. All static values must be suitable for publication.

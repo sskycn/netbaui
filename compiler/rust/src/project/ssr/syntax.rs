@@ -13,6 +13,8 @@ use std::rc::Rc;
 #[derive(Default)]
 pub(crate) struct Source {
     pub layout: Option<String>,
+    pub render: Option<String>,
+    pub model: Option<(String, Location)>,
     pub params: Attributes,
     pub(super) ops: Vec<Op>,
     pub(super) locations: Vec<Location>,
@@ -79,7 +81,7 @@ impl Source {
         };
         let mut opened = false;
         let mut closed = false;
-        let mut key = None;
+        let mut key: Option<String> = None;
         for event in Parser::new_from_str(yaml) {
             let (event, span) = event.map_err(|e| {
                 location(e.marker().line(), e.marker().col())
@@ -106,18 +108,29 @@ impl Source {
                         {
                             return Err(invalid());
                         }
-                        if name == "layout" {
-                            self.layout = Some(text.into_owned());
-                        } else {
-                            self.params.push((name, text.into_owned()));
+                        match name.as_str() {
+                            "layout" => self.layout = Some(text.into_owned()),
+                            "render" if matches!(text.as_ref(), "ssg" | "ssr" | "csr") => {
+                                self.render = Some(text.into_owned())
+                            }
+                            "render" => {
+                                return Err(loc.error("NB6001", "Expected render ssg, ssr or csr"));
+                            }
+                            "model" => self.model = Some((text.into_owned(), loc)),
+                            _ => self.params.push((name, text.into_owned())),
                         }
                     } else {
-                        if !matches!(text.as_ref(), "layout" | "title" | "lang") {
+                        if !matches!(
+                            text.as_ref(),
+                            "layout" | "title" | "lang" | "description" | "render" | "model"
+                        ) {
                             return Err(
                                 loc.error("NB6001", format!("Unknown Front Matter key {text}"))
                             );
                         }
                         if text == "layout" && self.layout.is_some()
+                            || text == "render" && self.render.is_some()
+                            || text == "model" && self.model.is_some()
                             || self.params.iter().any(|(k, _)| k == text.as_ref())
                         {
                             return Err(
@@ -132,6 +145,11 @@ impl Source {
         }
         if !closed {
             return Err(first.error("NB6001", "Expected a YAML mapping in Front Matter"));
+        }
+        if let Some((_, loc)) = &self.model
+            && self.render.as_deref() != Some("ssg")
+        {
+            return Err(loc.error("NB6001", "A local model requires render: ssg"));
         }
         Ok(end + closing.len())
     }

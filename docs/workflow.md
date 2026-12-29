@@ -20,12 +20,12 @@ This inventory describes main at `afda3e2`. The last column lists work to verify
 
 ## Ownership and dependencies
 
-- [UI](../src/) owns browser CSS, optional ESM and declarations. The package root resolves to CSS. No CLI, framework, fetch or application state is required by the root.
-- [Compiler core](../compiler/rust/src/lib.rs) uses SWC HTML parsing, [composition](../compiler/rust/src/compose.rs) and [component expansion](../compiler/rust/src/components/). The default Rust feature set has no HTTP server or JS linker.
-- [Project](../compiler/rust/src/project/mod.rs) adds configuration, the source graph and publication. The bundler is the existing assets, transform, chunks, styles, pack, compression and output modules. Only successful builds replace the graph. Ownership checks guard files in the output tree.
-- [Renderer](../compiler/rust/src/project/ssr/) validates typed operations against packed HTML. [Serve](../compiler/rust/src/serve/) verifies a release without requiring sources or installed UI assets. The private route file belongs outside the output directory.
-- [Studio](../compiler/rust/src/dev/studio/) shares OpenAPI parsing, generation, staging and conflict checks with the CLI. Only the dev worker publishes edits. The loopback editor is separate from the preview listener.
-- [Native CLI](../compiler/rust/src/main.rs) dispatches all production commands. The [Node adapter](../compiler/src/) forwards commands and preserves earlier programmatic interfaces. Node, pnpm, TypeScript and Playwright are contributor tools. Consumers can use the native archive alone.
+- UI (`src/`) owns browser CSS, optional ESM and declarations. The package root resolves to CSS. No CLI, framework, fetch or application state is required by the root.
+- Compiler core (`compiler/rust/src/lib.rs`) uses SWC HTML parsing, composition (`compiler/rust/src/compose.rs`) and component expansion (`compiler/rust/src/components/`). The default Rust feature set has no HTTP server or JS linker.
+- Project (`compiler/rust/src/project/mod.rs`) adds configuration, the source graph and publication. The bundler is the existing assets, transform, chunks, styles, pack, compression and output modules. Only successful builds replace the graph. Ownership checks guard files in the output tree.
+- Renderer (`compiler/rust/src/project/ssr/`) validates typed operations against packed HTML. Serve (`compiler/rust/src/serve/`) verifies a release without requiring sources or installed UI assets. The private route file belongs outside the output directory.
+- Studio (`compiler/rust/src/dev/studio/`) shares OpenAPI parsing, generation, staging and conflict checks with the CLI. Only the dev worker publishes edits. The loopback editor is separate from the preview listener.
+- Native CLI (`compiler/rust/src/main.rs`) dispatches all production commands. The Node adapter (`compiler/src/`) forwards commands and preserves earlier programmatic interfaces. Node, pnpm, TypeScript and Playwright are contributor tools. Consumers can use the native archive alone.
 
 Use a single [project configuration](compiler.md#cli-and-configuration). Keep page entries, reusable layouts, local components, scripts and assets under the source root. Keep generated files separate from project-owned entry modules. Always publish to a separate output directory. Studio metadata and private routes are independent of public site assets.
 
@@ -38,3 +38,20 @@ On macOS arm64 the native production analyzer on `compiler/examples/netbaui.conf
 Use `netbaui-rs check --json`, `analyze --json`, `build --json` or `compile src/pages/index.html --json`. Success writes one JSON object with `manifest`, `rebuilt` and `warnings` on stdout. Project failure writes `{"error":{…}}` and exits 1. Read `code`, `severity`, `file`, one-based `line` and UTF-16 `column`, and `message` for diagnostics. Argument errors still go to stderr. Check and analyze leave the output directory untouched. The CLI adapter forwards these options. OpenAPI retains its own sync report.
 
 The compiler and server share configuration loading, CLI overrides and base validation. Studio takes its directories from the same configuration snapshot as the project. Dev and release decode one URL segment at a time and use the same directory indexes. The Rust workspace keeps the Brotli dependency and its streaming comparison in the encoding crate. Run `pnpm test:compiler:project` to include its tests.
+
+## Per-page rendering and navigation
+
+Copy [the workshop](workflow-example/) into an empty directory. Run `netbaui-rs build` and `netbaui-rs serve`. Open the printed URL. The [schedule](workflow-example/src/pages/index.nbhtml) uses a build-time model, the [counter](workflow-example/src/pages/counter.nbhtml) loads one browser module, and [404](workflow-example/src/pages/errors/404.html) is plain HTML.
+
+| Front Matter | Data and output |
+| --- | --- |
+| `render: ssg` | Read an optional `model: ../data/sessions.json` relative to the page. The model must be a JSON object under src, within maxBytes, without symlinks. Default to an empty object. Evaluate escaped expressions, conditions and loops during the build. The JSON is a dependency, only rendered values reach HTML. Never put sensitive fields in public content |
+| `render: ssr` or omitted on .nbhtml | Use the [private route file](serve-cli.md) for named parameters, allowed query keys and one upstream GET per request. Set base and manifest. Only these pages get public render plans. Static hosting shows the preview |
+| `render: csr` | Supply a static shell with a module script and src. Use static Page fields in the shell. The caller's JS or TS module owns browser data and DOM updates. No automatic hydration |
+| .html or .htm | Retain existing HTML and component behavior |
+
+Use `title`, `lang` and `description` with `@Page.title` in text and `{{nb:description}}` in a layout attribute. Existing slots, local components, native navigation and [expression limits](ssr-templates.md) apply. Link to a static template using its source name or output .html path. For a dynamic route link to its public URL under the mount point, as in the [farm guide](serve-example/src/pages/index.html). Routes and upstream URLs stay outside Front Matter.
+
+For custom errors set a nonempty base such as `/` so asset links work at any depth. Add static pages under `pages/errors/` named `404.html`, `403.html`, `502.html`, `503.html` or `504.html`. Dev displays the 404 for missing files. Serve uses the corresponding published file for missing paths and upstream errors, preserving status and no-store. Configure equivalent mappings on third-party static hosts. Keep output outside source control.
+
+The initial workshop measured 1,405 HTML bytes and 321 JS bytes in production. The schedule and error document load no scripts. Changing an SSG model invalidates only its consumers. Invalid JSON, missing fields or a render limit fail the build before publication. The manifest adds an optional `render` on pages with an explicit mode. Existing .nbhtml defaults and SSR plan version 2 are unchanged. Rebuild and serve mixed sites with the same updated CLI.

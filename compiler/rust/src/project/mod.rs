@@ -79,6 +79,9 @@ pub struct PageRecord {
     pub interactions: Vec<String>,
     pub assets: IndexMap<String, String>,
     pub script_free: bool,
+    /// Explicit template mode. Unmarked .nbhtml pages retain the SSR default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub render: Option<String>,
 }
 
 #[derive(Debug, Serialize, serde::Deserialize)]
@@ -428,14 +431,6 @@ impl Project {
                     let name = paths::logical(path.strip_prefix(&cfg.pages).unwrap())?;
                     if paths::is_html(&name) || ssr::is_template(&name) {
                         let dest = if ssr::is_template(&name) {
-                            if !cfg.settings.manifest || cfg.settings.base.is_empty() {
-                                return Err(Location::project().error(
-                                    "NB5002",
-                                    format!(
-                                        "{name} requires --manifest and an explicit base such as /"
-                                    ),
-                                ));
-                            }
                             format!("{}.html", name.rsplit_once('.').unwrap().0)
                         } else {
                             name
@@ -468,7 +463,10 @@ impl Project {
         let settings = cfg.html(entry);
         let mut deps = HashSet::new();
         let mut root = templates.compose(None, &settings, Some(&mut deps))?;
-        let source = templates.template.take();
+        let mut source = templates.template.take();
+        if let Some(template) = &mut source {
+            template.configure(cfg, entry, &mut deps, &mut root)?;
+        }
         let mut names = vec![];
         let eligible = cfg.settings.max_compress
             && cfg.settings.minify
@@ -522,6 +520,7 @@ impl Project {
             interactions: compiled.actions.iter().map(|a| a.kind.clone()).collect(),
             assets: IndexMap::new(),
             script_free: true,
+            render: source.as_ref().and_then(|s| s.render.clone()),
         };
         let mut generated =
             assets::generate(cfg, entries, resources, &mut root, &compiled, &mut page)?;
@@ -545,7 +544,7 @@ impl Project {
         page.assets.sort_by(|a, _, b, _| paths::order(a, b));
         Ok(BuiltPage {
             record: page,
-            ssr: source,
+            ssr: source.filter(|s| s.render.as_deref() != Some("csr")),
             pending,
             assets: generated,
             classes,
@@ -681,17 +680,7 @@ impl Project {
             }
         }
         pack::finish(cfg, &mut pages, &mut files, &self.graph, &mut next, retain)?;
-        let ssr = if cfg.settings.manifest {
-            ssr::index(
-                &cfg.settings.base,
-                cfg.settings.max_bytes,
-                &pages,
-                &next,
-                &mut files,
-            )?
-        } else {
-            None
-        };
+        let ssr = ssr::index(cfg, &pages, &next, &mut files)?;
         // A one-shot CLI build only needs the planned bytes and any encodings
         // already tried by the packer. Free the trees before peak encoder use.
         if !retain {

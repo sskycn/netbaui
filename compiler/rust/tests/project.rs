@@ -577,3 +577,67 @@ fn template_layouts_are_page_local_and_incremental_rebuilds_are_atomic() {
     assert_eq!(reduced.manifest.ssr.unwrap().templates.len(), 1);
     assert!(!root.join("dist/x.html").exists());
 }
+
+#[test]
+fn static_models_are_dependencies_and_do_not_leak_into_published_files() {
+    let (temp, options) = fixture();
+    let root = temp.path();
+    put(
+        root,
+        "src/pages/report.nbhtml",
+        r#"---
+render: ssg
+title: Inventory
+description: "A & B"
+model: ../data/items.json
+---
+<!doctype html><html lang="en"><head><title>@Page.title</title></head>
+<body><h1>@Page.description</h1>
+@if (Model.visible) {
+<ul>
+@foreach (var item in Model.items) {
+<li>@item.name</li>
+} @empty {
+<li>Empty</li>
+}
+</ul>
+}
+</body></html>"#,
+    );
+    let model = "src/data/items.json";
+    put(
+        root,
+        model,
+        r#"{"visible":true,"items":[{"name":"<tag>&"}],"unused":"hidden"}"#,
+    );
+    let mut project = Project::open(options.clone()).unwrap();
+    let report = project.build(Full).unwrap();
+    let page = report
+        .manifest
+        .pages
+        .iter()
+        .find(|p| p.html == "report.html")
+        .unwrap();
+    assert!(page.script_free);
+    assert_eq!(page.render.as_deref(), Some("ssg"));
+    assert!(page.dependencies.iter().any(|d| d == "data/items.json"));
+    assert!(report.manifest.ssr.is_none());
+    assert!(!root.join("dist/data/items.json").exists());
+    let read = || fs::read_to_string(root.join("dist/report.html")).unwrap();
+    let first = read();
+    assert!(first.contains("A &amp; B") && first.contains("&lt;tag&gt;&amp;"));
+    assert!(!first.contains("hidden") && !first.contains("nb_ssr"));
+    let changed = || Changed(vec!["data/items.json".into()]);
+    put(root, model, r#"{"visible":"wrong"}"#);
+    assert_eq!(project.build(changed()).unwrap_err().code, "NB6004");
+    assert_eq!(read(), first);
+    put(root, model, r#"{"visible":true,"items":[]}"#);
+    let edit = project.build(changed()).unwrap();
+    assert_eq!(edit.rebuilt, ["pages/report.nbhtml"]);
+    assert!(read().contains("Empty"));
+    let clean = Project::open(options).unwrap().build_once(Check).unwrap();
+    assert_eq!(
+        serde_json::to_vec(&edit.manifest).unwrap(),
+        serde_json::to_vec(&clean.manifest).unwrap()
+    );
+}

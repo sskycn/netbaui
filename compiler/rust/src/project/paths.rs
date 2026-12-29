@@ -62,6 +62,10 @@ pub fn safe_name(name: &str) -> bool {
 }
 
 pub fn read(root: &Path, name: &str, at: &Location) -> CompileResult<Vec<u8>> {
+    read_bounded(root, name, at, usize::MAX)
+}
+
+pub fn read_bounded(root: &Path, name: &str, at: &Location, max: usize) -> CompileResult<Vec<u8>> {
     if !safe_name(name) {
         return Err(at.error("NB2003", "Path must stay inside the resource root"));
     }
@@ -71,7 +75,20 @@ pub fn read(root: &Path, name: &str, at: &Location) -> CompileResult<Vec<u8>> {
     if actual != file || !actual.is_file() {
         return Err(at.error("NB2003", "Use a regular file inside src without symlinks"));
     }
-    fs::read(file).map_err(|_| missing())
+    if max == usize::MAX {
+        return fs::read(file).map_err(|_| missing());
+    }
+    use std::io::Read;
+    let mut bytes = vec![];
+    fs::File::open(file)
+        .map_err(|_| missing())?
+        .take(max as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| missing())?;
+    if bytes.len() > max {
+        return Err(at.error("NB2004", format!("{name} exceeds byte limit")));
+    }
+    Ok(bytes)
 }
 
 pub fn external(raw: &str) -> bool {

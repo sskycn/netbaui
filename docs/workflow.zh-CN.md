@@ -29,3 +29,15 @@ NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具。使�
 `check`、`analyze`、`build`、`compile` 支持 `--json`。成功时标准输出包含 `manifest`、`rebuilt`、`warnings`，项目失败时输出 `error` 并返回 1。诊断含错误码、级别、文件、从 1 开始的行号和 UTF-16 列号、消息。命令参数错误仍使用标准错误流。检查与分析不写文件。OpenAPI 沿用已有同步报告。
 
 编译与发布共用配置读取、覆盖值和路径前缀校验。Studio 使用同一快照中的目录，开发与发布共用分段 URL 解码和目录索引。Brotli 依赖和流式对照测试归入编码子包，`pnpm test:compiler:project` 覆盖 Rust 工作区。
+
+## 按页渲染与导航
+
+复制[工作坊项目](workflow-example/)到空目录，运行 `netbaui-rs build`、`netbaui-rs serve`，打开打印的网址。日程和 404 页零脚本，计数器通过一个原生模块更新页面。
+
+- 在 .nbhtml 的 YAML 头中设置 `render: ssg`，可选 `model: ../data/sessions.json`。模型为相对当前页、位于 src 内且不经过符号链接的 JSON 对象，大小受 maxBytes 限制。缺省为空对象。构建时执行条件与循环，转义输出。数据文件只作为依赖，修改后重建引用页。不要在公开内容中放入敏感数据。
+- 省略 render 或指定 `render: ssr` 沿用[私有路由](serve-cli.zh-CN.md)和显式 base、manifest。只有这些页面进入 SSR 计划。静态托管显示预览。
+- `render: csr` 生成静态页面骨架，要求有带 src 的模块脚本。通过自己的 JS 或 TS 读取数据并更新 DOM。模板仅使用静态 Page 参数，无自动水合。普通 HTML 行为不变。
+
+正文可使用 `@Page.title` 等静态字段，布局属性用 `{{nb:description}}`。静态导航可引用源模板或输出的 .html，动态路由使用部署前缀下的公开地址。私有路由与上游地址不写入页面。
+
+显式设置 base，确保任意深度的错误页都能加载资源。可在 pages/errors/ 放置 404.html、403.html、502.html、503.html、504.html。开发预览支持缺失页面，发布服务支持缺失页面和上游错误，保留状态码并禁用缓存。第三方静态主机需配置相应映射。新清单对显式模式增加可选 render 字段，原有模板默认值和 SSR 计划版本 2 保持不变。混合站点请配套升级构建和发布工具。

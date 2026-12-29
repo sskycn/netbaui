@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>@Page.title</title>
+  <meta name="description" content="{{nb:description}}">
+</head>
+<body class="nb-body">
+  <main class="nb-container">
+    <h1>@Page.title</h1>
+    @RenderBody()
+  </main>
+</body>
+</html>

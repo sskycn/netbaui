@@ -25,6 +25,7 @@ struct Settings {
 #[derive(Deserialize)]
 struct Page {
     entry: String,
+    render: Option<String>,
     html: String,
 }
 
@@ -207,7 +208,12 @@ impl Site {
                 .entry
                 .rsplit_once('.')
                 .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("nbhtml"));
-            if template != marked.contains_key(&page.html) {
+            let dynamic = match (template, page.render.as_deref()) {
+                (true, Some("ssg" | "csr")) => false,
+                (_, None) | (true, Some("ssr")) => template,
+                _ => return Err(format!("Invalid render mode for {}", page.html)),
+            };
+            if dynamic != marked.contains_key(&page.html) {
                 return Err(format!(
                     "Missing or unexpected SSR template for {}",
                     page.html

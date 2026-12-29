@@ -78,7 +78,7 @@ netbaui-rs build --manifest
 netbaui-rs compile src/pages/index.html -o preview/index.html
 ```
 
-`check` and `analyze` validate the output plan and file ownership without publishing. `analyze` also reports dependencies, component use, script-free pages and sizes. `build` discovers `.html`, `.htm` and `.nbhtml` pages under `src/pages/` and preserves their directory structure in `dist/`. Use `compile` for one static entry with its dependencies. Use `build` for templates and sites with cross-page links. Templates require an explicit `base` and a manifest.
+`check` and `analyze` validate the output plan and file ownership without publishing. `analyze` also reports dependencies, component use, script-free pages and sizes. `build` discovers `.html`, `.htm` and `.nbhtml` pages under `src/pages/` and preserves their directory structure in `dist/`. Use `compile` for one static entry with its dependencies. Use `build` for templates and sites with cross-page links. SSR templates require an explicit `base` and a manifest. See [per-page rendering](workflow.md#per-page-rendering-and-navigation) for SSG and CSR.
 
 `--config` and `--ui-root` are relative to the invocation directory. Project paths such as `src`, `outDir`, the single input and `-o` are relative to the config directory. `pages`, `layouts`, `components`, `assets` and paths in `extra` are relative to `src`. Keep the source and output trees separate.
 

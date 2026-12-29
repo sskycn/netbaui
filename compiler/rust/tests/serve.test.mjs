@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -481,5 +481,63 @@ test('release validation checks scope, every arm and the exact preview independe
     plan.hash=createHash('sha256').update(JSON.stringify([plan.html,plan.ops])).digest('hex');
     f.put(manifest,broken);
     f.cli(check,/NB6003|Stale SSR preview/);
+  }
+});
+
+test('page modes coexist under a base and error pages preserve HTTP status',network,async t=>{
+  const f=fixture(t);
+  f.put('src/pages/list.nbhtml','---\nrender: ssg\nmodel: ../list.json\n---\n'+document(
+    '<h1>@Model.name</h1><a href="./client.nbhtml?q=1#now">Next</a>'));
+  f.put('src/list.json',{name:'Local & static',unused:'never publish this value'});
+  f.put('src/pages/client.nbhtml','---\nrender: csr\ntitle: Browser\n---\n'+document(
+    '<h1>@Page.title</h1><script type="module" src="../client.ts"></script>'));
+  f.put('src/client.ts','const value: string="Ready"; document.title=value;');
+  mkdirSync(f.path('src/pages/errors'));
+  f.put('src/pages/errors/404.html',document('<h1>Missing guide</h1>'));
+  f.put('src/pages/errors/502.html',document('<h1>Guide unavailable</h1>'));
+  f.cli(['build']);
+  const m=f.json(manifest);
+  assert.deepEqual(Object.keys(m.ssr.templates),['farm.html']);
+  assert.equal(m.pages.find(p=>p.html==='client.html').render,'csr');
+  assert.doesNotMatch(f.read(manifest),/never publish this value/);
+  assert(!existsSync(f.path('dist/list.json')));
+  await upstream(t,f,(_,res)=>{res.statusCode=500;res.end();});
+  const site=await f.start();
+  const get = path=>fetch(site.url+path);
+  assert.match(await (await get('list.html')).text(),/Local &amp; static.*\/guide\/client.html\?q=1#now/);
+  assert.match(await (await get('client.html')).text(),/\/guide\/client.js/);
+  assert.match(await (await get('client.js')).text(),/Ready/);
+  for(const [path,status,title] of [['a/b',404,'Missing guide'],['farms/north',502,'Guide unavailable']]) {
+    const res=await get(path);
+    assert.equal(res.status,status);
+    assert.equal(res.headers.get('cache-control'),'no-store');
+    assert.ok((await res.text()).includes(title));
+  }
+});
+
+test('SSG and CSR can build without SSR settings and validate their boundaries',t=>{
+  const f=fixture(t);
+  f.put('netbaui.config.json',{});
+  const put=(header,body='<h1>Ready</h1>')=>f.put(page,'---\n'+header+'\n---\n'+document(body));
+  put('render: ssg');
+  f.cli(['build']);
+  assert(!existsSync(f.path(manifest)));
+  assert.doesNotMatch(f.read('dist/farm.html'),/<script/);
+  for(const header of ['render: unknown','render: ssg\nrender: ssr','render: csr','render: ssr\nmodel: a.json',
+    'render: ssg\nmodel: ../../../outside.json','render: ssg\nmodel: /private.json','render: ssg\nmodel: ../bad.js']) {
+    put(header);
+    f.cli(['check'],/NB(6001|2003)/);
+  }
+  put('render: csr','<h1>@Model.name</h1>');
+  f.cli(['check'],/NB6002/);
+  put('render: ssg\nmodel: ../data.json','<p>@Model.name</p>');
+  for(const item of ['[1]', '{', '{}']) {
+    f.put('src/data.json',item);
+    f.cli(['check'],/NB6004/);
+  }
+  if(process.platform!=='win32'){
+    rmSync(f.path('src/data.json'));
+    symlinkSync(f.path('netbaui.config.json'),f.path('src/data.json'));
+    f.cli(['check'],/NB2003/);
   }
 });

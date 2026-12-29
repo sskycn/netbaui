@@ -1,0 +1,9 @@
+---
+render: csr
+layout: ../layouts/site.nbhtml
+title: Visitors
+description: A local counter
+---
+<div id="counter"></div>
+<a class="nb-link" href="./index.html">Schedule</a>
+<script type="module" src="../scripts/counter.ts"></script>
