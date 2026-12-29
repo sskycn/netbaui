@@ -1,3 +1,4 @@
+use percent_encoding::percent_decode_str;
 use std::path::Path;
 use tiny_http::Request;
 
@@ -82,5 +83,42 @@ pub(crate) fn negotiate(request: &Request, has_br: bool, has_gzip: bool) -> Opti
         None
     } else {
         Some("identity")
+    }
+}
+
+// Decode only after splitting. An encoded slash cannot turn into a route boundary.
+pub(crate) fn request_path(raw: &str) -> Option<String> {
+    let raw = raw.strip_prefix('/')?;
+    if raw.contains('#')
+        || raw.split('%').skip(1).any(|p| {
+            !p.as_bytes()
+                .get(..2)
+                .is_some_and(|pair| pair.iter().all(u8::is_ascii_hexdigit))
+        })
+    {
+        return None;
+    }
+    let mut decoded = String::with_capacity(raw.len() + 1);
+    let mut parts = raw.split('/').peekable();
+    while let Some(part) = parts.next() {
+        let segment = percent_decode_str(part).decode_utf8().ok()?;
+        if (segment.is_empty() && parts.peek().is_some())
+            || matches!(segment.as_ref(), "." | "..")
+            || segment.contains(['/', '\\', '\0', ':'])
+            || segment.chars().any(char::is_control)
+        {
+            return None;
+        }
+        decoded.push('/');
+        decoded.push_str(&segment);
+    }
+    Some(decoded)
+}
+
+pub(crate) fn index_path(name: &str) -> std::borrow::Cow<'_, str> {
+    if name.is_empty() || name.ends_with('/') {
+        format!("{name}index.html").into()
+    } else {
+        name.into()
     }
 }

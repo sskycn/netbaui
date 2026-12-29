@@ -1,8 +1,8 @@
 //! Open a complete release without loading source files or UI distribution assets.
 use super::ssr::Renderer;
-use netbaui_compiler::{FileRecord, ProjectOptions, SsrManifest, UI_VERSION};
+use netbaui_compiler::{FileRecord, ProjectOptions, SsrManifest, UI_VERSION, valid_base};
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
@@ -124,31 +124,10 @@ impl Variant {
     }
 }
 
-fn prefix(base: &str) -> bool {
-    base == "/"
-        || (base.starts_with('/')
-            && base.ends_with('/')
-            && base[1..base.len() - 1].split('/').all(|s| {
-                !s.is_empty()
-                    && s.bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
-            }))
-}
-
 impl Settings {
     fn load(options: ProjectOptions) -> Result<(Self, PathBuf), String> {
-        let explicit = options.config.is_some();
-        let config = options
-            .config
-            .unwrap_or_else(|| "netbaui.config.json".into());
-        let mut json: Map<String, Value> = if explicit || config.exists() {
-            serde_json::from_slice(&read(&config)?)
-                .map_err(|e| format!("Invalid project configuration: {e}"))?
-        } else {
-            Map::new()
-        };
-        json.extend(options.overrides);
-        let settings: Settings = serde_json::from_value(Value::Object(json))
+        let (config, values) = options.read_settings().map_err(|e| e.to_string())?;
+        let settings: Settings = serde_json::from_value(Value::Object(values))
             .map_err(|e| format!("Invalid server settings: {e}"))?;
         let out = settings.out_dir.as_deref().unwrap_or(Path::new("dist"));
         if settings.host.as_ref().is_some_and(|s| s.trim().is_empty())
@@ -189,7 +168,7 @@ impl Release {
         if release
             .ssr
             .as_ref()
-            .is_some_and(|s| s.version != 2 || s.templates.is_empty() || !prefix(&s.base))
+            .is_some_and(|s| s.version != 2 || s.templates.is_empty() || !valid_base(&s.base))
         {
             return Err("Invalid or outdated SSR metadata. Rebuild .nbhtml templates with --manifest and an explicit base.".into());
         }
@@ -209,7 +188,7 @@ impl Release {
             .filter(|s| !s.is_empty())
             .or_else(|| self.ssr.as_ref().map(|s| s.base.clone()))
             .unwrap_or_else(|| "/".into());
-        if !prefix(&base) {
+        if !valid_base(&base) {
             return Err("Expected base such as /guide/".into());
         }
         Ok(base)

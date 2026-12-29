@@ -3,7 +3,7 @@ use super::{
     paths::{self, resolve},
 };
 use crate::{
-    CompileResult, HtmlMode, HtmlOptions,
+    CompileResult, Diagnostic, HtmlMode, HtmlOptions,
     html::{Location, Origin},
 };
 use serde::Deserialize;
@@ -46,10 +46,10 @@ impl Default for ProjectOptions {
 pub(super) struct Settings {
     src: String,
     out_dir: String,
-    pages: String,
-    layouts: String,
+    pub pages: String,
+    pub layouts: String,
     components: String,
-    assets: String,
+    pub assets: String,
     pub base: String,
     pub asset_mode: String,
     pub minify: bool,
@@ -110,6 +110,7 @@ impl Default for Settings {
 pub(super) struct Config {
     pub file: PathBuf,
     pub settings: Settings,
+    pub source: String,
     pub auto_css: bool,
     pub src: PathBuf,
     pub pages: PathBuf,
@@ -125,21 +126,37 @@ struct UiPackage {
     exports: HashMap<String, String>,
 }
 
-impl Config {
-    pub fn load(options: ProjectOptions, production: bool) -> CompileResult<Self> {
+/// Project settings shared by native tools that do not need a source graph.
+struct ProjectSettings {
+    pub file: PathBuf,
+    cwd: PathBuf,
+    pub source: String,
+    pub values: Map<String, Value>,
+    origin: Rc<Origin>,
+    configured: bool,
+}
+
+impl ProjectOptions {
+    /// Read the project configuration and apply invocation overrides once.
+    #[doc(hidden)]
+    pub fn read_settings(&self) -> Result<(PathBuf, Map<String, Value>), Diagnostic> {
+        self.load_settings()
+            .map(|s| (s.file, s.values))
+            .map_err(|e| *e)
+    }
+
+    fn load_settings(&self) -> CompileResult<ProjectSettings> {
         let at = Location::project();
-        let cwd = fs::canonicalize(&options.cwd).map_err(|e| at.error("NB5002", e.to_string()))?;
+        let cwd = fs::canonicalize(&self.cwd).map_err(|e| at.error("NB5002", e.to_string()))?;
         let file = resolve(
             &cwd,
-            options
-                .config
+            self.config
                 .as_deref()
                 .unwrap_or(Path::new("netbaui.config.json")),
         );
-        let root = file
-            .parent()
+        file.parent()
             .ok_or_else(|| at.error("NB5002", "Invalid configuration file"))?;
-        let configured = options.config.is_some() || file.exists();
+        let configured = self.config.is_some() || file.exists();
         let source = if configured {
             fs::read_to_string(&file)
                 .map_err(|e| at.error("NB5002", format!("Cannot read {}: {e}", file.display())))?
@@ -162,6 +179,51 @@ impl Config {
             },
             chain: vec![],
         });
+        let mut json: Map<String, Value> = serde_json::from_str(&source).map_err(|e| {
+            let offset = source
+                .split_inclusive('\n')
+                .take(e.line().saturating_sub(1))
+                .map(str::len)
+                .sum::<usize>()
+                + e.column().saturating_sub(1);
+            Location {
+                origin: origin.clone(),
+                offset,
+            }
+            .error("NB5002", format!("Cannot read JSON configuration: {e}"))
+        })?;
+        json.extend(self.overrides.clone());
+        Ok(ProjectSettings {
+            file,
+            cwd,
+            source,
+            values: json,
+            origin,
+            configured,
+        })
+    }
+}
+
+#[doc(hidden)]
+pub fn valid_base(base: &str) -> bool {
+    base == "/"
+        || (base.starts_with('/')
+            && base.ends_with('/')
+            && base[1..base.len() - 1].split('/').all(identifier))
+}
+
+impl Config {
+    pub fn load(options: ProjectOptions, production: bool) -> CompileResult<Self> {
+        let at = Location::project();
+        let ProjectSettings {
+            file,
+            cwd,
+            source,
+            values: mut json,
+            origin,
+            configured,
+        } = options.load_settings()?;
+        let root = file.parent().expect("checked configuration path");
         let invalid = |message: &str| {
             let offset = source
                 .match_indices('"')
@@ -177,21 +239,7 @@ impl Config {
             }
             .error("NB5002", message)
         };
-        let mut json: Map<String, Value> = serde_json::from_str(&source).map_err(|e| {
-            let offset = source
-                .split_inclusive('\n')
-                .take(e.line().saturating_sub(1))
-                .map(str::len)
-                .sum::<usize>()
-                + e.column().saturating_sub(1);
-            Location {
-                origin: origin.clone(),
-                offset,
-            }
-            .error("NB5002", format!("Cannot read JSON configuration: {e}"))
-        })?;
         let explicit_src = options.overrides.contains_key("src");
-        json.extend(options.overrides);
         if production && !json.contains_key("optimize") {
             json.entry("maxCompress").or_insert(true.into());
         }
@@ -221,14 +269,7 @@ impl Config {
         if !matches!(s.asset_mode.as_str(), "auto" | "full") {
             return Err(invalid("assetMode must be full or auto"));
         }
-        if !s.base.is_empty()
-            && (!s.base.starts_with('/')
-                || !s.base.ends_with('/')
-                || (s.base != "/"
-                    && s.base[1..s.base.len() - 1]
-                        .split('/')
-                        .any(|p| !identifier(p))))
-        {
+        if !s.base.is_empty() && !valid_base(&s.base) {
             return Err(invalid("base must be empty or a path such as /team/"));
         }
         for (key, list) in [
@@ -347,6 +388,7 @@ impl Config {
         Ok(Self {
             file,
             settings: s,
+            source,
             auto_css,
             src,
             pages,

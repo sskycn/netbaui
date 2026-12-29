@@ -128,9 +128,9 @@ jobs:
           pnpm install --frozen-lockfile
       - name: Check the Rust core, CLI and Node compatibility fixtures
         run: |
-          cargo fmt --manifest-path compiler/rust/Cargo.toml --check
+          cargo fmt --all --manifest-path compiler/rust/Cargo.toml --check
           cargo fmt --manifest-path compiler/examples/cargo/Cargo.toml --check
-          cargo clippy --locked --manifest-path compiler/rust/Cargo.toml --all-targets --all-features -- -D warnings
+          cargo clippy --workspace --locked --manifest-path compiler/rust/Cargo.toml --all-targets --all-features -- -D warnings
           cargo build --release --locked --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs
           mkdir -p compiler/bin/linux-x64
           cp compiler/rust/target/release/netbaui-rs compiler/bin/linux-x64/

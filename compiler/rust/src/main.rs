@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::collections::HashSet;
 use std::{env, path::Path, process::ExitCode};
 
-const HELP: &str = "NetbaUI Rust HTML compiler
+const HELP: &str = "NetbaUI front-end toolkit · Rust and native Web
   netbaui-rs dist [--manifest]  (build the UI library, optionally print runtime file hashes)
   netbaui-rs init [directory] [--template minimal|shell|admin]
     minimal (default) creates a single page. shell creates a blank App Shell.
@@ -22,7 +22,7 @@ const HELP: &str = "NetbaUI Rust HTML compiler
   netbaui-rs serve [--ssr FILE] [--check]
     Run netbaui-rs serve --help for release and listener options.
   dev starts a local Studio for themes and OpenAPI pages. Use --no-studio for preview only.
-  --ui-root DIR  --config FILE  --src DIR  --pages DIR  --out-dir DIR  --base /path/
+  --json  Print a structured build, check, analyze or compile report\n  --ui-root DIR  --config FILE  --src DIR  --pages DIR  --out-dir DIR  --base /path/
   --asset-mode auto|full  --html-mode readable|compact|minimal  --css-mode full|shared|page  --js-mode modules|shared
   --optimize  --no-optimize  --max-compress  --no-max-compress  --precompress  --no-precompress
   --minify  --manual  --strict  --manifest  --host HOST  --port NUMBER  --help  --version
@@ -62,6 +62,7 @@ fn run() -> Result<ExitCode, String> {
     let mut no_studio = false;
     let mut ssr = None;
     let mut check = false;
+    let mut json = false;
     let mut seen = HashSet::new();
     let mut duplicate = None;
     let mut insert = |name: &str, value: Value| {
@@ -73,7 +74,7 @@ fn run() -> Result<ExitCode, String> {
             break;
         }
         if arg == "openapi" && positional.is_empty() {
-            if no_studio || template.is_some() || check || ssr.is_some() {
+            if json || no_studio || template.is_some() || check || ssr.is_some() {
                 return Err("NB5002 Invalid openapi options".into());
             }
             return Ok(dev::openapi::run(args.collect(), options));
@@ -108,6 +109,7 @@ fn run() -> Result<ExitCode, String> {
                 return Ok(ExitCode::SUCCESS);
             }
             "--no-studio" if inline.is_none() && !no_studio => no_studio = true,
+            "--json" if inline.is_none() && !json => json = true,
             "--ssr" => ssr = Some(value()?.into()),
             "--check" if inline.is_none() => check = true,
             "--template" => {
@@ -174,6 +176,9 @@ fn run() -> Result<ExitCode, String> {
         println!("{HELP}");
         return Ok(ExitCode::SUCCESS);
     };
+    if json && !matches!(command, "check" | "build" | "analyze" | "compile") {
+        return Err("NB5002 Use --json with check, build, analyze or compile".into());
+    }
     let request = match command {
         "serve" if positional.len() == 1 && options.output.is_none() => {
             if let Some(key) = duplicate {
@@ -229,9 +234,20 @@ fn run() -> Result<ExitCode, String> {
         "check" | "analyze" if positional.len() == 1 => BuildRequest::Check,
         _ => return Err(format!("NB5002 Unsupported command or arguments\n{HELP}")),
     };
-    let result = Project::production(options)
-        .and_then(|project| project.build_once(request))
-        .map_err(|e| e.to_string())?;
+    let result = Project::production(options).and_then(|project| project.build_once(request));
+    if json {
+        match result {
+            Ok(report) => {
+                println!("{}", serde_json::to_string(&report).unwrap());
+                return Ok(ExitCode::SUCCESS);
+            }
+            Err(error) => {
+                println!("{}", serde_json::json!({"error": error}));
+                return Ok(ExitCode::FAILURE);
+            }
+        }
+    }
+    let result = result.map_err(|e| e.to_string())?;
     report(&result);
     if command == "analyze" {
         println!("{}", result.manifest.analyze());

@@ -2,9 +2,8 @@
 mod release;
 mod ssr;
 
-use crate::media::{mime, negotiate};
+use crate::media::{index_path, mime, negotiate, request_path};
 use netbaui_compiler::ProjectOptions;
-use percent_encoding::percent_decode_str;
 use release::{Asset, Site};
 use std::{
     path::{Path, PathBuf},
@@ -90,35 +89,6 @@ fn static_response(req: &Request, name: &str, asset: &Asset) -> ResponseBox {
     response.boxed()
 }
 
-// Decode only after splitting. An encoded slash cannot turn into a route boundary.
-fn path(raw: &str) -> Option<String> {
-    let raw = raw.strip_prefix('/')?;
-    if raw.contains('#')
-        || raw.split('%').skip(1).any(|p| {
-            !p.as_bytes()
-                .get(..2)
-                .is_some_and(|pair| pair.iter().all(u8::is_ascii_hexdigit))
-        })
-    {
-        return None;
-    }
-    let mut decoded = String::with_capacity(raw.len() + 1);
-    let mut parts = raw.split('/').peekable();
-    while let Some(part) = parts.next() {
-        let segment = percent_decode_str(part).decode_utf8().ok()?;
-        if (segment.is_empty() && parts.peek().is_some())
-            || matches!(segment.as_ref(), "." | "..")
-            || segment.contains(['/', '\\', '\0', ':'])
-            || segment.chars().any(char::is_control)
-        {
-            return None;
-        }
-        decoded.push('/');
-        decoded.push_str(&segment);
-    }
-    Some(decoded)
-}
-
 struct Job {
     request: Request,
     index: usize,
@@ -131,7 +101,7 @@ fn dispatch(request: Request, site: &Site, jobs: &mpsc::SyncSender<Job>) {
         return;
     }
     let raw = request.url().split('?').next().unwrap_or_default();
-    let Some(decoded) = path(raw) else {
+    let Some(decoded) = request_path(raw) else {
         let _ = request.respond(error(400));
         return;
     };
@@ -156,15 +126,9 @@ fn dispatch(request: Request, site: &Site, jobs: &mpsc::SyncSender<Job>) {
         }
         return;
     }
-    let index;
-    let file = if name.is_empty() || name.ends_with('/') {
-        index = format!("{name}index.html");
-        &index
-    } else {
-        name
-    };
-    let response = match site.files.get(file) {
-        Some(asset) => static_response(&request, file, asset),
+    let file = index_path(name);
+    let response = match site.files.get(file.as_ref()) {
+        Some(asset) => static_response(&request, &file, asset),
         None => error(404),
     };
     let _ = request.respond(response);

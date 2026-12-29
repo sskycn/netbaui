@@ -22,7 +22,7 @@ use crate::{
     html::{self, Location},
 };
 use config::Config;
-pub use config::ProjectOptions;
+pub use config::{ProjectOptions, valid_base};
 use indexmap::IndexMap;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -319,6 +319,13 @@ impl Project {
             host: &cfg.settings.host,
             port: cfg.settings.port,
         }
+    }
+
+    /// Source and resolved directory settings from one read for Studio revisions.
+    #[doc(hidden)]
+    pub fn editor_settings(&self) -> (&str, [&str; 3]) {
+        let s = &self.config.settings;
+        (&self.config.source, [&s.pages, &s.layouts, &s.assets])
     }
 
     /// UI distribution used to resolve the project's browser assets.

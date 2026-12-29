@@ -1,6 +1,5 @@
-use crate::media::{mime, negotiate};
+use crate::media::{index_path, mime, negotiate, request_path};
 use netbaui_compiler::{Manifest, ProjectConfig};
-use percent_encoding::percent_decode_str;
 use std::{
     collections::HashSet,
     fs::{self, File},
@@ -19,28 +18,9 @@ struct Site {
 
 impl Site {
     fn open(&self, request: &Request) -> Option<ResponseBox> {
-        let raw = request.url().split(['?', '#']).next()?;
-        if raw.split('%').skip(1).any(|part| {
-            !part
-                .as_bytes()
-                .get(..2)
-                .is_some_and(|s| s.iter().all(u8::is_ascii_hexdigit))
-        }) {
-            return None;
-        }
-        let decoded = percent_decode_str(raw).decode_utf8().ok()?;
+        let decoded = request_path(request.url().split('?').next()?)?;
         let name = decoded.strip_prefix(&self.base)?;
-        let mut path = self.root.clone();
-        let mut parts = name.split('/').peekable();
-        while let Some(segment) = parts.next() {
-            if segment.is_empty() && parts.peek().is_none() {
-                path.push("index.html");
-            } else if matches!(segment, "" | "." | "..") || segment.contains(['\\', '\0', ':']) {
-                return None;
-            } else {
-                path.push(segment);
-            }
-        }
+        let mut path = self.root.join(index_path(name).as_ref());
         // Compare with the originally validated directory, including all ancestors.
         if fs::canonicalize(&path).ok()? != path || !path.is_file() {
             return None;

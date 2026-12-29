@@ -106,19 +106,8 @@ impl Workspace {
         {
             return Err("请将源码、发布目录和 .netbaui 放在互不重叠的目录中".into());
         }
-        let raw = match fs::read_to_string(config.file) {
-            Ok(text) => text,
-            Err(e) if e.kind() == ErrorKind::NotFound => "{}".into(),
-            Err(e) => return Err(e.to_string()),
-        };
-        let settings: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-        let dir = |name: &str| -> Result<String> {
-            let configured = options
-                .overrides
-                .get(name)
-                .unwrap_or(&settings[name])
-                .as_str()
-                .unwrap_or(name);
+        let (raw, [pages, layouts, assets]) = project.editor_settings();
+        let dir = |name: &str, configured: &str| -> Result<String> {
             let mut parts = Vec::new();
             for part in Path::new(configured).components() {
                 match part {
@@ -134,9 +123,9 @@ impl Workspace {
             }
             Ok(parts.join("/"))
         };
-        let pages = dir("pages")?;
-        let layouts = dir("layouts")?;
-        let assets = dir("assets")?;
+        let pages = dir("pages", pages)?;
+        let layouts = dir("layouts", layouts)?;
+        let assets = dir("assets", assets)?;
         let mut layout = None;
         for filename in ["shell.html", "admin.html"] {
             let file = format!("{layouts}/{filename}");

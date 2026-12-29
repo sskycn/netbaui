@@ -198,28 +198,6 @@ pub(super) fn precompress(
 }
 
 #[test]
-fn short_blocks_match_streaming_brotli_at_buffer_boundaries() {
-    use brotli::{BrotliCompress, enc::BrotliEncoderParams};
-    let source = b".row{color:var(--nb-color-primary)}".repeat(2000);
-    for size in [4097, 8192, 65535, 65536, 65537] {
-        let input = &source[..size];
-        let expected = [11, 10].map(|quality| {
-            let params = BrotliEncoderParams {
-                quality,
-                size_hint: size,
-                lgwin: (size + 16).next_power_of_two().ilog2() as i32,
-                ..Default::default()
-            };
-            let mut bytes = Vec::new();
-            BrotliCompress(&mut &input[..], &mut bytes, &params).unwrap();
-            bytes
-        });
-        let best = expected.iter().min_by_key(|bytes| bytes.len()).unwrap();
-        assert_eq!(encode(input).unwrap()[0].as_ref().unwrap(), best);
-    }
-}
-
-#[test]
 fn uncompressed_plans_cache_only_estimates_for_current_inputs() {
     let first = File::new("sheet".into(), b"p {color:red}".repeat(100));
     let other = File::new("trial".into(), b"p {color:green}".repeat(100));

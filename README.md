@@ -1,6 +1,8 @@
 # NetbaUI 0.11.1
 
-[Changes and compatibility](CHANGELOG.md) · [TypeScript guide](docs/typescript.md) · [Continuous integration](docs/development.md#continuous-integration)
+NetbaUI is an all-in-one front-end toolkit built with Rust, HTML, CSS and native JavaScript. Create a project, design pages and components, connect APIs, debug locally and publish optimized static or server-rendered pages. The native CLI runs without Node.js. The UI library works independently.
+
+[Workflow and architecture](docs/workflow.md) · [Native installation](docs/compiler-rust.md#install-the-native-compiler) · [Changes and compatibility](CHANGELOG.md) · [TypeScript guide](docs/typescript.md) · [Continuous integration](docs/development.md#continuous-integration)
 
 The private package includes declarations for all 38 controllers and both initialization modes. Import types from the same subpath as the JavaScript API. Existing CSS and JavaScript imports continue to work.
 

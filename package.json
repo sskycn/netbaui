@@ -2,7 +2,7 @@
   "name": "@netba/ui",
   "version": "0.11.1",
   "private": true,
-  "description": "Native CSS components, layouts and optional browser interactions, data tables and forms",
+  "description": "NetbaUI front-end toolkit for native Web projects with independent UI components, Rust compiler and Studio",
   "packageManager": "pnpm@12.4.1",
   "type": "module",
   "files": [
@@ -64,7 +64,7 @@
     "netbaui": "node compiler/src/cli.mjs",
     "test:compiler": "node --test compiler/tests/*.test.mjs",
     "test:compiler:rust": "cargo test --locked --manifest-path compiler/rust/Cargo.toml && node compiler/rust/tests/compat.mjs",
-    "test:compiler:project": "pnpm build && cargo +1.100.0 test --locked --manifest-path compiler/rust/Cargo.toml --features project && cargo +1.100.0 build --locked --manifest-path compiler/rust/Cargo.toml --features project && node --test compiler/rust/tests/*.test.mjs",
+    "test:compiler:project": "pnpm build && cargo +1.100.0 test --locked --workspace --manifest-path compiler/rust/Cargo.toml --features project && cargo +1.100.0 build --locked --manifest-path compiler/rust/Cargo.toml --features project && node --test compiler/rust/tests/*.test.mjs",
     "build:compiler:rust": "cargo +1.100.0 run --locked --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs -- build --ui-root . --config compiler/examples/netbaui.config.json --out-dir ../../test-results/rust-site",
     "pack:compiler": "cargo +1.100.0 build --locked --release --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs && node scripts/pack-compiler.mjs",
     "build:compiler": "node compiler/src/cli.mjs build --config compiler/examples/netbaui.config.json",

@@ -576,7 +576,7 @@ test('dev serves the published base, switches roots on config replacement and re
   assert.equal((await get('/demo/','POST')).status,405);
   symlinkSync(f.path('src/pages'),f.path('dist/linked'));
   for (const path of ['/','/demo','/demo/linked/index.html','/demo/%2E%2E%2fnetbaui.config.json',
-    '/demo//index.html','/demo/%00','/demo/%FF','/demo/%zz','/demo/.dist.netbaui-state.json',
+    '/demo//index.html','/demo/guide%2Findex.html','/demo/%00','/demo/%FF','/demo/%zz','/demo/.dist.netbaui-state.json',
     '/src/pages/index.html','/demo/src/pages/index.html']) {
     assert.equal((await get(path)).status,404,path);
   }
@@ -1372,4 +1372,27 @@ test('UTF-8 BOM and non-ASCII text retain JS rewrite spans and dependency diagno
   assert.match(f.read('dist/app.js'), /^\uFEFF\/\* 茶园 \*\//);
   f.src('app.js', '\uFEFF// 茶\nimport "./missing.ts";');
   f.run(['check'], /app.js:2:9 error NB2001/);
+});
+
+test('project JSON reports use the same manifest, warnings and source diagnostics as the compiler',()=>{
+  const f = fixture();
+  f.put('project/site.json','{"src":"web","pages":"views","outDir":"public","manifest":true}');
+  f.put('project/web/views/home.html','<nb-button>Save</nb-button>');
+  const flags = ['--config','project/site.json','--json'];
+  const before = JSON.parse(f.run(['check',...flags]));
+  assert.deepEqual(before.rebuilt,['views/home.html']);
+  assert.deepEqual(before.warnings,[]);
+  assert(!existsSync(f.path('project/public')));
+  assert.deepEqual(JSON.parse(f.run(['analyze',...flags])),before);
+  assert.deepEqual(JSON.parse(f.run(['build',...flags])),before);
+  assert.deepEqual(f.manifest('project/public'),before.manifest);
+  f.put('project/web/views/home.html','<p>One</p>\n<nb-missing></nb-missing>');
+  const {error} = JSON.parse(f.run(['check',...flags],/^(?:)$/));
+  assert.equal(error.file,'views/home.html');
+  assert.equal(error.line,2);
+  assert.equal(error.column,1);
+  assert.equal(error.code,'NB1001');
+  assert.equal(error.severity,'error');
+  assert.deepEqual(f.manifest('project/public'),before.manifest);
+  f.run(['serve','--json'],/NB5002/);
 });
