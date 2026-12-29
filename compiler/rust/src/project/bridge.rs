@@ -134,7 +134,7 @@ fn request(mut req: Value, projects: &mut HashMap<u64, Project>) -> CompileResul
             let graph = &project.graph;
             let stats = json!({"sources":graph.users.len(),"resources":graph.resources.len(),
                 "pages":graph.pages.len(),"edges":graph.users.values().map(|s|s.len()).sum::<usize>(),
-                "outputs":graph.verified.len()});
+                "outputs":graph.published.verified.len()});
             Ok(json!({"config":config(project),"stats":stats,"report":report}))
         }
         _ => Err(at.error("NB5002", "Invalid compiler request")),

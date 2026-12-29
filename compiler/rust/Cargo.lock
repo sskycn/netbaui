@@ -849,6 +849,7 @@ dependencies = [
  "indexmap",
  "notify",
  "percent-encoding",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

@@ -410,3 +410,102 @@ fn unchanged_outputs_detect_external_edits_even_with_restored_size_and_mtime() {
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), edited);
 }
+
+#[test]
+fn reused_output_plan_still_checks_ownership_and_new_names() {
+    let (dir, options) = fixture();
+    let root = dir.path();
+    let mut project = Project::open(options).unwrap();
+    project.build(Full).unwrap();
+    project.build(Changed(vec![])).unwrap();
+    let state = root.join(".dist.netbaui-state.json");
+    let previous = fs::read_to_string(&state).unwrap();
+    let mtime = state.metadata().unwrap().modified().unwrap();
+    let forged = previous.replacen("netbaui-1", "netbaui-2", 1);
+    assert_ne!(previous, forged);
+    fs::write(&state, &forged).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&state)
+        .unwrap()
+        .set_modified(mtime)
+        .unwrap();
+    put(root, "src/pages/c.html", "Pending");
+    let change = Changed(vec!["pages/c.html".into()]);
+    assert_eq!(project.build(change).unwrap_err().code, "NB5001");
+    assert_eq!(fs::read_to_string(&state).unwrap(), forged);
+    fs::write(&state, &previous).unwrap();
+    assert_eq!(
+        project.build(Changed(vec![])).unwrap().rebuilt,
+        ["pages/c.html"]
+    );
+    put(root, "src/pages/new.html", "New");
+    put(root, "dist/new.html", "Unmanaged");
+    assert_eq!(
+        project
+            .build(Changed(vec!["pages/new.html".into()]))
+            .unwrap_err()
+            .code,
+        "NB5001"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("dist/new.html")).unwrap(),
+        "Unmanaged"
+    );
+}
+
+#[test]
+fn full_sheet_cache_tracks_external_changes_and_matches_one_shot_builds() {
+    let (dir, mut options) = fixture();
+    let root = dir.path();
+    options.overrides.insert("maxCompress".into(), true.into());
+    put(root, "src/pages/c.html", "<script>void 0</script>");
+    let sheet = root.join("ui/dist/netbaui.min.css");
+    fs::write(&sheet, "p{color:red}").unwrap();
+    let mut project = Project::open(options.clone()).unwrap();
+    let first = project.build(Full).unwrap();
+    let css = first
+        .manifest
+        .files
+        .iter()
+        .find(|file| {
+            file.path.ends_with(".css")
+                && fs::read(root.join("dist").join(&file.path)).unwrap() == b"p{color:red}"
+        })
+        .unwrap();
+    assert!(project.build(Changed(vec![])).unwrap().rebuilt.is_empty());
+    let mtime = sheet.metadata().unwrap().modified().unwrap();
+    fs::write(&sheet, "p{color:tan}").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&sheet)
+        .unwrap()
+        .set_modified(mtime)
+        .unwrap();
+    let changed = project.build(Changed(vec![])).unwrap();
+    assert_eq!(
+        fs::read(root.join("dist").join(&css.path)).unwrap(),
+        b"p{color:tan}"
+    );
+    let expected = serde_json::to_vec(&changed.manifest).unwrap();
+    let check = Project::open(options.clone())
+        .unwrap()
+        .build_once(Check)
+        .unwrap();
+    assert_eq!(serde_json::to_vec(&check.manifest).unwrap(), expected);
+    options.overrides.insert("outDir".into(), "fresh".into());
+    let fresh = Project::open(options).unwrap().build_once(Full).unwrap();
+    assert_eq!(serde_json::to_vec(&fresh.manifest).unwrap(), expected);
+    for file in fresh
+        .manifest
+        .files
+        .iter()
+        .chain(&fresh.manifest.brotli)
+        .chain(&fresh.manifest.gzip)
+    {
+        assert_eq!(
+            fs::read(root.join("dist").join(&file.path)).unwrap(),
+            fs::read(root.join("fresh").join(&file.path)).unwrap()
+        );
+    }
+}

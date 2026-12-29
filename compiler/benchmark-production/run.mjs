@@ -19,7 +19,10 @@ const binary = join(release, 'netbaui-rs');
 const nativeEnv = { ...process.env, LC_ALL: 'C', PATH: '' };
 const runs = 5;
 const sha = data => createHash('sha256').update(data).digest('hex');
-const median = values => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
+function median(values) {
+  const sorted = values.toSorted((a, b) => a - b);
+  return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2;
+}
 const settings = { maxCompress: true, manifest: true, precompress: true, outDir: 'site' };
 
 const agri = ['agri/index.html', 'agri/farms.html', 'agri/devices.html', 'agri/farm.html', 'agri/settings.html'];
@@ -95,6 +98,57 @@ function build(cwd, out, compressed) {
   return { ms, rssBytes: Number(rss[1]) * (mac ? 1 : 1024) };
 }
 
+function linkDriver(driver, dir, mode) {
+  // Match the release that produced the library. The former fat LTO build
+  // supplies bitcode-only dependencies, older releases use rustc defaults.
+  const flags = {
+    off: ['-O', '-Clto=off', '-Ccodegen-units=4'],
+    fat: ['-O', '-Clto=fat', '-Ccodegen-units=1'],
+    legacy: ['-O']
+  };
+  assert.ok(Object.hasOwn(flags, mode), 'Unknown release profile ' + mode);
+  execFileSync('rustc', ['+1.100.0', '--edition', '2024', ...flags[mode],
+    join(import.meta.dirname, 'incremental.rs'),
+    '--extern', 'netbaui_compiler=' + join(dir, 'libnetbaui_compiler.rlib'),
+    ...globSync(['deps', 'build/*/*/out'], { cwd: dir }).map(p => '-Ldependency=' + join(dir, p)),
+    '-o', driver]);
+}
+
+function editSeries(cwd, driver, root, edit) {
+  const series = execFileSync(driver, [root, ...edit, String(runs)], { cwd, encoding: 'utf8', env: nativeEnv })
+    .trim().split('\n').map(Number);
+  assert.equal(series.length, 2 * runs);
+  return { edits: series.slice(0, runs), fresh: series.slice(runs) };
+}
+
+function pairedEdits(work, driver, control) {
+  const before = realpathSync(control);
+  const previous = join(work, 'previous');
+  linkDriver(previous, join(before, 'compiler/rust/target/release'), 'fat');
+  const versions = { before: [previous, before], after: [driver, ui] };
+  const result = { blocks: 8, runs, workloads: {} };
+  for (const [name, { edit }] of Object.entries(workloads)) {
+    const cwd = join(work, 'paired-' + name);
+    const inputs = fixture(cwd, name);
+    const samples = { before: [], after: [] };
+    let restored;
+    for (let block = 0; block < result.blocks; block++) {
+      for (const key of block % 2 ? ['after', 'before'] : ['before', 'after']) {
+        samples[key].push(editSeries(cwd, ...versions[key], edit));
+        const manifest = sha(readFileSync(join(cwd, 'site/netbaui-manifest.json')));
+        restored ??= manifest;
+        assert.equal(manifest, restored, name + ' restored manifest');
+      }
+    }
+    const summary = blocks => ({
+      editMs: median(blocks.flatMap(b => b.edits)),
+      freshEditMs: median(blocks.flatMap(b => b.fresh)), samples: blocks
+    });
+    result.workloads[name] = { sourceHash: inputs, before: summary(samples.before), after: summary(samples.after) };
+  }
+  return result;
+}
+
 function timeBuilds(cwd, driver, edit) {
   const production = [], withoutEncodings = [];
   for (let i = 0; i < runs; i++) {
@@ -104,10 +158,7 @@ function timeBuilds(cwd, driver, edit) {
   const manifest = i => readFileSync(join(cwd, 'out' + i, 'netbaui-manifest.json'));
   const first = manifest(0);
   for (let i = 1; i < runs; i++) assert.deepEqual(manifest(i), first, 'Deterministic production manifest');
-  const series = execFileSync(driver, [ui, ...edit, String(runs)], { cwd, encoding: 'utf8', env: nativeEnv })
-    .trim().split('\n').map(Number);
-  assert.equal(series.length, 2 * runs);
-  const edits = series.slice(0, runs), fresh = series.slice(runs);
+  const { edits, fresh } = editSeries(cwd, driver, ui, edit);
   return {
     coldMs: median(production.map(s => s.ms)), rssBytes: median(production.map(s => s.rssBytes)),
     withoutEncodingsMs: median(withoutEncodings.map(s => s.ms)), editMs: median(edits),
@@ -118,6 +169,7 @@ function timeBuilds(cwd, driver, edit) {
 function assets(dir, manifest) {
   const sizes = { raw: 0, brotli: 0, gzip: 0, nativeGzip: manifest.gzip ? 0 : null };
   const files = new Map();
+  const encoded = new Map([...(manifest.brotli || []), ...(manifest.gzip || [])].map(f => [f.path, f.hash]));
   for (const { path, hash, bytes } of manifest.files) {
     const file = join(dir, path);
     const source = readFileSync(file);
@@ -127,6 +179,8 @@ function assets(dir, manifest) {
     const gz = existsSync(file + '.gz') ? readFileSync(file + '.gz') : null;
     if (br) assert.deepEqual(brotliDecompressSync(br), source);
     if (gz) assert.deepEqual(gunzipSync(gz), source);
+    if (manifest.brotli && br) assert.equal(sha(br), encoded.get(path + '.br'));
+    if (manifest.gzip && gz) assert.equal(sha(gz), encoded.get(path + '.gz'));
     sizes.raw += bytes;
     sizes.brotli += br?.length ?? bytes;
     // The old release does not emit Gzip. Use one encoder for both sets of files.
@@ -183,7 +237,8 @@ async function measureLoads(browser, files, name, visits) {
     await once(server, 'listening');
     const base = 'http://127.0.0.1:' + server.address().port + '/';
     const read = () => {
-      const responses = requests.splice(0);
+      // Concurrent HTTP requests can arrive in different orders.
+      const responses = requests.splice(0).sort((a, b) => a.path.localeCompare(b.path));
       return {
         bytes: responses.reduce((n, r) => n + r.bytes, 0),
         raw: responses.reduce((n, r) => n + files.get(r.path).source.length, 0),
@@ -255,33 +310,32 @@ try {
   const version = execFileSync(binary, ['--version'], { encoding: 'utf8', env: nativeEnv }).trim();
   assert.equal(version, JSON.parse(readFileSync(join(ui, 'package.json'))).version, 'Compiler and UI must match');
   const driver = join(work, 'incremental');
-  // Cargo 1.100 stores dependency artifacts in per-package output directories.
-  // Cargo produces bitcode-only dependencies for a release with fat LTO.
-  // Old controls compiled without embedded bitcode need the original link.
-  const lto = process.env.NETBAUI_BENCH_LTO !== '0';
-  execFileSync('rustc', ['+1.100.0', '--edition', '2024', '-O', ...(lto ? ['-Clto=fat', '-Ccodegen-units=1'] : []),
-    join(import.meta.dirname, 'incremental.rs'),
-    '--extern', 'netbaui_compiler=' + join(release, 'libnetbaui_compiler.rlib'),
-    ...globSync(['deps', 'build/*/*/out'], { cwd: release }).map(p => '-Ldependency=' + join(release, p)),
-    '-o', driver]);
+  const lto = process.env.NETBAUI_BENCH_LTO ?? 'off';
+  const mode = lto === '0' ? 'legacy' : lto === '1' ? 'fat' : lto;
+  linkDriver(driver, release, mode);
   const report = {
-    compiler: { version, bytes: statSync(binary).size, sha256: sha(readFileSync(binary)), lto },
+    compiler: { version, bytes: statSync(binary).size, sha256: sha(readFileSync(binary)), lto: mode === 'fat', mode },
     system: { cpu: cpus()[0]?.model, arch: process.arch, platform: process.platform, node: process.version },
     settings, runs, workloads: {}
   };
+  if (process.env.NETBAUI_BENCH_PAIR) {
+    report.paired = pairedEdits(work, driver, process.env.NETBAUI_BENCH_PAIR);
+  }
   const bundles = {};
   for (const [name, { edit }] of Object.entries(workloads)) {
     const cwd = join(work, name);
     const sourceHash = fixture(cwd, name);
     const timing = timeBuilds(cwd, driver, edit);
     const dir = join(cwd, 'out0');
-    const manifest = JSON.parse(readFileSync(join(dir, 'netbaui-manifest.json')));
+    const bytes = readFileSync(join(dir, 'netbaui-manifest.json'));
+    const manifest = JSON.parse(bytes);
     const { sizes, files } = assets(dir, manifest);
     bundles[name] = files;
     const noScript = manifest.pages.filter(p => p.scriptFree).length;
     assert.equal(noScript, { examples: 4, static: 32, mixed: 8 }[name]);
     if (name === 'static') assert.equal(manifest.totals.js, 0);
-    report.workloads[name] = { sourceHash, timing, files: manifest.files.length, noScript, totals: manifest.totals, sizes };
+    const manifestHash = sha(bytes);
+    report.workloads[name] = { sourceHash, manifestHash, timing, files: manifest.files.length, noScript, totals: manifest.totals, sizes };
   }
   for (const name of Object.keys(workloads)) {
     report.workloads[name].alternatives = alternatives(join(work, name));
@@ -322,6 +376,12 @@ try {
         ({ route, screenshot, dark, accessibility }));
       const original = reference.workloads[name];
       assert.equal(result.sourceHash, original.sourceHash);
+      if (report.paired) {
+        assert.equal(report.paired.workloads[name].sourceHash, original.sourceHash);
+        assert.equal(result.manifestHash, original.manifestHash, name + ' production manifest');
+        assert.deepEqual(result.sizes, original.sizes);
+        assert.deepEqual(result.journeys, original.journeys, name + ' browser transfers and snapshots');
+      }
       assert.deepEqual(checks(result), checks(original), name + ' browser snapshots');
     }
   }

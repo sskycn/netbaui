@@ -223,7 +223,7 @@ struct Graph {
     controller_sheet: Option<controllers::Sheet>,
     compressed: compression::Cache,
     rendered: HashMap<String, (pack::Rewrites, File)>,
-    verified: output::Verified,
+    published: output::Publication,
 }
 
 impl Graph {
@@ -319,6 +319,15 @@ impl Project {
     }
 
     pub fn build(&mut self, request: BuildRequest) -> Result<BuildReport, Diagnostic> {
+        self.update(request, true)
+    }
+
+    /// Finish a project without keeping an incremental graph for another build.
+    pub fn build_once(mut self, request: BuildRequest) -> Result<BuildReport, Diagnostic> {
+        self.update(request, false)
+    }
+
+    fn update(&mut self, request: BuildRequest, retain: bool) -> Result<BuildReport, Diagnostic> {
         // Record changes before reading config so a failed build cannot lose edits.
         if let BuildRequest::Changed(paths) = &request {
             let mut changed = HashSet::new();
@@ -356,7 +365,8 @@ impl Project {
             // A removed input may no longer be reachable after this edit.
             self.full = true;
         }
-        self.run(request == BuildRequest::Check).map_err(|e| *e)
+        let check = request == BuildRequest::Check;
+        self.run(check, retain && !check).map_err(|e| *e)
     }
 
     fn entries(&self) -> CompileResult<IndexMap<String, String>> {
@@ -482,7 +492,7 @@ impl Project {
         })
     }
 
-    fn run(&mut self, check: bool) -> CompileResult<BuildReport> {
+    fn run(&mut self, check: bool, retain: bool) -> CompileResult<BuildReport> {
         let cfg = &self.config;
         let entries = self.entries()?;
         let mut files = Files::new();
@@ -525,12 +535,12 @@ impl Project {
                         ));
                     }
                 } else {
-                    if !check && file.owner.starts_with("ui:") {
+                    if retain && file.owner.starts_with("ui:") {
                         let key = name.strip_prefix("_netba/").unwrap();
                         let hash = file.ui_input.as_ref().unwrap_or(&file.hash);
                         next.ui.insert(key.to_owned(), hash.clone());
                     }
-                    if !check && let Some(resource) = resources.get(&file.owner) {
+                    if retain && let Some(resource) = resources.get(&file.owner) {
                         next.resources.insert(file.owner.clone(), resource.clone());
                     }
                     files.insert(name.clone(), file.clone());
@@ -553,10 +563,21 @@ impl Project {
             warnings.extend(built.warnings.iter().cloned());
             next.pages.insert(entry.clone(), built);
         }
+        drop(templates);
+        drop(resources);
         // Combine surviving pages too. Removing a page may shrink a shared sheet.
         for (path, (selection, classes)) in sheets {
             let key = (selection, cfg.settings.minify, classes);
-            let sheet = selection.render(cfg, key.2.as_ref(), self.graph.styles.get(&key))?;
+            let previous = self
+                .graph
+                .styles
+                .get(&key)
+                .filter(|_| !self.full || selection != styles::Selection::ALL);
+            let sheet = selection.render(cfg, key.2.as_ref(), previous)?;
+            if retain && selection == styles::Selection::ALL {
+                next.ui
+                    .insert(styles::full_name(cfg).into(), sheet.hash.clone());
+            }
             if files.insert(path.clone(), sheet.clone()).is_some() {
                 return Err(
                     Location::project().error("NB5001", format!("Asset collides with CSS {path}"))
@@ -588,7 +609,18 @@ impl Project {
                 }
             }
         }
-        pack::finish(cfg, &mut pages, &mut files, &self.graph, &mut next)?;
+        pack::finish(cfg, &mut pages, &mut files, &self.graph, &mut next, retain)?;
+        // A one-shot CLI build only needs the planned bytes and any encodings
+        // already tried by the packer. Free the trees before peak encoder use.
+        if !retain {
+            next = Graph {
+                compressed: next.compressed,
+                ..Graph::default()
+            };
+            for file in files.values_mut() {
+                file.module = None;
+            }
+        }
         files.sort_by(|a, _, b, _| paths::order(a, b));
         let mut totals = Totals::default();
         let records = files
@@ -640,13 +672,14 @@ impl Project {
                 return Err(Location::project().error("NB5001", "Reserved manifest path"));
             }
         }
-        next.verified = output::publish(
-            cfg,
-            &files,
-            check,
-            (!self.full).then_some(&self.graph.verified),
-        )?;
-        if !check {
+        let empty = output::Publication::default();
+        let last = if self.full {
+            &empty
+        } else {
+            &self.graph.published
+        };
+        next.published = output::publish(cfg, &files, check, retain.then_some(last))?;
+        if retain {
             if !self.full {
                 next.verified_ui = std::mem::take(&mut self.graph.verified_ui);
                 next.verified_ui
