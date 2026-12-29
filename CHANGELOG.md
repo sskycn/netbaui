@@ -2,6 +2,13 @@
 
 This is the release history for the private `@netba/ui` package. Each version lists relevant changes and upgrade steps. The [API index](docs/public-api.md) describes current behavior. Earlier reviews and measurements describe their own snapshots.
 
+## Unreleased
+
+- `test` now checks the rendered SSG document and reports each repeated issue at its original location. SSR keeps checking every branch and CSR checks the static shell. A previously missed empty name can now fail `test`.
+- `dev --reload` follows each page’s published dependencies. It keeps the previous styles on a failed CSS request and retries without a further edit.
+- OpenAPI indexes operation IDs and routes. Studio reviews cascading dictionary removals and blocks incompatible linked GET parameter mappings before writing. Recheck affected dictionaries in the proposed changes.
+- Model-only edits reuse compiled templates. Project builds borrow cached assets, share adjacent model reads and avoid redundant ownership maps. No project configuration or release format changes are required. See the [review and measurements](docs/quality-review.md).
+
 ## 0.13.0
 
 - The optional NetbaServer example preserves the GET length on HEAD without sending the body. Copy the updated `example/netbaserver.rs` into existing hosts and rebuild them.

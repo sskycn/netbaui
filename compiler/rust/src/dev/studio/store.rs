@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     io::{ErrorKind, Write},
     path::{Component, Path, PathBuf},
@@ -21,10 +21,12 @@ const STALE: &str = "项目文件已变化，请重新查看差异";
 const LIMIT: u64 = 4 * 1024 * 1024;
 
 pub(super) fn hash(text: &str) -> String {
-    Sha256::digest(text.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    use std::fmt::Write as _;
+    let mut hash = String::with_capacity(64);
+    for byte in Sha256::digest(text.as_bytes()) {
+        write!(hash, "{byte:02x}").unwrap();
+    }
+    hash
 }
 
 #[derive(Serialize, Deserialize)]
@@ -283,7 +285,7 @@ impl Workspace {
             generate::theme(&mut self, &mut plan, &theme, attach)?;
             self.state.theme = Some(theme);
         }
-        let mut slugs = std::collections::HashSet::new();
+        let mut slugs = HashSet::new();
         for page in &pages {
             if !slugs.insert(&page.slug) {
                 return Err(format!("重复的页面标识 · {}", page.slug));
@@ -307,50 +309,71 @@ impl Workspace {
         }
         plan.record(META.to_string(), read(&self.root, META)?, meta, "settings")?;
         if !plan.changes.is_empty() && !plan.conflicts() {
-            let stage = tempdir().map_err(|e| e.to_string())?;
-            let stage_root = fs::canonicalize(stage.path()).map_err(|e| e.to_string())?;
-            let src = stage_root.join("src");
-            copy_sources(&self.root.join(&self.src), &src, &mut (128 * 1024 * 1024))
-                .map_err(|e| format!("暂存失败 · {e}"))?;
-            for change in &plan.changes {
-                if change.file == META {
-                    continue;
-                }
-                let path = src.join(
-                    Path::new(&change.file)
-                        .strip_prefix(&self.src)
-                        .map_err(|_| STALE)?,
-                );
-                fs::create_dir_all(path.parent().unwrap())
-                    .and_then(|()| fs::write(path, &change.after))
-                    .map_err(|e| e.to_string())?;
-            }
-            let mut candidate = options.clone();
-            candidate.overrides.insert("src".into(), json!(src));
-            candidate
-                .overrides
-                .insert("outDir".into(), json!(stage_root.join("dist")));
-            Project::open(candidate)
-                .and_then(|mut p| p.build(BuildRequest::Check))
-                .map_err(|e| e.to_string())?;
+            self.check_staged(&plan, options)?;
         }
         Ok(plan)
     }
+
+    // Compile a complete, isolated source tree. Validation must never write
+    // into the live preview or use an unreviewed file from the output cache.
+    fn check_staged(&self, plan: &Plan, options: &ProjectOptions) -> Result<()> {
+        let stage = tempdir().map_err(|e| e.to_string())?;
+        let stage_root = fs::canonicalize(stage.path()).map_err(|e| e.to_string())?;
+        let src = stage_root.join("src");
+        let mut replacements = HashMap::new();
+        for change in &plan.changes {
+            if change.file != META {
+                let relative = Path::new(&change.file)
+                    .strip_prefix(&self.src)
+                    .map_err(|_| STALE)?;
+                replacements.insert(src.join(relative), change.after.as_str());
+            }
+        }
+        copy_sources(
+            &self.root.join(&self.src),
+            &src,
+            &mut (128 * 1024 * 1024),
+            &replacements,
+        )
+        .map_err(|e| format!("暂存失败 · {e}"))?;
+        for (path, text) in replacements {
+            fs::create_dir_all(path.parent().unwrap())
+                .and_then(|()| fs::write(path, text))
+                .map_err(|e| e.to_string())?;
+        }
+        let mut candidate = options.clone();
+        candidate.overrides.insert("src".into(), json!(src));
+        candidate
+            .overrides
+            .insert("outDir".into(), json!(stage_root.join("dist")));
+        Project::open(candidate)
+            .and_then(|p| p.build_once(BuildRequest::Check))
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
 }
 
-fn copy_sources(from: &Path, to: &Path, budget: &mut u64) -> std::io::Result<()> {
+fn copy_sources(
+    from: &Path,
+    to: &Path,
+    budget: &mut u64,
+    replacements: &HashMap<PathBuf, &str>,
+) -> std::io::Result<()> {
     fs::create_dir(to)?;
     for item in fs::read_dir(from)? {
         let item = item?;
         let dest = to.join(item.file_name());
         let kind = item.file_type()?;
         if kind.is_dir() {
-            copy_sources(&item.path(), &dest, budget)?;
+            copy_sources(&item.path(), &dest, budget, replacements)?;
         } else if kind.is_file() {
             *budget = budget
                 .checked_sub(item.metadata()?.len())
                 .ok_or_else(|| std::io::Error::other("源码超过 128 MiB"))?;
-            fs::copy(item.path(), dest)?;
+            // Count and inspect all inputs, including files replaced in the draft.
+            if !replacements.contains_key(&dest) {
+                fs::copy(item.path(), dest)?;
+            }
         } else {
             return Err(std::io::Error::other(format!(
                 "不支持符号链接或特殊文件 {}",

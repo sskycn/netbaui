@@ -99,13 +99,22 @@ impl SsrTemplate {
     }
 
     fn plan(&self, file: &str, locations: &[Location]) -> CompileResult<RenderPlan> {
-        let root = parser::parse(Rc::new(Origin {
-            file: file.into(),
-            input: Rc::from(&self.html[..]),
-            chain: vec![],
-        }))?;
-        plan::prepare(&root, &self.html, &self.ops, locations)
+        prepare(file, &self.html, &self.ops, locations)
     }
+}
+
+fn prepare(
+    file: &str,
+    html: &str,
+    ops: &[Op],
+    locations: &[Location],
+) -> CompileResult<RenderPlan> {
+    let root = parser::parse(Rc::new(Origin {
+        file: file.into(),
+        input: Rc::from(html),
+        chain: vec![],
+    }))?;
+    plan::prepare(&root, html, ops, locations)
 }
 
 // The same packed bytes may have different model values or typed operations.
@@ -124,8 +133,12 @@ pub(super) fn index(
     graph: &mut Graph,
     files: &mut Files,
     retain: bool,
+    warnings: &mut Vec<crate::Diagnostic>,
 ) -> CompileResult<Option<SsrManifest>> {
     let mut templates = IndexMap::new();
+    // Consecutive consumers of one model share a single bounded read and
+    // parse. Never keep input data in the published graph or across edits.
+    let mut last_model = None;
     // Keep at most one document budget of output bytes across this generation.
     let mut budget = if retain { cfg.settings.max_bytes } else { 0 };
     for page in records {
@@ -155,12 +168,27 @@ pub(super) fn index(
             }
             continue;
         }
-        let mut template = source.template(file)?;
-        let plan = template.plan(&page.entry, &source.locations)?;
+        let plan = prepare(
+            &page.entry,
+            packed_html(file)?,
+            &source.ops,
+            &source.locations,
+        )?;
         let packed = retain.then(|| file.hash.clone());
-        let checksum = if source.render.as_deref() == Some("ssg") {
-            let model = source.read_model(cfg)?;
-            let output = plan.render(&model).ok_or_else(|| {
+        let checksum = if source.is_ssg() {
+            let key = source.model.as_ref().map(|(name, _)| name.as_str());
+            if !matches!(last_model, Some((name, _)) if key == name) {
+                drop(last_model.take());
+                last_model = Some((key, source.read_model(cfg)?));
+            }
+            let (_, model) = last_model.as_ref().unwrap();
+            let mut trace = Vec::new();
+            let rendered = if source.audit.is_some() {
+                plan.trace(model, &mut trace)
+            } else {
+                plan.render(model)
+            };
+            let output = rendered.ok_or_else(|| {
                 source
                     .model
                     .as_ref()
@@ -181,6 +209,13 @@ pub(super) fn index(
                     format!("SSG output exceeds byte limit for {}", page.entry),
                 ));
             }
+            if let Some(groups) = &source.audit {
+                let origins = trace
+                    .iter()
+                    .filter_map(|&group| groups.get(group))
+                    .flatten();
+                super::audit::rendered(&page.entry, &output, origins, warnings)?;
+            }
             *file = File::new(file.owner.clone(), output);
             None
         } else {
@@ -193,6 +228,7 @@ pub(super) fn index(
                         format!("SSR preview exceeds byte limit for {}", page.entry),
                     )
                 })?;
+            let mut template = source.template(file)?;
             template.hash = template.checksum();
             *file = File::new(file.owner.clone(), preview);
             let checksum = retain.then(|| template.hash.clone());
@@ -218,6 +254,11 @@ pub(super) fn index(
         base: cfg.settings.base.clone(),
         templates,
     }))
+}
+
+fn packed_html(file: &File) -> CompileResult<&str> {
+    std::str::from_utf8(&file.data)
+        .map_err(|_| Location::project().error("NB6003", "Expected UTF-8 in SSR template"))
 }
 
 pub(crate) fn is_template(name: &str) -> bool {
@@ -256,9 +297,29 @@ fn literal(tag: &str) -> bool {
 }
 
 impl Source {
+    pub(super) fn is_ssg(&self) -> bool {
+        self.render.as_deref() == Some("ssg")
+    }
+
+    // Template packing keeps explicit tags and control comments. Escaped
+    // substitutions cannot add elements. Record locations in document order
+    // between control markers, after generated styles/scripts are inserted.
+    pub(super) fn map_elements(&mut self, root: &mut Node) -> CompileResult<()> {
+        let mut groups = vec![vec![]];
+        root.visit(&mut |node| {
+            if node.tag == "#comment" && node.text.starts_with(PREFIX) {
+                groups.push(vec![]);
+            } else if !node.tag.starts_with('#') {
+                groups.last_mut().unwrap().push(node.at.clone());
+            }
+            Ok(())
+        })?;
+        self.audit = Some(groups);
+        Ok(())
+    }
+
     fn template(&self, file: &File) -> CompileResult<SsrTemplate> {
-        let html = std::str::from_utf8(&file.data)
-            .map_err(|_| Location::project().error("NB6003", "Expected UTF-8 in SSR template"))?;
+        let html = packed_html(file)?;
         Ok(SsrTemplate {
             html: html.to_owned(),
             ops: self.ops.clone(),
@@ -270,7 +331,6 @@ impl Source {
         &mut self,
         cfg: &Config,
         entry: &str,
-        deps: &mut std::collections::HashSet<String>,
         root: &mut Node,
     ) -> CompileResult<()> {
         match self.render.as_deref() {
@@ -285,7 +345,6 @@ impl Source {
                         );
                     }
                     *name = paths::dependency(entry, name, loc)?;
-                    deps.insert(name.clone());
                 }
             }
             Some("csr") => {

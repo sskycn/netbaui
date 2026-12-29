@@ -335,7 +335,8 @@ impl<'a> Check<'a> {
 }
 
 const MAX_ITERATIONS: usize = 10_000;
-struct Render<'a> {
+struct Render<'a, F> {
+    entered: F,
     plan: &'a RenderPlan,
     model: Option<&'a Value>,
     locals: Vec<(&'a str, &'a Value)>,
@@ -345,18 +346,30 @@ struct Render<'a> {
 
 impl RenderPlan {
     pub(super) fn preview(&self) -> Option<Vec<u8>> {
-        self.run(None)
+        self.run(None, |_| {})
     }
 
     /// Render a single JSON object. Invalid data and exhausted limits fail
     /// before the server sends headers, with no partial document returned.
     pub fn render(&self, model: &Value) -> Option<Vec<u8>> {
         model.as_object()?;
-        self.run(Some(model))
+        self.run(Some(model), |_| {})
     }
 
-    fn run(&self, model: Option<&Value>) -> Option<Vec<u8>> {
+    // Reuse the renderer's actual branch and iteration choices. Only the
+    // test command needs the mapping from executed slots to element groups.
+    pub(super) fn trace(&self, model: &Value, groups: &mut Vec<usize>) -> Option<Vec<u8>> {
+        let mut index = vec![0];
+        for slot in &self.slots {
+            let boundary = !matches!(slot.op, Op::Text { .. });
+            index.push(index.last()? + usize::from(boundary));
+        }
+        self.run(Some(model), |slot| groups.push(index[slot]))
+    }
+
+    fn run(&self, model: Option<&Value>, entered: impl FnMut(usize)) -> Option<Vec<u8>> {
         let mut render = Render {
+            entered,
             plan: self,
             model,
             locals: vec![],
@@ -368,7 +381,7 @@ impl RenderPlan {
     }
 }
 
-impl<'a> Render<'a> {
+impl<'a, F: FnMut(usize)> Render<'a, F> {
     fn get(&self, path: &[String]) -> Option<&'a Value> {
         let mut v = if path[0] == "Model" {
             self.model?
@@ -447,6 +460,7 @@ impl<'a> Render<'a> {
     }
 
     fn segment(&mut self, mut i: usize, until: usize) -> Option<()> {
+        (self.entered)(i);
         let slots = &self.plan.slots;
         let bytes = self.plan.html.as_bytes();
         let mut cursor = if i == 0 { 0 } else { slots[i - 1].end };
@@ -504,6 +518,9 @@ impl<'a> Render<'a> {
                     i = slot.stop;
                 }
                 _ => return None,
+            }
+            if matches!(slots[i].op, Op::End) {
+                (self.entered)(i + 1);
             }
             cursor = slots[i].end;
             i += 1;

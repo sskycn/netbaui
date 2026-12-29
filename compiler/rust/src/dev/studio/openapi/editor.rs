@@ -159,8 +159,9 @@ fn catalog(ws: &Workspace, origin: &Origin, doc: &Contract, format: &str) -> Res
     // Carry the project's actual defaults into automatic discovery. A new
     // operation on an existing page must stay opt-in.
     let mut automatic = Vec::new();
+    let index = sync::Operations::new(&doc.groups);
     for old in ws.saved().filter(|p| origin.matches(p)) {
-        match sync::resource_for(&doc.groups, old) {
+        match index.resource_for(old) {
             Ok(i) => {
                 let mut page = doc.groups[i].clone();
                 let review = sync::reconcile(&mut page, old)?;
@@ -303,11 +304,7 @@ pub(crate) fn review(
             .iter_mut()
             .find(|item| item["selected"] == true && item["slug"] == page.slug)
         {
-            let ids = page
-                .operations
-                .iter()
-                .map(|op| op.id.clone())
-                .collect::<Vec<_>>();
+            let ids = page.operations.iter().map(|op| op.id.clone()).collect();
             let changes = summary["changes"].take();
             *summary = super::page_summary(page, &ids, &[]);
             summary["changes"] = changes;

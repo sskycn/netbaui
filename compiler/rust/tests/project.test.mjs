@@ -1522,3 +1522,49 @@ test('a local stylesheet permits static UI splitting without rewriting IDs or au
   f.src('pages/guide.html',link.replace('<link','<link onload="change()"')+body);
   assert.ok(build().pages.find(p=>p.html==='guide.html').assets['_netba/styles-shared.min.css']);
 });
+
+test('SSG audits only rendered arms and restores original locations through loops and a layout',()=>{
+  const f=fixture({production:true});
+  f.put('netbaui.config.json',JSON.stringify({base:'/site/',manifest:true}));
+  f.src('layouts/site.nbhtml','<!doctype html><html lang="en"><head><title>@(Model.title ?? "")</title>'+
+    '<meta name="viewport" content="width=device-width"></head><body>\n@RenderBody()\n</body></html>');
+  f.src('pages/a.nbhtml',[
+    '---','layout: ../layouts/site.nbhtml','render: ssg','model: ../data.json','---',
+    '@if (Model.show) {','<button><span>@Model.action</span></button>',
+    '} else {','<img>','}',
+    '@foreach (var row in Model.rows) {','@if (row.enabled) {',
+    '<a href="#top"><span>@row.name</span></a>','} else {','<center>Old</center>','}',
+    '} @empty {','<input>','}'
+  ].join('\n'));
+  function run(model,status) {
+    f.src('data.json',JSON.stringify(model));
+    const result=spawnSync(binary,['test','--json'],{cwd:f.cwd,encoding:'utf8',env:{...process.env,PATH:''}});
+    assert.equal(result.status,status,result.stderr+result.stdout.slice(-450));
+    return JSON.parse(result.stdout).warnings.map(w=>[w.code,w.file,w.line,w.column]).sort();
+  }
+  const data={show:true,title:'Page',action:'Go',rows:[{enabled:true,name:'<not-a-tag>'}]};
+  assert.deepEqual(run(data,0),[]);
+  assert.deepEqual(run({...data,title:'',action:' ',rows:[]},1),[
+    ['NB7002','layouts/site.nbhtml',1,16],['NB7005','pages/a.nbhtml',7,1],['NB7006','pages/a.nbhtml',18,1]
+  ]);
+  assert.deepEqual(run({...data,show:false,rows:[{enabled:true,name:'Good'},{enabled:false},
+    {enabled:true,name:''},{enabled:true,name:''}]},1),[
+    ['NB7004','pages/a.nbhtml',9,1],['NB7007','pages/a.nbhtml',13,1],['NB7101','pages/a.nbhtml',15,1]
+  ]);
+  assert(!existsSync(f.path('dist')));
+  f.run(['check']);
+});
+
+test('SSR audits all possible branches and CSR checks just the static shell',()=>{
+  const f=fixture();
+  f.put('netbaui.config.json',JSON.stringify({base:'/',manifest:true}));
+  f.src('pages/live.nbhtml','---\nrender: ssr\n---\n<!doctype html><html lang="en"><head><title>Page</title><meta name="viewport" content="width=device-width"></head><body><main>\n@if (Model.on) {\n<img>\n} else {\n<button></button>\n}\n</main></body></html>');
+  f.src('pages/client.nbhtml','---\nrender: csr\n---\n<!doctype html><html lang="en"><head><title>Page</title><meta name="viewport" content="width=device-width"></head><body><input><script type="module" src="../app.js"></script></body></html>');
+  f.src('app.js','export const source="<img>";');
+  const r=spawnSync(binary,['test','--json'],{cwd:f.cwd,encoding:'utf8',env:{...process.env,PATH:''}});
+  assert.equal(r.status,1,r.stderr);
+  assert.ok(JSON.parse(r.stdout).warnings,r.stdout);
+  assert.deepEqual(JSON.parse(r.stdout).warnings.map(w=>[w.code,w.file,w.line]).sort(),[
+    ['NB7004','pages/live.nbhtml',6],['NB7005','pages/live.nbhtml',8],['NB7006','pages/client.nbhtml',4]
+  ]);
+});

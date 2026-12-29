@@ -9,6 +9,8 @@ mod config;
 mod controllers;
 mod distribution;
 pub use distribution::build_distribution;
+mod graph;
+use graph::Graph;
 mod markup;
 mod output;
 mod pack;
@@ -237,57 +239,13 @@ fn unique(names: &mut Vec<String>) {
 
 struct BuiltPage {
     record: PageRecord,
+    model_only: bool,
     ssr: Option<ssr::Source>,
     pending: Option<html::Node>,
     assets: assets::Generated,
     classes: Option<BTreeSet<String>>,
     controller_classes: Option<BTreeSet<String>>,
     warnings: Vec<Diagnostic>,
-}
-
-#[derive(Default)]
-struct Graph {
-    pages: HashMap<String, Rc<BuiltPage>>,
-    users: HashMap<PathBuf, HashSet<String>>,
-    ui: HashMap<String, String>,
-    verified_ui: output::Verified,
-    resources: HashMap<String, Rc<assets::Resource>>,
-    styles: HashMap<(styles::Selection, bool, Option<BTreeSet<String>>), File>,
-    bundle: Option<Rc<chunks::Bundle>>,
-    controller_sheet: Option<controllers::Sheet>,
-    compressed: compression::Cache,
-    rendered: HashMap<String, (pack::Rewrites, File)>,
-    template_outputs: HashMap<String, ssr::Rendered>,
-    published: output::Publication,
-}
-
-impl Graph {
-    fn index_users(&mut self, previous: &mut Graph) {
-        if self.pages.len() == previous.pages.len()
-            && self.pages.iter().all(|(entry, page)| {
-                previous.pages.get(entry).is_some_and(|old| {
-                    Rc::ptr_eq(old, page) || old.record.dependencies == page.record.dependencies
-                })
-            })
-        {
-            self.users = std::mem::take(&mut previous.users);
-            return;
-        }
-        for (entry, page) in &self.pages {
-            for dep in &page.record.dependencies {
-                // Directory removal or replacement invalidates its former descendants.
-                for path in Path::new(dep)
-                    .ancestors()
-                    .filter(|p| !p.as_os_str().is_empty())
-                {
-                    self.users
-                        .entry(path.into())
-                        .or_default()
-                        .insert(entry.clone());
-                }
-            }
-        }
-    }
 }
 
 /// Resolved paths and preview settings for tools observing a project.
@@ -307,7 +265,6 @@ pub struct Project {
     options: ProjectOptions,
     config: Config,
     graph: Graph,
-    dirty: HashSet<String>,
     full: bool,
     production: bool,
     audit: bool,
@@ -354,7 +311,6 @@ impl Project {
                 config,
                 options,
                 graph: Graph::default(),
-                dirty: HashSet::new(),
                 full: true,
                 production,
                 audit: false,
@@ -381,27 +337,9 @@ impl Project {
     fn update(&mut self, request: BuildRequest, retain: bool) -> Result<BuildReport, Diagnostic> {
         // Record changes before reading config so a failed build cannot lose edits.
         if let BuildRequest::Changed(paths) = &request {
-            let mut changed = HashSet::new();
-            for path in paths {
-                let resolved = paths::resolve(&self.config.src, path);
-                let Ok(relative) = resolved.strip_prefix(&self.config.src) else {
-                    self.full = true;
-                    break;
-                };
-                if relative.as_os_str().is_empty() {
-                    self.full = true;
-                    break;
-                }
-                if let Some(users) = self.graph.users.get(relative) {
-                    self.dirty.extend(users.iter().cloned());
-                    changed.insert(relative.to_path_buf());
-                }
+            if !self.full && !self.graph.invalidate(&self.config.src, paths) {
+                self.full = true;
             }
-            self.graph.resources.retain(|_, r| {
-                r.source
-                    .as_ref()
-                    .is_none_or(|path| !path.ancestors().any(|parent| changed.contains(parent)))
-            });
         } else {
             self.full = true;
         }
@@ -468,7 +406,7 @@ impl Project {
         entry: &str,
         dest: &str,
         templates: &mut compose::Templates,
-        resources: &mut HashMap<String, Rc<assets::Resource>>,
+        resources: &mut assets::Resources<'_>,
     ) -> CompileResult<BuiltPage> {
         let cfg = &self.config;
         let settings = cfg.html(entry);
@@ -476,7 +414,7 @@ impl Project {
         let mut root = templates.compose(None, &settings, Some(&mut deps))?;
         let mut source = templates.template.take();
         if let Some(template) = &mut source {
-            template.configure(cfg, entry, &mut deps, &mut root)?;
+            template.configure(cfg, entry, &mut root)?;
         }
         let mut names = vec![];
         let eligible = cfg.settings.max_compress
@@ -500,7 +438,10 @@ impl Project {
         if let Some(input) = &source {
             input.check_components(&mut root, &compiled)?;
         }
-        if self.audit {
+        // SSR has no request model at build time. Check all possible arms.
+        // CSR and plain HTML expose only their static markup to the compiler.
+        let audit_ssg = self.audit && source.as_ref().is_some_and(ssr::Source::is_ssg);
+        if self.audit && !audit_ssg {
             audit::page(&mut root, &mut compiled.warnings)?;
         }
         let closed = static_page
@@ -538,6 +479,9 @@ impl Project {
         };
         let mut generated =
             assets::generate(cfg, entries, resources, &mut root, &compiled, &mut page)?;
+        if audit_ssg && let Some(input) = &mut source {
+            input.map_elements(&mut root)?;
+        }
         // Only retain expanded trees for pages with a pending site-wide
         // packing decision. Other pages can be serialized immediately.
         let pending = if classes.is_some() {
@@ -552,12 +496,20 @@ impl Project {
             None
         };
 
+        // An explicitly linked JSON file can also be a packed asset.
+        // In that case changing the model must recompile the page as well.
+        let mut model_only = false;
+        if let Some((name, _)) = source.as_ref().and_then(|s| s.model.as_ref()) {
+            model_only = !page.dependencies.contains(name);
+            page.dependencies.push(name.clone());
+        }
         unique(&mut page.dependencies);
         unique(&mut page.links);
         unique(&mut page.interactions);
         page.assets.sort_by(|a, _, b, _| paths::order(a, b));
         Ok(BuiltPage {
             record: page,
+            model_only,
             ssr: source.filter(|s| s.render.as_deref() != Some("csr")),
             pending,
             assets: generated,
@@ -575,11 +527,7 @@ impl Project {
         // Incremental builds have verified every retained UI input against disk.
         // Source edits evict their own cache records. Page-specific option
         // imports are always resolved in the context of the current entry.
-        let mut resources = if self.full {
-            HashMap::new()
-        } else {
-            self.graph.resources.clone()
-        };
+        let mut resources = assets::Resources::new((!self.full).then_some(&self.graph.resources));
         let mut warnings = vec![];
         let mut pages = Vec::with_capacity(entries.len());
         let mut scripts = vec![];
@@ -589,22 +537,25 @@ impl Project {
         let mut sheets = IndexMap::<String, (styles::Selection, Option<BTreeSet<String>>)>::new();
         for (entry, dest) in &entries {
             // Navigation links affect validation after a removal, not after a body edit.
-            let old = self.graph.pages.get(entry).filter(|p| {
+            let old = self.graph.reusable(entry).filter(|p| {
                 !self.full
                     && (!cfg.settings.max_compress
                         || (self.graph.pages.len() == 1) == (entries.len() == 1))
-                    && !self.dirty.contains(entry)
                     && p.record.links.iter().all(|link| entries.contains_key(link))
             });
+            if old.is_none() || self.graph.changed(entry) {
+                rebuilt.push(entry.clone());
+            }
             let built = if let Some(old) = old {
                 old.clone()
             } else {
-                rebuilt.push(entry.clone());
                 Rc::new(self.compile_page(&entries, entry, dest, &mut templates, &mut resources)?)
             };
             for (name, file) in &built.assets.files {
                 if let Some(prev) = files.get(name) {
-                    if prev.owner != file.owner || prev.data != file.data {
+                    if prev.owner != file.owner
+                        || (!Rc::ptr_eq(&prev.data, &file.data) && prev.data != file.data)
+                    {
                         return Err(Location::project().error(
                             "NB5001",
                             format!("Two outputs target {name} ({}, {})", prev.owner, file.owner),
@@ -694,14 +645,19 @@ impl Project {
             }
         }
         pack::finish(cfg, &mut pages, &mut files, &self.graph, &mut next, retain)?;
-        let ssr = ssr::index(cfg, &pages, &self.graph, &mut next, &mut files, retain)?;
+        let ssr = ssr::index(
+            cfg,
+            &pages,
+            &self.graph,
+            &mut next,
+            &mut files,
+            retain,
+            &mut warnings,
+        )?;
         // A one-shot CLI build only needs the planned bytes and any encodings
         // already tried by the packer. Free the trees before peak encoder use.
         if !retain {
-            next = Graph {
-                compressed: next.compressed,
-                ..Graph::default()
-            };
+            next.discard_pages();
             for file in files.values_mut() {
                 file.module = None;
             }
@@ -777,7 +733,6 @@ impl Project {
             next.index_users(&mut self.graph);
             self.graph = next;
             self.full = false;
-            self.dirty.clear();
         }
         Ok(BuildReport {
             manifest,

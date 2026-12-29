@@ -1,7 +1,7 @@
 //! Page-local option sources. Field bindings never carry request code or secrets.
 use super::{
     Result,
-    generate::{Field, Page, key, lookup, valid_route, valid_text},
+    generate::{Field, Operation, Page, key, lookup, valid_route, valid_text},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -42,7 +42,7 @@ struct Remote {
     parameter: Option<String>,
 }
 
-fn kind(field: &Field) -> &str {
+pub(super) fn kind(field: &Field) -> &str {
     match field.kind.as_str() {
         "integer" | "number" | "boolean" => &field.kind,
         _ => "string",
@@ -50,7 +50,7 @@ fn kind(field: &Field) -> &str {
 }
 
 impl Dictionary {
-    fn dependent(&self) -> bool {
+    pub(super) fn dependent(&self) -> bool {
         self.remote.as_ref().map_or_else(
             || self.items.iter().any(|item| item.parent.is_some()),
             |r| r.parameter.is_some() || r.path.contains('{'),
@@ -202,13 +202,18 @@ impl Page {
     }
 }
 
+// Preserve the existing [name, required] Studio payload. The contract
+// type is needed only when the compiler validates the parent mapping.
+#[derive(Serialize)]
+struct Parameter(String, bool, #[serde(skip)] String);
+
 #[derive(Serialize)]
 pub(super) struct Endpoint {
     id: String,
     path: String,
     rows: String,
     columns: Vec<(String, String)>,
-    query: Vec<(String, bool)>,
+    query: Vec<Parameter>,
 }
 
 pub(super) fn endpoints(groups: &[Page]) -> Vec<Endpoint> {
@@ -217,7 +222,15 @@ pub(super) fn endpoints(groups: &[Page]) -> Vec<Endpoint> {
         .flat_map(|page| {
             page.operations
                 .iter()
-                .filter(|op| op.kind == "list")
+                .filter(|op| {
+                    op.kind == "list"
+                        && op.method == "GET"
+                        && !op.path.contains('{')
+                        && !op
+                            .fields
+                            .iter()
+                            .any(|f| f.required && (f.write_only || f.kind == "password"))
+                })
                 .map(|op| Endpoint {
                     id: op.id.clone(),
                     path: op.path.clone(),
@@ -225,18 +238,42 @@ pub(super) fn endpoints(groups: &[Page]) -> Vec<Endpoint> {
                     columns: page
                         .columns
                         .iter()
-                        .filter(|f| !f.write_only)
+                        .filter(|f| !f.write_only && f.kind != "password")
                         .map(|f| (f.name.clone(), kind(f).into()))
                         .collect(),
                     query: op
                         .fields
                         .iter()
-                        .filter(|f| f.place == "query" && !f.write_only)
-                        .map(|f| (f.name.clone(), f.required))
+                        .filter(|f| f.place == "query" && !f.write_only && f.kind != "password")
+                        .map(|f| Parameter(f.name.clone(), f.required, kind(f).into()))
                         .collect(),
                 })
         })
         .collect()
+}
+
+fn parent_types<'a>(
+    columns: &'a [Field],
+    operations: &'a [Operation],
+) -> HashMap<&'a str, HashSet<&'a str>> {
+    let mut types = HashMap::<&str, HashSet<&str>>::new();
+    for fields in std::iter::once(columns).chain(operations.iter().map(|op| op.fields.as_slice())) {
+        if !fields.iter().any(|f| f.depends_on.is_some()) {
+            continue;
+        }
+        let index: HashMap<_, _> = fields
+            .iter()
+            .map(|f| ((&f.place, &f.name), kind(f)))
+            .collect();
+        for field in fields {
+            if let (Some(id), Some(parent)) = (&field.dictionary, &field.depends_on)
+                && let Some(&scalar) = index.get(&(&field.place, parent))
+            {
+                types.entry(id).or_default().insert(scalar);
+            }
+        }
+    }
+    types
 }
 
 // Resolve a linked GET from the same contract, even when no page is generated
@@ -246,6 +283,14 @@ pub(super) fn refresh(
     catalog: &[Endpoint],
     changes: &mut Vec<String>,
 ) -> Result<()> {
+    if !page
+        .dictionaries
+        .iter()
+        .any(|d| d.remote.as_ref().is_some_and(|r| r.operation.is_some()))
+    {
+        return Ok(());
+    }
+    let parents = parent_types(&page.columns, &page.operations);
     for d in &mut page.dictionaries {
         let Some(r) = &mut d.remote else { continue };
         let Some(id) = &r.operation else { continue };
@@ -255,21 +300,37 @@ pub(super) fn refresh(
                 d.name
             )
         };
-        let ep = catalog
-            .iter()
-            .find(|ep| ep.id == *id)
-            .or_else(|| catalog.iter().find(|ep| ep.path == r.path))
-            .ok_or_else(error)?;
+        let mut by_id = catalog.iter().filter(|ep| ep.id == *id);
+        let ep = if let Some(ep) = by_id.next() {
+            if by_id.next().is_some() {
+                return Err(error());
+            }
+            ep
+        } else {
+            let mut by_path = catalog.iter().filter(|ep| ep.path == r.path);
+            let ep = by_path.next().ok_or_else(error)?;
+            if by_path.next().is_some() {
+                return Err(error());
+            }
+            ep
+        };
         if !ep.columns.iter().any(|(n, t)| {
             n == &r.value_key && (*t == d.kind || t == "integer" && d.kind == "number")
         }) || !ep.columns.iter().any(|(n, _)| n == &r.label_key)
-            || r.parameter
-                .as_ref()
-                .is_some_and(|p| !ep.query.iter().any(|(n, _)| n == p))
+            || r.parameter.as_ref().is_some_and(|p| {
+                !ep.query.iter().any(|Parameter(n, _, expected)| {
+                    n == p
+                        && parents.get(d.id.as_str()).is_none_or(|types| {
+                            types.iter().all(|&actual| {
+                                actual == expected || actual == "integer" && expected == "number"
+                            })
+                        })
+                })
+            })
             || ep
                 .query
                 .iter()
-                .any(|(n, required)| *required && r.parameter.as_ref() != Some(n))
+                .any(|Parameter(n, required, _)| *required && r.parameter.as_ref() != Some(n))
         {
             return Err(error());
         }

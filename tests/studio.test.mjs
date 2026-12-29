@@ -229,3 +229,41 @@ mapping('Design choices follow matching fields and actions through changed types
   assert.equal(operation(changed.page,'edit').variant,'outline');
   assert.equal(operation(changed.page,'edit').fields[0].help,'展示给团队');
 });
+
+mapping('reconciliation reserves stable IDs globally before route fallback and rejects ambiguity',async(parseContract,reconcile)=>{
+  const {groups:[page]}=await parseContract(example());
+  const before=structuredClone(page);
+  const [a,b]=before.operations;
+  before.operations=[a,b];
+  const moved={...b,path:a.path,method:a.method};
+  const current={...page,operations:[moved]};
+  const {review}=await reconcile([current],before);
+  assert.deepEqual(review.missing,[a.id]);
+  assert.deepEqual(review.enabled,[]);
+  assert.equal(review.confirmation,true);
+  await assert.rejects(reconcile([current,current],before),/多个操作匹配/);
+  const fallback={...current,operations:[{...moved,id:'renamed'}]};
+  await assert.rejects(reconcile([fallback,fallback],before),/多个操作匹配/);
+});
+
+mapping('dictionary sync detaches an incompatible ancestor and its dependent chain even in reverse order',async(parseContract,reconcile)=>{
+  const {groups:[page]}=await parseContract(example());
+  const old=structuredClone(page);
+  const fields=['district','city','region'].map(name=>({...old.columns[0],kind:'integer',name}));
+  old.columns=structuredClone(fields);
+  page.columns=structuredClone(fields);
+  old.dictionaries=fields.map(({name},i)=>({
+    id:name,name,kind:'integer',items:[{value:1,label:'one',...(i<2?{parent:'1'}:{})}]
+  }));
+  for (const [i,f] of old.columns.entries()){
+    f.dictionary=f.name;
+    if (i<2) f.dependsOn=fields[i+1].name;
+  }
+  page.columns[2].kind='string';
+  const result=await reconcile([page],old);
+  for(const f of result.page.columns) {
+    assert.equal(f.dictionary,undefined,f.name);
+    assert.equal(f.dependsOn,undefined,f.name);
+  }
+  assert.equal(result.review.changes.filter(c=>c.includes('解除字典绑定')).length,3);
+});

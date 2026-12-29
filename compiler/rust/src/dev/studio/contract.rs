@@ -603,7 +603,7 @@ pub(super) fn parse(doc: &Value, paths: &HashMap<&str, ListPaths<'_>>) -> Result
             }
         }
     }
-    let lists: Vec<_> = parsed
+    let lists: HashSet<_> = parsed
         .iter()
         .filter(|(_, p)| !p.columns.is_empty())
         .map(|(base, _)| base.clone())
@@ -617,18 +617,20 @@ pub(super) fn parse(doc: &Value, paths: &HashMap<&str, ListPaths<'_>>) -> Result
                 .push(format!("{} 重名，改用方法与路径", op.id));
             op.id = op.route();
         }
-        let base = lists
-            .iter()
-            .filter(|p| {
-                route == **p
-                    || route
-                        .strip_prefix(p.as_str())
-                        .is_some_and(|r| r.starts_with('/'))
-            })
-            .max_by_key(|p| p.len())
-            .unwrap_or(&route);
+        // Only segment ancestors can own this operation. Prefer the
+        // longest list prefix without scanning every other resource.
+        let mut candidate = route.as_str();
+        let base = loop {
+            if lists.contains(candidate) {
+                break candidate;
+            }
+            let Some((parent, _)) = candidate.rsplit_once('/') else {
+                break route.as_str();
+            };
+            candidate = parent;
+        };
         let name = base.rsplit('/').next().unwrap_or("");
-        let group = groups.entry(base.clone()).or_insert_with(|| {
+        let group = groups.entry(base.to_owned()).or_insert_with(|| {
             let mut slug: String = name
                 .chars()
                 .take(48)

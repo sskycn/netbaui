@@ -696,3 +696,94 @@ fn reused_templates_match_clean_builds_after_same_markup_binding_changes() {
             .contains("two")
     );
 }
+
+#[test]
+fn incremental_models_respect_asset_edges_failed_edits_and_directory_replacement() {
+    let (temp, options) = fixture();
+    let root = temp.path();
+    put(
+        root,
+        "netbaui.config.json",
+        r#"{"manifest":true,"precompress":true,"base":"/"}"#,
+    );
+    let page = "---\nrender: ssg\nmodel: ../input/report.json\n---\n<!doctype html><html><head><title>Data</title></head><body><p>@Model.value</p></body></html>";
+    let model = "src/input/report.json";
+    let entry = "src/pages/report.nbhtml";
+    put(root, model, r#"{"value":"first"}"#);
+    put(root, entry, page);
+    put(
+        root,
+        "src/pages/export.nbhtml",
+        &page.replace(
+            "</body>",
+            r#"<a download href="../input/report.json">Data</a></body>"#,
+        ),
+    );
+    let mut project = Project::open(options.clone()).unwrap();
+    project.build(Full).unwrap();
+    let compare = |project: &mut Project, paths: &[&str], expected: &[&str]| {
+        let changed = project
+            .build(Changed(paths.iter().map(PathBuf::from).collect()))
+            .unwrap();
+        assert_eq!(changed.rebuilt, expected);
+        let mut opts = options.clone();
+        opts.overrides.insert("outDir".into(), "reference".into());
+        let clean = Project::open(opts).unwrap().build_once(Full).unwrap();
+        assert_eq!(
+            serde_json::to_vec(&changed.manifest).unwrap(),
+            serde_json::to_vec(&clean.manifest).unwrap()
+        );
+        for record in clean
+            .manifest
+            .files
+            .iter()
+            .chain(&clean.manifest.brotli)
+            .chain(&clean.manifest.gzip)
+        {
+            assert_eq!(
+                fs::read(root.join("dist").join(&record.path)).unwrap(),
+                fs::read(root.join("reference").join(&record.path)).unwrap(),
+                "{}",
+                record.path
+            );
+        }
+    };
+    let both = ["pages/export.nbhtml", "pages/report.nbhtml"];
+    put(root, model, r#"{"value":"second"}"#);
+    compare(&mut project, &["input/report.json"], &both);
+    assert_eq!(
+        fs::read_to_string(root.join("dist/input/report.json")).unwrap(),
+        r#"{"value":"second"}"#
+    );
+    put(root, entry, &page.replace("Model.value", "Model.extra"));
+    assert_eq!(
+        project
+            .build(Changed(vec!["pages/report.nbhtml".into()]))
+            .unwrap_err()
+            .code,
+        "NB6004"
+    );
+    put(root, model, r#"{"value":"third","extra":"repaired"}"#);
+    compare(&mut project, &["input/report.json"], &both);
+    assert!(
+        fs::read_to_string(root.join("dist/report.html"))
+            .unwrap()
+            .contains("repaired")
+    );
+    put(root, model, "{}");
+    assert!(
+        project
+            .build(Changed(vec!["input/report.json".into()]))
+            .is_err()
+    );
+    put(root, entry, page);
+    put(root, model, r#"{"value":"fourth"}"#);
+    compare(
+        &mut project,
+        &["input/report.json", "pages/report.nbhtml"],
+        &both,
+    );
+    put(root, model, r#"{"value":"fifth"}"#);
+    compare(&mut project, &["input"], &both);
+    compare(&mut project, &["unrelated.json"], &[]);
+}

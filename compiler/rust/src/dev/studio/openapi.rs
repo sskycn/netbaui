@@ -385,7 +385,7 @@ fn field_names(fields: &[Value]) -> String {
         .join(", ")
 }
 
-fn page_summary(page: &Page, enabled: &[String], changes: &[String]) -> Value {
+fn page_summary(page: &Page, enabled: &HashSet<String>, changes: &[String]) -> Value {
     let fields = |fields: &[generate::Field]| {
         fields.iter().map(|f|json!({"name":f.name,"place":f.place,"kind":f.kind,"required":f.required,"visible":f.visible})).collect::<Vec<_>>()
     };
@@ -401,38 +401,25 @@ impl Selection {
     fn resolve(
         &self,
         groups: &[Page],
+        index: &sync::Operations<'_>,
         used: &mut HashSet<(usize, usize)>,
-    ) -> Result<(usize, Vec<String>)> {
+    ) -> Result<(usize, HashSet<String>)> {
         let mut group = None;
-        let mut ids = vec![];
+        let mut ids = HashSet::with_capacity(self.operations.len());
         for selector in &self.operations {
-            let mut found = None;
-            for (idx, page) in groups.iter().enumerate() {
-                for (k, op) in page.operations.iter().enumerate() {
-                    if (op.id == *selector || op.route() == *selector)
-                        && found.replace((idx, k)).is_some()
-                    {
-                        return Err(format!("Ambiguous operation {selector}"));
-                    }
-                }
-            }
-            let (idx, k) = found.ok_or_else(|| {
-                format!(
-                    "Missing or unsupported operation {selector}. Check the ID or use METHOD /path"
-                )
-            })?;
+            let (idx, k) = index.select(selector)?;
             if !used.insert((idx, k)) {
                 return Err(format!("Duplicate operation {selector}"));
             }
             if group.replace(idx).is_some_and(|g| g != idx) {
                 return Err(format!("Cannot combine different resources · {selector}"));
             }
-            ids.push(groups[idx].operations[k].id.clone());
+            ids.insert(groups[idx].operations[k].id.clone());
         }
         Ok((group.ok_or("Empty operations list")?, ids))
     }
 
-    fn apply(&self, page: &mut Page, schema: &Page, enabled: &[String]) -> Result<()> {
+    fn apply(&self, page: &mut Page, schema: &Page, enabled: &HashSet<String>) -> Result<()> {
         if self.menu_title.as_ref().is_some_and(|s| {
             s.trim().is_empty() || s.chars().count() > 80 || s.chars().any(char::is_control)
         }) {
@@ -442,6 +429,10 @@ impl Selection {
         if let Some(v) = &self.title {
             page.title = v.clone();
         }
+        let has_list = page
+            .operations
+            .iter()
+            .any(|op| op.kind == "list" && enabled.contains(&op.id));
         for (key, input, value) in [
             ("rowKey", &self.row_key, &mut page.row_key),
             ("rows", &self.rows, &mut page.rows),
@@ -450,11 +441,7 @@ impl Selection {
             ("sizeKey", &self.size_key, &mut page.size_key),
         ] {
             if let Some(v) = input {
-                if !page
-                    .operations
-                    .iter()
-                    .any(|op| op.kind == "list" && enabled.contains(&op.id))
-                {
+                if !has_list {
                     return Err(format!("{key} requires a list"));
                 }
                 if key == "rows" && v != &schema.rows || key == "total" && v != &schema.total {
@@ -471,12 +458,12 @@ struct Target<'a> {
     group: usize,
     selection: Option<&'a Selection>,
     previous: Option<&'a Page>,
-    ids: Vec<String>,
+    ids: HashSet<String>,
 }
 
-fn suggested(page: &Page) -> Vec<String> {
+fn suggested(page: &Page) -> HashSet<String> {
     if !page.operations.iter().any(|op| op.kind == "list") {
-        return vec![];
+        return HashSet::new();
     }
     page.operations
         .iter()
@@ -491,6 +478,7 @@ fn targets<'a>(
     groups: &[Page],
     ws: Option<&'a Workspace>,
 ) -> Result<Vec<Target<'a>>> {
+    let index = std::cell::LazyCell::new(|| sync::Operations::new(groups));
     let mut targets = vec![];
     if let Some(pages) = &source.pages {
         if pages.is_empty() {
@@ -499,7 +487,7 @@ fn targets<'a>(
         let mut used = HashSet::new();
         for choice in pages {
             let (group, ids) = choice
-                .resolve(groups, &mut used)
+                .resolve(groups, &index, &mut used)
                 .map_err(|e| format!("{} · {e}", choice.slug))?;
             let previous = ws.and_then(|w| w.previous(&choice.slug));
             if let Some(old) = previous {
@@ -522,7 +510,9 @@ fn targets<'a>(
                         choice.slug
                     ));
                 }
-                if sync::resource_for(groups, old).map_err(|e| format!("{} · {e}", choice.slug))?
+                if index
+                    .resource_for(old)
+                    .map_err(|e| format!("{} · {e}", choice.slug))?
                     != group
                 {
                     return Err(format!("{} belongs to another resource", choice.slug));
@@ -539,8 +529,9 @@ fn targets<'a>(
         let mut existing = HashMap::new();
         if let Some(ws) = ws {
             for old in ws.saved().filter(|page| origin.matches(page)) {
-                let idx =
-                    sync::resource_for(groups, old).map_err(|e| format!("{} · {e}", old.slug))?;
+                let idx = index
+                    .resource_for(old)
+                    .map_err(|e| format!("{} · {e}", old.slug))?;
                 if existing.insert(idx, old).is_some() {
                     return Err(format!(
                         "Multiple saved pages for {}. Use an explicit batch",
@@ -568,7 +559,12 @@ fn targets<'a>(
                 ids,
             });
         }
-        targets.sort_by_key(|t| t.previous.unwrap_or(&groups[t.group]).slug.clone());
+        targets.sort_by(|a, b| {
+            a.previous
+                .unwrap_or(&groups[a.group])
+                .slug
+                .cmp(&b.previous.unwrap_or(&groups[b.group]).slug)
+        });
     }
     Ok(targets)
 }
@@ -582,38 +578,37 @@ fn select_pages(
     editing: impl Fn(&str) -> bool,
 ) -> Result<Vec<Page>> {
     let mut pages = vec![];
-    let endpoints = super::dictionary::endpoints(groups);
+    let endpoints = std::cell::LazyCell::new(|| super::dictionary::endpoints(groups));
     for target in targets(source, origin, groups, ws)? {
         let mut page = groups[target.group].clone();
         let mut enabled = target.ids;
         let mut changes = vec![];
         if let Some(old) = target.previous {
             let review = sync::reconcile(&mut page, old)?;
+            changes = review.changes;
             if target.selection.is_none() {
                 if !review.missing.is_empty() || review.confirmation {
                     return Err(format!(
                         "{} · operation removed or changed. Select explicitly with --batch · {}",
                         page.slug,
-                        review.changes.join(", ")
+                        changes.join(", ")
                     ));
                 }
-                enabled = review.enabled.clone();
+                enabled = review.enabled.into_iter().collect();
+            } else {
+                let previous: HashSet<_> = review.enabled.into_iter().collect();
+                for op in &page.operations {
+                    let selected = enabled.contains(&op.id);
+                    if selected != previous.contains(&op.id) {
+                        changes.push(format!(
+                            "{} {}",
+                            if selected { "Enable" } else { "Remove" },
+                            op.route()
+                        ));
+                    }
+                }
             }
             report.requires_confirmation |= review.confirmation;
-            changes = review.changes;
-            for op in &page.operations {
-                if enabled.contains(&op.id) != review.enabled.contains(&op.id) {
-                    changes.push(format!(
-                        "{} {}",
-                        if enabled.contains(&op.id) {
-                            "Enable"
-                        } else {
-                            "Remove"
-                        },
-                        op.route()
-                    ));
-                }
-            }
         }
         if let Some(choice) = target.selection {
             choice
@@ -625,7 +620,7 @@ fn select_pages(
         }
         // A design in progress can repair a missing related operation. Validate
         // its final bindings after merging the draft in the batch editor.
-        if !editing(&page.slug) {
+        if !page.dictionaries.is_empty() && !editing(&page.slug) {
             super::dictionary::refresh(&mut page, &endpoints, &mut changes)?;
         }
         report.pages.push(page_summary(&page, &enabled, &changes));

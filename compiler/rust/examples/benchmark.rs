@@ -142,22 +142,24 @@ fn main() {
     println!("Median of {RUNS} builds, excluding process startup");
     measure(false);
     measure(true);
-    static_models();
+    static_models(false);
+    static_models(true);
 }
 
-// Each page reads a different local object. An edit to one model must not
-// require parsing the other packed pages or reading their data again.
-fn static_models() {
+// Compare a single consumer with 200 consumers of the same model.
+// Both paths must preserve the exact clean build and zero JS.
+fn static_models(shared: bool) {
     let temp = tempfile::tempdir().unwrap();
     let src = temp.path().join("src");
     fs::create_dir_all(src.join("pages")).unwrap();
     for i in 0..200 {
+        let model = if shared { 0 } else { i };
         fs::write(
             src.join(format!("pages/{i}.nbhtml")),
             format!(
                 r#"---
 render: ssg
-model: ../{i}.json
+model: ../{model}.json
 ---
 <!doctype html><html lang="en"><head><title>Inventory</title></head>
 <body><main><h1>@Model.title</h1><ul>
@@ -168,6 +170,9 @@ model: ../{i}.json
             ),
         )
         .unwrap();
+        if shared && i != 0 {
+            continue;
+        }
         fs::write(
             src.join(format!("{i}.json")),
             r#"{"title":"A","items":[1,2,3,4,5]}"#,
@@ -184,14 +189,22 @@ model: ../{i}.json
     assert_eq!(initial.manifest.totals.js, 0);
     let mut samples = vec![];
     for i in 0..RUNS {
-        let model = format!("{i}.json");
-        fs::write(src.join(&model), r#"{"title":"B","items":[]}"#).unwrap();
+        let model = if shared {
+            "0.json".into()
+        } else {
+            format!("{i}.json")
+        };
+        fs::write(src.join(&model), format!(r#"{{"title":"{i}","items":[]}}"#)).unwrap();
         let start = Instant::now();
         let report = project
             .build(BuildRequest::Changed(vec![model.into()]))
             .unwrap();
         samples.push(start.elapsed());
-        assert_eq!(report.rebuilt, [format!("pages/{i}.nbhtml")]);
+        if shared {
+            assert_eq!(report.rebuilt.len(), 200);
+        } else {
+            assert_eq!(report.rebuilt, [format!("pages/{i}.nbhtml")]);
+        }
     }
     let actual = project.build(BuildRequest::Changed(vec![])).unwrap();
     let clean = Project::open(options)
@@ -204,7 +217,8 @@ model: ../{i}.json
     );
     samples.sort_unstable();
     println!(
-        "200 SSG pages, one model edit {:.2} ms",
+        "200 SSG pages, {} model edit {:.2} ms",
+        if shared { "shared" } else { "one" },
         samples[RUNS / 2].as_secs_f64() * 1000.0
     );
 }

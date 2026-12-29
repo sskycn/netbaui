@@ -1,6 +1,6 @@
 //! Match operations before merging project-owned presentation choices.
 use super::{
-    Result,
+    Result, dictionary,
     generate::{Field, Operation, Page},
 };
 use serde::{Deserialize, Serialize};
@@ -44,59 +44,95 @@ impl Page {
         self.originals = values;
     }
 
-    pub(super) fn retain_selected(&mut self, ids: &[String]) {
+    pub(super) fn retain_selected(&mut self, ids: &HashSet<String>) {
+        let before = self.operations.len();
         self.operations.retain(|op| ids.contains(&op.id));
+        if self.operations.len() == before {
+            return;
+        }
         self.originals.retain(|key, _| {
             serde_json::from_str::<Vec<String>>(key)
                 .ok()
                 .and_then(|v| v.into_iter().next())
-                .is_some_and(|id| id.is_empty() || ids.contains(&id))
+                .is_some_and(|id| id.is_empty() || ids.contains(id.as_str()))
         });
     }
 }
 
-// Match IDs for the entire document first. Otherwise a reused route can
-// accidentally claim an operation whose stable ID moved to another path.
-fn pairs(groups: &[Page], old: &Page) -> Result<Vec<Option<(usize, usize)>>> {
-    let mut result = vec![None; old.operations.len()];
-    let mut used = HashSet::new();
-    for by_id in [true, false] {
-        for (i, prev) in old.operations.iter().enumerate() {
-            if result[i].is_some() {
-                continue;
+type Position = (usize, usize);
+
+// IDs and selectors have different semantics. Sync reserves IDs across the
+// entire document first. An explicit selector may match either spelling.
+#[derive(Default)]
+pub(super) struct Operations<'a> {
+    ids: HashMap<&'a str, Vec<Position>>,
+    routes: HashMap<(&'a str, &'a str), Vec<Position>>,
+}
+
+impl<'a> Operations<'a> {
+    pub fn new(groups: &'a [Page]) -> Self {
+        let mut index = Self::default();
+        for (g, page) in groups.iter().enumerate() {
+            for (i, op) in page.operations.iter().enumerate() {
+                index.ids.entry(&op.id).or_default().push((g, i));
+                index
+                    .routes
+                    .entry((&op.method, &op.path))
+                    .or_default()
+                    .push((g, i));
             }
-            for (g, group) in groups.iter().enumerate() {
-                for (o, op) in group.operations.iter().enumerate() {
-                    if used.contains(&(g, o)) {
-                        continue;
-                    }
-                    let matched = if by_id {
-                        op.id == prev.id
-                    } else {
-                        op.method == prev.method && op.path == prev.path
-                    };
-                    if matched {
-                        if result[i].replace((g, o)).is_some() {
-                            return Err(format!("多个操作匹配 {}，请核对操作 ID", prev.id));
-                        }
-                        used.insert((g, o));
+        }
+        index
+    }
+
+    pub fn select(&self, selector: &str) -> Result<Position> {
+        let ids = self.ids.get(selector);
+        let routes = selector
+            .split_once(' ')
+            .and_then(|key| self.routes.get(&key));
+        let mut matches = ids.into_iter().chain(routes).flatten().copied();
+        let first = matches.next().ok_or_else(|| {
+            format!("Missing or unsupported operation {selector}. Check the ID or use METHOD /path")
+        })?;
+        if matches.any(|pos| pos != first) {
+            return Err(format!("Ambiguous operation {selector}"));
+        }
+        Ok(first)
+    }
+
+    fn pairs(&self, old: &Page) -> Result<Vec<Option<Position>>> {
+        let mut result = vec![None; old.operations.len()];
+        let mut used = HashSet::with_capacity(result.len());
+        for by_id in [true, false] {
+            for (slot, prev) in result.iter_mut().zip(&old.operations) {
+                if slot.is_some() {
+                    continue;
+                }
+                let candidates = if by_id {
+                    self.ids.get(prev.id.as_str())
+                } else {
+                    self.routes.get(&(prev.method.as_str(), prev.path.as_str()))
+                };
+                for &pos in candidates.into_iter().flatten() {
+                    if used.insert(pos) && slot.replace(pos).is_some() {
+                        return Err(format!("多个操作匹配 {}，请核对操作 ID", prev.id));
                     }
                 }
             }
         }
+        Ok(result)
     }
-    Ok(result)
-}
 
-pub(super) fn resource_for(groups: &[Page], old: &Page) -> Result<usize> {
-    let mut matches = pairs(groups, old)?.into_iter().flatten();
-    let (index, _) = matches
-        .next()
-        .ok_or("原操作已移除或改名，未找到对应资源。请重新导入并核对页面标识。")?;
-    if matches.any(|(g, _)| g != index) {
-        return Err("原操作已拆分到不同资源。请逐项导入并核对映射。".into());
+    pub fn resource_for(&self, old: &Page) -> Result<usize> {
+        let mut matches = self.pairs(old)?.into_iter().flatten();
+        let (index, _) = matches
+            .next()
+            .ok_or("原操作已移除或改名，未找到对应资源。请重新导入并核对页面标识。")?;
+        if matches.any(|(g, _)| g != index) {
+            return Err("原操作已拆分到不同资源。请逐项导入并核对映射。".into());
+        }
+        Ok(index)
     }
-    Ok(index)
 }
 
 #[derive(Serialize, Default)]
@@ -115,6 +151,55 @@ fn custom(old: &Page, value: &str, path: &[&str]) -> bool {
         .is_none_or(|default| default != value)
 }
 
+// Work in the previous field order so that a removed ancestor can invalidate
+// its descendants even when the document lists the children first.
+fn binding_compatibility(
+    next: &[Field],
+    previous: &[Field],
+    old: &Page,
+    index: &HashMap<(&str, &str), usize>,
+) -> Vec<bool> {
+    if !previous.iter().any(|f| f.dictionary.is_some()) {
+        return Vec::new();
+    }
+    let sources: HashMap<_, _> = old.dictionaries.iter().map(|d| (&d.id, d)).collect();
+    let mut compatible_parent = vec![false; previous.len()];
+    let mut valid = vec![false; previous.len()];
+    let mut children = vec![Vec::new(); previous.len()];
+    for field in next {
+        let Some(&i) = index.get(&(field.place.as_str(), field.name.as_str())) else {
+            continue;
+        };
+        let before = &previous[i];
+        compatible_parent[i] = dictionary::kind(before) == dictionary::kind(field);
+        valid[i] = !field.write_only
+            && field.kind != "password"
+            && before.dictionary.as_ref().is_none_or(|id| {
+                sources.get(id).is_some_and(|d| {
+                    d.accepts(field) && d.dependent() == before.depends_on.is_some()
+                })
+            });
+        if let Some(parent) = &before.depends_on {
+            if let Some(&p) = index.get(&(before.place.as_str(), parent.as_str())) {
+                children[p].push(i);
+            } else {
+                valid[i] = false;
+            }
+        }
+    }
+    let mut invalid: Vec<_> = (0..valid.len())
+        .filter(|&i| !valid[i] || !compatible_parent[i])
+        .collect();
+    while let Some(parent) = invalid.pop() {
+        for &child in &children[parent] {
+            if std::mem::replace(&mut valid[child], false) {
+                invalid.push(child);
+            }
+        }
+    }
+    valid
+}
+
 fn merge_fields(
     next: &mut [Field],
     previous: &[Field],
@@ -130,12 +215,8 @@ fn merge_fields(
         .collect();
     let index = |f: &Field| indexes.get(&(f.place.as_str(), f.name.as_str())).copied();
     next.sort_by_key(|f| index(f).unwrap_or(previous.len()));
-    let mut seen = HashSet::new();
-    let available = next
-        .iter()
-        .filter(|f| !f.write_only && f.kind != "password")
-        .map(|f| (f.place.clone(), f.name.clone()))
-        .collect::<HashSet<_>>();
+    let mut seen = vec![false; previous.len()];
+    let valid = binding_compatibility(next, previous, old, &indexes);
     for f in next {
         let Some(i) = index(f) else {
             changes.push(format!(
@@ -145,17 +226,12 @@ fn merge_fields(
             ));
             continue;
         };
-        seen.insert(i);
+        seen[i] = true;
         let before = &previous[i];
         f.dictionary = None;
         f.depends_on = None;
-        if let Some(id) = &before.dictionary {
-            let compatible = old.dictionaries.iter().any(|d| &d.id == id && d.accepts(f));
-            let parent_present = before
-                .depends_on
-                .as_ref()
-                .is_none_or(|parent| available.contains(&(f.place.clone(), parent.clone())));
-            if compatible && parent_present {
+        if before.dictionary.is_some() {
+            if valid[i] {
                 f.dictionary.clone_from(&before.dictionary);
                 f.depends_on.clone_from(&before.depends_on);
             } else {
@@ -231,7 +307,7 @@ fn merge_fields(
         }
     }
     for (i, f) in previous.iter().enumerate() {
-        if !seen.contains(&i) {
+        if !seen[i] {
             changes.push(format!("{name} · 移除 {}", f.name));
         }
     }
@@ -299,7 +375,7 @@ fn merge_operation(op: &mut Operation, prev: &Operation, old: &Page, review: &mu
 }
 
 pub(super) fn reconcile(page: &mut Page, old: &Page) -> Result<Review> {
-    let mapping = pairs(std::slice::from_ref(page), old)?;
+    let mapping = Operations::new(std::slice::from_ref(page)).pairs(old)?;
     let mut review = Review::default();
     page.slug = old.slug.clone();
     page.title = old.title.clone();
@@ -336,9 +412,15 @@ pub(super) fn reconcile(page: &mut Page, old: &Page) -> Result<Review> {
         "",
         &mut review.changes,
     );
-    let mut ranks = HashMap::new();
+    let mut previous = vec![None; page.operations.len()];
+    for (i, pair) in mapping.iter().enumerate() {
+        if let Some((_, index)) = pair {
+            previous[*index] = Some(i);
+        }
+    }
+    let mut ranks = HashMap::with_capacity(mapping.len());
     for (idx, op) in page.operations.iter_mut().enumerate() {
-        if let Some(i) = mapping.iter().position(|v| *v == Some((0, idx))) {
+        if let Some(i) = previous[idx] {
             merge_operation(op, &old.operations[i], old, &mut review);
             ranks.insert(op.id.clone(), i);
         } else {
@@ -368,15 +450,19 @@ struct Comparison {
 pub(super) fn compare(body: &[u8]) -> Result<Value> {
     let Comparison { groups, previous } =
         serde_json::from_slice(body).map_err(|_| "无效的页面映射")?;
-    let mut results = vec![];
-    let endpoints = super::dictionary::endpoints(&groups);
+    let index = Operations::new(&groups);
+    let mut results = Vec::with_capacity(previous.len());
+    let endpoints = std::cell::LazyCell::new(|| super::dictionary::endpoints(&groups));
     let mut budget = 16 * 1024 * 1024usize;
     for old in previous {
-        let result = resource_for(&groups, &old)
+        let result = index
+            .resource_for(&old)
             .and_then(|index| {
                 let mut page = groups[index].clone();
                 let mut review = reconcile(&mut page, &old)?;
-                super::dictionary::refresh(&mut page, &endpoints, &mut review.changes)?;
+                if !page.dictionaries.is_empty() {
+                    super::dictionary::refresh(&mut page, &endpoints, &mut review.changes)?;
+                }
                 review.changes.extend(
                     review
                         .candidates

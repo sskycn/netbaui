@@ -18,6 +18,7 @@ pub(crate) struct Source {
     pub params: Attributes,
     pub(super) ops: Vec<Op>,
     pub(super) locations: Vec<Location>,
+    pub(super) audit: Option<Vec<Vec<Location>>>,
 }
 
 fn at(origin: &Rc<Origin>, offset: usize) -> Location {

@@ -1,7 +1,7 @@
 use crate::media::{index_path, mime, negotiate, request_path};
 use netbaui_compiler::{Manifest, ProjectConfig};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs::{self, File},
     hash::{DefaultHasher, Hash, Hasher},
     path::PathBuf,
@@ -10,19 +10,55 @@ use std::{
 };
 use tiny_http::{Header, Method, Request, Response, ResponseBox, Server};
 
-// Publishing the same bytes again must never trigger a reload loop.
-fn revisions(manifest: &Manifest) -> String {
-    let mut content = DefaultHasher::new();
-    let mut styles = DefaultHasher::new();
-    for file in &manifest.files {
-        let group = if file.path.ends_with(".css") {
-            &mut styles
-        } else {
-            &mut content
+// PageRecord already describes the final URLs, including rewritten chunks,
+// transitive imports and shared styles. Navigation links are not load edges.
+struct Revisions {
+    site: String,
+    pages: HashMap<String, String>,
+}
+
+impl Revisions {
+    fn new(manifest: &Manifest) -> Self {
+        let files: HashMap<_, _> = manifest
+            .files
+            .iter()
+            .map(|file| (file.path.as_str(), file.hash.as_str()))
+            .collect();
+        let revision = |paths: &mut dyn Iterator<Item = &str>| {
+            let mut content = DefaultHasher::new();
+            let mut styles = DefaultHasher::new();
+            for path in paths {
+                let group = if path
+                    .rsplit_once('.')
+                    .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("css"))
+                {
+                    &mut styles
+                } else {
+                    &mut content
+                };
+                if let Some(hash) = files.get(path) {
+                    (path, hash).hash(group);
+                } else {
+                    path.hash(group);
+                }
+            }
+            format!("{:016x}.{:016x}", content.finish(), styles.finish())
         };
-        (&file.path, &file.hash).hash(group);
+        Self {
+            site: revision(&mut manifest.files.iter().map(|file| file.path.as_str())),
+            pages: manifest
+                .pages
+                .iter()
+                .map(|page| (page.html.clone(), revision(&mut crate::page_outputs(page))))
+                .collect(),
+        }
     }
-    format!("{:016x}.{:016x}", content.finish(), styles.finish())
+
+    fn get(&self, path: &str) -> &str {
+        self.pages
+            .get(index_path(path).as_ref())
+            .unwrap_or(&self.site)
+    }
 }
 
 fn live_response(text: &str, mime: &str, status: u16) -> ResponseBox {
@@ -39,7 +75,7 @@ struct Site {
     brotli: HashSet<PathBuf>,
     gzip: HashSet<PathBuf>,
     has_404: bool,
-    revision: Option<String>,
+    revision: Option<Revisions>,
 }
 
 impl Site {
@@ -55,21 +91,40 @@ impl Site {
                         200,
                     ));
                 }
-                "_netbaui/revision" => return Some(live_response(revision, "text/plain", 200)),
+                "_netbaui/revision" => {
+                    // Keep the unscoped endpoint for existing clients. A missing
+                    // page also follows site changes until its route appears.
+                    let path = request
+                        .headers()
+                        .iter()
+                        .find(|h| h.field.equiv("X-NetbaUI-Page"))
+                        .and_then(|h| request_path(h.value.as_str()));
+                    let current = path
+                        .as_deref()
+                        .and_then(|p| p.strip_prefix(&self.base))
+                        .map_or(revision.site.as_str(), |name| revision.get(name));
+                    return Some(live_response(current, "text/plain", 200));
+                }
                 _ => {}
             }
         }
         let path = self.root.join(index_path(name).as_ref());
-        self.file(request, path, 200).or_else(|| {
+        self.file(request, path, 200, name).or_else(|| {
             if self.has_404 {
-                self.file(request, self.root.join("errors/404.html"), 404)
+                self.file(request, self.root.join("errors/404.html"), 404, name)
             } else {
                 None
             }
         })
     }
 
-    fn file(&self, request: &Request, mut path: PathBuf, status: u16) -> Option<ResponseBox> {
+    fn file(
+        &self,
+        request: &Request,
+        mut path: PathBuf,
+        status: u16,
+        name: &str,
+    ) -> Option<ResponseBox> {
         // Compare with the originally validated directory, including all ancestors.
         if fs::canonicalize(&path).ok()? != path || !path.is_file() {
             return None;
@@ -89,6 +144,7 @@ impl Site {
             );
         };
         if let Some(revision) = inject {
+            let revision = revision.get(name);
             let mut html = fs::read_to_string(path).ok()?;
             // Keep the doctype first. Do not search inline scripts for closing tags.
             let end = html.trim_end();
@@ -176,16 +232,14 @@ impl Preview {
     }
 
     pub fn published(&self, config: &ProjectConfig<'_>, manifest: &Manifest) {
-        let mut current = self.site.write().unwrap();
         let base = if config.base.is_empty() {
             "/"
         } else {
             config.base
         };
-        let changed = current.as_ref().is_none_or(|site| site.base != base);
-        *current = Some(Site {
+        let site = Site {
             root: config.out_dir.to_owned(),
-            revision: self.reload.then(|| revisions(manifest)),
+            revision: self.reload.then(|| Revisions::new(manifest)),
             base: base.to_owned(),
             has_404: manifest.pages.iter().any(|p| p.html == "errors/404.html"),
             brotli: manifest
@@ -198,7 +252,10 @@ impl Preview {
                 .iter()
                 .map(|f| config.out_dir.join(f.path.trim_end_matches(".gz")))
                 .collect(),
-        });
+        };
+        let mut current = self.site.write().unwrap();
+        let changed = current.as_ref().is_none_or(|site| site.base != base);
+        *current = Some(site);
         drop(current);
         if changed {
             println!("http://{}{base}", self.server.server_addr());

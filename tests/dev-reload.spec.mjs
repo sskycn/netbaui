@@ -22,12 +22,17 @@ test('dev --reload keeps inputs across CSS edits and reloads changed markup',asy
     await page.getByLabel('Name').fill('keep');
     const url=preview+'_netbaui/revision';
     const initial=await (await page.request.get(url)).text();
+    let downloads=0;
+    page.on('request',r=>{
+      if (r.url().includes('live.css?__nb_css')) downloads++;
+    });
     writeFileSync(css,'h1 { color: blue }');
     await expect.poll(async()=> (await page.request.get(url)).text()).not.toBe(initial);
     await expect(heading).toHaveCSS('color','rgb(0, 0, 255)');
     await expect(page.getByLabel('Name')).toHaveValue('keep');
     const revision=await (await page.request.get(url)).text();
     expect(revision).not.toBe(initial);
+    expect(downloads).toBe(1);
     writeFileSync(html,'<nb-include src="../missing.html"></nb-include>');
     await page.waitForResponse(url);
     expect(await (await page.request.get(url)).text()).toBe(revision);
@@ -45,4 +50,69 @@ test('plain dev responses do not include the reload client',async ({request})=>{
     expect((await request.get(preview+'_netbaui/revision')).status()).toBe(404);
     expect(await (await request.get(preview)).text()).toBe(readFileSync(join(cwd,'dist/index.html'),'utf8'));
   });
+});
+
+test('failed CSS swaps keep the previous sheet until a successful retry',async({page})=>{
+  await workspace(async(_,base,cwd)=>{
+    const css=join(cwd,'src/live.css');
+    const other=join(cwd,'src/panel.css');
+    writeFileSync(css,'h1{color:red}');
+    writeFileSync(other,'h1{padding:1px}');
+    writeFileSync(join(cwd,'src/pages/retry.html'),'<link id="panel" rel="stylesheet" href="../panel.css"><link rel="stylesheet" media="screen" href="../live.css?v=1"><h1>Retry</h1>');
+    await expect.poll(()=>existsSync(join(cwd,'dist/retry.html'))).toBe(true);
+    await page.goto(base+'retry.html');
+    const heading=page.locator('h1');
+    await expect(heading).toHaveCSS('color','rgb(255, 0, 0)');
+    let failing=true, attempts=0;
+    await page.route(/live\.css.*__nb_css/,async route=>{
+      attempts++;
+      if (failing) await route.abort();
+      else await route.continue();
+    });
+    writeFileSync(css,'h1{color:blue}');
+    writeFileSync(other,'h1{padding:3px}');
+    await expect.poll(()=>attempts).toBeGreaterThanOrEqual(2);
+    await expect(heading).toHaveCSS('color','rgb(255, 0, 0)');
+    await expect(heading).toHaveCSS('padding-top','1px');
+    failing=false;
+    await expect(heading).toHaveCSS('color','rgb(0, 0, 255)');
+    await expect(heading).toHaveCSS('padding-top','3px');
+    await expect(page.locator('link#panel')).toHaveCount(1);
+    await expect(page.locator('link[href*="live.css"]')).toHaveCount(1);
+    await expect(page.locator('link[href*="live.css"]')).toHaveAttribute('media','screen');
+    expect(new URL(await page.locator('link[href*="live.css"]').evaluate(el=>el.href)).searchParams.get('v')).toBe('1');
+  },'shell',{},['--reload']);
+});
+
+test('page revisions follow transitive assets, skip unrelated edits and handle directory URLs',async({page})=>{
+  await workspace(async(_,base,cwd)=>{
+    const src=join(cwd,'src');
+    writeFileSync(join(src,'part.js'),'export const project="initial";');
+    writeFileSync(join(src,'main.js'),'import {project} from "./part.js"; document.querySelector("h1").textContent=project;');
+    writeFileSync(join(src,'own.css'),'input{color:red}');
+    writeFileSync(join(src,'pages/index.html'),'<link rel="stylesheet" href="../own.css"><h1></h1><input><script type="module" src="../main.js"></script>');
+    writeFileSync(join(src,'other.css'),'p{color:red}');
+    const other=join(src,'pages/other.html');
+    writeFileSync(other,'<link rel="stylesheet" href="../other.css"><p>Other</p>');
+    await expect.poll(()=>existsSync(join(cwd,'dist/other.html'))).toBe(true);
+    await page.goto(base);
+    await expect(page.locator('h1')).toHaveText('initial');
+    await page.locator('input').fill('draft');
+    let loads=0, sheets=0;
+    page.on('load',()=>loads++);
+    page.on('request',r=>{if(r.url().includes('__nb_css')) sheets++;});
+    const tick=()=>page.waitForResponse(base+'_netbaui/revision',{timeout:5000});
+    writeFileSync(join(src,'other.css'),'p{color:blue}');
+    await expect.poll(()=>readFileSync(join(cwd,'dist/other.css'),'utf8')).toContain('blue');
+    await tick(); await tick();
+    expect(sheets).toBe(0);
+    writeFileSync(other,'<p>Other updated</p>');
+    await expect.poll(()=>readFileSync(join(cwd,'dist/other.html'),'utf8')).toContain('Other updated');
+    await tick(); await tick();
+    expect(loads).toBe(0);
+    await expect(page.locator('input')).toHaveValue('draft');
+    writeFileSync(join(src,'part.js'),'export const project="updated";');
+    await expect(page.locator('h1')).toHaveText('updated');
+    expect(loads).toBe(1);
+  },'shell',{},['--reload']);
 });

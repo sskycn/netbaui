@@ -263,3 +263,39 @@ test('Dictionaries validate typed, acyclic bindings and let designers repair cha
   assert.equal(saved.dictionaries.length,2);
   assert(!read('src/scripts/generated/contacts.js').includes('listCities'));
 }));
+
+test('Linked dictionary sync verifies parent and GET parameter types and retains the reviewed files on conflicts',()=>batch(async ({call,read,write,file})=>{
+  cpSync(join(root,'docs/dictionary-example'),file(''),{recursive:true});
+  const draft=await call('batch');
+  const {page}=await call('batch/design',{source:draft.batch.sources[0]});
+  page.dictionaries=[{id:'cities',name:'Cities',kind:'integer',remote:{
+    operation:'listCities',path:'/cities',rows:'items',parameter:'regionId',valueKey:'id',labelKey:'name'
+  }}];
+  Object.assign(page.columns.find(f=>f.name==='cityId'),{dictionary:'cities',dependsOn:'regionId'});
+  const initial=await call('batch/plan',{...draft,designs:[page]});
+  await call('apply',{id:initial.id});
+  const settings=read('.netbaui/studio.json'),script=read('src/scripts/generated/contacts.js');
+  const yaml=read('contacts.yaml');
+  const query='name: regionId, in: query, required: true, schema: {type: integer}';
+  assert.ok(yaml.includes(query));
+  for(const changed of [
+    yaml.replace(query,query.replace('integer','string')),
+    yaml.replace(query,query.replace('integer','integer, writeOnly: true')),
+    yaml.replace('name: {type: string}','name: {type: string, format: password}')
+  ]){
+    write('contacts.yaml',changed);
+    const current=await call('batch');
+    assert.match((await call('batch/plan',current,409)).error,/关联 GET|上级字段/);
+    assert.equal(read('.netbaui/studio.json'),settings);
+    assert.equal(read('src/scripts/generated/contacts.js'),script);
+  }
+  write('contacts.yaml',yaml.replace('regionId: {type: integer','regionId: {type: string'));
+  const changed=await call('batch/plan',await call('batch'));
+  assert(changed.pages[0].changes.some(c=>c.includes('cityId')&&c.includes('解除字典绑定')));
+  await call('apply',{id:changed.id});
+  const saved=JSON.parse(read('.netbaui/studio.json')).pages.contacts;
+  const city=saved.columns.find(f=>f.name==='cityId');
+  assert.equal(city.dictionary,undefined);
+  assert.equal(city.dependsOn,undefined);
+  assert.equal(saved.dictionaries[0].remote.operation,'listCities');
+}));

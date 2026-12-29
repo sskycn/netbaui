@@ -9,6 +9,12 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::{env, path::Path, process::ExitCode};
 
+// The manifest exposes the final output edges after rewriting and packing.
+// Navigation links do not transfer the destination's assets on this page.
+fn page_outputs(page: &netbaui_compiler::PageRecord) -> impl Iterator<Item = &str> {
+    std::iter::once(page.html.as_str()).chain(page.assets.keys().map(String::as_str))
+}
+
 const HELP: &str = "NetbaUI front-end toolkit · Rust compiler and native Web
   netbaui-rs dist [--manifest]  (build the UI library, optionally print runtime file hashes)
   netbaui-rs init [directory] [--template minimal|shell|admin|workshop]
@@ -69,8 +75,8 @@ fn transfer(report: &BuildReport) -> Vec<Transfer<'_>> {
                 brotli: 0,
                 gzip: 0,
             };
-            for name in std::iter::once(&page.html).chain(page.assets.keys()) {
-                if let Some([identity, br, gz]) = sizes.get(name.as_str()) {
+            for name in page_outputs(page) {
+                if let Some([identity, br, gz]) = sizes.get(name) {
                     total.files += 1;
                     total.identity += identity;
                     total.brotli += br;

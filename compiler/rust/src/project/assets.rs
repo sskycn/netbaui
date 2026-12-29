@@ -233,6 +233,26 @@ pub(super) struct Resource {
     contextual: bool,
 }
 
+// Borrow the verified cache without cloning every key and Rc on each edit.
+// Only reachable resources will be retained by the published graph.
+pub(super) struct Resources<'a> {
+    previous: Option<&'a HashMap<String, Rc<Resource>>>,
+    fresh: HashMap<String, Rc<Resource>>,
+}
+
+impl<'a> Resources<'a> {
+    pub(super) fn new(previous: Option<&'a HashMap<String, Rc<Resource>>>) -> Self {
+        Self {
+            previous,
+            fresh: HashMap::new(),
+        }
+    }
+
+    pub(super) fn get(&self, owner: &str) -> Option<&Rc<Resource>> {
+        self.fresh.get(owner).or_else(|| self.previous?.get(owner))
+    }
+}
+
 fn load(
     cfg: &Config,
     task: &Task,
@@ -432,7 +452,7 @@ fn inline(
 pub(super) fn generate(
     cfg: &Config,
     entries: &IndexMap<String, String>,
-    cache: &mut HashMap<String, Rc<Resource>>,
+    cache: &mut Resources<'_>,
     root: &mut Node,
     compiled: &CompiledHtml,
     page: &mut PageRecord,
@@ -710,7 +730,7 @@ pub(super) fn generate(
                 has_options.then_some(options.as_str()),
             )?);
             if !res.contextual {
-                cache.insert(owner, res.clone());
+                cache.fresh.insert(owner, res.clone());
             }
             res
         };

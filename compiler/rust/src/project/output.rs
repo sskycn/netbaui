@@ -7,6 +7,7 @@ use std::{
     ffi::OsString,
     fs, io,
     path::{Path, PathBuf},
+    rc::Rc,
 };
 use unicode_normalization::UnicodeNormalization;
 
@@ -182,7 +183,7 @@ struct State {
 pub(super) struct Publication {
     pub(super) verified: Verified,
     // Only multi-page publications have a complete, sorted set of output names.
-    canonical: Option<(String, State)>,
+    canonical: Option<(String, Rc<State>)>,
 }
 
 fn read_state(bytes: &[u8], path: &Path, owner: &str) -> CompileResult<State> {
@@ -252,7 +253,7 @@ pub(super) fn publish(
         {
             unchanged_names = cached.files.len() == files.len()
                 && files.keys().all(|name| cached.files.contains_key(name));
-            cached
+            cached.as_ref()
         } else {
             prior_state = read_state(&bytes, &state, &owner)?;
             &prior_state
@@ -269,10 +270,13 @@ pub(super) fn publish(
     let mut next = State {
         format: "netbaui-1".into(),
         source: owner,
-        files: IndexMap::with_capacity(files.len()),
+        files: IndexMap::new(),
         brotli: vec![],
         gzip: vec![],
     };
+    if !dry_run && !unchanged_names {
+        next.files.reserve(files.len());
+    }
     let mut changes = vec![];
     let mut snapshots = if cfg!(unix) && last.is_some() {
         Verified::with_capacity(files.len())
@@ -342,8 +346,15 @@ pub(super) fn publish(
                 return Err(conflict(name));
             }
         }
+        // A read-only check still verifies every destination, including
+        // retirements, but never needs a second ownership map or write plan.
+        if dry_run {
+            continue;
+        }
         if let Some(file) = file {
-            next.files.insert((*name).clone(), file.hash.clone());
+            if !unchanged_names {
+                next.files.insert((*name).clone(), file.hash.clone());
+            }
             if file.owner.starts_with("br:") {
                 next.brotli.push((*name).clone());
             } else if file.owner.starts_with("gz:") {
@@ -386,7 +397,7 @@ pub(super) fn publish(
     if dry_run
         || (exists
             && changes.is_empty()
-            && previous.len() == next.files.len()
+            && (unchanged_names || previous.len() == next.files.len())
             && variants.len() == next.brotli.len() + next.gzip.len()
             && next
                 .brotli
@@ -397,10 +408,17 @@ pub(super) fn publish(
         return Ok(Publication {
             verified: snapshots,
             canonical: last
-                .and_then(|p| p.canonical.as_ref())
                 .filter(|_| unchanged_names)
-                .map(|(hash, _)| (hash.clone(), next)),
+                .and_then(|p| p.canonical.clone()),
         });
+    }
+    if unchanged_names {
+        // Only allocate a replacement state when we must publish new bytes.
+        // Keep the canonical order rather than the packer's insertion order.
+        next.files = previous
+            .keys()
+            .map(|name| (name.clone(), files[name].hash.clone()))
+            .collect();
     }
     let data = serde_json::to_vec(&next).unwrap();
     // Publish the ownership file last. Staging and backups stay on the same filesystem.
@@ -431,7 +449,7 @@ pub(super) fn publish(
     }
     Ok(Publication {
         verified: snapshots,
-        canonical: cfg.single.is_none().then(|| (digest(&data), next)),
+        canonical: cfg.single.is_none().then(|| (digest(&data), Rc::new(next))),
     })
 }
 
