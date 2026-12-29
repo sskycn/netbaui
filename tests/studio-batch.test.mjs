@@ -6,16 +6,14 @@ import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { binary, root } from '../compiler/src/native.mjs';
-import { workspace } from './studio-workspace.mjs';
+import { studioHeaders, workspace } from './studio-workspace.mjs';
 
 const filename = 'netbaui.openapi.json';
 const projects = 'src/scripts/generated/projects.js';
 
 async function batch(run) {
   await workspace(async (studio,app,cwd)=>{
-    const html = await (await fetch(studio)).text();
-    const token = html.match(/name="studio-token" content="([a-f0-9]+)"/)[1];
-    const headers = {'Content-Type':'application/json',Origin:new URL(studio).origin,'X-Netba-Studio':token};
+    const headers = {'Content-Type':'application/json',...await studioHeaders(studio)};
     const call = async (path,payload={},code=200,extra={})=>{
       const r = await fetch(studio+path, {method:'POST',headers:{...headers,...extra},body:JSON.stringify(payload)});
       const text = await r.text();

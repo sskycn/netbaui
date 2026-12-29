@@ -1,17 +1,16 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { workspace } from './studio-workspace.mjs';
+import { studioHeaders, workspace } from './studio-workspace.mjs';
 import { selection } from '../compiler/rust/src/dev/studio/contract.js';
 
 // Run the original mapping fixtures through the native editor endpoints.
 function mapping(name, run) {
   test(name, () => workspace(async studio => {
-    const html = await (await fetch(studio)).text();
-    const token = html.match(/name="studio-token" content="([a-f0-9]+)"/)[1];
+    const headers = await studioHeaders(studio);
     async function post(path,body) {
       const response = await fetch(studio+path, {method:'POST',headers:{
-        Origin:new URL(studio).origin, 'X-Netba-Studio':token,
+        ...headers,
         'Content-Type':path==='document'?'application/octet-stream':'application/json'
       },body:JSON.stringify(body)});
       const json = await response.json();

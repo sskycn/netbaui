@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { workspace } from './studio-workspace.mjs';
+import { studioHeaders, workspace } from './studio-workspace.mjs';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -72,12 +72,13 @@ test('compose, edit source and review a responsive static page without replacing
   });
 });
 
-test('the native generator rejects unsupported blocks and occupied paths',async({page})=>{
+test('the native generator rejects unsupported blocks and occupied paths',async({request})=>{
   await workspace(async(studio,app,cwd)=>{
-    await page.goto(studio);
-    const token=await page.locator('[name=studio-token]').getAttribute('content');
-    const post=(path,data)=>page.request.post(studio+path,{data,headers:{Origin:new URL(studio).origin,'X-Netba-Studio':token}});
-    const {revision}=await (await post('state',{})).json();
+    const headers=await studioHeaders(studio);
+    const post=(path,data)=>request.post(studio+path,{data,headers});
+    const state=await post('state',{});
+    expect(state.status()).toBe(200);
+    const {revision}=await state.json();
     const plan=document=>post('plan',{revision,menu:false,attach:false,document});
     const source={slug:'welcome',title:'Welcome',grid:false,blocks:[{kind:'text',text:'Hello'}]};
     for (const invalid of [{slug:'../other'},{slug:'index'},{blocks:[{kind:'script',text:'Hello'}]},{blocks:[]}]) {
@@ -87,7 +88,7 @@ test('the native generator rejects unsupported blocks and occupied paths',async(
     writeFileSync(path,'<p>Handwritten</p>');
     expect((await plan(source)).status()).toBe(409);
     expect(readFileSync(path,'utf8')).toEqual('<p>Handwritten</p>');
-    expect((await page.request.get(app+'pages.js')).status()).toBe(404);
+    expect((await request.get(app+'pages.js')).status()).toBe(404);
   });
 });
 

@@ -7,6 +7,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { binary, root } from '../compiler/src/native.mjs';
 
+// API-only tests must not start the editor and its background example import.
+export async function studioHeaders(studio) {
+  const response = await fetch(studio);
+  if (!response.ok) throw new Error('Studio unavailable: '+response.status);
+  const html = await response.text();
+  const token = html.match(/name="studio-token" content="([a-f0-9]+)"/)?.[1];
+  if (!token) throw new Error('Missing Studio session');
+  return {Origin:new URL(studio).origin,'X-Netba-Studio':token};
+}
+
 export async function workspace(run,template = 'shell',env = {},flags = []) {
   const dir = mkdtempSync(join(tmpdir(),'netbaui-studio-'));
   const cwd = join(dir,'workspace');
