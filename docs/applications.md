@@ -2,6 +2,8 @@
 
 Build ordinary HTML pages with native links and optional ES modules. Applications supply navigation policy, authorized items, records, validation rules and persistence. The library does not read history, intercept links by default, store preferences or fetch page content.
 
+For a shared administration layout, navigation rules and a three-page example, see the [App Shell proposal](app-shell.md) ([简体中文](app-shell.zh-CN.md)).
+
 ## Start a management application
 
 1. Build with `pnpm build`. Copy `dist/netbaui.min.css` and the two minified bundles below into a static directory. Save this example there as `index.html` and serve the directory over HTTP. With scripts disabled the site name and navigation remain readable.
