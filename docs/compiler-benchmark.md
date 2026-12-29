@@ -2,6 +2,37 @@
 
 See the [0.10.0 release comparison](swc-validation.md) for the two-host measurements, package checks and application regressions.
 
+## Release linking and project builds
+
+The control is `8a4d591` (0.11.0), including Dev Studio on both sides. The two builds used the same Apple M4, macOS arm64 and Rust 1.100.0. The new release builds dependencies as native objects, with size optimization for most dependencies and speed optimization for NetbaUI, the encoders, JSON and SHA-256. The SWC JavaScript minifier uses `s` because `z` made clean builds slower. Four code generation units let LLVM compile NetbaUI in parallel. Only the macOS executable limits exports to its entry point. The Rust library retains its public symbols and panic strategy.
+
+| Release measurement | Fat LTO | Updated | Change |
+| --- | ---: | ---: | ---: |
+| Clean Cargo build, seconds | 99.53 | 42.50 | −57.3% |
+| Final binary target, seconds | 52.90 | 1.85 | −96.5% |
+| Cargo rebuild after touching only `main.rs`, seconds | 53.08 | 2.09 | −96.1% |
+| Binary target peak RSS, MiB | 2,814.34 | 360.58 | −87.2% |
+| Largest process in the clean build, MiB | 2,813.81 | 1,531.95 | −45.6% |
+| Stripped executable, bytes | 12,830,832 | 11,015,264 | −14.1% |
+
+Each revision started with an empty release directory and cached dependencies. One clean build was followed by two builds with only the CLI source timestamp changed. The binary target rows are medians of the three `rustc --crate-name netbaui_rs` invocations, including code generation, LTO when enabled, the system linker and stripping. The Cargo rebuild row includes Cargo overhead. Peak RSS uses the largest process reported by `wait4`, so concurrent workers' memory is never summed. The project library itself compiled in 10.57 s instead of 17.54 s and its own peak rose from 897.55 to 1,131.19 MiB with parallel code generation. The highest peak now occurs while compiling dependencies. These local measurements are specific to this toolchain and host.
+
+The size row uses ordinary release builds. The original timing wrapper affected crate hashes and moved each executable size by 16 bytes. The [reproduction script](../compiler/benchmark-production/release.sh) uses Cargo's general wrapper instead and reproduced the updated executable byte for byte.
+
+The same empty-`PATH` CLI commands produced byte-identical trees of 177 UI distribution files and 108 example files, including the manifest and compressed variants. The separate ownership files matched as well. Chromium matched all 41 full-page screenshots and accessibility snapshots, three additional dark compact screenshots and all recorded HTTP requests, including lazy loads. The example site stayed at 143,563 raw bytes, 46,358 Brotli bytes and 53,593 native Gzip bytes. The Agri tour still transferred 35,800 Brotli bytes in 27 requests, including 9,087 bytes in seven requests for the last three pages. Repeating the tour transferred 3,415 bytes in five requests. All 32 static pages remained script-free.
+
+| Project measurement, before → after | Examples | 32 static pages | 32 mixed pages |
+| --- | ---: | ---: | ---: |
+| Clean build with precompression, ms | 205.979 → 222.266 | 63.686 → 63.440 | 140.198 → 142.617 |
+| Clean build without precompression, ms | 46.283 → 59.404 | 13.916 → 14.456 | 21.666 → 23.839 |
+| Peak RSS with precompression, MiB | 23.844 → 23.672 | 11.875 → 12.625 | 17.969 → 17.766 |
+| Alternating edit and undo, ms | 2.617 → 2.305 | 1.913 → 1.690 | 2.173 → 2.007 |
+| Previously unseen edit, ms | 4.8745 → 4.4795 | 2.992 → 2.923 | 3.745 → 3.534 |
+
+Each clean figure is the median of five separate CLI processes writing to new directories. Each edit figure is the median of 40 timed builds per revision and edit type, in eight blocks of five with alternating revision order. All 480 edits rebuilt only the affected page. The driver checked the restored manifest after each block. Small differences can vary with host load. Clean builds without precompression slowed on all three workloads. With precompression, the example and mixed workloads took 16.3 ms and 2.4 ms longer. The static workload used 0.75 MiB more memory.
+
+The one-shot CLI releases page and module data before final compression. Short Brotli inputs reuse a single buffer across encoding trials. Repeated builds reuse encoding digests, the full fallback sheet and the sorted output plan. Each publication still reads the ownership file, inspects all destinations and verifies the previous contents before replacing or retiring files. Where supported, a filesystem exchange leaves the old file staged for rollback.
+
 ## Warm Agri visits and incremental builds
 
 **The last three Agri pages now cost 9,087 Brotli bytes in seven requests.** They cost 9,181 bytes at `107443d`, including the 36-byte increase over `e2f1b9e`. The new result saves 94 bytes against the last compiler and 58 bytes against the earlier 9,145-byte total. All five steps improved individually. No example source, public entry path or HTTP cache policy changed.
@@ -164,7 +195,7 @@ The static site emitted zero JavaScript in both builds. Its CSS shrank from 17,7
 
 ## Reproduce
 
-Use two separate release directories. For earlier comparisons substitute the control revision above for `163da4b`. For a pre-SWC control, run `pnpm install --frozen-lockfile` and `pnpm build` in that checkout in place of its native `dist` command. Run these commands from the new checkout on macOS or Linux with Rustup, Node 24, pnpm and `/usr/bin/time` installed. Linux needs the GNU version of `time`. The JavaScript harness starts Chromium, collects measurements and verifies compressed files. The measured project builds run the native CLI or Rust API with an empty `PATH`.
+Use two separate release directories. For earlier comparisons substitute the control revision above for `8a4d591` and omit `NETBAUI_BENCH_PAIR`. For a pre-SWC control, run `pnpm install --frozen-lockfile` and `pnpm build` in that checkout in place of its native `dist` command. Run these commands from the new checkout on macOS or Linux with Rustup, Node 24, pnpm and `/usr/bin/time` installed. Linux needs the GNU version of `time`. The JavaScript harness starts Chromium, collects measurements and verifies compressed files. The measured project builds run the native CLI or Rust API with an empty `PATH`.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -175,7 +206,7 @@ build_release() {
     --manifest-path compiler/rust/Cargo.toml --lib --bin netbaui-rs
 }
 before=$(mktemp -d)
-git archive 163da4b | tar -xf - -C "$before"
+git archive 8a4d591 | tar -xf - -C "$before"
 (
   cd "$before" &&
   build_release &&
@@ -183,13 +214,17 @@ git archive 163da4b | tar -xf - -C "$before"
 )
 build_release
 compiler/rust/target/release/netbaui-rs dist
-NETBAUI_BENCH_LTO=0 node compiler/benchmark-production/run.mjs "$before" > "$before/before.json"
-node compiler/benchmark-production/run.mjs . compiler/rust/target/release \
+NETBAUI_BENCH_LTO=fat node compiler/benchmark-production/run.mjs "$before" > "$before/before.json"
+NETBAUI_BENCH_PAIR="$before" node compiler/benchmark-production/run.mjs . compiler/rust/target/release \
   "$before/before.json" > "$before/after.json"
 echo "$before"
 ```
 
-The arguments select the UI root, release directory and optional reference JSON. Set `NETBAUI_BENCH_LTO=0` when linking the driver to a pre-LTO release. For the current release the driver uses the same fat LTO and single code generation unit as the CLI. Driver compilation is outside the timed region. The default release directory is `compiler/rust/target/release` under the given root. With a reference, different fixture hashes, browser screenshots or accessibility snapshots fail the run. Keep the browser version, fonts, display settings and host identical. The JSON includes all timing samples, input and executable hashes, per-request URLs and encodings, native compression sizes, and separate builds that change one optimization setting at a time.
+For separate release timings, use fresh source trees with no existing target directories. Invoke [release.sh](../compiler/benchmark-production/release.sh) from the updated checkout, passing each source tree in turn. The script times Cargo, the project library and the binary target with `/usr/bin/time` and reports executable bytes. It updates only the timestamp of `compiler/rust/src/main.rs` for the two rebuilds. Keep the same Cargo cache and power settings for both trees.
+
+The arguments select the UI root, release directory and optional reference JSON. The default release directory is `compiler/rust/target/release` under the given root. The Rust driver defaults to the current release settings. Set `NETBAUI_BENCH_LTO=fat` for the full LTO control or `NETBAUI_BENCH_LTO=0` for a pre-LTO control. Driver compilation is outside the timed region. With a reference, different fixture hashes, screenshots or accessibility snapshots fail the run. Keep the browser version, fonts, display settings and host identical.
+
+`NETBAUI_BENCH_PAIR` points to a full LTO checkout for eight alternating-order blocks of incremental measurements. It also requires the two builds to match on restored manifests, production manifest hashes, site sizes and all recorded browser requests including lazy loads. Use this stricter comparison when compiler changes should preserve every byte. The JSON includes the raw samples, input and executable hashes, response URLs and encodings, native compression sizes, and separate builds that change one optimization setting at a time.
 
 ## Workloads and measurements
 

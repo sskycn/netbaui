@@ -3,9 +3,9 @@
 use super::{File, FileRecord, Files};
 use crate::{CompileResult, html::Location};
 use brotli::{
-    BrotliCompress,
+    BrotliCompress, BrotliCompressCustomAlloc,
     enc::{
-        BrotliEncoderParams,
+        BrotliEncoderParams, StandardAlloc,
         backward_references::BrotliEncoderMode::{BROTLI_FORCE_SIGNED_PRIOR, BROTLI_MODE_GENERIC},
     },
 };
@@ -18,7 +18,7 @@ use std::{
 };
 
 type Pair<T> = [Option<T>; 2];
-type Encodings = HashMap<String, Pair<Rc<[u8]>>>;
+type Encodings = HashMap<String, Pair<Rc<File>>>;
 
 #[derive(Default)]
 pub(super) struct Cache {
@@ -35,7 +35,7 @@ impl Cache {
             if self.active.contains_key(&hash) {
                 continue;
             }
-            let size = pair.iter().flatten().map(|b| b.len()).sum::<usize>();
+            let size = pair.iter().flatten().map(|b| b.data.len()).sum::<usize>();
             if size <= budget {
                 budget -= size;
                 self.retired.insert(hash, pair);
@@ -48,10 +48,16 @@ impl Cache {
 }
 
 pub(super) fn encode(data: &[u8]) -> io::Result<Pair<Vec<u8>>> {
+    // A second input read makes Brotli expand a short first block into a
+    // full ring buffer. Feed sub-64 KiB assets in one read and reuse the
+    // scratch space across trials. Keep larger inputs on the streaming path.
+    let mut scratch = (4097..65536)
+        .contains(&data.len())
+        .then(|| vec![0; data.len()]);
     // Quality 9 allocates a 32 MiB match table even for tiny inputs.
     // Compare the two high-quality encodings first. On large files the
     // second quality-11 context pass cost more than any measured saving.
-    let trial = |quality, disable_literal_context_modeling, mode| {
+    let mut trial = |quality, disable_literal_context_modeling, mode| {
         let params = BrotliEncoderParams {
             mode,
             quality,
@@ -61,7 +67,18 @@ pub(super) fn encode(data: &[u8]) -> io::Result<Pair<Vec<u8>>> {
             ..Default::default()
         };
         let mut bytes = Vec::new();
-        BrotliCompress(&mut &data[..], &mut bytes, &params)?;
+        if let Some(input) = scratch.as_mut() {
+            BrotliCompressCustomAlloc(
+                &mut &data[..],
+                &mut bytes,
+                input,
+                &mut [0; 4096],
+                &params,
+                StandardAlloc::default(),
+            )?;
+        } else {
+            BrotliCompress(&mut &data[..], &mut bytes, &params)?;
+        }
         Ok::<_, io::Error>(bytes)
     };
     let mut best = trial(11, 0, BROTLI_MODE_GENERIC)?;
@@ -141,15 +158,22 @@ pub(super) fn cost(
             .or_else(|| previous.retired.get(&file.hash))
         {
             Some(cached) => cached.clone(),
-            None => encode(&file.data)
-                .map_err(|e| Location::project().error("NB2005", e.to_string()))?
-                .map(|value| value.map(Rc::from)),
+            None => {
+                // The digest belongs to the encoded bytes, independent of the
+                // public URL. Reuse it for duplicates and unchanged outputs.
+                let [br, gz] = encode(&file.data)
+                    .map_err(|e| Location::project().error("NB2005", e.to_string()))?;
+                [
+                    br.map(|data| Rc::new(File::new("br:".into(), data))),
+                    gz.map(|data| Rc::new(File::new("gz:".into(), data))),
+                ]
+            }
         };
         next.active.insert(file.hash.clone(), pair);
     }
     Ok(next.active[&file.hash]
         .iter()
-        .map(|v| v.as_ref().map_or(file.data.len(), |b| b.len()))
+        .map(|v| v.as_ref().map_or(file.data.len(), |b| b.data.len()))
         .sum())
 }
 
@@ -171,15 +195,35 @@ pub(super) fn precompress(
                     format!("Asset collides with encoded output {name}"),
                 ));
             }
-            if let Some(data) = &next.active[&file.hash][i] {
-                let variant = File::new(format!("{ext}:{path}"), data.clone());
+            if let Some(variant) = &next.active[&file.hash][i] {
                 records[i].push(variant.record(&name));
-                variants.push((name, variant));
+                variants.push((name, variant.as_ref().clone()));
             }
         }
     }
     files.extend(variants);
     Ok(records)
+}
+
+#[test]
+fn short_blocks_match_streaming_brotli_at_buffer_boundaries() {
+    let source = b".row{color:var(--nb-color-primary)}".repeat(2000);
+    for size in [4097, 8192, 65535, 65536, 65537] {
+        let input = &source[..size];
+        let expected = [11, 10].map(|quality| {
+            let params = BrotliEncoderParams {
+                quality,
+                size_hint: size,
+                lgwin: (size + 16).next_power_of_two().ilog2() as i32,
+                ..Default::default()
+            };
+            let mut bytes = Vec::new();
+            BrotliCompress(&mut &input[..], &mut bytes, &params).unwrap();
+            bytes
+        });
+        let best = expected.iter().min_by_key(|bytes| bytes.len()).unwrap();
+        assert_eq!(encode(input).unwrap()[0].as_ref().unwrap(), best);
+    }
 }
 
 #[test]
@@ -202,14 +246,11 @@ fn undo_reuses_exact_encodings_and_expires_after_one_generation() {
     restored.remember(&mut edited);
     assert!(restored.retired.is_empty());
 
+    let entry = |n| Some(Rc::new(File::new("br:".into(), vec![0; n])));
     for n in 0..50 {
-        restored
-            .active
-            .insert(n.to_string(), [Some(vec![0; 5000].into()), None]);
+        restored.active.insert(n.to_string(), [entry(5000), None]);
     }
-    restored
-        .active
-        .insert("large".into(), [Some(vec![0; 65537].into()), None]);
+    restored.active.insert("large".into(), [entry(65537), None]);
     let mut next = Cache::default();
     next.remember(&mut restored);
     assert!(!next.retired.contains_key("large"));
@@ -219,7 +260,7 @@ fn undo_reuses_exact_encodings_and_expires_after_one_generation() {
             .values()
             .flatten()
             .flatten()
-            .map(|b| b.len())
+            .map(|b| b.data.len())
             .sum::<usize>()
             <= 65536
     );

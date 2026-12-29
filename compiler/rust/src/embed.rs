@@ -95,7 +95,7 @@ pub fn run(mut options: ProjectOptions) -> Result<(), String> {
         "outDir".into(),
         site.to_str().ok_or("NB5002 Expected UTF-8 OUT_DIR")?.into(),
     );
-    let mut project = Project::open(options).map_err(|e| e.to_string())?;
+    let project = Project::open(options).map_err(|e| e.to_string())?;
     let cfg = project.config();
     watch(&env::current_exe().map_err(io_error)?)?;
     if cfg.file.exists() {
@@ -105,7 +105,7 @@ pub fn run(mut options: ProjectOptions) -> Result<(), String> {
     watch(project.ui_dist())?;
     watch(&project.ui_dist().with_file_name("package.json"))?;
     let result = project
-        .build(BuildRequest::Full)
+        .build_once(BuildRequest::Full)
         .map_err(|e| e.to_string())?;
     for warning in &result.warnings {
         eprintln!("{warning}");

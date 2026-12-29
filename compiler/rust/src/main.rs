@@ -183,7 +183,7 @@ fn run() -> Result<(), String> {
         _ => return Err(format!("NB5002 Unsupported command or arguments\n{HELP}")),
     };
     let result = Project::production(options)
-        .and_then(|mut project| project.build(request))
+        .and_then(|project| project.build_once(request))
         .map_err(|e| e.to_string())?;
     report(&result);
     if command == "analyze" {

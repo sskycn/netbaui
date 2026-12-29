@@ -2,6 +2,13 @@ fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     #[cfg(feature = "project")]
     {
+        // The CLI has no plug-in ABI. Keep private Rust symbols out of the
+        // Mach-O export trie, which survives stripping the symbol table.
+        if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos")
+            && std::env::var("PROFILE").as_deref() == Ok("release")
+        {
+            println!("cargo::rustc-link-arg-bin=netbaui-rs=-Wl,-exported_symbol,_main");
+        }
         println!("cargo::rerun-if-changed=../../package.json");
         let package: serde_json::Value = serde_json::from_str(include_str!("../../package.json"))
             .expect("invalid UI package.json");

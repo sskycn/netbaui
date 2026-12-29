@@ -96,16 +96,23 @@ pub(super) fn verify_ui(
         return true;
     }
     let state = state_path(&cfg.out).symlink_metadata().ok();
+    let mut parents = HashSet::new();
     for (name, hash) in inputs {
         let path = cfg.dist.join(name);
         let current = path
             .symlink_metadata()
             .ok()
             .and_then(|info| snapshot(&info, hash, state.as_ref()));
-        if current.is_some()
-            && current.as_ref() == verified.get(name)
-            && fs::canonicalize(&path).as_ref().ok() == Some(&path)
-        {
+        if current.is_some() && current.as_ref() == verified.get(name) {
+            // symlink_metadata already proved the leaf is a regular file with
+            // the same identity. Resolve shared ancestors once per edit.
+            let parent = path.parent().unwrap();
+            if !parents.contains(parent) {
+                if fs::canonicalize(parent).as_deref().ok() != Some(parent) {
+                    return false;
+                }
+                parents.insert(parent.to_owned());
+            }
             continue;
         }
         if !paths::read(&cfg.dist, name, &Location::project())
@@ -152,7 +159,7 @@ fn snapshot(_: &fs::Metadata, _: &str, _: Option<&fs::Metadata>) -> Option<Snaps
     None
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 struct State {
     format: String,
     source: String,
@@ -161,6 +168,31 @@ struct State {
     brotli: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     gzip: Vec<String>,
+}
+
+#[derive(Default)]
+pub(super) struct Publication {
+    pub(super) verified: Verified,
+    // Only multi-page publications have a complete, sorted set of output names.
+    canonical: Option<(String, State)>,
+}
+
+fn read_state(bytes: &[u8], path: &Path, owner: &str) -> CompileResult<State> {
+    let invalid = || conflict(path.display());
+    let mut old: State = serde_json::from_slice(bytes).map_err(|_| invalid())?;
+    if old.format != "netbaui-1" || paths::logical(Path::new(&old.source))? != owner {
+        return Err(invalid());
+    }
+    for (name, hash) in std::mem::take(&mut old.files) {
+        let key = paths::logical(Path::new(&name))?;
+        if hash.len() != 64
+            || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+            || old.files.insert(key, hash).is_some()
+        {
+            return Err(invalid());
+        }
+    }
+    Ok(old)
 }
 
 struct Change<'a> {
@@ -189,8 +221,8 @@ pub(super) fn publish(
     cfg: &Config,
     files: &Files,
     dry_run: bool,
-    verified: Option<&Verified>,
-) -> CompileResult<Verified> {
+    last: Option<&Publication>,
+) -> CompileResult<Publication> {
     validate(&cfg.src, &cfg.out)?;
     let parent = cfg.out.parent().unwrap();
     let state = state_path(&cfg.out);
@@ -198,62 +230,71 @@ pub(super) fn publish(
     let mut checked = HashSet::new();
     let state_info = inspect(&state, &mut checked)?;
     let exists = state_info.is_some();
-    let mut previous = HashMap::new();
-    let mut variants = HashSet::new();
-    if exists {
-        let invalid = || conflict(state.display());
-        let old: State = serde_json::from_slice(&fs::read(&state).map_err(|_| invalid())?)
-            .map_err(|_| invalid())?;
-        if old.format != "netbaui-1" || paths::logical(Path::new(&old.source))? != owner {
-            return Err(invalid());
+    let prior_state;
+    let mut unchanged_names = false;
+    let old = if exists {
+        // Always read the ownership file. Only the exact bytes we published
+        // can vouch for a previously checked set of paths and their order.
+        let bytes = fs::read(&state).map_err(|_| conflict(state.display()))?;
+        if let Some((hash, cached)) = last.and_then(|p| p.canonical.as_ref())
+            && cached.source == owner
+            && digest(&bytes) == *hash
+        {
+            unchanged_names = cached.files.len() == files.len()
+                && files.keys().all(|name| cached.files.contains_key(name));
+            cached
+        } else {
+            prior_state = read_state(&bytes, &state, &owner)?;
+            &prior_state
         }
-        variants.extend(old.brotli);
-        variants.extend(old.gzip);
-        for (name, hash) in old.files {
-            let key = paths::logical(Path::new(&name))?;
-            if hash.len() != 64
-                || !hash.bytes().all(|b| b.is_ascii_hexdigit())
-                || previous.insert(key, hash).is_some()
-            {
-                return Err(invalid());
-            }
-        }
-    }
+    } else {
+        prior_state = State::default();
+        &prior_state
+    };
+    let previous = &old.files;
+    let variants: HashSet<_> = old.brotli.iter().chain(&old.gzip).collect();
     let mut next = State {
         format: "netbaui-1".into(),
         source: owner,
-        files: IndexMap::new(),
+        files: IndexMap::with_capacity(files.len()),
         brotli: vec![],
         gzip: vec![],
     };
     let mut changes = vec![];
     let mut snapshots = Verified::new();
     let mut installed = vec![];
-    let mut names: Vec<_> = previous.keys().chain(files.keys()).collect();
-    names.sort_by(|a, b| paths::order(a, b));
-    names.dedup();
-    let prior: HashMap<_, _> = previous.keys().map(|s| (folded(s), s)).collect();
-    let mut keys: HashSet<_> = files.keys().map(|s| folded(s)).collect();
-    if prior.len() != previous.len() || keys.len() != files.len() {
-        return Err(conflict("duplicate output name"));
+    let mut names: Vec<_> = previous.keys().collect();
+    let mut prior = HashMap::new();
+    if !unchanged_names {
+        names.extend(files.keys());
+        names.sort_by(|a, b| paths::order(a, b));
+        names.dedup();
+        prior.extend(previous.keys().map(|s| (folded(s), s)));
+        let mut keys: HashSet<_> = files.keys().map(|s| folded(s)).collect();
+        if prior.len() != previous.len() || keys.len() != files.len() {
+            return Err(conflict("duplicate output name"));
+        }
+        keys.extend(prior.keys().cloned());
+        // Verify and back up retired entries before installing new spellings.
+        names.sort_by_key(|name| files.contains_key(*name));
+        for name in &names {
+            if !paths::safe_name(name) || name.as_str() == "__proto__" {
+                return Err(conflict(name));
+            }
+            let key = folded(name);
+            if key
+                .match_indices('/')
+                .any(|(i, _)| keys.contains(&key[..i]))
+            {
+                return Err(conflict(name));
+            }
+        }
     }
-    keys.extend(prior.keys().cloned());
-    // Verify and back up retired entries before installing new spellings.
-    names.sort_by_key(|name| files.contains_key(*name));
     for name in &names {
-        if !paths::safe_name(name) || name.as_str() == "__proto__" {
-            return Err(conflict(name));
-        }
-        let key = folded(name);
-        if key
-            .match_indices('/')
-            .any(|(i, _)| keys.contains(&key[..i]))
-        {
-            return Err(conflict(name));
-        }
         let dest = cfg.out.join(name);
         let mut existing = inspect(&dest, &mut checked)?;
-        if let Some(retired) = prior.get(&key)
+        if !unchanged_names
+            && let Some(retired) = prior.get(&folded(name))
             && retired != name
         {
             if cfg.single.is_some()
@@ -268,10 +309,9 @@ pub(super) fn publish(
         if let Some(info) = &existing {
             let saved = old.ok_or_else(|| conflict(name))?;
             if let Some(item) = file.filter(|item| &item.hash == saved) {
-                let current = snapshot(info, saved, state_info.as_ref());
-                let reuse = !dry_run
-                    && current.is_some()
-                    && current.as_ref() == verified.and_then(|v| v.get(*name));
+                let current = last.and_then(|_| snapshot(info, saved, state_info.as_ref()));
+                let reuse = current.is_some()
+                    && current.as_ref() == last.and_then(|p| p.verified.get(*name));
                 if !reuse
                     && fs::read(&dest).map_err(|_| conflict(name))?.as_slice() != item.data.as_ref()
                 {
@@ -314,6 +354,7 @@ pub(super) fn publish(
         let current = if existed { old } else { None };
         if current != file.map(|f| &f.hash) {
             if cfg!(unix)
+                && last.is_some()
                 && let Some(file) = file
             {
                 installed.push((*name, &file.hash));
@@ -336,7 +377,13 @@ pub(super) fn publish(
                 .chain(&next.gzip)
                 .all(|p| variants.contains(p)))
     {
-        return Ok(snapshots);
+        return Ok(Publication {
+            verified: snapshots,
+            canonical: last
+                .and_then(|p| p.canonical.as_ref())
+                .filter(|_| unchanged_names)
+                .map(|(hash, _)| (hash.clone(), next)),
+        });
     }
     let data = serde_json::to_vec(&next).unwrap();
     // Publish the ownership file last. Staging and backups stay on the same filesystem.
@@ -345,8 +392,10 @@ pub(super) fn publish(
         existed: exists,
         data: Some(&data),
     });
-    apply(parent, &changes, |from, to| fs::rename(from, to))
-        .map_err(|e| conflict(e.to_string()))?;
+    apply(parent, &changes, install).map_err(|e| conflict(e.to_string()))?;
+    if last.is_none() {
+        return Ok(Publication::default());
+    }
     let state_info = state.symlink_metadata().ok();
     for (name, hash) in installed {
         if let Ok(info) = cfg.out.join(name).symlink_metadata()
@@ -355,7 +404,10 @@ pub(super) fn publish(
             snapshots.insert(name.clone(), current);
         }
     }
-    Ok(snapshots)
+    Ok(Publication {
+        verified: snapshots,
+        canonical: cfg.single.is_none().then(|| (digest(&data), next)),
+    })
 }
 
 // The library owns fixed public paths in its checkout. Stage all files before
@@ -383,15 +435,28 @@ pub(super) fn publish_distribution(
         });
     }
     if !changes.is_empty() {
-        apply(root, &changes, |from, to| fs::rename(from, to)).map_err(conflict)?;
+        apply(root, &changes, install).map_err(conflict)?;
     }
     Ok(())
+}
+
+fn install(from: &Path, to: &Path, exchange: bool) -> io::Result<()> {
+    if exchange {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            use rustix::fs::{CWD, RenameFlags, renameat_with};
+            return renameat_with(CWD, from, CWD, to, RenameFlags::EXCHANGE).map_err(Into::into);
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    fs::rename(from, to)
 }
 
 fn apply(
     parent: &Path,
     changes: &[Change<'_>],
-    rename: impl Fn(&Path, &Path) -> io::Result<()>,
+    rename: impl Fn(&Path, &Path, bool) -> io::Result<()>,
 ) -> io::Result<()> {
     fs::create_dir_all(parent)?;
     let staging = tempfile::Builder::new()
@@ -405,6 +470,7 @@ fn apply(
         }
     }
     let mut applied = 0;
+    let mut exchanged = vec![false; changes.len()];
     let mut created = vec![];
     let mut prepared = HashSet::new();
     let result = (|| {
@@ -420,11 +486,18 @@ fn apply(
                 fs::create_dir_all(folder)?;
             }
             if c.existed {
-                rename(&c.dest, &backup(i))?;
+                // A successful exchange leaves the original in the staging
+                // slot. Unsupported filesystems keep the two-rename path.
+                if c.data.is_some() && rename(&stage(i), &c.dest, true).is_ok() {
+                    exchanged[i] = true;
+                    applied += 1;
+                    continue;
+                }
+                rename(&c.dest, &backup(i), false)?;
             }
             applied += 1;
             if c.data.is_some() {
-                rename(&stage(i), &c.dest)?;
+                rename(&stage(i), &c.dest, false)?;
             }
         }
         Ok(())
@@ -432,6 +505,10 @@ fn apply(
     if let Err(error) = result {
         let mut failed = false;
         for (i, c) in changes[..applied].iter().enumerate().rev() {
+            if exchanged[i] {
+                failed |= fs::rename(stage(i), &c.dest).is_err();
+                continue;
+            }
             if c.dest.exists() && fs::rename(&c.dest, stage(i)).is_err() {
                 failed = true;
             }
@@ -449,6 +526,17 @@ fn apply(
             )));
         }
         return Err(error);
+    }
+    // The backup names are already known. Avoid walking the staging tree
+    // again on every edit. TempDir still cleans up if anything remains.
+    for (i, change) in changes.iter().enumerate() {
+        if change.existed {
+            let original = if exchanged[i] { stage(i) } else { backup(i) };
+            let _ = fs::remove_file(original);
+        }
+    }
+    if fs::remove_dir(staging.path()).is_ok() {
+        let _ = staging.keep();
     }
     Ok(())
 }
@@ -489,15 +577,20 @@ fn failed_install_restores_replaced_and_retired_files() {
             data: (name != "retired").then_some(b"new"),
         });
     }
-    let failed = apply(root, &changes, |from, to| {
-        if to == root.join("state") {
-            return Err(io::Error::other("simulated failure"));
+    for allow_exchange in [false, true] {
+        let failed = apply(root, &changes, |from, to, exchange| {
+            if to == root.join("state") {
+                return Err(io::Error::other("simulated failure"));
+            }
+            if exchange && !allow_exchange {
+                return Err(io::ErrorKind::Unsupported.into());
+            }
+            install(from, to, exchange)
+        });
+        assert!(failed.is_err());
+        for name in ["a", "retired", "b", "state"] {
+            assert_eq!(fs::read_to_string(root.join(name)).unwrap(), name);
         }
-        fs::rename(from, to)
-    });
-    assert!(failed.is_err());
-    for name in ["a", "retired", "b", "state"] {
-        assert_eq!(fs::read_to_string(root.join(name)).unwrap(), name);
+        assert_eq!(fs::read_dir(root).unwrap().count(), 4);
     }
-    assert_eq!(fs::read_dir(root).unwrap().count(), 4);
 }

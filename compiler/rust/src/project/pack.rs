@@ -35,6 +35,7 @@ fn sheets(
     files: &mut Files,
     old: &Graph,
     next: &mut Graph,
+    retain: bool,
 ) -> CompileResult<Option<(String, String)>> {
     if !cfg.auto_css || cfg.single.is_some() || pages.is_empty() {
         return Ok(None);
@@ -56,6 +57,13 @@ fn sheets(
     let path = selection.path(cfg);
     let full = files[&path].clone();
     let mut dynamic = controllers::extract(&full, old, next).unwrap_or_else(|| full.clone());
+    // Controller analysis is the last consumer of the original script trees.
+    // Release them before the first stylesheet compression trial.
+    if !retain {
+        for page in next.pages.values_mut().filter_map(Rc::get_mut) {
+            page.assets.files.clear();
+        }
+    }
     let mut split = None;
     if count > 0 {
         let key = (selection, true, Some(classes));
@@ -180,8 +188,9 @@ pub(super) fn finish(
     files: &mut Files,
     old: &Graph,
     next: &mut Graph,
+    retain: bool,
 ) -> CompileResult<()> {
-    let sheet = sheets(cfg, pages, files, old, next)?;
+    let sheet = sheets(cfg, pages, files, old, next, retain)?;
     if !next.pages.values().any(|p| p.pending.is_some()) {
         return Ok(());
     }

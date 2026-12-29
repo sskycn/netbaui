@@ -955,11 +955,11 @@ impl Plan {
                         || live.urls.contains(&paths::module_path(&path, &names[j]))
                 });
             }
-            let hash = super::digest(&bytes);
+            let mut file = File::new(String::new(), bytes);
             let name = self.chunks[i]
                 .entry
                 .clone()
-                .unwrap_or_else(|| format!("{prefix}{}.js", &hash[..12]));
+                .unwrap_or_else(|| format!("{prefix}{}.js", &file.hash[..12]));
             // Identical module bodies can still own different registries.
             if files.contains_key(&name) {
                 return Ok(None);
@@ -969,7 +969,8 @@ impl Plan {
                 name.clone(),
                 deps[i].iter().map(|&j| names[j].clone()).collect(),
             );
-            files.insert(name.clone(), File::new(format!("chunk:{name}"), bytes));
+            file.owner = format!("chunk:{name}");
+            files.insert(name, file);
         }
         // Keep public roots, and only the private chunks still reachable from
         // them. Source edges stay in the incremental invalidation graph.

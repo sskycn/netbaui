@@ -633,11 +633,7 @@ pub(super) fn generate(
         path
     } else {
         pending.request(
-            if s.minify {
-                "netbaui.min.css"
-            } else {
-                "netbaui.css"
-            },
+            super::styles::full_name(cfg),
             true,
             false,
             "full CSS for scoped, native and dynamically rendered classes",

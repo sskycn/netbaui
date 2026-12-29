@@ -58,6 +58,14 @@ pub fn known(group: &str) -> bool {
     SOURCES.iter().any(|&(name, _)| group == name)
 }
 
+pub(super) fn full_name(cfg: &Config) -> &'static str {
+    if cfg.settings.minify {
+        "netbaui.min.css"
+    } else {
+        "netbaui.css"
+    }
+}
+
 // Class membership can be known even when public fragment links, label IDs or
 // form names make ID shortening unsafe. Check author markup before expansion.
 pub(super) fn closed(node: &Node) -> bool {
@@ -275,19 +283,14 @@ impl Selection {
         previous: Option<&File>,
     ) -> CompileResult<File> {
         let minify = cfg.settings.minify;
-        if self == Self::ALL {
-            let name = if minify {
-                "netbaui.min.css"
-            } else {
-                "netbaui.css"
-            };
-            return Ok(File::new(
-                "css:*".into(),
-                paths::read(&cfg.dist, name, &Location::project())?,
-            ));
-        }
         if let Some(file) = previous {
             return Ok(file.clone());
+        }
+        if self == Self::ALL {
+            return Ok(File::new(
+                "css:*".into(),
+                paths::read(&cfg.dist, full_name(cfg), &Location::project())?,
+            ));
         }
         let mut text = String::new();
         for &(name, css) in SOURCES {
