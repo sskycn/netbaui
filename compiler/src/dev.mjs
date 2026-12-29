@@ -34,10 +34,14 @@ export function watchProject(app, report, delay = 90) {
     running = true;
     const before = startup;
     startup = undefined;
+    // A recursive watcher can report only the vanished temporary file of
+    // an atomic save. In that case the destination is unknown. Fall back
+    // to a rescan instead of publishing the previous page as up to date.
     const names = [...changes];
     changes.clear();
     try {
-      const result = await app.build({changes:initial || names.includes(null) ? undefined : names});
+      const rescan = initial || names.some(name => !name || !existsSync(resolve(root,name)));
+      const result = await app.build({changes:rescan ? undefined : names});
       if (!closed) report(null,result);
     } catch (error) {
       if (!closed) report(error);
@@ -56,10 +60,8 @@ export function watchProject(app, report, delay = 90) {
   let root;
   function observeSource() {
     root = app.config.src;
-    const source = watch(root,{recursive:true},(event,name) => {
-      // An atomic save may report only the retired temporary filename.
-      const missing = mac && name && event === 'rename' && !existsSync(resolve(root,name));
-      changes.add(missing ? null : name || null);
+    const source = watch(root,{recursive:true},(_,name) => {
+      changes.add(name || null);
       schedule();
     }).on('error',error => { if (!closed) report(error); });
     if (mac) startup = sourceStamp(root);

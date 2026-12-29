@@ -2,7 +2,13 @@
 //! attempts even if the public URLs must remain different.
 use super::{File, FileRecord, Files};
 use crate::{CompileResult, html::Location};
-use brotli::{BrotliCompress, enc::BrotliEncoderParams};
+use brotli::{
+    BrotliCompress,
+    enc::{
+        BrotliEncoderParams,
+        backward_references::BrotliEncoderMode::{BROTLI_FORCE_SIGNED_PRIOR, BROTLI_MODE_GENERIC},
+    },
+};
 use flate2::{Compression, write::GzEncoder};
 
 use std::{
@@ -12,14 +18,42 @@ use std::{
 };
 
 type Pair<T> = [Option<T>; 2];
-pub(super) type Cache = HashMap<String, Pair<Rc<[u8]>>>;
+type Encodings = HashMap<String, Pair<Rc<[u8]>>>;
+
+#[derive(Default)]
+pub(super) struct Cache {
+    active: Encodings,
+    retired: Encodings,
+}
+
+impl Cache {
+    // Undoing a small edit should not run every encoder again. Only retain
+    // replaced content from one successful build, never an unbounded history.
+    pub fn remember(&mut self, previous: &mut Self) {
+        let mut budget = 64 * 1024;
+        for (hash, pair) in previous.active.drain() {
+            if self.active.contains_key(&hash) {
+                continue;
+            }
+            let size = pair.iter().flatten().map(|b| b.len()).sum::<usize>();
+            if size <= budget {
+                budget -= size;
+                self.retired.insert(hash, pair);
+                if self.retired.len() == 16 {
+                    break;
+                }
+            }
+        }
+    }
+}
 
 pub(super) fn encode(data: &[u8]) -> io::Result<Pair<Vec<u8>>> {
-    let mut br = None;
-    let mut limit = data.len();
-    // Higher quality is not monotonic, particularly for small ES modules.
-    for (quality, disable_literal_context_modeling) in [(11, 0), (11, 1), (10, 0), (9, 0)] {
+    // Quality 9 allocates a 32 MiB match table even for tiny inputs.
+    // Compare the two high-quality encodings first. On large files the
+    // second quality-11 context pass cost more than any measured saving.
+    let trial = |quality, disable_literal_context_modeling, mode| {
         let params = BrotliEncoderParams {
+            mode,
             quality,
             disable_literal_context_modeling,
             size_hint: data.len(),
@@ -28,11 +62,34 @@ pub(super) fn encode(data: &[u8]) -> io::Result<Pair<Vec<u8>>> {
         };
         let mut bytes = Vec::new();
         BrotliCompress(&mut &data[..], &mut bytes, &params)?;
-        if bytes.len() < limit {
-            limit = bytes.len();
-            br = Some(bytes);
+        Ok::<_, io::Error>(bytes)
+    };
+    let mut best = trial(11, 0, BROTLI_MODE_GENERIC)?;
+    let other = trial(10, 0, BROTLI_MODE_GENERIC)?;
+    let close = other.len() <= best.len() + best.len() / 100;
+    if other.len() < best.len() {
+        best = other;
+    }
+    let mut consider = |candidate: Vec<u8>| {
+        if candidate.len() < best.len() {
+            best = candidate;
+        }
+    };
+    if data.len() <= 4096 {
+        // Short mixed-script documents favor byte context over disabling
+        // context entirely. Try an alternate prior when the first two are close.
+        let mixed =
+            data.len() >= 1024 && data.iter().filter(|b| !b.is_ascii()).count() > data.len() / 16;
+        if !mixed {
+            consider(trial(11, 1, BROTLI_MODE_GENERIC)?);
+        } else if close {
+            consider(trial(11, 0, BROTLI_FORCE_SIGNED_PRIOR)?);
+        }
+        if data.len() <= 512 {
+            consider(trial(4, 0, BROTLI_MODE_GENERIC)?);
         }
     }
+    let br = (best.len() < data.len()).then_some(best);
     let mut encoder = GzEncoder::new(Vec::new(), Compression::best());
     encoder.write_all(data)?;
     let gzip = encoder.finish()?;
@@ -77,16 +134,20 @@ pub(super) fn cost(
             .len()
             .min(file.data.len()));
     }
-    if !next.contains_key(&file.hash) {
-        let pair = match previous.get(&file.hash) {
+    if !next.active.contains_key(&file.hash) {
+        let pair = match previous
+            .active
+            .get(&file.hash)
+            .or_else(|| previous.retired.get(&file.hash))
+        {
             Some(cached) => cached.clone(),
             None => encode(&file.data)
                 .map_err(|e| Location::project().error("NB2005", e.to_string()))?
                 .map(|value| value.map(Rc::from)),
         };
-        next.insert(file.hash.clone(), pair);
+        next.active.insert(file.hash.clone(), pair);
     }
-    Ok(next[&file.hash]
+    Ok(next.active[&file.hash]
         .iter()
         .map(|v| v.as_ref().map_or(file.data.len(), |b| b.len()))
         .sum())
@@ -110,7 +171,7 @@ pub(super) fn precompress(
                     format!("Asset collides with encoded output {name}"),
                 ));
             }
-            if let Some(data) = &next[&file.hash][i] {
+            if let Some(data) = &next.active[&file.hash][i] {
                 let variant = File::new(format!("{ext}:{path}"), data.clone());
                 records[i].push(variant.record(&name));
                 variants.push((name, variant));
@@ -119,4 +180,50 @@ pub(super) fn precompress(
     }
     files.extend(variants);
     Ok(records)
+}
+
+#[test]
+fn undo_reuses_exact_encodings_and_expires_after_one_generation() {
+    let file = File::new("page".into(), "hello world".repeat(200).into_bytes());
+    let mut first = Cache::default();
+    cost(&file, &Cache::default(), &mut first, true).unwrap();
+    let original = first.active[&file.hash].clone();
+
+    let mut edited = Cache::default();
+    edited.remember(&mut first);
+    let mut restored = Cache::default();
+    cost(&file, &edited, &mut restored, true).unwrap();
+    for (before, after) in original.iter().zip(&restored.active[&file.hash]) {
+        assert!(Rc::ptr_eq(
+            before.as_ref().unwrap(),
+            after.as_ref().unwrap()
+        ));
+    }
+    restored.remember(&mut edited);
+    assert!(restored.retired.is_empty());
+
+    for n in 0..50 {
+        restored
+            .active
+            .insert(n.to_string(), [Some(vec![0; 5000].into()), None]);
+    }
+    restored
+        .active
+        .insert("large".into(), [Some(vec![0; 65537].into()), None]);
+    let mut next = Cache::default();
+    next.remember(&mut restored);
+    assert!(!next.retired.contains_key("large"));
+    assert!(next.retired.len() <= 16);
+    assert!(
+        next.retired
+            .values()
+            .flatten()
+            .flatten()
+            .map(|b| b.len())
+            .sum::<usize>()
+            <= 65536
+    );
+    let mut later = Cache::default();
+    later.remember(&mut next);
+    assert!(later.retired.is_empty());
 }

@@ -7,7 +7,11 @@ use std::{
 };
 
 pub fn order(a: &str, b: &str) -> Ordering {
-    a.encode_utf16().cmp(b.encode_utf16())
+    if a.is_ascii() && b.is_ascii() {
+        a.cmp(b)
+    } else {
+        a.encode_utf16().cmp(b.encode_utf16())
+    }
 }
 
 pub fn logical(path: &Path) -> CompileResult<String> {

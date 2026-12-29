@@ -104,13 +104,14 @@ function timeBuilds(cwd, driver, edit) {
   const manifest = i => readFileSync(join(cwd, 'out' + i, 'netbaui-manifest.json'));
   const first = manifest(0);
   for (let i = 1; i < runs; i++) assert.deepEqual(manifest(i), first, 'Deterministic production manifest');
-  const edits = execFileSync(driver, [ui, ...edit, String(runs)], { cwd, encoding: 'utf8', env: nativeEnv })
+  const series = execFileSync(driver, [ui, ...edit, String(runs)], { cwd, encoding: 'utf8', env: nativeEnv })
     .trim().split('\n').map(Number);
-  assert.equal(edits.length, runs);
+  assert.equal(series.length, 2 * runs);
+  const edits = series.slice(0, runs), fresh = series.slice(runs);
   return {
     coldMs: median(production.map(s => s.ms)), rssBytes: median(production.map(s => s.rssBytes)),
     withoutEncodingsMs: median(withoutEncodings.map(s => s.ms)), editMs: median(edits),
-    samples: { production, withoutEncodings, edits }
+    freshEditMs: median(fresh), samples: { production, withoutEncodings, edits, fresh }
   };
 }
 
@@ -198,6 +199,16 @@ async function measureLoads(browser, files, name, visits) {
       const steps = [];
       for (const route of pages) {
         await page.goto(base + route);
+        if (route === 'select.html') {
+          await page.locator('[role="combobox"][aria-autocomplete="list"]').waitFor();
+        }
+        if (route === 'agri/farms.html') await page.getByRole('link', { name: '云溪农场' }).waitFor();
+        // Include the first painted frame after the native controls have been
+        // enhanced. Keep full PNG and accessibility equality across revisions.
+        await page.evaluate(async () => {
+          await document.fonts.ready;
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        });
         const screenshot = sha(await page.screenshot({ animations: 'disabled', fullPage: true }));
         const accessibility = sha(await page.locator('body').ariaSnapshot());
         const step = { route, ...read(), screenshot, accessibility };
@@ -213,7 +224,6 @@ async function measureLoads(browser, files, name, visits) {
           await page.getByText('Harvest ' + parseInt(route), { exact: true }).waitFor();
           step.onDemand = read();
         }
-        if (route === 'agri/farms.html') await page.getByRole('link', { name: '云溪农场' }).waitFor();
         if (name === 'static') {
           assert.equal(await page.getByLabel('Area').count(), 1);
           await page.evaluate(() => {
@@ -246,12 +256,16 @@ try {
   assert.equal(version, JSON.parse(readFileSync(join(ui, 'package.json'))).version, 'Compiler and UI must match');
   const driver = join(work, 'incremental');
   // Cargo 1.100 stores dependency artifacts in per-package output directories.
-  execFileSync('rustc', ['+1.100.0', '--edition', '2024', '-O', join(import.meta.dirname, 'incremental.rs'),
+  // Cargo produces bitcode-only dependencies for a release with fat LTO.
+  // Old controls compiled without embedded bitcode need the original link.
+  const lto = process.env.NETBAUI_BENCH_LTO !== '0';
+  execFileSync('rustc', ['+1.100.0', '--edition', '2024', '-O', ...(lto ? ['-Clto=fat', '-Ccodegen-units=1'] : []),
+    join(import.meta.dirname, 'incremental.rs'),
     '--extern', 'netbaui_compiler=' + join(release, 'libnetbaui_compiler.rlib'),
     ...globSync(['deps', 'build/*/*/out'], { cwd: release }).map(p => '-Ldependency=' + join(release, p)),
     '-o', driver]);
   const report = {
-    compiler: { version, bytes: statSync(binary).size, sha256: sha(readFileSync(binary)) },
+    compiler: { version, bytes: statSync(binary).size, sha256: sha(readFileSync(binary)), lto },
     system: { cpu: cpus()[0]?.model, arch: process.arch, platform: process.platform, node: process.version },
     settings, runs, workloads: {}
   };
@@ -272,7 +286,10 @@ try {
   for (const name of Object.keys(workloads)) {
     report.workloads[name].alternatives = alternatives(join(work, name));
   }
-  const browser = await chromium.launch();
+  // Partial rasterization can round antialiased corners differently on two
+  // visits to the same input. Use one software raster thread in both runs.
+  report.system.chromiumArgs = ['--disable-partial-raster', '--disable-gpu-rasterization', '--num-raster-threads=1'];
+  const browser = await chromium.launch({ args: report.system.chromiumArgs });
   try {
     report.system.chromium = browser.version();
     for (const [name, { visits }] of Object.entries(workloads)) {
@@ -287,6 +304,7 @@ try {
         report.workloads[name].transfers = {
           cold: summarize([...cold.values()]),
           agri: summarize(tour.slice(0, agri.length)),
+          agriLastThree: summarize(tour.slice(2, agri.length)),
           repeat: summarize(tour.slice(agri.length)),
           fromStatic: summarize(journeys.at(-2)), fromInteractive: summarize(journeys.at(-1))
         };

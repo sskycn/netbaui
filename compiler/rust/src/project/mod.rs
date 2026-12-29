@@ -216,6 +216,7 @@ struct Graph {
     pages: HashMap<String, Rc<BuiltPage>>,
     users: HashMap<PathBuf, HashSet<String>>,
     ui: HashMap<String, String>,
+    verified_ui: output::Verified,
     resources: HashMap<String, Rc<assets::Resource>>,
     styles: HashMap<(styles::Selection, bool, Option<BTreeSet<String>>), File>,
     bundle: Option<Rc<chunks::Bundle>>,
@@ -349,16 +350,11 @@ impl Project {
             self.full = true;
             self.config = config;
         }
-        if !self.full {
-            for (name, hash) in &self.graph.ui {
-                // A removed UI resource might no longer be reachable in the new graph.
-                if !paths::read(&self.config.dist, name, &Location::project())
-                    .is_ok_and(|raw| digest(&raw) == *hash)
-                {
-                    self.full = true;
-                    break;
-                }
-            }
+        if !self.full
+            && !output::verify_ui(&self.config, &self.graph.ui, &mut self.graph.verified_ui)
+        {
+            // A removed input may no longer be reachable after this edit.
+            self.full = true;
         }
         self.run(request == BuildRequest::Check).map_err(|e| *e)
     }
@@ -649,6 +645,14 @@ impl Project {
             (!self.full).then_some(&self.graph.verified),
         )?;
         if !check {
+            if !self.full {
+                next.verified_ui = std::mem::take(&mut self.graph.verified_ui);
+                next.verified_ui
+                    .retain(|name, _| next.ui.contains_key(name));
+            }
+            if !self.full && cfg.settings.precompress {
+                next.compressed.remember(&mut self.graph.compressed);
+            }
             next.index_users(&mut self.graph);
             self.graph = next;
             self.full = false;

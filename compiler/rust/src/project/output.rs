@@ -77,6 +77,51 @@ pub(super) struct Snapshot {
 
 pub(super) type Verified = HashMap<String, Snapshot>;
 
+fn state_path(out: &Path) -> PathBuf {
+    out.with_file_name(format!(
+        ".{}.netbaui-state.json",
+        out.file_name().unwrap().to_string_lossy()
+    ))
+}
+
+// UI modules live outside the watched source tree. Check their canonical
+// paths on every edit, but avoid reading and hashing unchanged regular files.
+// The same clock and inode conditions as for published files apply here.
+pub(super) fn verify_ui(
+    cfg: &Config,
+    inputs: &HashMap<String, String>,
+    verified: &mut Verified,
+) -> bool {
+    if inputs.is_empty() {
+        return true;
+    }
+    let state = state_path(&cfg.out).symlink_metadata().ok();
+    for (name, hash) in inputs {
+        let path = cfg.dist.join(name);
+        let current = path
+            .symlink_metadata()
+            .ok()
+            .and_then(|info| snapshot(&info, hash, state.as_ref()));
+        if current.is_some()
+            && current.as_ref() == verified.get(name)
+            && fs::canonicalize(&path).as_ref().ok() == Some(&path)
+        {
+            continue;
+        }
+        if !paths::read(&cfg.dist, name, &Location::project())
+            .is_ok_and(|raw| digest(&raw) == *hash)
+        {
+            return false;
+        }
+        if let Some(stamp) = current {
+            verified.insert(name.clone(), stamp);
+        } else {
+            verified.remove(name);
+        }
+    }
+    true
+}
+
 #[cfg(unix)]
 fn snapshot(info: &fs::Metadata, hash: &str, state: Option<&fs::Metadata>) -> Option<Snapshot> {
     use std::os::unix::fs::MetadataExt;
@@ -148,10 +193,7 @@ pub(super) fn publish(
 ) -> CompileResult<Verified> {
     validate(&cfg.src, &cfg.out)?;
     let parent = cfg.out.parent().unwrap();
-    let state = parent.join(format!(
-        ".{}.netbaui-state.json",
-        cfg.out.file_name().unwrap().to_string_lossy()
-    ));
+    let state = state_path(&cfg.out);
     let owner = paths::relative(parent, &cfg.src)?;
     let mut checked = HashSet::new();
     let state_info = inspect(&state, &mut checked)?;
