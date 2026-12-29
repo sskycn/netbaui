@@ -70,6 +70,8 @@ The project supplies `request({ operation, method, path, query, body, signal })`
 
 ## Choose a list protocol
 
+The compiler uses the mapped `sizeKey` query parameter's inclusive `minimum`, `maximum`, `enum` and valid integer `default` when present. For example, `{type: integer, enum: [3, 7, 12], default: 7}` starts at 7 and offers only those three sizes. Without an enum, the standard choices are 10, 20, 50 and 100 within the allowed range, plus the initial size. The initial fallback is 10 adjusted to fit the range. An enum prefers 10, then its smallest valid entry. A single choice hides the selector. Sizes must be positive JavaScript safe integers. Review the generated output again after changing a limit. Use an adapter for constraints such as `multipleOf` and exclusive bounds.
+
 Each entry under `sources[].pages` can select one protocol. This example assumes an optional string query named `after`, a `limit` query and an optional token in the response.
 
 ```json

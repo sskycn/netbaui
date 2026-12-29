@@ -13,6 +13,13 @@ const components = {
   'nb-tag':['标签','<nb-tag>标签</nb-tag>'],
   'nb-alert':['提示','<nb-alert variant="info">提示</nb-alert>'],
   'nb-input':['输入框','<nb-input label="名称"></nb-input>'],
+  'nb-textarea':['多行输入','<nb-textarea label="备注"></nb-textarea>'],
+  'nb-select':['选择框','<nb-select label="类别"><option>选项</option></nb-select>'],
+  'nb-checkbox':['复选框','<nb-checkbox label="同意"></nb-checkbox>'],
+  'nb-switch':['开关','<nb-switch label="通知"></nb-switch>'],
+  'nb-divider':['分隔线','<nb-divider></nb-divider>'],
+  'nb-collapse':['折叠面板','<nb-collapse title="详情"><p>正文</p></nb-collapse>'],
+  'nb-drawer':['抽屉','<nb-drawer id="info" title="详情"><nb-button close>关闭</nb-button></nb-drawer>'],
   'nb-stack':['堆叠布局','<nb-stack gap="3"><p>正文</p></nb-stack>'],
   'nb-grid':['网格布局','<nb-grid columns="2" gap="3"><p>左侧</p><p>右侧</p></nb-grid>'],
   'nb-dialog':['对话框','<nb-dialog id="info" title="详情"><nb-button close>关闭</nb-button></nb-dialog>'],
@@ -78,7 +85,7 @@ export function openSource(entry,initial,review) {
   function scan(selected,delay=0,after) {
     clearTimeout(timer);
     pending?.abort();
-    $('up').disabled=$('down').disabled=$('add').disabled=$('append').disabled=true;
+    $('up').disabled=$('down').disabled=$('add').disabled=$('child').disabled=$('append').disabled=true;
     fields.replaceChildren();
     list.replaceChildren();
     sample.replaceChildren();
@@ -118,6 +125,7 @@ export function openSource(entry,initial,review) {
   $('down').onclick=()=>move(index,index+1);
 
   function render(selected) {
+    if (typeof selected==='object') selected=outline.blocks.findIndex(block=>block.start===selected.start);
     index=Math.max(0,Math.min(selected,outline.blocks.length-1));
     $('append').disabled=false;
     $('add').disabled=!outline.blocks.length;
@@ -160,8 +168,9 @@ export function openSource(entry,initial,review) {
     $('up').disabled=!adjacent(index,index-1);
     $('down').disabled=!adjacent(index,index+1);
     const block=outline.blocks[index];
+    $('child').disabled=block?.child==null;
     if (!block) {
-      $('append').onclick=()=>insert(true,outline.insert);
+      $('append').onclick=()=>insert(outline.insert);
       return;
     }
     Array.from(list.children).forEach((el,i)=>el.setAttribute('aria-pressed',String(i===index)));
@@ -170,13 +179,14 @@ export function openSource(entry,initial,review) {
     const patches=new Map();
     const values=Object.fromEntries(Object.entries(attrs).map(([k,v])=>[k,v?.value]));
     let label=block.text?.value;
-    const add=(append)=>{
-      const offset=append?outline.insert:block.start;
-      return offset+Array.from(patches.values()).reduce((delta,p)=>delta+
+    function add(offset) {
+      const delta=Array.from(patches.values()).reduce((n,p)=>n+
         (p.end<=offset?encoder.encode(p.value).length-(p.end-p.start):0),0);
-    };
-    $('add').onclick=()=>insert(false,add(false));
-    $('append').onclick=()=>insert(true,add(true));
+      insert(offset+delta);
+    }
+    $('add').onclick=()=>add(block.start);
+    $('child').onclick=()=>add(block.child);
+    $('append').onclick=()=>add(outline.insert);
     function refresh(owner) {
       const next=splice(base,[...patches.values()]);
       change(next,owner);
@@ -218,7 +228,11 @@ export function openSource(entry,initial,review) {
     if (['nb-card','nb-dialog','nb-drawer','nb-collapse'].includes(tag) || attrs.title) property('title','组件标题');
     if (tag==='img') property('alt','图片替代文本');
     if (['input','nb-input','nb-textarea'].includes(tag)) property('placeholder','占位文字');
-    if (['nb-input','nb-textarea','nb-checkbox','nb-switch'].includes(tag)) property('label','字段标签');
+    const control=['nb-input','nb-textarea','nb-select','nb-checkbox','nb-radio','nb-switch'].includes(tag);
+    if (control) {
+      property('label','字段标签');
+      property('help','帮助文字');
+    }
     if (tag==='nb-grid') property('columns','网格列数');
     if (tag!=='title') property('aria-label','无障碍名称');
     function select(key,title,options) {
@@ -232,13 +246,19 @@ export function openSource(entry,initial,review) {
     }
     if (['nb-button','nb-input','nb-select','nb-textarea','nb-dialog'].includes(tag)) select('size','组件尺寸','sm md lg');
     if (['nb-stack','nb-grid','nb-flex'].includes(tag)) select('gap','布局间距','1 2 3 4 5 6');
-    if (['nb-button','nb-input','button','input'].includes(tag) && attrs.disabled!==null) {
-      const disabled=node('input','');
-      disabled.type='checkbox';
-      disabled.checked=!!attrs.disabled;
-      disabled.onchange=()=>{patch('disabled',disabled.checked?'':null); refresh();};
-      fields.append(labelled('禁用组件',disabled));
+    function toggle(key,title) {
+      if (attrs[key]===null) return;
+      const field=node('input','');
+      field.type='checkbox';
+      field.checked=!!attrs[key];
+      field.onchange=()=>{patch(key,field.checked?attrs[key]?.value ?? '':null); refresh();};
+      fields.append(labelled(title,field));
     }
+    if (control || ['nb-button','button','input'].includes(tag)) toggle('disabled','禁用组件');
+    if (control) toggle('required','必填字段');
+    if (['nb-input','nb-textarea'].includes(tag)) toggle('readonly','只读字段');
+    if (['nb-checkbox','nb-radio','nb-switch'].includes(tag)) toggle('checked','默认选中');
+    if (tag==='nb-collapse') toggle('open','默认展开');
     if (tag==='nb-button' && attrs.open!==null && attrs.close!==null) {
       const events={'':'无','close':'关闭当前对话框'};
       for (const [id,kind] of outline.targets) events['#'+id]='打开 '+kind+' · '+id;
@@ -253,16 +273,16 @@ export function openSource(entry,initial,review) {
     refresh();
   }
 
-  function insert(append,start) {
+  function insert(start) {
     const kind=$('kind').value;
     let html=components[kind][1];
-    if (kind==='nb-dialog') {
+    if (kind==='nb-dialog' || kind==='nb-drawer') {
       let id='info', n=1;
       while (text.includes(id)) id='info'+(++n);
       html=html.replace('id="info"','id="'+id+'"');
     }
     change(splice(text,[{start,end:start,value:html+newline}]));
-    scan(append?outline.blocks.length:index);
+    scan({start});
   }
   $('kind').replaceChildren(...Object.entries(components).map(([k,[v]])=>new Option(v,k)));
   $('title').textContent=entry;
@@ -286,7 +306,7 @@ export function openSource(entry,initial,review) {
     fields.replaceChildren();
     list.replaceChildren();
     sample.replaceChildren();
-    for (const id of ['undo','redo','up','down','close','add','append','review']) $(id).onclick=null;
+    for (const id of ['undo','redo','up','down','close','add','child','append','review']) $(id).onclick=null;
     code.ondrop=code.oninput=code.onblur=dialog.oncancel=dialog.onclose=null;
   };
   render(0);

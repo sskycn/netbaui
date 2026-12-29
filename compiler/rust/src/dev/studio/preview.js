@@ -124,8 +124,15 @@ export function simulate(page,root,trace,failControl,emptyControl) {
     if (page.operations.some(op => op.path.includes('{')) && (!list || !page.columns.some(f => f.name === rowKey)))
       throw new Error('行操作需要列表与有效的行键');
     const operations = page.operations.filter(op=>!op.hidden).map(op => ({ ...op, row:op.path.includes('{'),
-      fields:op.fields.filter(f => f.visible), run:args => run(op,args) }));
-    return mountResource(root, createTable, { ...page, columns, pager:paging || page.hasMore ? createPager(page) : null }, operations, () => true,lookups);
+      fields:op.fields.filter(f => f.visible), run:args => run(op,args),
+      onSuccess:op.successEvent ? ()=>{
+        trace.textContent+=' · '+op.successEvent;
+        trace.title=trace.textContent;
+        if (trace.dataset.last) trace.dataset.last=trace.textContent;
+      } : undefined }));
+    const sizes=list?.fields.find(f=>f.name===sizeKey)?.pageSizes;
+    const pagination=sizes?.length ? {pageSize:sizes[0],pageSizes:sizes.length>1?sizes:[]} : undefined;
+    return mountResource(root, createTable, { ...page, columns, pagination, pager:paging || page.hasMore ? createPager(page) : null }, operations, () => true,lookups);
   } catch (error) { lookups?.destroy(); root.textContent = error.message; }
 }
 

@@ -21,8 +21,8 @@ function assign(field,d) {
   else delete field.dictionary;
 }
 
-export function dictionaryEditor(root,panel,page,endpoints,show,changed) {
-  let current,refreshLinks;
+export function dictionaryEditor(root,panel,page,endpoints,show,changed,dictionaryId) {
+  let current=page.dictionaries?.find(d=>d.id===dictionaryId),refreshLinks;
   const sources=()=>page.dictionaries || [];
   const find=id=>sources().find(d=>d.id===id);
   const groups=()=>[

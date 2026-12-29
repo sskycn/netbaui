@@ -4,6 +4,11 @@ This is the release history for the private `@netba/ui` package. Each version li
 
 ## Unreleased
 
+- [Offline project upgrades](docs/compiler-rust.md#upgrade-a-generated-project-offline) use saved API page mappings, reviewed hashes and local rollback snapshots. Existing projects should ignore `.netbaui/upgrades/`. Keep old native kits and project backups.
+- [Studio](docs/dev-studio.md) adds nested component insertion and form properties in handwritten pages. Single and batch API designs gain drag ordering, keyboard controls and independent undo histories. Optional namespaced success events carry only the operation ID.
+- Generated lists now respect positive integer page sizes from supported OpenAPI limits, enumerations and defaults. Regenerate using a matching CLI before sharing new Studio metadata. The UI library API stays unchanged.
+- Restart verification and publication compare large files in bounded chunks. The existing ownership journal and content checks remain compatible.
+
 - Multi-page builds can reuse a verified dependency graph and linked JS after restarting. This works with or without a public manifest. Keep the existing output journal private. A verified cache hit reports `rebuilt: []`. Audits still compile for accurate source locations.
 - [Studio](docs/dev-studio.md) can edit handwritten entry pages in place after review. Text, component parameters, supported click targets, adjacent block moves, undo and redo share a source draft. Concurrent edits prevent a stale write. Ordinary HTML builds preserve an initial UTF-8 BOM.
 - [OpenAPI lists](docs/openapi-cli.md#choose-a-list-protocol) add zero-based, offset, sequential and opaque cursor paging, plus a mapped `ListResponse` type. Review generated changes before writing. Upgrade both CLI and Studio before using the optional mapping keys. Existing configurations keep working.

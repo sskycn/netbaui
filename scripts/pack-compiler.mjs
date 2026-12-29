@@ -71,6 +71,7 @@ try {
     cwd:join(install,'fleetdesk'),encoding:'utf8',env:{...process.env,PATH:'',FLEETDESK_ORIGIN:'http://127.0.0.1:9090'}
   });
   fleetCLI('openapi','--check');
+  assert.equal(JSON.parse(fleetCLI('upgrade','--check','--json')).status,'clean');
   const fleetReport = JSON.parse(fleetCLI('test','--json'));
   assert.equal(fleetReport.manifest.pages.length,6);
   assert.equal(fleetReport.manifest.pages.filter(page=>page.scriptFree).length,3);

@@ -1,6 +1,6 @@
 // The draft stays in memory. Only a reviewed server plan can write the project.
 import { action, check, kinds, node, post } from './controls.js';
-import { designPage } from './designer.js';
+import { designPage, designHistory } from './designer.js';
 import { simulate } from './preview.js';
 
 const $ = name => document.getElementById('batch-' + name);
@@ -257,7 +257,7 @@ export function createBatch(getProject, save) {
     busy(true);
     status('正在读取页面配置…');
     try {
-      const {page:model,notes,endpoints}=await post('batch/design',{
+      let {page:model,notes,endpoints}=await post('batch/design',{
         source:{...source,pages:[p]},design:designDraft(p)
       },task.signal);
       if (task.signal.aborted) return;
@@ -272,7 +272,19 @@ export function createBatch(getProject, save) {
       el('name').textContent=model.title+' · /'+p.slug+'/';
       el('title').textContent=model.title;
       const original=JSON.stringify(model);
-      const validDesign=designPage($('designer'),model,redraw,null,endpoints);
+      let validDesign;
+      const history=designHistory(el('undo'),el('redo'),()=>model,draft=>{
+        model=draft;
+        render();
+      });
+      function render() {
+        validDesign=designPage($('designer'),model,()=>{
+          history.changed();
+          redraw();
+        },null,endpoints);
+        redraw();
+      }
+      render();
       el('cancel').onclick=()=>dialog.close();
       const validation=new AbortController();
       el('done').onclick=async()=>{
@@ -298,6 +310,7 @@ export function createBatch(getProject, save) {
       };
       dialog.onclose=()=>{
         validation.abort();
+        history.destroy();
         view?.destroy();
         el('preview').replaceChildren();
         $('designer').oninput=null;
@@ -306,7 +319,6 @@ export function createBatch(getProject, save) {
         $('design')?.focus({preventScroll:true});
       };
       dialog.showModal();
-      redraw();
     } catch (e) {
       if (!task.signal.aborted) status(e.message,true);
     } finally {

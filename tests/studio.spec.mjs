@@ -600,3 +600,80 @@ for (const mode of ['cursor','offset','zero','hasMore','fixed']) test('generated
     await expect.poll(()=>calls.at(-1)).toEqual([first,'20',null]);
   });
 });
+
+for (const [name,schema,sizes] of [
+  ['bounded offset',{minimum:2,maximum:5},[5]],
+  ['cursor enum',{enum:[3,7,12],default:7},[7,3,12]],
+  ['page range',{minimum:15,maximum:40,default:25},[25,20]]
+]) test('generated page respects '+name+' size limits',async({page})=>{
+  await workspace(async(_,app,cwd)=>{
+    const doc=JSON.parse(readFileSync(join(root,'compiler/rust/src/dev/studio/example.json'),'utf8'));
+    const get=doc.paths['/members'].get;
+    const model=get.responses[200].content['application/json'].schema.properties.data.properties;
+    const position=get.parameters.find(p=>p.name==='page');
+    const cursor=name.startsWith('cursor'),offset=name.endsWith('offset');
+    if (cursor) {
+      position.name='cursor';
+      position.schema={type:'string'};
+      delete model.total;
+      model.nextCursor={type:'string'};
+    } else if (offset) position.name='offset';
+    Object.assign(get.parameters.find(p=>p.name==='limit').schema,schema);
+    writeFileSync(join(cwd,'members.json'),JSON.stringify(doc));
+    execFileSync(binary,['--ui-root',root,'openapi','members.json','--write'],{cwd});
+    const calls=[];
+    await page.route('**/members?**',async route=>{
+      const params=new URL(route.request().url()).searchParams;
+      const size=Number(params.get('limit'));
+      const current=params.get(position.name);
+      calls.push([current,size]);
+      if (!sizes.includes(size)) return route.fulfill({status:422});
+      const start=Number(current || 0)-(offset || cursor?0:1)*size;
+      const items=Array.from({length:Math.min(size,75-start)},(_,i)=>({id:i+start+1,name:'User '+(i+start+1)}));
+      return route.fulfill({json:{data:{items,total:75,nextCursor:String(start+size)}}});
+    });
+    await expect.poll(()=>existsSync(join(cwd,'dist/members/index.html'))).toBe(true);
+    await page.goto(app+'members/');
+    const first=cursor?null:offset?'0':'1';
+    await expect.poll(()=>calls[0]).toEqual([first,sizes[0]]);
+    await page.getByRole('button',{name:'下一页',exact:true}).click();
+    await expect.poll(()=>calls[1]).toEqual([cursor || offset?String(sizes[0]):'2',sizes[0]]);
+    const input=page.getByLabel('每页条数');
+    if (sizes.length===1) await expect(input).toHaveCount(0);
+    else {
+      expect(await input.locator('option').allTextContents()).toEqual(sizes.slice().sort((a,b)=>a-b).map(String));
+      await input.selectOption(String(sizes[1]));
+      await expect.poll(()=>calls.at(-1)).toEqual([first,sizes[1]]);
+    }
+  });
+});
+
+test('slow project loading keeps Studio controls inert until the initial draft can receive edits',async({page})=>{
+  await workspace(async studio=>{
+    let ready;
+    const pending=new Promise(resolve=>{ready=resolve;});
+    await page.route(studio+'state',async route=>{
+      await pending;
+      await route.continue();
+    },{times:1});
+    try {
+      const state=page.waitForRequest(studio+'state');
+      await page.goto(studio,{waitUntil:'domcontentloaded'});
+      await state;
+      const main=page.locator('main');
+      await expect(main).toHaveJSProperty('inert',true,{timeout:1500});
+      await expect(main).toHaveAttribute('aria-busy','true');
+      expect(await page.locator('#theme-tab').evaluate(button=>{
+        button.focus();
+        return document.activeElement===button;
+      })).toBe(false);
+    } finally {
+      ready();
+    }
+    await page.locator('#theme-tab').click();
+    await expect(page.locator('#theme-tab')).toHaveAttribute('aria-pressed','true');
+    await expect(page.getByRole('button',{name:'撤销主题修改'})).toBeDisabled();
+    await page.getByLabel('默认外观').selectOption('dark');
+    await expect(page.getByRole('button',{name:'撤销主题修改'})).toBeEnabled();
+  });
+});

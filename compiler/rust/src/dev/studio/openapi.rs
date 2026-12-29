@@ -7,7 +7,7 @@ use super::{
     store::{Workspace, hash},
     sync,
 };
-use netbaui_compiler::{BuildRequest, Project, ProjectOptions};
+use netbaui_compiler::ProjectOptions;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -831,11 +831,7 @@ fn execute(args: Args, report: &mut Report) -> Result<()> {
     for note in &plan.notes {
         report.warn(note.clone());
     }
-    let mut ordered = plan.changes.iter().collect::<Vec<_>>();
-    ordered.sort_by_key(|c| &c.file);
-    for change in ordered {
-        report.files.push(json!({"file":change.file,"kind":change.kind,"beforeHash":change.before.as_deref().map(hash),"afterHash":hash(&change.after)}));
-    }
+    report.files = plan.files();
     if plan.conflicts() {
         return Err("Managed files have manual edits. Merge the conflicts before writing".into());
     }
@@ -860,12 +856,7 @@ fn execute(args: Args, report: &mut Report) -> Result<()> {
         );
     }
     let current = Workspace::open(&args.options)?;
-    plan.apply(&current, || {
-        Project::open(args.options)
-            .and_then(|project| project.build_once(BuildRequest::Check))
-            .map(|_| ())
-            .map_err(|e| e.to_string())
-    })?;
+    plan.apply(&current, || super::store::check(args.options))?;
     report.status = "written";
     Ok(())
 }

@@ -99,7 +99,7 @@ pub fn run(root: &Path, template: &str) -> Result<(), String> {
     if template != "minimal" && missing(&root.join(".gitignore")) {
         files.push((
             ".gitignore",
-            "/dist/\n/.dist.netbaui-state.json\n/node_modules/\n",
+            "/dist/\n/.dist.netbaui-state.json\n/.netbaui/upgrades/\n/node_modules/\n",
         ));
     }
     if !files.iter().any(|(name, _)| *name == CONFIG) {

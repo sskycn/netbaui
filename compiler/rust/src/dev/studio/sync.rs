@@ -358,6 +358,7 @@ fn merge_operation(op: &mut Operation, prev: &Operation, old: &Page, review: &mu
         review.enabled.push(op.id.clone());
     }
     op.after = prev.after.clone();
+    op.success_event.clone_from(&prev.success_event);
     op.custom_label = prev.custom_label;
     op.hidden = prev.hidden;
     op.variant.clone_from(&prev.variant);

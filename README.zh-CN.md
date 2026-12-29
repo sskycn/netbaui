@@ -22,6 +22,8 @@ NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具，覆�
 
 运行 `netbaui dev`，打开终端中的 [NetbaUI Studio](docs/dev-studio.zh-CN.md) 地址，即可调整主题、从文件或 URL 导入 OpenAPI 或 Swagger 文档（JSON、YAML），在[页面设计](docs/dev-studio.zh-CN.md#设计生成页面)中配置表格列、查询条件、表单字段和操作按钮，用模拟数据实时预览。通过[数据字典和关联接口](docs/dev-studio.zh-CN.md#数据字典和关联接口)配置枚举名称、远程下拉和多级联动。接口变更后可同步页面和请求逻辑，审阅差异后写入项目。仅需应用预览时使用 `netbaui dev --no-studio`。
 
+用 [`netbaui-rs upgrade`](docs/compiler-rust.zh-CN.md#离线升级生成项目) 离线预览接口页升级，写入前核对计划，需要时可按备份回滚。
+
 在 [Studio 的批量生成面板](docs/dev-studio.zh-CN.md#可视化编辑批次清单)编辑 `netbaui.openapi.json`，按资源勾选接口、设置页面和菜单，预览并增量同步。也可运行 [`netbaui openapi api.yaml --menu`](docs/openapi-cli.zh-CN.md) 预览后台页面、菜单和请求逻辑，加 `--write` 写入。可用[批次清单](docs/openapi-example/netbaui.openapi.json)指定多个来源，在 CI 中运行 `netbaui openapi --check --json` 检查是否需要同步。
 
 执行 `netbaui build --manifest` 和 [`netbaui serve`](docs/serve-cli.zh-CN.md)，即可在 `127.0.0.1:4177` 访问发布产物。需要服务端渲染时，用类 Razor 表达式和可选的 YAML Front Matter 编写 [`.nbhtml` 模板](docs/ssr-templates.zh-CN.md)，构建时显式设置 `base`，再运行 `netbaui serve --ssr netbaui.ssr.json`。原生服务直接返回完整 HTML，无需客户端水合或 Node.js 服务。

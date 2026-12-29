@@ -1,3 +1,4 @@
 /dist/
 /.dist.netbaui-state.json
+/.netbaui/upgrades/
 /node_modules/

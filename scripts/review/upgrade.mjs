@@ -42,6 +42,7 @@ try {
     run(legacy,dir,'build','--manifest');
     const first=verify(legacy,dir,'dist');
     const source=snapshot(join(dir,'src'));
+    assert.equal(JSON.parse(run(candidate,dir,'upgrade','--check','--json')).status,'clean');
     run(candidate,dir,'test');
     run(candidate,dir,'release','next');
     verify(candidate,dir,'next');
@@ -62,6 +63,30 @@ try {
   run(previous,old,'test');
   run(previous,old,'release','v1',...ssr);
   const first=verify(previous,old,'v1',ssr);
+  const offline=join(work,'offline');
+  cpSync(fixture,offline,{recursive:true});
+  const upgrade=(...args)=>JSON.parse(run(candidate,offline,'upgrade','--json',...args));
+  const migration=upgrade();
+  assert.deepEqual(snapshot(offline),before);
+  assert.equal(migration.status,'pending');
+  const written=upgrade('--write','--expect',migration.planHash);
+  assert.equal(written.status,'written');
+  assert.equal(upgrade('--check').status,'clean');
+  run(candidate,offline,'test');
+  run(candidate,offline,'openapi','--check');
+  const marker='.netbaui/upgrades/'+written.backup+'.json';
+  const migrated=snapshot(offline);
+  assert.ok(migrated[marker]);
+  delete migrated[marker];
+  const undo=['--rollback',written.backup];
+  const rollback=upgrade(...undo);
+  assert.equal(upgrade(...undo,'--write','--expect',rollback.planHash).status,'restored');
+  const restored=snapshot(offline);
+  delete restored[marker];
+  assert.deepEqual(restored,before);
+  run(previous,offline,'test');
+  run(previous,offline,'openapi','--check');
+  console.log('Offline upgrade and restore verified',migration.files.length,'changes,',Object.keys(restored).length,'original files');
   const sync=(...args)=>JSON.parse(run(candidate,copy,'openapi','--json',...args));
   const plan=sync();
   assert.ok(['pending','clean'].includes(plan.status));
@@ -73,6 +98,7 @@ try {
   if(plan.status==='pending') assert.equal(sync('--write','--expect',plan.planHash).status,'written');
   assert.equal(sync('--check').status,'clean');
   const after=snapshot(copy);
+  assert.deepEqual(migrated,after);
   const changed=Array.from(new Set([...Object.keys(before),...Object.keys(after)]))
     .filter(name=>before[name]!==after[name]).sort();
   assert.deepEqual(changed,plan.files.map(item=>item.file).sort());

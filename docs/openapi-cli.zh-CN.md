@@ -70,6 +70,8 @@ pnpm netbaui build --config my-admin/netbaui.config.json
 
 ## 选择列表分页协议
 
+编译时读取 `sizeKey` 对应查询参数的闭区间 `minimum`、`maximum`、枚举 `enum` 和有效的整数默认值 `default`。例如 `{type: integer, enum: [3, 7, 12], default: 7}` 首次请求 7 条，只提供三个合法选项。未配置枚举时，从 10、20、50、100 中保留范围内的选项，并加入初始条数。无有效默认值时将 10 调整到合法区间，枚举优先使用 10，其次取最小合法值。只有一个选项时隐藏选择器。条数须为 JavaScript 安全正整数。修改限制后需重新审阅生成结果。`multipleOf` 和开区间等其他限制由请求适配器处理。
+
 在 `sources[].pages` 的页面条目配置一种协议。下例假定请求包含可选字符串 `after` 和条数参数 `limit`，响应中的下一页令牌可以省略。
 
 ```json

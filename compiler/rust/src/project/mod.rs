@@ -180,9 +180,13 @@ impl Manifest {
 }
 
 pub(crate) fn digest(bytes: &[u8]) -> String {
+    digest_hex(Sha256::digest(bytes).into())
+}
+
+fn digest_hex(bytes: [u8; 32]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut hash = String::with_capacity(64);
-    for byte in Sha256::digest(bytes) {
+    for byte in bytes {
         hash.push(HEX[(byte >> 4) as usize] as char);
         hash.push(HEX[(byte & 15) as usize] as char);
     }

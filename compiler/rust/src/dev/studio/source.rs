@@ -208,6 +208,10 @@ fn outline(raw: &str, template: bool) -> Result<Value> {
                     | "close"
                     | "label"
                     | "disabled"
+                    | "checked"
+                    | "required"
+                    | "readonly"
+                    | "help"
                     | "columns"
                     | "gap"
             ) {
@@ -270,7 +274,24 @@ fn outline(raw: &str, template: bool) -> Result<Value> {
                             .is_some_and(|gap| gap.bytes().all(|b| b.is_ascii_whitespace()))
                 });
             previous = movable.then_some((parent, end));
-            blocks.push(json!({"tag":tag,"start":start,"end":end,"at":at,"attrs":attrs,"text":text,"follows":follows}));
+            // Require an explicit closing tag. Never infer a child insertion
+            // point in a slot, template expression or implicitly closed node.
+            let child = if matches!(
+                tag,
+                "nb-stack"
+                    | "nb-grid"
+                    | "nb-flex"
+                    | "nb-container"
+                    | "nb-card"
+                    | "nb-dialog"
+                    | "nb-drawer"
+                    | "nb-collapse"
+            ) {
+                before_end(end, tag).filter(|&pos| pos > at && !dynamic(&raw[start..end]))
+            } else {
+                None
+            };
+            blocks.push(json!({"child":child,"tag":tag,"start":start,"end":end,"at":at,"attrs":attrs,"text":text,"follows":follows}));
         }
     }
     Ok(json!({"blocks":blocks,"targets":targets,"insert":insert}))

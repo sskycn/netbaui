@@ -1,5 +1,5 @@
 import { action, check, choose, labelled, node, post } from './controls.js';
-import { designPage } from './designer.js';
+import { designPage, designHistory } from './designer.js';
 import { createBatch } from './batch.js';
 import { selection } from './contract.js';
 import { defaults, themeEditor } from './theme.js';
@@ -10,7 +10,7 @@ const batch = createBatch(()=>project,()=>review(true));
 const batching = () => !$('batch-stage').hidden;
 let project, page, theme, sample, selected, plan, untouched;
 let loading = 0, importing, sourceLink, editingSlug, updates = [], linked = [];
-let stalePage = false;
+let stalePage = false, apiHistory;
 let endpoints = [];
 
 function message(text, problem = false) {
@@ -34,6 +34,7 @@ function redraw() {
 function edited() {
   untouched = false;
   $('include-page').checked = true;
+  apiHistory.changed();
   redraw();
   ready();
 }
@@ -63,7 +64,24 @@ function display(model, enabled, chosen) {
   $('scope').value = page.theme ? 'page' : 'project';
   renderTheme();
   $('menu').checked = !!project.layout && !Object.hasOwn(project.pages,page.slug);
+  $('designer').replaceChildren();
+  $('mapping').replaceChildren();
+  apiHistory?.destroy();
+  apiHistory=designHistory($('api-undo'),$('api-redo'),
+    ()=>({page,selected,untouched,include:$('include-page').checked}),draft=>{
+      // Page and selection must be cloned together to retain object identity.
+      // A page theme has a separate history and stays attached to its editor.
+      if (page.theme) draft.page.theme=page.theme;
+      else delete draft.page.theme;
+      ({page,selected,untouched}=draft);
+      $('include-page').checked=draft.include;
+      renderMapping();
+    });
+  renderMapping();
+}
+function renderMapping() {
   const info = node('details','');
+  info.open=!!$('mapping').querySelector('details[open]');
   const grid = node('div','grid');
   const list = page.operations.some(op => op.kind === 'list');
   const describe = () => [page.title || '页面',page.rows || '根数组',page.total].filter(Boolean).join(' · ');
@@ -505,6 +523,7 @@ async function apply() {
     }
     message('已写入项目，构建成功。');
     if ($('include-page').checked) {
+      apiHistory.clear();
       showUpdates();
       $('import-status').textContent = '已同步到项目';
       $('saved').value = editingSlug = page.slug;
@@ -600,6 +619,7 @@ async function start() {
   $('include-page').onchange = () => {
     untouched = false;
     if ($('scope').value === 'page' && !$('include-page').checked) $('include-theme').checked = false;
+    apiHistory.changed();
     ready();
   };
   $('include-theme').onchange = ready;
@@ -611,6 +631,11 @@ async function start() {
   for (const b of document.querySelectorAll('.close')) b.onclick = () => $('diff').close();
   if (Object.keys(project.pages).length) { $('saved').selectedIndex = 1; saved(); }
   else await readDocument({example:true,initial:true});
+  // Until the first draft is available a tab click can precede the
+  // handlers, or an edit can be replaced by the initial example response.
+  const main=document.querySelector('main');
+  main.inert=false;
+  main.removeAttribute('aria-busy');
   if (project.error) message(project.error,true);
   if (location.hash==='#batch') $('batch-tab').click();
 }

@@ -150,17 +150,20 @@ impl Saved {
         {
             return None;
         }
+        let mut buffer = vec![0; paths::VERIFY_BUFFER];
+        let mut verify = |root: &std::path::Path, name: &str, hash: &str| {
+            let (path, _) = paths::regular(root, name, &Location::project()).ok()?;
+            (paths::file_digest(&path, &mut buffer).ok()? == hash).then_some(())
+        };
         let inputs = &self.graph.inputs;
         for (root, names) in [(&cfg.src, &inputs.source), (&cfg.dist, &inputs.ui)] {
             for (name, hash) in names {
-                if digest(&paths::read(root, name, &Location::project()).ok()?) != *hash {
-                    return None;
-                }
+                verify(root, name, hash)?;
             }
         }
-        for name in self.files.keys() {
+        for (name, hash) in &self.files {
             if !cfg.settings.manifest || name != "netbaui-manifest.json" {
-                self.read(name)?;
+                verify(&self.root, name, hash)?;
             }
         }
         Some(BuildReport {

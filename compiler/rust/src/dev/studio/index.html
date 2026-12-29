@@ -20,7 +20,7 @@
   </svg>
   <header class="top">
     <div class="identity"><svg aria-hidden="true"><use href="#logo"/></svg><strong>NetbaUI</strong> Studio</div>
-    <span id="project"></span><span id="build">DEV</span>
+    <span id="project">正在载入项目…</span><span id="build">DEV</span>
     <a id="app" class="nb-link" target="_blank" rel="noopener">打开应用 ↗</a>
     <button type="button" class="nb-button nb-button-sm" id="browse-pages" aria-haspopup="dialog">项目页面</button>
     <button type="button" class="nb-button nb-button-outline nb-button-sm" id="edit-pages" disabled>静态页面</button>
@@ -37,7 +37,7 @@
     <p id="catalog-total" role="status"></p>
     <ul id="catalog-results"></ul>
   </dialog>
-  <main>
+  <main inert aria-busy="true">
     <aside aria-label="生成设置">
       <nav aria-label="配置">
         <button aria-pressed="true" aria-controls="api" id="api-tab"><svg aria-hidden="true"><use href="#branch"/></svg>接口与操作</button>
@@ -70,6 +70,10 @@
             <details id="updates" hidden><summary></summary><ul></ul></details>
             <div id="linked" hidden></div>
             <div id="mapping"></div>
+            <div class="line">
+              <button id="api-undo" class="text" aria-label="撤销页面设计" disabled>撤销</button>
+              <button id="api-redo" class="text" aria-label="重做页面设计" disabled>重做</button>
+            </div>
           </div>
           <section class="block designer" id="designer" aria-label="页面设计"></section>
           <div class="block">
@@ -193,6 +197,8 @@
   <dialog id="design-dialog" aria-labelledby="design-heading">
     <header class="tools">
       <h2 id="design-heading">页面设计</h2><span class="muted" id="design-name"></span>
+      <button id="design-undo" class="text" aria-label="撤销批量页面设计" disabled>撤销</button>
+      <button id="design-redo" class="text" aria-label="重做批量页面设计" disabled>重做</button>
       <button class="nb-button nb-button-sm" id="design-cancel">取消</button>
       <button class="nb-button nb-button-primary nb-button-sm" id="design-done">保留设计</button>
     </header>
@@ -231,6 +237,7 @@
         <div id="source-fields"></div>
         <label>插入组件<select class="nb-select nb-select-sm" id="source-kind"></select></label>
         <button id="source-add" class="nb-button nb-button-sm">插入到所选元素前</button>
+        <button id="source-child" class="nb-button nb-button-sm" disabled>插入到所选容器末尾</button>
         <button id="source-append" class="text">追加到正文</button>
       </section>
       <section>

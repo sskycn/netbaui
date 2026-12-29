@@ -316,3 +316,45 @@ test('source sorting respects literal siblings and a failed review selects the r
     expect(readFileSync(file,'utf8')).toBe(moved);
   },'minimal');
 });
+
+test('inserting a child component respects container boundaries and keeps custom children byte for byte',async({page})=>{
+  await workspace(async(studio,app,cwd)=>{
+    const file=join(cwd,'src/pages/nested.html');
+    const before='\ufeff<!doctype html>\r\n<html lang="zh"><head><title>Nested</title></head><body>\n'+
+      '<nb-card title=\'状态\' data-manual="custom"><!-- 🛠 -->\r\n<p>Existing &amp; unchanged</p>\n</nb-card>'+
+      '<script>window.marker="</nb-card>"</script>\n</body></html>';
+    writeFileSync(file,before);
+    await expect.poll(()=>existsSync(join(cwd,'dist/nested.html'))).toBe(true);
+    await page.goto(studio);
+    await page.locator('#browse-pages').click();
+    await page.locator('#catalog-results li').filter({hasText:'nested.html'}).getByText('编辑源码').click();
+    const editor=page.locator('#source-editor');
+    await editor.locator('#source-blocks button').filter({hasText:'Existing'}).click();
+    await expect(editor.locator('#source-child')).toBeDisabled();
+    await editor.locator('#source-blocks button').filter({hasText:'nb-card'}).click();
+    await editor.getByLabel('组件标题').fill('用户偏好');
+    await editor.getByLabel('插入组件').selectOption('nb-switch');
+    await editor.locator('#source-child').press('Enter');
+    await editor.getByLabel('字段标签').fill('接受通知');
+    await editor.getByLabel('帮助文字').fill('更新 & 消息');
+    await editor.getByLabel('默认选中').check();
+    await editor.getByLabel('必填字段').check();
+    await editor.locator('#source-undo').click();
+    await expect(editor.getByLabel('必填字段')).not.toBeChecked();
+    await editor.locator('#source-redo').click();
+    await expect(editor.getByLabel('必填字段')).toBeChecked();
+    await editor.locator('#source-review').click();
+    await page.locator('#apply').click();
+    await expect(editor).not.toBeVisible();
+    expect(readFileSync(file,'utf8')).toBe(before.replace("title='状态'",'title="用户偏好"')
+      .replace('</nb-card>','<nb-switch help="更新 &amp; 消息" checked required label="接受通知"></nb-switch>\r\n</nb-card>'));
+    await page.goto(app+'nested.html');
+    const toggle=page.locator('.nb-card').getByRole('switch',{name:'接受通知'});
+    await expect(toggle).toBeChecked();
+    await expect(toggle).toHaveAccessibleDescription('更新 & 消息');
+    await toggle.press('Space');
+    await expect(toggle).not.toBeChecked();
+    await expect(toggle).toHaveJSProperty('required',true);
+    expect(await page.evaluate(()=>window.marker)).toBe('</nb-card>');
+  },'minimal');
+});

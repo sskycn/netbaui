@@ -68,6 +68,12 @@ test('Column, query, form and button settings drive the preview, stored page and
     await field(ops,'addMember 确认提示').fill('核对成员信息');
     await field(ops,'addMember 提交按钮文字').fill('发送邀请');
     await field(ops,'addMember 成功后').selectOption('none');
+    await field(ops,'addMember 成功事件').fill('click');
+    await page.locator('#review').click();
+    await expect(page.locator('#summary')).toContainText('成功事件');
+    await expect(page.locator('#apply')).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await field(ops,'addMember 成功事件').fill('members:created');
     await field(ops,'上移 editMember').click();
     await field(ops,'disableMember 设置').click();
     await field(ops,'disableMember 显示按钮').uncheck();
@@ -80,6 +86,8 @@ test('Column, query, form and button settings drive the preview, stored page and
     await apply(page);
     const saved=state(cwd).members;
     expect(saved.columns[0]).toMatchObject({name:'name',width:176,format:'badge',align:'center'});
+    expect(saved.operations.find(o=>o.id==='addMember').successEvent).toBe('members:created');
+    await expect(page.locator('#api-undo')).toBeDisabled();
     expect(saved.operations.find(o=>o.id==='disableMember')).toMatchObject({hidden:true});
     await page.reload();
     await expect(field(columns,'name 显示名称')).toHaveValue('成员姓名');
@@ -92,9 +100,16 @@ test('Column, query, form and button settings drive the preview, stored page and
       await route.fulfill({json:{data:{items:[{name:'Anna',id:1,email:'x@example.test',role:'成员',status:'启用'}],total:1}}});
     });
     await page.route('**/members',async route=>{
-      calls.push(route.request().postDataJSON()); await route.fulfill({status:204});
+      calls.push(route.request().postDataJSON());
+      await route.fulfill(calls.length===3?{status:422,json:{message:'Try again'}}:{status:204});
     });
     await page.goto(app+'members/index.html');
+    await page.evaluate(()=>{
+      window.saved=[];
+      document.addEventListener('members:created',event=>{
+        window.saved.push([event.target.id,event.detail]);
+      });
+    });
     await expect(page.locator('.nb-badge').filter({hasText:'Anna'})).toHaveCount(1);
     await expect(page.locator('thead th').first()).toHaveCSS('text-align','center');
     await page.getByPlaceholder('输入姓名').fill('Anna');
@@ -106,13 +121,17 @@ test('Column, query, form and button settings drive the preview, stored page and
     await dialog.getByLabel('邮箱').fill('anna@example.test');
     await dialog.getByLabel('角色').selectOption({label:'成员'});
     await dialog.getByRole('button',{name:'发送邀请'}).click();
+    await expect(dialog.getByRole('alert')).not.toBeEmpty();
+    expect(await page.evaluate(()=>window.saved)).toEqual([]);
+    await dialog.getByRole('button',{name:'发送邀请'}).click();
+    await expect.poll(()=>page.evaluate(()=>window.saved)).toEqual([['nb-members-resource',{operationId:'addMember'}]]);
     await expect(dialog).not.toBeVisible();
     expect(calls[2]).toEqual({name:'Anna',email:'anna@example.test',role:'成员'});
     await page.locator('tbody button').first().click();
     await expect(page.locator('tbody .nb-dropdown button')).toHaveText(['编辑','详情']);
     await page.getByText('编辑',{exact:true}).click();
     await expect(dialog.getByLabel('邮箱')).toHaveCount(0);
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(4);
     expect(errors).toEqual([]);
   });
 });
@@ -137,7 +156,13 @@ test('Batch design is isolated until review and survives CLI and Studio schema u
     await page.locator('#batch-design').click();
     const cols=panel.locator('#design-columns');
     await expect(field(cols,'name 显示名称')).toHaveValue('Name');
+    await expect(page.locator('#design-undo')).toBeDisabled();
     await field(cols,'name 显示名称').fill('项目名称');
+    await page.locator('#design-undo').click();
+    await expect(field(cols,'name 显示名称')).toHaveValue('Name');
+    await expect(preview.locator('table')).not.toContainText('项目名称');
+    await page.locator('#design-redo').click();
+    await expect(preview.locator('table')).toContainText('项目名称');
     await field(cols,'name 设置').click();
     await field(cols,'name 列宽').fill('24');
     await page.locator('#design-done').click();
@@ -163,8 +188,13 @@ test('Batch design is isolated until review and survives CLI and Studio schema u
     await field(ops,'createProject 按钮文字').fill('新建项目');
     await field(ops,'createProject 设置').click();
     await field(ops,'createProject 按钮样式').selectOption('secondary');
+    await field(ops,'createProject 成功事件').fill('projects:created');
     await field(ops,'显示按钮 archiveProject').uncheck();
     await field(ops,'上移 updateProject').click();
+    await page.locator('#design-undo').click();
+    await expect(field(ops,'显示按钮 archiveProject')).not.toBeChecked();
+    await page.locator('#design-redo').click();
+    await expect(field(ops,'createProject 按钮样式')).toHaveValue('secondary');
     await preview.getByRole('button',{name:'新建项目'}).click();
     await expect(preview.locator('dialog textarea')).toHaveAccessibleDescription('跨团队可见');
     await expect(preview.locator('dialog')).not.toContainText('Owner email');
@@ -193,7 +223,7 @@ test('Batch design is isolated until review and survives CLI and Studio schema u
     const op=id=>saved.operations.find(o=>o.id===id);
     expect(saved.columns[1]).toMatchObject({label:'项目名称',align:'end',format:'badge',width:168});
     expect(saved.columns[2].label).toBe('Updated email');
-    expect(op('createProject')).toMatchObject({path:'/v2/projects',label:'新建项目',variant:'secondary'});
+    expect(op('createProject')).toMatchObject({path:'/v2/projects',label:'新建项目',variant:'secondary',successEvent:'projects:created'});
     expect(op('createProject').fields[0]).toMatchObject({kind:'textarea',help:'跨团队可见'});
     expect(op('createProject').fields[1]).toMatchObject({visible:true,required:true});
     expect(op('listProjects').fields[0]).toMatchObject({placeholder:'按项目名称搜索',label:'项目'});
@@ -285,5 +315,77 @@ test('clearing a required query cancels the old table and waits for valid filter
       await expect(root.locator('.nb-datatable, table')).toHaveCount(0);
     }
     expect(await page.evaluate(()=>window.queries.map(item=>item.query.q))).toEqual(['first','second']);
+  });
+});
+
+test('API history groups typing, moves columns, restores operation selection and never writes a draft',async ({page})=>{
+  await workspace(async(studio,app,cwd)=>{
+    await page.goto(studio);
+    const panel=page.locator('#designer');
+    const undo=page.locator('#api-undo'), redo=page.locator('#api-redo');
+    const cols=panel.locator('#columns');
+    await expect(page.locator('#preview')).toContainText('林沐');
+    await expect(undo).toBeDisabled();
+    const title=field(cols,'name 显示名称');
+    const original=await title.inputValue();
+    await title.pressSequentially('abc');
+    const edited=await title.inputValue();
+    expect(edited).toContain('abc');
+    await undo.press('Enter');
+    await expect(title).toHaveValue(original);
+    await expect(redo).toBeFocused();
+    await redo.press('Enter');
+    await expect(title).toHaveValue(edited);
+    const captions=cols.locator('.design-caption');
+    const before=await captions.allTextContents();
+    await captions.nth(2).dragTo(captions.first());
+    await expect(captions).toHaveText([before[2],before[0],before[1],...before.slice(3)]);
+    await undo.click();
+    await expect(captions).toHaveText(before);
+    await tab(panel,'操作按钮');
+    const ops=panel.locator('#operations');
+    const enabled=field(ops,'启用 addMember');
+    await enabled.uncheck();
+    await expect(redo).toBeDisabled();
+    await undo.click();
+    await expect(enabled).toBeChecked();
+    await expect(page.locator('#preview').getByRole('button',{name:'新增',exact:false})).toBeVisible();
+    await redo.click();
+    await expect(enabled).not.toBeChecked();
+    await page.locator('#mapping summary').click();
+    const name=field(page.locator('#mapping'),'页面标题');
+    const first=await name.inputValue();
+    await name.fill('草稿');
+    await undo.click();
+    await expect(name).toBeVisible();
+    await expect(name).toHaveValue(first);
+    await expect(enabled).not.toBeChecked();
+    expect(existsSync(join(cwd,'.netbaui/studio.json'))).toBe(false);
+  });
+});
+
+test('Cancelled and destroyed forms ignore late results and deliver no completion callback',async ({page})=>{
+  await workspace(async studio=>{
+    await page.goto(studio);
+    const count=await page.evaluate(async()=>{
+      const {mountResource}=await import('./resource.js');
+      const root=document.createElement('section');
+      document.body.append(root);
+      let count=0, finish;
+      const view=mountResource(root,null,{},[{
+        id:'create',kind:'create',label:'Add',fields:[],
+        run:()=>new Promise(resolve=>{finish=resolve;}),
+        onSuccess:()=>{count++;},
+      }],()=>true);
+      for (const stop of [()=>root.querySelector('dialog').close(),()=>view.destroy()]) {
+        root.querySelector('button').click();
+        root.querySelector('button[type=submit]').click();
+        stop();
+        finish({});
+        await Promise.resolve();
+      }
+      return count;
+    });
+    expect(count).toBe(0);
   });
 });

@@ -25,6 +25,8 @@
 .expand[aria-expanded=true]::before { transform: translateY(.05rem) rotate(225deg); }
 .design-identity { gap: .3rem; margin-inline-end: .25rem; }
 .design-caption { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
+.design-caption[draggable] { cursor: grab; }
+.design-caption[draggable]:active { cursor: grabbing; }
 .design-caption code { color: #536987; font: .73rem var(--nb-font-mono); }
 .design-caption span { font-size: .69rem; }
 .design-caption .method { margin: 0; }

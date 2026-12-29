@@ -65,7 +65,11 @@ pub fn read(root: &Path, name: &str, at: &Location) -> CompileResult<Vec<u8>> {
     read_input(root, name, at).map(|(bytes, _)| bytes)
 }
 
-fn regular(root: &Path, name: &str, at: &Location) -> CompileResult<(PathBuf, fs::Metadata)> {
+pub(super) fn regular(
+    root: &Path,
+    name: &str,
+    at: &Location,
+) -> CompileResult<(PathBuf, fs::Metadata)> {
     if !safe_name(name) {
         return Err(at.error("NB2003", "Path must stay inside the resource root"));
     }
@@ -79,6 +83,44 @@ fn regular(root: &Path, name: &str, at: &Location) -> CompileResult<(PathBuf, fs
         return Ok((file, info));
     }
     Err(at.error("NB2003", "Use a regular file inside src without symlinks"))
+}
+
+pub(super) const VERIFY_BUFFER: usize = 64 * 1024;
+
+// Hashing a cached dependency and comparing a publication only need a
+// bounded buffer, even for large downloads. The caller checks the path.
+pub(super) fn file_digest(path: &Path, buffer: &mut [u8]) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut file = fs::File::open(path)?;
+    let mut sha = Sha256::new();
+    loop {
+        let n = match file.read(buffer) {
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
+        if n == 0 {
+            return Ok(super::digest_hex(sha.finalize().into()));
+        }
+        sha.update(&buffer[..n]);
+    }
+}
+
+pub(super) fn matches_bytes(
+    path: &Path,
+    expected: &[u8],
+    buffer: &mut [u8],
+) -> std::io::Result<bool> {
+    use std::io::Read;
+    let mut file = fs::File::open(path)?;
+    for part in expected.chunks(buffer.len()) {
+        let buf = &mut buffer[..part.len()];
+        file.read_exact(buf)?;
+        if part != buf {
+            return Ok(false);
+        }
+    }
+    Ok(file.read(&mut buffer[..1])? == 0)
 }
 
 // Return the validation metadata from before the read, never a later stat

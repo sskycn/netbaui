@@ -25,6 +25,8 @@ const HELP: &str = "NetbaUI front-end toolkit · Rust compiler and native Web
   netbaui-rs studio DIRECTORY  (manage projects under one trusted local directory)
   netbaui-rs openapi [SOURCE... | --batch FILE] [--menu] [--list | --write | --check] [--json]
   Run netbaui-rs openapi --help for page generation and incremental sync.
+  netbaui-rs upgrade [--rollback ID] [--check | --write --expect HASH] [--json]
+    Preview offline regeneration of saved Studio API pages, or restore an upgrade backup.
   netbaui-rs embed (Cargo build script, writes to OUT_DIR)
   netbaui-rs compile src/index.html -o dist/index.html
   netbaui-rs build | check | test | analyze | watch | dev [--reload]
@@ -128,6 +130,7 @@ fn run() -> Result<ExitCode, String> {
     let mut reload = false;
     let mut ssr = None;
     let mut check = false;
+    let mut upgrade = dev::upgrade::Options::default();
     let mut json = false;
     let mut seen = HashSet::new();
     let mut duplicate = None;
@@ -180,6 +183,15 @@ fn run() -> Result<ExitCode, String> {
             "--reload" if inline.is_none() && !reload => reload = true,
             "--no-studio" if inline.is_none() && !no_studio => no_studio = true,
             "--json" if inline.is_none() && !json => json = true,
+            "--write" if inline.is_none() && positional.first().is_some_and(|v| v == "upgrade") => {
+                upgrade.write = true
+            }
+            "--expect" if positional.first().is_some_and(|v| v == "upgrade") => {
+                upgrade.expect = Some(value()?)
+            }
+            "--rollback" if positional.first().is_some_and(|v| v == "upgrade") => {
+                upgrade.rollback = Some(value()?)
+            }
             "--ssr" => ssr = Some(value()?.into()),
             "--check" if inline.is_none() => check = true,
             "--template" => {
@@ -239,6 +251,18 @@ fn run() -> Result<ExitCode, String> {
     let mode = positional.first().map(String::as_str);
     if reload && mode != Some("dev") {
         return Err("NB5002 --reload is only valid with dev".into());
+    }
+    if mode == Some("upgrade") {
+        if duplicate.is_some()
+            || positional.len() != 1
+            || ssr.is_some()
+            || template.is_some()
+            || options.output.is_some()
+            || !options.overrides.is_empty()
+        {
+            return Err("NB5002 Invalid upgrade options".into());
+        }
+        return dev::upgrade::run(options, upgrade, check, json);
     }
     if (check || ssr.is_some())
         && !(mode == Some("deploy") && check && ssr.is_none())

@@ -418,6 +418,7 @@ pub(super) fn publish(
         Verified::new()
     };
     let mut installed = vec![];
+    let mut buffer = std::cell::LazyCell::new(|| vec![0; paths::VERIFY_BUFFER]);
     let mut names: Vec<_> = previous.keys().collect();
     let mut prior = HashMap::new();
     if !unchanged_names {
@@ -471,14 +472,16 @@ pub(super) fn publish(
                 let reuse = current.is_some()
                     && current.as_ref() == last.and_then(|p| p.verified.get(*name));
                 if !reuse
-                    && fs::read(&dest).map_err(|_| conflict(name))?.as_slice() != item.data.as_ref()
+                    && !paths::matches_bytes(&dest, item.data.as_ref(), &mut buffer)
+                        .map_err(|_| conflict(name))?
                 {
                     return Err(conflict(name));
                 }
                 if let Some(current) = current {
                     snapshots.insert((*name).clone(), current);
                 }
-            } else if digest(&fs::read(&dest).map_err(|_| conflict(name))?) != *saved {
+            } else if paths::file_digest(&dest, &mut buffer).map_err(|_| conflict(name))? != *saved
+            {
                 // Every replacement and retirement must verify the old bytes.
                 return Err(conflict(name));
             }

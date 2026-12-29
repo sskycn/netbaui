@@ -31,11 +31,11 @@ Choose **项目页面** to search the last successful build by title, source, pa
 ## Edit a handwritten page
 
 1. Choose **项目页面 → 编辑源码** on a trusted UTF-8 HTML, HTM or `.nbhtml` entry. The editor opens the actual file. Managed static documents retain their own editor.
-2. Type in **页面源码** or select an element to edit its literal text and supported attributes. Edit existing literal parameters on `nb-use` and `nb-layout`. Identity, file references and expressions stay in the source. Insert a component before the selection or at the end. Connect **点击事件** on `nb-button` to an existing target with a simple ID, or choose **关闭当前对话框**. The sample is inert. Only the site preview executes application scripts.
+2. Type in **页面源码** or select an element to edit its literal text and supported attributes. Edit existing literal parameters on `nb-use` and `nb-layout`. Identity, file references and expressions stay in the source. Insert a component before the selection, append it to the body, or use **插入到所选容器末尾** inside a literal `nb-card`, `nb-stack`, `nb-grid`, `nb-flex`, `nb-container`, `nb-dialog`, `nb-drawer` or `nb-collapse` with an explicit end tag. The palette includes text areas, selects, checkboxes and switches. Set labels, help and applicable required, disabled, checked and read-only attributes. Connect **点击事件** on `nb-button` to an existing target with a simple ID, or choose **关闭当前对话框**. The sample is inert. Only the site preview executes application scripts.
 3. Drag adjacent text-only headings, paragraphs, buttons, badges, tags or alerts to swap them. Alternatively select an item and activate **上移** or **下移** with Enter. Moves stop at comments, expressions and unrecognized markup. Undo and redo share a tab-local history, up to 60 changes depending on file size.
 4. Choose **审阅源码** to compile a temporary copy and inspect the proposed change. Follow the line link for an error in this file. Only **应用到项目** writes the reviewed change. An external edit invalidates the review. Copy your draft before reopening and merging manually.
 
-The editor patches UTF-8 ranges without serializing the document tree. It preserves unedited content including the BOM, line endings, unknown markup, scripts and front matter. Edit dynamic expressions, custom behavior and unlisted elements directly in the text. New lines use the first line ending in the file. Files are limited to 4 MiB and the outline to 1,000 entries. Keep one writer per page. The source module loads on demand (12,729 bytes, 4,738 with Node 24 gzip level 9) and stays outside site bundles.
+The editor patches UTF-8 ranges without serializing the document tree. It preserves unedited content including the BOM, line endings, unknown markup, scripts and front matter. Edit dynamic expressions, custom behavior and unlisted elements directly in the text. New lines use the first line ending in the file. Files are limited to 4 MiB and the outline to 1,000 entries. Keep one writer per page. The source module loads on demand (13,924 bytes, 5,106 with Node 24 gzip level 9) and stays outside site bundles.
 
 The **清空筛选** button resets filters, dependent options and paging. Required filters clear the table until the next valid search. Field errors use visible text and native validity feedback.
 
@@ -71,6 +71,26 @@ Try the members example. Choose the badge format for `status`, add a placeholder
 In single-page mode, check an operation to generate it. To keep the mapping while hiding the trigger, expand its settings and clear **显示按钮**. The generated module omits the hidden action. Enforce authorization on the server.
 
 In a batch, choose **指定页面与接口**, select operations and click **设计页面** before or after generation. Only this source is loaded. **保留设计** keeps the edits in the current browser tab. Escape or Cancel discards the current dialog edits. Repeat for other pages. **仅保存清单** leaves designs in memory. Use **查看变更 → 应用并同步** to write the designs and generated files together. For automatic discovery, generate first and edit the saved page in single-page mode.
+
+### Undo edits and notify another component
+
+Drag a field or action caption within its group, or use the up and down buttons. Each single API page and batch design dialog has a separate undo and redo history. A run of typing in one field counts as one change. A new edit clears redo. Up to 60 steps are kept in the tab, fewer for large initial designs. Opening a different page, saving a single page or closing a batch design ends that history. Project and page themes keep separate histories. The controls do not revert published files.
+
+For a write operation, enter a **成功事件** such as `members:created`. Both parts start with a lowercase ASCII letter and can also contain digits and hyphens. The complete name has at most 80 characters. Leave it blank to omit event generation. After a successful submit the page root dispatches one bubbling `CustomEvent`. Its detail contains only `operationId`. Validation failures, failed requests, cancellation and destroying the view do not dispatch it. The mock preview records the name in the request trace. The real event is available in the generated site.
+
+For the team example, add `<span id="saved" hidden>Saved</span>` and this listener in a project-owned entry module. Keep server authorization and any data reloads in the application.
+
+```js
+const listener = new AbortController();
+document.addEventListener('members:created', event => {
+  if (event.detail.operationId === 'addMember') {
+    document.querySelector('#saved')?.removeAttribute('hidden');
+  }
+}, { signal: listener.signal });
+window.addEventListener('pagehide', event => {
+  if (!event.persisted) listener.abort();
+});
+```
 
 ### Preserve designs across API changes
 

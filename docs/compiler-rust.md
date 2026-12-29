@@ -35,6 +35,28 @@ export NETBAUI_RS="$PWD/../netbaui-rs"
 
 Keep the executable and `ui/` directory together. The native build needs neither Node nor Cargo on the consumer's machine. Ship the site under `dist/`. A Linux build may depend on host system libraries. Validate the archive on your build machines.
 
+## Upgrade a generated project offline
+
+Run the candidate kit in a trusted project copy. Keep the previous kit, a source backup and the last verified release. Stop other writers. Use the same `--config FILE` for every step when the project has a custom configuration path.
+
+```sh
+netbaui-rs upgrade --json
+netbaui-rs upgrade --write --expect "$PLAN_HASH" --json
+netbaui-rs upgrade --check
+netbaui-rs test
+```
+
+The first command reads the saved version 1 Studio mappings, regenerates API pages in staging and reports file names and digests. Review the proposed changes. Set `PLAN_HASH` to the exact `planHash` from this preview. A project with no saved API pages gets a normal project check. No contract, application endpoint or installer is fetched. To change the contract use [OpenAPI sync](openapi-cli.md) separately. `--check` exits 0 for clean, 2 for pending changes and 1 on error.
+
+Only generated outputs and `.netbaui/studio.json` are eligible. Conflicts, missing project-owned entries, unsafe paths and stale plans stop the write. A failed final check attempts to restore the preceding contents and reports concurrent edits. Retain the `backup` ID from the write report. Keep `.netbaui/upgrades/` private and exclude it from commits and deployments. The snapshot contains prior project settings and changed generated source, with a 4 MiB limit for the entire serialized snapshot. Staging accepts up to 128 MiB of regular source files. Keep an independent backup for interruptions or disk failures.
+
+```sh
+netbaui-rs upgrade --rollback "$BACKUP_ID" --json
+netbaui-rs upgrade --rollback "$BACKUP_ID" --write --expect "$RESTORE_HASH"
+```
+
+Use the candidate kit and the **new** rollback `planHash` for `RESTORE_HASH`. Restoration checks the snapshot digest, current settings and each affected file. It restores the previous bytes, removes unchanged files created by this upgrade and retains the snapshot for inspection. Resolve any drift manually. Recheck the restored project using the prior kit. The command leaves the installed compiler, deployment and handwritten adapters in place. See the [historical kit tests](workflow-increments.md).
+
 ## Build a project without Node
 
 From a NetbaUI source checkout, build the executable, prepare the UI distribution, then compile the example site.
@@ -162,6 +184,8 @@ On a multicore host the compiler can use one extra thread for independent JS chu
 A new process can also reuse complete Brotli and Gzip pairs from the previous multi-page build. The optional `encoder` field in the existing ownership file fingerprints the target, locked dependencies and encoder implementation. Reuse requires the same owner and source content hash, two matching output hashes, and a bounded decode of both files equal to the new input. The compiler still checks every published destination for conflicts. Old or missing records trigger fresh compression. Single-document builds and `--no-precompress` bypass this cache. The cache stores no syntax trees, model data or additional files on disk.
 
 ### Reuse a dependency graph after a restart
+
+Cache hits stream file digests through a shared 64 KiB buffer. Publication also compares previous bytes in chunks. Empty files, appended data, truncation and a changed last byte are checked. Parsing, linking, generating a new asset and reading a public manifest can still require the complete file.
 
 A successful multi-page build without warnings can record a private `graph` in the existing output journal. It tracks page dependencies, linked module edges, input fingerprints and output hashes. With `--manifest` the page index lives in the verified public build manifest. Otherwise the index remains private. The journal contains no additional application scripts, model values or parsed trees.
 

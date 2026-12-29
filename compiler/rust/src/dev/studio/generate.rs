@@ -232,6 +232,8 @@ pub(super) struct Field {
     pub(super) write_only: bool,
     pub(super) visible: bool,
     pub(super) options: Vec<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) page_sizes: Option<Vec<u64>>,
     pub(super) min: Option<f64>,
     pub(super) max: Option<f64>,
     pub(super) min_length: Option<u32>,
@@ -263,6 +265,8 @@ pub(super) struct Operation {
     pub(super) custom_label: bool,
     pub(super) confirm: String,
     pub(super) after: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) success_event: Option<String>,
     pub(super) result: String,
     pub(super) fields: Vec<Field>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -282,6 +286,46 @@ pub(super) fn valid_text(value: Option<&str>, limit: usize) -> bool {
 }
 
 impl Field {
+    // Resolve once for the preview and for generated pages. Only keep a
+    // non-standard policy. The first choice is the initial request size.
+    pub(super) fn sizes(&self, default: Option<u64>) -> Option<Vec<u64>> {
+        const STANDARD: [u64; 4] = [10, 20, 50, 100];
+        let min = self.min.unwrap_or(1.).ceil().max(1.) as u64;
+        let max = self
+            .max
+            .unwrap_or(9_007_199_254_740_991.)
+            .floor()
+            .min(9_007_199_254_740_991.) as u64;
+        if min > max {
+            return Some(vec![]);
+        }
+        let mut choices = if self.options.is_empty() {
+            STANDARD.to_vec()
+        } else {
+            self.options.iter().filter_map(size_value).collect()
+        };
+        choices.retain(|size| (min..=max).contains(size));
+        choices.sort_unstable();
+        choices.dedup();
+        let permitted = |size: &u64| {
+            (min..=max).contains(size) && (self.options.is_empty() || choices.contains(size))
+        };
+        let preferred = default.filter(permitted).or_else(|| {
+            if self.options.is_empty() {
+                Some(10u64.clamp(min, max))
+            } else if permitted(&10) {
+                Some(10)
+            } else {
+                choices.first().copied()
+            }
+        });
+        if let Some(first) = preferred {
+            choices.retain(|&n| n != first);
+            choices.insert(0, first);
+        }
+        (choices != STANDARD).then_some(choices)
+    }
+
     pub(super) fn supports_format(&self, format: &str) -> bool {
         match format {
             "text" | "badge" => true,
@@ -290,6 +334,16 @@ impl Field {
             _ => false,
         }
     }
+}
+
+pub(super) fn size_value(value: &Value) -> Option<u64> {
+    if let Some(text) = value.as_str() {
+        return text.parse::<u64>().ok().filter(|n| n.to_string() == text);
+    }
+    value
+        .as_f64()
+        .filter(|v| *v > 0. && v.fract() == 0.)
+        .map(|v| v as u64)
 }
 
 pub(super) fn key(s: &str) -> bool {
@@ -445,6 +499,21 @@ impl Document {
 }
 
 impl Page {
+    fn sizes(&self) -> Option<Vec<u64>> {
+        if self.size_key.is_empty() {
+            return None;
+        }
+        let field = self
+            .operations
+            .iter()
+            .find(|op| op.kind == "list")?
+            .fields
+            .iter()
+            .find(|f| f.place == "query" && f.name == self.size_key)?;
+        // Older Studio settings have constraints but no computed sizes.
+        field.sizes(field.page_sizes.as_deref().and_then(|v| v.first().copied()))
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         self.validate_dictionaries()?;
         if let Some(url) = &self.source_url {
@@ -520,9 +589,31 @@ impl Page {
                 return Err("服务端分页需要两个不同的查询参数和可读取的列表及总数路径，游标模式需要可选字符串游标和下一页路径".into());
             }
         }
+        if self.sizes().is_some_and(|sizes| sizes.is_empty()) {
+            return Err(format!("分页条数参数没有可用的正整数 · {}", self.size_key));
+        }
         let mut ids = HashSet::new();
         for op in &self.operations {
             let row = op.path.contains('{');
+            if let Some(event) = &op.success_event {
+                let part = |name: &str| {
+                    name.starts_with(|c: char| c.is_ascii_lowercase())
+                        && name
+                            .bytes()
+                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                };
+                if op.method == "GET"
+                    || event.len() > 80
+                    || !event
+                        .split_once(':')
+                        .is_some_and(|(scope, action)| part(scope) && part(action))
+                {
+                    return Err(format!(
+                        "成功事件需使用小写命名空间和事件名，如 members:created · {}",
+                        op.id
+                    ));
+                }
+            }
             if op.id.trim().is_empty()
                 || !ids.insert(&op.id)
                 || !valid_route(&op.path)
@@ -779,7 +870,7 @@ fn control_field(field: &Field) -> Value {
         .as_object_mut()
         .unwrap()
         .retain(|name, item| match name.as_str() {
-            "visible" | "customLabel" => false,
+            "visible" | "customLabel" | "pageSizes" => false,
             "required" | "nullable" | "writeOnly" => item == true,
             "min" | "max" | "minLength" | "maxLength" => !item.is_null(),
             _ => true,
@@ -856,6 +947,10 @@ fn module(page: &Page) -> String {
             if let Some(parent) = &f.depends_on { column["dependsOn"] = json!(parent); }
             column
         }).collect::<Vec<_>>()});
+    if let Some(sizes) = page.sizes() {
+        let choices = if sizes.len() > 1 { &sizes[..] } else { &[] };
+        mapping["pagination"] = json!({"pageSize":sizes[0],"pageSizes":choices});
+    }
     if !page.has_more.is_empty() {
         mapping["hasMore"] = json!(page.has_more);
     }
@@ -903,13 +998,17 @@ fn module(page: &Page) -> String {
         if let Some(label) = &op.submit_label {
             params["submitLabel"] = json!(label);
         }
-        // Append the one non-JSON member directly to the serialized object.
+        // Emit an optional native event only for explicitly configured actions.
         let params = format!("{params:#}").replace('\n', "\n    ");
         let params = params.strip_suffix('}').unwrap().trim_end();
-        out.push_str(&format!(
-            "    {params},\n      run: requests[{}]\n    }},\n",
-            json!(op.id)
-        ));
+        out.push_str(&format!("    {params},\n"));
+        if let Some(event) = &op.success_event {
+            out.push_str(&format!(
+                "      onSuccess() {{\n        root.dispatchEvent(new CustomEvent({}, {{ bubbles: true, detail: {{ operationId: this.id }} }}));\n      }},\n",
+                json!(event)
+            ));
+        }
+        out.push_str(&format!("      run: requests[{}]\n    }},\n", json!(op.id)));
     }
     out.push_str("  ];\n");
     let options = if dictionaries.is_empty() {

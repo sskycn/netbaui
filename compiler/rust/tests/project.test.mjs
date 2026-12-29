@@ -1770,3 +1770,30 @@ test('default builds persist a private dependency index without publishing a man
   assert.match(f.read('dist/index.html'),/Updated/);
   assert.deepEqual(run().rebuilt,[]);
 });
+
+test('large graph inputs and outputs are verified across chunk boundaries including the last byte',()=>{
+  const f=fixture({production:true});
+  const run=(...args)=>JSON.parse(f.run(['build','--manifest','--json',...args]));
+  f.src('pages/index.html','<a href="../assets/manual.pdf" download>Manual</a>');
+  const data=Buffer.alloc(3*65536+1,0x33);
+  f.src('assets/manual.pdf',data);
+  const first=run();
+  assert.deepEqual(run().rebuilt,[]);
+  const output=first.manifest.files.find(item=>item.bytes===data.length).path;
+  data[data.length-1]++;
+  f.src('assets/manual.pdf',data);
+  const edited=run();
+  assert.ok(edited.rebuilt.length);
+  assert.deepEqual(edited.manifest,run('--out-dir','clean').manifest);
+  verify(f.path('dist'),edited.manifest);
+  const target='dist/'+output;
+  assert.deepEqual(readFileSync(f.path(target)),data);
+  for (const manual of [data.subarray(0,-1),Buffer.concat([data,Buffer.of(1)]),Buffer.from(data)]) {
+    if (manual.length===data.length) manual[65536]++;
+    f.put(target,manual);
+    f.run(['build','--manifest'],/NB5001/);
+    assert.deepEqual(readFileSync(f.path(target)),manual);
+  }
+  f.put(target,data);
+  assert.deepEqual(run().rebuilt,[]);
+});

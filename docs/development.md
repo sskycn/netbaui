@@ -52,6 +52,15 @@ For tests, packaging and the optional Node API, use Node.js 22 or 24 and the pnp
 
 Run `pnpm build` after changing library CSS, JavaScript or embedded template sources. The showcase server has no watcher. Before running Playwright directly, run `pnpm build:compiler` for the [optional compiler](compiler.md), `pnpm build:shell` for the blank workbench and `pnpm build:admin` for the console. Port 4187 serves the compiler examples. Port 4186 serves the App Shell and other UI examples. Run `pnpm exec playwright test --project=firefox` to isolate one engine after building. Other project names are `chromium` and `webkit`. Browser binaries need compatible host libraries. An engine startup failure leaves its tests unverified.
 
+If WebKit navigation repeatedly times out after many contexts on macOS, check whether the server even received a request. On the [follow-up test host](workflow-increments.md#regression-checks), a title-only page also stopped reaching the server on the 64th context in one browser process. After the builds above, run all shards independently with the original timeouts. Compare their combined `--list` output with the full project when changing the grouping. Keep the output directories separate to preserve failure evidence.
+
+```sh
+for i in 1 2 3 4 5 6 7 8; do
+  pnpm exec playwright test --project=webkit --shard="$i/8" --workers=1 \
+    --retries=0 --output="test-results/webkit-$i" || exit 1
+done
+```
+
 Use `pnpm benchmark` for the Chromium [data benchmark](data-performance.md). It starts its own loopback server on port 4198 and closes it on exit.
 
 ## Continuous integration

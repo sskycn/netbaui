@@ -200,6 +200,7 @@ export function mountResource(root, createTable, mapping, operations, can, looku
           notice.focus();
           table.refresh();
         }
+        op.onSuccess?.();
       } catch (err) {
         if (!signal.aborted && dialog.open) {
           const messages = new Set();
@@ -232,7 +233,7 @@ export function mountResource(root, createTable, mapping, operations, can, looku
     table = createTable(target, {
       caption: root.getAttribute('aria-label') || '数据列表',
       columns: columns.map(c=>tableColumn(c,lookups)),
-      rowKey:rowKey || undefined, actions, pagination:pager?.pagination || {pageSize:10},
+      rowKey:rowKey || undefined, actions, pagination:{ ...(pager?.pagination || {pageSize:10}), ...mapping.pagination },
       labels:{ actions:'操作', pageSize:'每页条数', loading:'正在查询…', refreshing:'正在刷新…', empty:'暂无数据', retry:'重试',
         error:'列表加载失败，请检查请求与响应映射', previous:'上一页', next:'下一页', page:'第', total:'共', records:'条记录' },
       async dataSource(state, { signal }) {

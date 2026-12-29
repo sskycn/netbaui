@@ -1,5 +1,5 @@
 // One editor for stored pages, imported operations and in-memory batch designs.
-import { action, check, choose, kinds, labelled, node } from './controls.js';
+import { action, check, choose, editHistory, kinds, labelled, node } from './controls.js';
 import { dictionaryEditor } from './dictionaries.js';
 
 const sections = { columns:'表格列', queries:'查询条件', forms:'表单字段', operations:'操作按钮' };
@@ -16,7 +16,49 @@ function input(label,value,update,limit) {
   return el;
 }
 
-function itemRow(name, toggle, title, items, item, reorder) {
+// The designer reports mutations after applying them. Keep the previous
+// draft for undo, and coalesce edits made in one text field until blur.
+export function designHistory(undo,redo,read,restore) {
+  let previous=structuredClone(read()), group, input;
+  const root=undo.closest('dialog') || document.getElementById('api');
+  const capture=event=>{input=event.target;};
+  root.addEventListener('input',capture,true);
+  const limit=Math.min(60,Math.max(2,Math.floor(4*1024*1024/JSON.stringify(previous).length)));
+  const history=editHistory(undo,redo,()=>previous,value=>{
+    group=null;
+    previous=value;
+    restore(structuredClone(value));
+  },limit);
+  return {
+    changed() {
+      // Reordering can focus a text field before notifying us. Only native
+      // text input in that field belongs to the same edit.
+      const editing=input===document.activeElement ? input : null;
+      input=null;
+      if (!group || group!==editing) {
+        history.remember();
+        group=null;
+        if (editing?.matches('input[type="text"],input:not([type]),input[type="number"],textarea')) {
+          group=editing;
+          editing.addEventListener('blur',()=>{group=null;},{once:true});
+        }
+      }
+      previous=structuredClone(read());
+    },
+    clear() {
+      history.clear();
+      group=null;
+      previous=structuredClone(read());
+    },
+    destroy() {
+      history.clear();
+      root.removeEventListener('input',capture,true);
+      undo.onclick=redo.onclick=null;
+    }
+  };
+}
+
+function itemRow(name, toggle, title, items, item, reorder, drag) {
   const box=node('div','design-item');
   const row=node('div','design-row');
   const settings=node('div','design-options');
@@ -30,6 +72,30 @@ function itemRow(name, toggle, title, items, item, reorder) {
   more.setAttribute('aria-expanded','false');
   more.title='展开设置';
   const index=items.indexOf(item);
+  if (items.length>1) {
+    const handle=title.querySelector('.design-caption');
+    handle.draggable=true;
+    handle.title='拖放排序，也可以用上移和下移按钮';
+    handle.ondragstart=event=>{
+      drag.items=items;
+      drag.item=item;
+      event.dataTransfer.setData('application/x-netbaui-item',String(index));
+      event.dataTransfer.effectAllowed='move';
+    };
+    handle.ondragend=()=>{drag.item=drag.items=null;};
+    row.ondragenter=row.ondragover=event=>{
+      if (drag.items===items) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect='move';
+      }
+    };
+    row.ondrop=event=>{
+      if (drag.items!==items) return;
+      event.preventDefault();
+      if (drag.item!==item) reorder(item,drag.item);
+      drag.item=drag.items=null;
+    };
+  }
   row.append(toggle,title);
   for (const dir of [-1,1]) {
     const neighbor=items[index+dir];
@@ -43,14 +109,23 @@ function itemRow(name, toggle, title, items, item, reorder) {
   return {box,settings,more};
 }
 
-// Only swap visible siblings. Pagination parameters and other button groups
-// stay at their original positions in the mapping.
-function swap(list, a, b) {
-  const i=list.indexOf(a), j=list.indexOf(b);
-  [list[i],list[j]]=[list[j],list[i]];
+// Only move visible siblings. Hidden pagination parameters and other
+// button groups keep their exact positions in the underlying model.
+function move(model,items,from,to) {
+  const positions=new Set(items);
+  const target=items.indexOf(to);
+  items.splice(items.indexOf(from),1);
+  items.splice(target,0,from);
+  let next=0;
+  model.forEach((item,i)=>{ if (positions.has(item)) model[i]=items[next++]; });
 }
 
 export function designPage(root, page, changed, selected, endpoints=[]) {
+  const drag={};
+  const activePanel=root.querySelector('.design-pane:not([hidden])')?.id;
+  const formId=root.querySelector('[aria-label="配置表单"]')?.value;
+  const dictionaryId=root.querySelector('[aria-label="当前字典"]')?.value;
+  const expanded=new Set(Array.from(root.querySelectorAll('.expand[aria-expanded="true"]'),el=>el.getAttribute('aria-label')));
   const batch=!selected;
   const id=name=>(batch?'design-':'')+name;
   function rename(model,value,key) {
@@ -99,9 +174,10 @@ export function designPage(root, page, changed, selected, endpoints=[]) {
   dict.button=action('数据字典'+(page.dictionaries?.length?' · '+page.dictionaries.length:''),()=>show('dictionaries'));
   dict.button.setAttribute('aria-controls',dict.id);
   heading.append(dict.button);
-  const dictionaries=dictionaryEditor(root,dict,page,endpoints,show,changed);
+  const dictionaries=dictionaryEditor(root,dict,page,endpoints,show,changed,dictionaryId);
   root.replaceChildren(heading,nav,...Object.values(panels));
-  show(list?'columns':forms().length?'forms':'operations');
+  const activeKey=Object.keys(panels).find(key=>id(key)===activePanel && !panels[key].button.disabled);
+  show(activeKey || (list?'columns':forms().length?'forms':'operations'));
 
   function setting(box,model,key,caption,name,options,limit) {
     const update=value=>{
@@ -139,12 +215,11 @@ export function designPage(root, page, changed, selected, endpoints=[]) {
         if (!output && f.required) caption.append(node('span','required','必填'));
         if (!column) caption.append(muted(output?'详情':(f.place==='query' && op!==list?'查询 · ':'')+(f.options.length?'枚举':controlNames[f.kind])));
         title.append(caption,label);
-        const {box,settings,more}=itemRow(fieldName,toggle,title,fields,f,other=>{
-          swap(model,f,other);
-          swap(fields,f,other);
-          redraw(f);
+        const {box,settings,more}=itemRow(fieldName,toggle,title,fields,f,(other,from=f)=>{
+          move(model,fields,from,other);
+          redraw(from);
           changed();
-        });
+        },drag);
         if (column) {
           const row=node('div','grid');
           const width=input(name+' 列宽',f.width,value=>{
@@ -209,7 +284,7 @@ export function designPage(root, page, changed, selected, endpoints=[]) {
     panels.queries.append(queryButton);
   }
 
-  let form=forms()[0];
+  let form=forms().find(op=>op.id===formId) || forms()[0];
   const renderForm=()=>{
     if (!form) return;
     const select=choose('配置表单',{},'',()=>{ form=forms()[select.selectedIndex]; renderForm(); panels.forms.querySelector('select').focus(); });
@@ -260,10 +335,10 @@ export function designPage(root, page, changed, selected, endpoints=[]) {
           if (form) panels.forms.querySelector('select').options[forms().indexOf(op)]?.replaceChildren(value+' · '+name);
         });
         info.append(caption,label);
-        const {box,settings,more}=itemRow(name,toggle,info,items,op,other=>{
-          swap(all,op,other);
-          renderForm(); buttons(op); changed();
-        });
+        const {box,settings,more}=itemRow(name,toggle,info,items,op,(other,from=op)=>{
+          move(all,items,from,other);
+          renderForm(); buttons(from); changed();
+        },drag);
         triggers.set(op,more);
         const location=op.path.includes('{') ? ' · 行键 '+page.rowKey : '';
         const type=node('strong','',kinds[op.kind]+location);
@@ -288,6 +363,10 @@ export function designPage(root, page, changed, selected, endpoints=[]) {
           if (op.kind==='detail') settings.append(labelled('详情路径',input(name+' 详情路径',op.result,v=>{op.result=v; changed();})));
           if (op.method!=='GET') {
             settings.append(labelled('成功后',choose(name+' 成功后',{refresh:'刷新当前列表',none:'保留当前内容'},op.after,v=>{op.after=v;changed();})));
+            const event=setting(settings,op,'successEvent','成功事件',name,null,80);
+            event.placeholder='members:created';
+            event.title='可选，格式为 members:created，小写字母开头，可用数字和短横线';
+            event.pattern='[a-z][a-z0-9\\-]*:[a-z][a-z0-9\\-]*';
             const types={action:'自定义操作'};
             if (!location && op.method==='POST') types.create='新增';
             if (location && ['PUT','PATCH'].includes(op.method)) types.edit='编辑';
@@ -305,6 +384,9 @@ export function designPage(root, page, changed, selected, endpoints=[]) {
     }
   }
   buttons();
+  for (const button of root.querySelectorAll('.expand')) {
+    if (expanded.has(button.getAttribute('aria-label'))) button.click();
+  }
   if (!batch) return;
   const error=node('div','warning');
   error.setAttribute('role','alert');

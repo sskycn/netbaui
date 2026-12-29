@@ -7,6 +7,7 @@ pub(crate) mod openapi;
 pub(crate) mod projects;
 mod source;
 mod store;
+pub(crate) use store::upgrade;
 mod sync;
 
 use super::{Message, Preview};

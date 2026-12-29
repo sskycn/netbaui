@@ -1,7 +1,7 @@
 //! The supported, data-only subset of OpenAPI shared by the CLI and Studio.
 use super::{
     Result,
-    generate::{Field, Operation, Page, key, valid_route},
+    generate::{Field, Operation, Page, key, size_value, valid_route},
 };
 use indexmap::IndexMap;
 use percent_encoding::percent_decode_str;
@@ -689,7 +689,7 @@ impl<'a> Reader<'a> {
             after: "refresh".into(),
             ..Default::default()
         };
-        for ((place, name), p) in params {
+        for (&(place, name), &p) in &params {
             let schema = if self.swagger { p } else { &p["schema"] };
             match place {
                 "path" => {
@@ -749,6 +749,17 @@ impl<'a> Reader<'a> {
                     return Err("不支持带请求体的 GET".into());
                 }
                 self.response(op, &location, &mut action, &mut group)?;
+                if !group.size_key.is_empty()
+                    && let Some(field) = action.fields.iter_mut().find(|f| f.name == group.size_key)
+                    && let Some(param) = params.get(&("query", group.size_key.as_str()))
+                {
+                    let schema = if self.swagger {
+                        *param
+                    } else {
+                        &param["schema"]
+                    };
+                    field.page_sizes = field.sizes(size_value(&self.resolve(schema)?["default"]));
+                }
             }
             "DELETE" if param.is_none() => return Err("不自动生成批量删除".into()),
             "DELETE" => action.kind = "delete".into(),

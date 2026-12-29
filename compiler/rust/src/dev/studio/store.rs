@@ -1,4 +1,6 @@
 //! Review a bounded set of generated files before publishing on the dev thread.
+pub(crate) mod upgrade;
+
 use super::{
     Result,
     generate::{self, Document, Draft, Page, Theme},
@@ -367,7 +369,7 @@ impl Workspace {
                 let relative = Path::new(&change.file)
                     .strip_prefix(&self.src)
                     .map_err(|_| STALE)?;
-                replacements.insert(src.join(relative), change.after.as_str());
+                replacements.insert(src.join(relative), change.output());
             }
         }
         copy_sources(
@@ -378,6 +380,7 @@ impl Workspace {
         )
         .map_err(|e| format!("暂存失败 · {e}"))?;
         for (path, text) in replacements {
+            let Some(text) = text else { continue };
             fs::create_dir_all(path.parent().unwrap())
                 .and_then(|()| fs::write(path, text))
                 .map_err(|e| e.to_string())?;
@@ -398,7 +401,7 @@ fn copy_sources(
     from: &Path,
     to: &Path,
     budget: &mut u64,
-    replacements: &HashMap<PathBuf, &str>,
+    replacements: &HashMap<PathBuf, Option<&str>>,
 ) -> std::io::Result<()> {
     fs::create_dir(to)?;
     for item in fs::read_dir(from)? {
@@ -432,6 +435,12 @@ pub(super) struct Change {
     pub(super) after: String,
     pub(super) kind: &'static str,
 }
+impl Change {
+    fn output(&self) -> Option<&str> {
+        (self.kind != "remove").then_some(self.after.as_str())
+    }
+}
+
 #[derive(Serialize)]
 pub struct Plan {
     pub id: String,
@@ -450,7 +459,7 @@ impl Plan {
         after: String,
         kind: &'static str,
     ) -> Result<()> {
-        if before.as_ref() == Some(&after) {
+        if kind != "remove" && before.as_ref() == Some(&after) {
             return Ok(());
         }
         if after.len() > LIMIT as usize
@@ -524,6 +533,15 @@ impl Plan {
     pub fn describe(&self) -> Value {
         json!(self)
     }
+    pub(super) fn files(&self) -> Vec<Value> {
+        let mut ordered = self.changes.iter().collect::<Vec<_>>();
+        ordered.sort_by_key(|c| &c.file);
+        ordered.into_iter().map(|change| json!({
+            "file":change.file,"kind":change.kind,
+            "beforeHash":change.before.as_deref().map(hash),"afterHash":change.output().map(hash)
+        })).collect()
+    }
+
     pub fn apply(self, ws: &Workspace, build: impl FnOnce() -> Result<()>) -> Result<()> {
         if ws.revision != self.revision || self.conflicts() || self.changes.is_empty() {
             return Err(STALE.into());
@@ -548,7 +566,12 @@ impl Plan {
                     fs::create_dir(&dir).map_err(|e| e.to_string())?;
                     dirs.push(dir);
                 }
-                replace(&ws.root, &change.file, &change.before, &change.after)?;
+                replace(
+                    &ws.root,
+                    &change.file,
+                    change.before.as_deref(),
+                    change.output(),
+                )?;
                 completed += 1;
             }
             build()
@@ -556,15 +579,12 @@ impl Plan {
         if result.is_err() {
             let mut conflicts = Vec::new();
             for change in self.changes[..completed].iter().rev() {
-                let rollback = (|| {
-                    if let Some(old) = &change.before {
-                        replace(&ws.root, &change.file, &Some(change.after.clone()), old)
-                    } else if read(&ws.root, &change.file)?.as_ref() == Some(&change.after) {
-                        fs::remove_file(target(&ws.root, &change.file)?).map_err(|e| e.to_string())
-                    } else {
-                        Err(STALE.into())
-                    }
-                })();
+                let rollback = replace(
+                    &ws.root,
+                    &change.file,
+                    change.output(),
+                    change.before.as_deref(),
+                );
                 if rollback.is_err() {
                     conflicts.push(change.file.clone());
                 }
@@ -579,13 +599,26 @@ impl Plan {
         result
     }
 }
-fn replace(root: &Path, file: &str, before: &Option<String>, after: &str) -> Result<()> {
+pub(super) fn check(options: ProjectOptions) -> Result<()> {
+    Project::open(options)
+        .and_then(|project| project.build_once(BuildRequest::Check))
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+fn replace(root: &Path, file: &str, before: Option<&str>, after: Option<&str>) -> Result<()> {
     let path = target(root, file)?;
+    let Some(after) = after else {
+        if before.is_none() || read(root, file)?.as_deref() != before {
+            return Err(STALE.into());
+        }
+        return fs::remove_file(path).map_err(|e| e.to_string());
+    };
     let mut stage = NamedTempFile::new_in(path.parent().unwrap()).map_err(|e| e.to_string())?;
     stage
         .write_all(after.as_bytes())
         .map_err(|e| e.to_string())?;
-    if read(root, file)? != *before {
+    if read(root, file)?.as_deref() != before {
         return Err(STALE.into());
     }
     if before.is_some() {
@@ -614,6 +647,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let root = fs::canonicalize(dir.path()).unwrap();
         fs::write(root.join("before"), "original").unwrap();
+        fs::write(root.join("added"), "generated").unwrap();
         let ws = Workspace {
             root: root.clone(),
             revision: "v1".into(),
@@ -653,14 +687,23 @@ mod tests {
             )
             .unwrap();
         }
+        plan.record(
+            "added".into(),
+            Some("generated".into()),
+            String::new(),
+            "remove",
+        )
+        .unwrap();
         let error = plan
             .apply(&ws, || {
+                assert!(!root.join("added").exists());
                 assert_eq!(read(&root, "before").unwrap().as_deref(), Some("staged"));
                 fs::write(root.join("concurrent"), "manual").unwrap();
                 Err("failed".into())
             })
             .unwrap_err();
         assert!(error.contains("concurrent"));
+        assert_eq!(read(&root, "added").unwrap().as_deref(), Some("generated"));
         assert_eq!(
             read(&root, "concurrent").unwrap().as_deref(),
             Some("manual")
