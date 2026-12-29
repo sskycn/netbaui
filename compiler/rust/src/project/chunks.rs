@@ -31,6 +31,18 @@ pub(super) struct Bundle {
     inputs: Inputs,
     files: Files,
     edges: HashMap<String, Vec<String>>,
+    emitted: HashMap<usize, Rc<Emitted>>,
+}
+
+// Only retained builds of minified, multi-chunk graphs benefit. Compare
+// the exact linked tree (including final import URLs and export bindings),
+// never just the entry's source hash. Lazy edges need the post-SWC scan.
+struct Emitted {
+    tree: Module,
+    entry: Option<String>,
+    root: bool,
+    aliases: HashMap<Atom, Atom>,
+    path: String,
 }
 
 #[derive(Default)]
@@ -42,6 +54,7 @@ struct Unit {
 
 #[derive(Default)]
 struct Chunk {
+    bytes: usize,
     members: Vec<usize>,
     // Preserve dependency order including side-effect-only imports.
     imports: IndexMap<usize, IndexMap<Id, Atom>>,
@@ -479,6 +492,7 @@ impl Plan {
             let last = *members.last()?;
             let (name, _) = files.get_index(last)?;
             chunks.push(Chunk {
+                bytes: members.iter().map(|&m| files[m].data.len()).sum(),
                 members,
                 root: roots.contains(&last),
                 entry: entries.contains(name).then(|| name.clone()),
@@ -750,10 +764,15 @@ struct Emission {
 }
 
 impl Emission {
-    fn run(&mut self, minify: bool) {
+    fn run(&mut self, minify: bool, cache: bool) {
         let chunk = &mut self.chunk;
+        let input = if cache && !self.lazy {
+            self.tree.clone()
+        } else {
+            std::mem::take(&mut self.tree)
+        };
         self.bytes = transform::emit_linked(
-            std::mem::take(&mut self.tree),
+            input,
             minify,
             Some(&mut |program| {
                 if minify && !chunk.root && chunk.exports.len() > 1 {
@@ -931,7 +950,12 @@ impl Plan {
         }
     }
 
-    fn render(mut self, inputs: Inputs) -> CompileResult<Option<Bundle>> {
+    fn render(
+        mut self,
+        inputs: Inputs,
+        previous: Option<&Bundle>,
+        retain: bool,
+    ) -> CompileResult<Option<Bundle>> {
         if inputs.minify {
             self.share_imports();
         }
@@ -948,6 +972,8 @@ impl Plan {
         let Some(mut order) = trace(n, &deps) else {
             return Ok(None);
         };
+        let cache = retain && inputs.minify && n > 1;
+        let mut emitted = HashMap::new();
         let mut names = vec![String::new(); n];
         let mut files = Files::new();
         let mut edges = HashMap::<String, Vec<String>>::new();
@@ -972,53 +998,93 @@ impl Plan {
                     .clone()
                     .unwrap_or_else(|| placeholder.clone());
                 let tree = self.assemble(i, &names, &path);
-                let chunk = std::mem::take(&mut self.chunks[i]);
+                let chunk = &mut self.chunks[i];
+                let lazy = deps[i].len() > chunk.imports.len();
+                if cache
+                    && !lazy
+                    && let Some(saved) = previous.and_then(|b| b.emitted.get(&i))
+                    && saved.entry == chunk.entry
+                    && saved.root == chunk.root
+                    && tree == saved.tree
+                {
+                    chunk.names.clone_from(&saved.aliases);
+                    emitted.insert(i, saved.clone());
+                    continue;
+                }
+                let chunk = std::mem::take(chunk);
                 jobs.push(Emission {
                     index: i,
-                    lazy: deps[i].len() > chunk.imports.len(),
+                    lazy,
                     tree,
                     chunk,
                     live: LiveImports::default(),
                     bytes: Ok(Vec::new()),
                 });
             }
-            let largest = jobs
-                .iter()
-                .enumerate()
-                .max_by_key(|(_, j)| j.tree.body.len())
-                .unwrap()
-                .0;
-            let split = if inputs.minify && jobs[largest].tree.body.len() >= 8 {
-                1
-            } else {
-                0
-            };
-            jobs.swap(0, largest);
-            let (left, right) = jobs.split_at_mut(split);
-            super::together(left, right, |job| job.run(inputs.minify));
-            jobs.swap(0, largest);
-            for job in jobs {
-                let Emission {
-                    index: i,
-                    chunk,
-                    lazy,
-                    live,
-                    bytes,
-                    ..
-                } = job;
-                let bytes = bytes?;
-                let path = chunk.entry.as_deref().unwrap_or(&placeholder);
-                if inputs.minify && lazy && !live.unknown {
-                    deps[i].retain(|&j| {
-                        chunk.imports.contains_key(&j)
-                            || live.urls.contains(&paths::module_path(path, &names[j]))
-                    });
+            // Balance source bytes, not statement count. One large function
+            // can cost far more to optimize than a list of re-exports.
+            if inputs.minify && jobs.len() > 1 && jobs.iter().any(|j| j.chunk.bytes >= 4096) {
+                let mut by_size: Vec<_> = jobs.iter_mut().collect();
+                by_size.sort_unstable_by_key(|j| std::cmp::Reverse(j.chunk.bytes));
+                let mut load = [0, 0];
+                let mut queues = [Vec::new(), Vec::new()];
+                for job in by_size {
+                    let i = usize::from(load[0] > load[1]);
+                    load[i] += job.chunk.bytes;
+                    queues[i].push(job);
                 }
-                let mut file = File::new(String::new(), bytes);
-                let name = chunk
-                    .entry
-                    .clone()
-                    .unwrap_or_else(|| format!("{prefix}{}.js", &file.hash[..12]));
+                let [mut main, mut worker] = queues;
+                super::together(&mut main, &mut worker, |job| job.run(true, cache));
+            } else {
+                for job in &mut jobs {
+                    job.run(inputs.minify, cache);
+                }
+            }
+            let mut completed = jobs.into_iter();
+            for &i in batch {
+                let (name, file) = if let Some(saved) = emitted.get(&i) {
+                    (
+                        saved.path.clone(),
+                        previous.unwrap().files[&saved.path].clone(),
+                    )
+                } else {
+                    let Emission {
+                        index,
+                        chunk,
+                        lazy,
+                        live,
+                        bytes,
+                        tree,
+                    } = completed.next().unwrap();
+                    debug_assert_eq!(index, i);
+                    let path = chunk.entry.as_deref().unwrap_or(&placeholder);
+                    if inputs.minify && lazy && !live.unknown {
+                        deps[i].retain(|&j| {
+                            chunk.imports.contains_key(&j)
+                                || live.urls.contains(&paths::module_path(path, &names[j]))
+                        });
+                    }
+                    let mut file = File::new(String::new(), bytes?);
+                    let name = chunk
+                        .entry
+                        .clone()
+                        .unwrap_or_else(|| format!("{prefix}{}.js", &file.hash[..12]));
+                    file.owner = format!("chunk:{name}");
+                    if cache && !lazy {
+                        emitted.insert(
+                            i,
+                            Rc::new(Emitted {
+                                tree,
+                                root: chunk.root,
+                                entry: chunk.entry.clone(),
+                                aliases: chunk.names.clone(),
+                                path: name.clone(),
+                            }),
+                        );
+                    }
+                    self.chunks[i] = chunk;
+                    (name, file)
+                };
                 // Identical module bodies can still own different registries.
                 if files.contains_key(&name) {
                     return Ok(None);
@@ -1028,9 +1094,7 @@ impl Plan {
                     name.clone(),
                     deps[i].iter().map(|&j| names[j].clone()).collect(),
                 );
-                file.owner = format!("chunk:{name}");
                 files.insert(name, file);
-                self.chunks[i] = chunk;
             }
         }
         // Keep public roots, and only the private chunks still reachable from
@@ -1044,7 +1108,9 @@ impl Plan {
         }
         files.retain(|name, _| keep.contains(name));
         edges.retain(|name, _| keep.contains(name));
+        emitted.retain(|_, saved| keep.contains(&saved.path));
         Ok(Some(Bundle {
+            emitted,
             inputs,
             files,
             edges,
@@ -1058,6 +1124,7 @@ pub(super) fn split(
     scripts: &[IndexSet<String>],
     minify: bool,
     previous: Option<&Rc<Bundle>>,
+    retain: bool,
 ) -> CompileResult<Option<Rc<Bundle>>> {
     if scripts.iter().all(IndexSet::is_empty) {
         return Ok(None);
@@ -1108,7 +1175,7 @@ pub(super) fn split(
                 if !plan.link(&sources)? {
                     return Ok(None);
                 }
-                plan.render(inputs)
+                plan.render(inputs, previous.map(Rc::as_ref), retain)
             })?;
             let Some(bundle) = bundle else {
                 return Ok(None);

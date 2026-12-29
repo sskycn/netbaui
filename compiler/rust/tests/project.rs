@@ -787,3 +787,67 @@ fn incremental_models_respect_asset_edges_failed_edits_and_directory_replacement
     compare(&mut project, &["input"], &both);
     compare(&mut project, &["unrelated.json"], &[]);
 }
+
+#[test]
+fn retained_minified_chunks_track_renames_exports_and_lazy_reachability() {
+    let (temp, mut options) = fixture();
+    let root = temp.path();
+    options.overrides.insert("jsMode".into(), "shared".into());
+    options.overrides.insert("minify".into(), true.into());
+    options.overrides.insert("precompress".into(), true.into());
+    put(root, "ui/dist/netbaui.min.css", "button{}");
+    let entry = |name: &str| format!(r#"<script type="module" src="../{name}.js"></script>"#);
+    put(root, "src/pages/a.html", &entry("a"));
+    put(root, "src/pages/b.html", &entry("b"));
+    let script = r#"import {x,y} from "./common.js"; console.log(x, y);"#;
+    put(root, "src/a.js", script);
+    put(
+        root,
+        "src/b.js",
+        r#"import {x,y} from "./common.js"; console.log(y,x);"#,
+    );
+    put(root, "src/common.js", "export const x=1,y=2;");
+    put(root, "src/lazy.js", "export const value=1;");
+    let mut project = Project::open(options.clone()).unwrap();
+    project.build(Full).unwrap();
+    let mut compare = |paths: &[&str]| {
+        let actual = project
+            .build(Changed(paths.iter().map(PathBuf::from).collect()))
+            .unwrap();
+        let mut cold = options.clone();
+        cold.overrides.insert("outDir".into(), "clean".into());
+        let expected = Project::open(cold).unwrap().build_once(Full).unwrap();
+        assert_eq!(
+            serde_json::to_vec(&actual.manifest).unwrap(),
+            serde_json::to_vec(&expected.manifest).unwrap()
+        );
+        for file in expected
+            .manifest
+            .files
+            .iter()
+            .chain(&expected.manifest.brotli)
+            .chain(&expected.manifest.gzip)
+        {
+            assert_eq!(
+                fs::read(root.join("dist").join(&file.path)).unwrap(),
+                fs::read(root.join("clean").join(&file.path)).unwrap(),
+                "{}",
+                file.path
+            );
+        }
+    };
+    put(root, "src/aa.js", script);
+    put(root, "src/pages/a.html", &entry("aa"));
+    compare(&["aa.js", "pages/a.html"]);
+    assert!(!root.join("dist/a.js").exists());
+    put(root, "src/common.js", "export const x=12,y=42;");
+    compare(&["common.js"]);
+    for guard in ["false", "window.load", "false"] {
+        put(
+            root,
+            "src/aa.js",
+            &format!(r#"{script} if ({guard}) import("./lazy.js");"#),
+        );
+        compare(&["aa.js"]);
+    }
+}

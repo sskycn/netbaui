@@ -368,24 +368,39 @@ impl Project {
         }
         let error = |e: std::io::Error| Location::project().error("NB2001", e.to_string());
         let mut dirs = vec![cfg.pages.clone()];
-        let mut entries = IndexMap::new();
+        let mut entries = IndexMap::with_capacity(self.graph.pages.len());
         while let Some(dir) = dirs.pop() {
-            for child in fs::read_dir(dir).map_err(error)? {
+            // Resolve common prefixes once per directory. Still enumerate every
+            // child on edits to detect additions, removals and replaced entries.
+            let prefix = |root: &Path| -> CompileResult<String> {
+                let mut name = paths::logical(dir.strip_prefix(root).unwrap())?;
+                if !name.is_empty() {
+                    name.push('/');
+                }
+                Ok(name)
+            };
+            let mut prefixes = None;
+            for child in fs::read_dir(&dir).map_err(error)? {
                 let child = child.map_err(error)?;
                 let kind = child.file_type().map_err(error)?;
                 if kind.is_dir() {
                     dirs.push(child.path());
                 } else if kind.is_file() {
-                    let path = child.path();
-                    let name = paths::logical(path.strip_prefix(&cfg.pages).unwrap())?;
-                    if paths::is_html(&name) || ssr::is_template(&name) {
-                        let dest = if ssr::is_template(&name) {
-                            format!("{}.html", name.rsplit_once('.').unwrap().0)
-                        } else {
-                            name
-                        };
-                        entries.insert(paths::logical(path.strip_prefix(&cfg.src).unwrap())?, dest);
+                    if prefixes.is_none() {
+                        prefixes = Some((prefix(&cfg.pages)?, prefix(&cfg.src)?));
                     }
+                    let (from_pages, from_src) = prefixes.as_ref().unwrap();
+                    let name = child.file_name().into_string().map_err(|_| {
+                        Location::project().error("NB2003", "Expected a UTF-8 path")
+                    })?;
+                    let dest = if ssr::is_template(&name) {
+                        format!("{from_pages}{}.html", name.rsplit_once('.').unwrap().0)
+                    } else if paths::is_html(&name) {
+                        format!("{from_pages}{name}")
+                    } else {
+                        continue;
+                    };
+                    entries.insert(format!("{from_src}{name}"), dest);
                 }
             }
         }
@@ -527,12 +542,15 @@ impl Project {
         // Incremental builds have verified every retained UI input against disk.
         // Source edits evict their own cache records. Page-specific option
         // imports are always resolved in the context of the current entry.
-        let mut resources = assets::Resources::new((!self.full).then_some(&self.graph.resources));
+        let mut next = Graph::default();
+        let mut resources = assets::Resources::new(
+            (!self.full).then_some(&self.graph.resources),
+            (self.full && retain).then_some(&mut next.verified_ui),
+        );
         let mut warnings = vec![];
         let mut pages = Vec::with_capacity(entries.len());
         let mut scripts = vec![];
         let mut rebuilt = vec![];
-        let mut next = Graph::default();
         next.pages.reserve(entries.len());
         let mut sheets = IndexMap::<String, (styles::Selection, Option<BTreeSet<String>>)>::new();
         for (entry, dest) in &entries {
@@ -633,6 +651,7 @@ impl Project {
                     &scripts,
                     cfg.settings.minify,
                     self.graph.bundle.as_ref(),
+                    retain,
                 )?;
             }
             // URL-sensitive graphs remain modular and skip the chunk hook.

@@ -7,9 +7,9 @@ let styles = initial;
 let timer;
 let request;
 
-function schedule() {
+function schedule(delay = 0) {
   clearTimeout(timer);
-  if (!document.hidden && !request) timer = setTimeout(refresh, 750);
+  if (!document.hidden && !request) timer = setTimeout(refresh, delay);
 }
 
 // Stage the complete replacement set without applying partial updates.
@@ -66,24 +66,35 @@ async function replaceSheets(version, current) {
 async function refresh() {
   const current = new AbortController();
   request = current;
+  const started = performance.now();
+  let delay = 500;
+  const watchdog = setTimeout(() => current.abort(), 30000);
   try {
     const response = await fetch(endpoint, { cache: 'no-store', signal: current.signal,
-      headers: { 'X-NetbaUI-Page': page } });
+      headers: { 'X-NetbaUI-Page': page, 'X-NetbaUI-Revision': content + '.' + styles } });
     if (!response.ok) return;
     const revision = await response.text();
+    clearTimeout(watchdog);
     if (current.signal.aborted || !/^[a-f0-9]{16}\.[a-f0-9]{16}$/.test(revision)) return;
     const [next, css] = revision.split('.');
     if (content !== next) {
       location.reload();
-    } else if (styles !== css && await replaceSheets(css, current)) {
+    } else if (styles !== css) {
+      if (!await replaceSheets(css, current)) return;
       styles = css;
+      delay = 0;
+    } else {
+      // Renew an expired subscription immediately. Back off if a legacy
+      // or busy server returned the same version without holding the GET.
+      delay = Math.max(0, 1000 - (performance.now() - started));
     }
   } catch {
     // Keep the last good page when the development server restarts.
   } finally {
+    clearTimeout(watchdog);
     if (request === current) {
       request = undefined;
-      schedule();
+      schedule(delay);
     }
   }
 }
@@ -95,5 +106,5 @@ function stop() {
 }
 document.addEventListener('visibilitychange', () => document.hidden ? stop() : schedule());
 window.addEventListener('pagehide', stop);
-window.addEventListener('pageshow', schedule);
+window.addEventListener('pageshow', () => { if (!request) schedule(); });
 schedule();

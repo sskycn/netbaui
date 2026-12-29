@@ -77,6 +77,21 @@ fn sheets(
     if count > 0 {
         let key = (selection, true, Some(classes));
         let small = selection.render(cfg, key.2.as_ref(), old.styles.get(&key))?;
+        if cfg.settings.precompress {
+            // Sheet selection cannot affect linked scripts. Use short scripts
+            // now and pair the larger ones with final HTML in precompress.
+            let scripts = files
+                .iter()
+                .filter(|(name, file)| {
+                    name.ends_with(".js") && file.data.len() <= compression::SMALL
+                })
+                .map(|(_, file)| file);
+            compression::batch(
+                [&dynamic, &small].into_iter().chain(scripts),
+                &old.compressed,
+                &mut next.compressed,
+            )?;
+        }
         let cost = |file: &File, graph: &mut Graph| {
             compression::cost(
                 file,

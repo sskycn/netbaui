@@ -153,14 +153,39 @@ fn snapshot(info: &fs::Metadata, hash: &str, state: Option<&fs::Metadata>) -> Op
     {
         return None;
     }
-    Some(Snapshot {
+    Some(stamp(info, hash))
+}
+
+// Seed the first edit only for UI inputs older than the build's starting
+// second. The next edit still checks the publication clock, file identity,
+// link count, timestamps and canonical ancestors before trusting a stamp.
+#[cfg(unix)]
+pub(super) fn initial_ui(
+    info: &fs::Metadata,
+    hash: &str,
+    start: std::time::SystemTime,
+) -> Option<Snapshot> {
+    use std::os::unix::fs::MetadataExt;
+    let cutoff = start.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
+    (info.ctime() < cutoff && info.nlink() == 1).then(|| stamp(info, hash))
+}
+
+#[cfg(not(unix))]
+pub(super) fn initial_ui(_: &fs::Metadata, _: &str, _: std::time::SystemTime) -> Option<Snapshot> {
+    None
+}
+
+#[cfg(unix)]
+fn stamp(info: &fs::Metadata, hash: &str) -> Snapshot {
+    use std::os::unix::fs::MetadataExt;
+    Snapshot {
         digest: hash.into(),
         device: info.dev(),
         inode: info.ino(),
         size: info.len(),
-        changed,
+        changed: (info.ctime(), info.ctime_nsec()),
         modified: (info.mtime(), info.mtime_nsec()),
-    })
+    }
 }
 
 #[cfg(not(unix))]
@@ -243,6 +268,7 @@ pub(super) fn publish(
     let exists = state_info.is_some();
     let prior_state;
     let mut unchanged_names = false;
+    let mut same_order = false;
     let old = if exists {
         // Always read the ownership file. Only the exact bytes we published
         // can vouch for a previously checked set of paths and their order.
@@ -251,8 +277,10 @@ pub(super) fn publish(
             && cached.source == owner
             && digest(&bytes) == *hash
         {
-            unchanged_names = cached.files.len() == files.len()
-                && files.keys().all(|name| cached.files.contains_key(name));
+            same_order = cached.files.len() == files.len() && cached.files.keys().eq(files.keys());
+            unchanged_names = same_order
+                || (cached.files.len() == files.len()
+                    && files.keys().all(|name| cached.files.contains_key(name)));
             cached.as_ref()
         } else {
             prior_state = read_state(&bytes, &state, &owner)?;
@@ -311,7 +339,7 @@ pub(super) fn publish(
             }
         }
     }
-    for name in &names {
+    for (index, name) in names.iter().enumerate() {
         let dest = cfg.out.join(name);
         let mut existing = inspect(&dest, &mut checked)?;
         if !unchanged_names
@@ -325,8 +353,11 @@ pub(super) fn publish(
             }
             existing = None;
         }
-        let old = previous.get(*name);
-        let file = files.get(*name);
+        let (old, file) = if same_order {
+            (Some(&previous[index]), Some(&files[index]))
+        } else {
+            (previous.get(*name), files.get(*name))
+        };
         if let Some(info) = &existing {
             let saved = old.ok_or_else(|| conflict(name))?;
             if let Some(item) = file.filter(|item| &item.hash == saved) {
@@ -415,10 +446,18 @@ pub(super) fn publish(
     if unchanged_names {
         // Only allocate a replacement state when we must publish new bytes.
         // Keep the canonical order rather than the packer's insertion order.
-        next.files = previous
-            .keys()
-            .map(|name| (name.clone(), files[name].hash.clone()))
-            .collect();
+        next.files = previous.clone();
+        if same_order {
+            for (hash, file) in next.files.values_mut().zip(files.values()) {
+                if hash != &file.hash {
+                    hash.clone_from(&file.hash);
+                }
+            }
+        } else {
+            for (name, hash) in &mut next.files {
+                hash.clone_from(&files[name].hash);
+            }
+        }
     }
     let data = serde_json::to_vec(&next).unwrap();
     // Publish the ownership file last. Staging and backups stay on the same filesystem.
@@ -453,12 +492,28 @@ pub(super) fn publish(
     })
 }
 
+// Stage independent files together for large sites. Only the private stage
+// is written concurrently. Destination checks, commit and rollback stay ordered.
+fn write_stage(writes: Vec<(PathBuf, &[u8])>) -> io::Result<()> {
+    use std::io::Write;
+    let write = |(path, bytes): &(PathBuf, &[u8])| fs::File::create_new(path)?.write_all(bytes);
+    if writes.len() < 32 {
+        return writes.iter().try_for_each(write);
+    }
+    let (left, right) = writes.split_at(writes.len() / 2);
+    let mut halves = [(left, Ok(())), (right, Ok(()))];
+    let (a, b) = halves.split_at_mut(1);
+    super::together(a, b, |(items, result)| {
+        *result = items.iter().try_for_each(write)
+    });
+    halves.into_iter().try_for_each(|(_, result)| result)
+}
+
 // A new site can be installed in two renames, independent of file count.
 // Never replace a directory or an ownership file created by another writer.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn publish_new(out: &Path, files: &Files, state: &Path, data: &[u8]) -> io::Result<bool> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
-    use std::io::Write;
     let parent = out.parent().unwrap();
     fs::create_dir_all(parent)?;
     let stage = tempfile::Builder::new()
@@ -467,6 +522,7 @@ fn publish_new(out: &Path, files: &Files, state: &Path, data: &[u8]) -> io::Resu
     let tree = stage.path().join("site");
     let record = stage.path().join("state");
     let mut dirs = HashSet::new();
+    let mut writes = Vec::with_capacity(files.len());
     for (name, file) in files {
         let path = tree.join(name);
         let dir = path.parent().unwrap();
@@ -474,8 +530,9 @@ fn publish_new(out: &Path, files: &Files, state: &Path, data: &[u8]) -> io::Resu
             fs::create_dir_all(dir)?;
             dirs.insert(dir.to_owned());
         }
-        fs::File::create_new(path)?.write_all(&file.data)?;
+        writes.push((path, file.data.as_ref()));
     }
+    write_stage(writes)?;
     fs::write(&record, data)?;
     let install = |a: &Path, b: &Path| {
         renameat_with(CWD, a, CWD, b, RenameFlags::NOREPLACE).map_err(io::Error::from)
@@ -597,11 +654,13 @@ fn apply(
         .tempdir_in(parent)?;
     let stage = |i: usize| staging.path().join(format!("next-{i}"));
     let backup = |i: usize| staging.path().join(format!("old-{i}"));
-    for (i, c) in changes.iter().enumerate() {
-        if let Some(data) = c.data {
-            fs::write(stage(i), data)?;
-        }
-    }
+    write_stage(
+        changes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| c.data.map(|data| (stage(i), data)))
+            .collect(),
+    )?;
     let mut applied = 0;
     let mut exchanged = vec![false; changes.len()];
     let mut created = vec![];
@@ -791,4 +850,42 @@ fn failed_install_restores_replaced_and_retired_files() {
         }
         assert_eq!(fs::read_dir(root).unwrap().count(), 4);
     }
+}
+
+#[test]
+fn parallel_staging_fails_without_replacing_existing_data() {
+    let stage = tempfile::tempdir().unwrap();
+    for conflict in [0, 48] {
+        let dir = stage.path().join(conflict.to_string());
+        fs::create_dir(&dir).unwrap();
+        let occupied = dir.join(conflict.to_string());
+        fs::write(&occupied, b"existing").unwrap();
+        let writes = (0..64)
+            .map(|i| (dir.join(i.to_string()), b"new".as_slice()))
+            .collect();
+        assert_eq!(
+            write_stage(writes).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(&occupied).unwrap(), b"existing");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn initial_ui_stamp_excludes_recent_changes_and_hard_links() {
+    use std::{
+        os::unix::fs::MetadataExt,
+        time::{Duration, UNIX_EPOCH},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ui.js");
+    fs::write(&path, "export {};").unwrap();
+    let info = path.metadata().unwrap();
+    let same = UNIX_EPOCH + Duration::from_secs(info.ctime() as u64);
+    let later = same + Duration::from_secs(10);
+    assert!(initial_ui(&info, "abc", same).is_none());
+    assert!(initial_ui(&info, "abc", later).is_some());
+    fs::hard_link(&path, dir.path().join("alias")).unwrap();
+    assert!(initial_ui(&path.metadata().unwrap(), "abc", later).is_none());
 }

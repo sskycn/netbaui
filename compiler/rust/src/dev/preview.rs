@@ -1,12 +1,13 @@
 use crate::media::{index_path, mime, negotiate, request_path};
 use netbaui_compiler::{Manifest, ProjectConfig};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     fs::{self, File},
     hash::{DefaultHasher, Hash, Hasher},
     path::PathBuf,
     sync::{Arc, RwLock},
     thread,
+    time::{Duration, Instant},
 };
 use tiny_http::{Header, Method, Request, Response, ResponseBox, Server};
 
@@ -79,34 +80,28 @@ struct Site {
 }
 
 impl Site {
-    fn open(&self, request: &Request) -> Option<ResponseBox> {
-        let decoded = request_path(request.url().split('?').next()?)?;
-        let name = decoded.strip_prefix(&self.base)?;
-        if let Some(revision) = &self.revision {
-            match name {
-                "_netbaui/reload.js" => {
-                    return Some(live_response(
-                        include_str!("reload.js"),
-                        "text/javascript",
-                        200,
-                    ));
-                }
-                "_netbaui/revision" => {
-                    // Keep the unscoped endpoint for existing clients. A missing
-                    // page also follows site changes until its route appears.
-                    let path = request
-                        .headers()
-                        .iter()
-                        .find(|h| h.field.equiv("X-NetbaUI-Page"))
-                        .and_then(|h| request_path(h.value.as_str()));
-                    let current = path
-                        .as_deref()
-                        .and_then(|p| p.strip_prefix(&self.base))
-                        .map_or(revision.site.as_str(), |name| revision.get(name));
-                    return Some(live_response(current, "text/plain", 200));
-                }
-                _ => {}
-            }
+    fn revision_for(&self, request: &Request) -> Option<&str> {
+        let revision = self.revision.as_ref()?;
+        // Missing pages follow site changes until their route appears.
+        let path = request
+            .headers()
+            .iter()
+            .find(|h| h.field.equiv("X-NetbaUI-Page"))
+            .and_then(|h| request_path(h.value.as_str()));
+        Some(
+            path.as_deref()
+                .and_then(|p| p.strip_prefix(&self.base))
+                .map_or(revision.site.as_str(), |name| revision.get(name)),
+        )
+    }
+
+    fn open(&self, request: &Request, name: &str) -> Option<ResponseBox> {
+        if self.revision.is_some() && name == "_netbaui/reload.js" {
+            return Some(live_response(
+                include_str!("reload.js"),
+                "text/javascript",
+                200,
+            ));
         }
         let path = self.root.join(index_path(name).as_ref());
         self.file(request, path, 200, name).or_else(|| {
@@ -182,15 +177,39 @@ impl Site {
     }
 }
 
-fn serve(request: Request, site: &RwLock<Option<Site>>) {
+// Only a GET presenting the current revision can wait. Ordinary revision
+// probes, HEAD and clients reconnecting after a missed edit return immediately.
+fn serve(request: Request, site: &RwLock<Option<Site>>, can_wait: bool) -> Option<Request> {
     if !matches!(request.method(), Method::Get | Method::Head) {
         let _ = request.respond(
             Response::empty(405).with_header(Header::from_bytes("Allow", "GET, HEAD").unwrap()),
         );
-        return;
+        return None;
     }
+    let file = {
+        let current = site.read().unwrap();
+        let decoded = request_path(request.url().split('?').next().unwrap());
+        let target = current
+            .as_ref()
+            .and_then(|s| Some((s, decoded.as_deref()?.strip_prefix(&s.base)?)));
+        match target {
+            Some((s, "_netbaui/revision")) if let Some(version) = s.revision_for(&request) => {
+                if request.method() == &Method::Get
+                    && request
+                        .headers()
+                        .iter()
+                        .any(|h| h.field.equiv("X-NetbaUI-Revision") && h.value.as_str() == version)
+                    && can_wait
+                {
+                    return Some(request);
+                }
+                Some(live_response(version, "text/plain", 200))
+            }
+            Some((s, name)) => s.open(&request, name),
+            None => None,
+        }
+    };
     // Release the lock before writing to a potentially slow client.
-    let file = site.read().unwrap().as_ref().and_then(|s| s.open(&request));
     if let Some(response) = file {
         let _ = request.respond(response);
     } else {
@@ -198,6 +217,47 @@ fn serve(request: Request, site: &RwLock<Option<Site>>) {
             Response::from_string("Missing output. Check the build diagnostics.")
                 .with_status_code(404),
         );
+    }
+    None
+}
+
+// The preview listener owns all subscriptions. Publication and shutdown
+// enqueue a wake-up even when a request is being handled. Expire abandoned
+// connections without a timer thread or one worker per waiting browser.
+fn listen(server: Arc<Server>, current: Arc<RwLock<Option<Site>>>) {
+    const LEASE: Duration = Duration::from_secs(20);
+    const LIMIT: usize = 64;
+    let mut pending: VecDeque<(Instant, Request)> = VecDeque::new();
+    loop {
+        let timeout = pending
+            .front()
+            .map_or(Duration::from_secs(86400), |(deadline, _)| {
+                deadline.saturating_duration_since(Instant::now())
+            });
+        let Ok(incoming) = server.recv_timeout(timeout) else {
+            break;
+        };
+        if incoming.is_none() && current.read().unwrap().is_none() {
+            break;
+        }
+        let now = Instant::now();
+        if incoming.is_none()
+            || pending
+                .front()
+                .is_some_and(|(deadline, _)| *deadline <= now)
+        {
+            for _ in 0..pending.len() {
+                let (deadline, request) = pending.pop_front().unwrap();
+                if let Some(waiting) = serve(request, &current, deadline > now) {
+                    pending.push_back((deadline, waiting));
+                }
+            }
+        }
+        if let Some(request) = incoming
+            && let Some(waiting) = serve(request, &current, pending.len() < LIMIT)
+        {
+            pending.push_back((now + LEASE, waiting));
+        }
     }
 }
 
@@ -218,11 +278,7 @@ impl Preview {
         let current = site.clone();
         thread::Builder::new()
             .name("netbaui-preview".into())
-            .spawn(move || {
-                for request in listener.incoming_requests() {
-                    serve(request, &current);
-                }
-            })
+            .spawn(move || listen(listener, current))
             .map_err(|e| e.to_string())?;
         Ok(Self {
             server,
@@ -257,6 +313,9 @@ impl Preview {
         let changed = current.as_ref().is_none_or(|site| site.base != base);
         *current = Some(site);
         drop(current);
+        if self.reload {
+            self.server.unblock();
+        }
         if changed {
             println!("http://{}{base}", self.server.server_addr());
         }
@@ -265,6 +324,7 @@ impl Preview {
 
 impl Drop for Preview {
     fn drop(&mut self) {
+        *self.site.write().unwrap() = None;
         self.server.unblock();
     }
 }

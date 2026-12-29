@@ -233,9 +233,10 @@ test('Fleetdesk development shares saved OpenAPI pages with Studio and reloads s
       await page.locator('#review').click();
       await expect(page.locator('#summary')).toContainText('没有文件变更');
       await page.keyboard.press('Escape');
+      const subscribed=page.waitForRequest(app+'_netbaui/revision');
       await page.goto(app);
       await expect(page.locator('#count')).toHaveText('18');
-      await page.waitForResponse(app+'_netbaui/revision');
+      expect((await subscribed).headers()['x-netbaui-revision']).toBeTruthy();
       writeFileSync(file,html.replace('分区运行率','分区运行情况'));
       await expect(page.getByRole('heading',{name:'分区运行情况'})).toBeVisible();
     },{base:'/ops/',kit,env,flags:['--reload']});

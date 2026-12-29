@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { workspace } from './studio-workspace.mjs';
+import { studioHeaders, workspace } from './studio-workspace.mjs';
 
 test.use({javaScriptEnabled:true});
 
 test('dev --reload keeps inputs across CSS edits and reloads changed markup',async ({page})=>{
-  await workspace(async (_,preview,cwd)=>{
+  await workspace(async (studio,preview,cwd)=>{
     const css=join(cwd,'src/assets/live.css');
     const html=join(cwd,'src/pages/refresh.html');
     const built=join(cwd,'dist/refresh.html');
@@ -34,7 +34,12 @@ test('dev --reload keeps inputs across CSS edits and reloads changed markup',asy
     expect(revision).not.toBe(initial);
     expect(downloads).toBe(1);
     writeFileSync(html,'<nb-include src="../missing.html"></nb-include>');
-    await page.waitForResponse(url);
+    // Wait for the rejection itself, independent of watcher timing.
+    const headers=await studioHeaders(studio);
+    await expect.poll(async()=>{
+      const state=await page.request.post(studio+'state',{headers,data:{}});
+      return (await state.json()).error;
+    }).toContain('missing.html');
     expect(await (await page.request.get(url)).text()).toBe(revision);
     await expect(heading).toHaveText('Before');
     writeFileSync(html,source.replace('Before','After'));
@@ -95,24 +100,67 @@ test('page revisions follow transitive assets, skip unrelated edits and handle d
     const other=join(src,'pages/other.html');
     writeFileSync(other,'<link rel="stylesheet" href="../other.css"><p>Other</p>');
     await expect.poll(()=>existsSync(join(cwd,'dist/other.html'))).toBe(true);
+    let subscriptions=0, replies=0;
+    const endpoint=base+'_netbaui/revision';
+    page.on('request',r=>{if(r.url()===endpoint) subscriptions++;});
+    page.on('response',r=>{if(r.url()===endpoint) replies++;});
     await page.goto(base);
     await expect(page.locator('h1')).toHaveText('initial');
     await page.locator('input').fill('draft');
     let loads=0, sheets=0;
     page.on('load',()=>loads++);
     page.on('request',r=>{if(r.url().includes('__nb_css')) sheets++;});
-    const tick=()=>page.waitForResponse(base+'_netbaui/revision',{timeout:5000});
+    await expect.poll(()=>subscriptions).toBe(1);
+    // Older clients and stale subscriptions still get an immediate response.
+    const headers={'X-NetbaUI-Page':new URL(base).pathname};
+    const revision=await (await page.request.get(endpoint,{headers})).text();
+    const stale=await page.request.get(endpoint,{headers:{...headers,'X-NetbaUI-Revision':'stale'},timeout:3000});
+    expect(await stale.text()).toBe(revision);
     writeFileSync(join(src,'other.css'),'p{color:blue}');
     await expect.poll(()=>readFileSync(join(cwd,'dist/other.css'),'utf8')).toContain('blue');
-    await tick(); await tick();
+    expect(replies).toBe(0);
     expect(sheets).toBe(0);
     writeFileSync(other,'<p>Other updated</p>');
     await expect.poll(()=>readFileSync(join(cwd,'dist/other.html'),'utf8')).toContain('Other updated');
-    await tick(); await tick();
+    await page.waitForTimeout(1600);
+    expect(subscriptions).toBe(1);
+    expect(replies).toBe(0);
     expect(loads).toBe(0);
     await expect(page.locator('input')).toHaveValue('draft');
     writeFileSync(join(src,'part.js'),'export const project="updated";');
     await expect(page.locator('h1')).toHaveText('updated');
     expect(loads).toBe(1);
+    expect(replies).toBe(1);
+  },'shell',{},['--reload']);
+});
+
+test('a resumed page catches up after a missed publication and a disconnected request',async({page})=>{
+  await workspace(async(_,base,cwd)=>{
+    const source=join(cwd,'src/pages/resume.html');
+    const target=join(cwd,'dist/resume.html');
+    const endpoint=base+'_netbaui/revision';
+    writeFileSync(source,'<h1>Initial</h1>');
+    await expect.poll(()=>existsSync(target)).toBe(true);
+    const subscribed=page.waitForRequest(endpoint);
+    await page.goto(base+'resume.html');
+    const headers=(await subscribed).headers();
+    const version=headers['x-netbaui-revision'];
+    expect(version).toMatch(/^[a-f0-9]{16}\.[a-f0-9]{16}$/);
+    const head=await page.request.head(endpoint,{timeout:3000,headers:{
+      'X-NetbaUI-Revision':version,'X-NetbaUI-Page':headers['x-netbaui-page']
+    }});
+    expect(head.status()).toBe(200);
+    await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+    writeFileSync(source,'<h1>Resumed</h1>');
+    await expect.poll(()=>readFileSync(target,'utf8')).toContain('Resumed');
+    await expect(page.locator('h1')).toHaveText('Initial');
+    let disconnected=false;
+    await page.route(endpoint,route=>{
+      disconnected=true;
+      return route.abort();
+    },{times:1});
+    await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+    await expect(page.locator('h1')).toHaveText('Resumed');
+    expect(disconnected).toBe(true);
   },'shell',{},['--reload']);
 });

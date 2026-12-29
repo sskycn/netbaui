@@ -63,44 +63,35 @@ fn variants(result: std::io::Result<Pair<Vec<u8>>>) -> CompileResult<Pair<Rc<Fil
     ])
 }
 
-// Cold builds only. Bound concurrent encoder memory by assigning small
-// buffers to the worker. Keep all trials on large inputs sequential.
-fn batch(files: &Files, next: &mut Cache) -> CompileResult<()> {
-    const MIN_BYTES: usize = 24 * 1024;
-    if files.len() < 4 || files.values().map(|file| file.data.len()).sum::<usize>() < MIN_BYTES {
-        return Ok(());
-    }
+// Pair a heavy stream with short inputs. Running two large Brotli encoders
+// together increases peak memory without helping the next HTML batch.
+pub(super) const SMALL: usize = 16 * 1024;
+
+pub(super) fn batch<'a>(
+    inputs: impl Iterator<Item = &'a File>,
+    previous: &Cache,
+    next: &mut Cache,
+) -> CompileResult<()> {
     let mut missing = indexmap::IndexMap::new();
-    for (path, file) in files {
-        if eligible(path) && !next.active.contains_key(&file.hash) {
+    for file in inputs {
+        if file.data.len() < 65536
+            && !next.active.contains_key(&file.hash)
+            && !previous.active.contains_key(&file.hash)
+            && !previous.retired.contains_key(&file.hash)
+        {
             missing.insert(file.hash.as_str(), file.data.as_ref());
         }
     }
-    let bytes = missing.values().map(|data| data.len()).sum::<usize>();
-    if bytes < MIN_BYTES || missing.len() < 4 {
+    if missing.len() < 2 || missing.values().map(|data| data.len()).sum::<usize>() < 4096 {
         return Ok(());
     }
-    // Finish the largest stream before starting a second encoder. This
-    // keeps its high-water mark separate from the worker's scratch space.
-    let mut remaining = bytes;
-    if let Some((hash, data)) = missing
-        .iter()
-        .max_by_key(|(_, data)| data.len())
-        .map(|(&hash, &data)| (hash, data))
-        && data.len() >= 16 * 1024
-    {
-        next.active.insert(hash.into(), variants(encode(data))?);
-        remaining -= data.len();
-        missing.shift_remove(hash);
-    }
+    missing.sort_unstable_by(|_, a, _, b| b.len().cmp(&a.len()));
     let mut jobs = [vec![], vec![]];
-    let mut spare = remaining / 2;
+    let mut bytes = [0, 0];
     for (hash, data) in missing {
-        let small = data.len() <= 4096 && data.len() <= spare;
-        if small {
-            spare -= data.len();
-        }
-        jobs[usize::from(small)].push((hash, data, None));
+        let i = usize::from(data.len() <= SMALL && bytes[0] > bytes[1]);
+        bytes[i] += data.len();
+        jobs[i].push((hash, data, None));
     }
     let [mut main, mut worker] = jobs;
     super::together(&mut main, &mut worker, |(_, data, result)| {
@@ -166,9 +157,10 @@ pub(super) fn precompress(
     next: &mut Cache,
 ) -> CompileResult<[Vec<FileRecord>; 2]> {
     let at = Location::project();
-    if previous.active.is_empty() && previous.retired.is_empty() {
-        batch(files, next)?;
-    }
+    // Layout edits can invalidate several small documents at once. Keep
+    // one iterator for both passes so eligibility is computed only once.
+    let eligible_files: Vec<_> = files.iter().filter(|(name, _)| eligible(name)).collect();
+    batch(eligible_files.iter().map(|&(_, file)| file), previous, next)?;
     let mut records = [vec![], vec![]];
     let mut variants = Vec::new();
     let expected = previous.active.len().min(files.len());
@@ -177,7 +169,7 @@ pub(super) fn precompress(
     for list in &mut records {
         list.reserve(expected);
     }
-    for (path, file) in files.iter().filter(|(name, _)| eligible(name)) {
+    for (path, file) in eligible_files {
         let pair = cached(file, previous, next)?;
         for (i, ext) in ["br", "gz"].iter().enumerate() {
             let name = format!("{path}.{ext}");
@@ -296,4 +288,32 @@ fn undo_reuses_exact_encodings_and_expires_after_one_generation() {
     let mut later = Cache::default();
     later.remember(&mut next);
     assert!(later.retired.is_empty());
+}
+
+#[test]
+fn sheet_trials_reuse_warm_scripts_and_only_batch_short_streams() {
+    let sheet = File::new("css:*".into(), b"body{padding:1px}".repeat(1500));
+    let script = File::new(
+        "chunk:app.js".into(),
+        b"console.log('example');".repeat(140),
+    );
+    let old = File::new("chunk:cached.js".into(), b"const n = 0;".repeat(400));
+    let large = File::new("chunk:stream.js".into(), vec![b'x'; 65536]);
+    let mut previous = Cache::default();
+    cost(&old, &Cache::default(), &mut previous, true).unwrap();
+    let mut next = Cache::default();
+    batch(
+        [&sheet, &script, &old, &script, &large].into_iter(),
+        &previous,
+        &mut next,
+    )
+    .unwrap();
+    assert_eq!(next.active.len(), 2);
+    assert!(next.active.contains_key(&sheet.hash));
+    assert!(next.active.contains_key(&script.hash));
+    cost(&old, &previous, &mut next, true).unwrap();
+    assert!(Rc::ptr_eq(
+        previous.active[&old.hash][0].as_ref().unwrap(),
+        next.active[&old.hash][0].as_ref().unwrap()
+    ));
 }

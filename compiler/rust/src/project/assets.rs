@@ -1,4 +1,4 @@
-use super::{Config, File, Files, PageRecord, paths, styles::Selection, transform};
+use super::{Config, File, Files, PageRecord, output, paths, styles::Selection, transform};
 use crate::{
     Action, CompileResult, CompiledHtml,
     html::{Location, Node, Origin},
@@ -238,12 +238,17 @@ pub(super) struct Resource {
 pub(super) struct Resources<'a> {
     previous: Option<&'a HashMap<String, Rc<Resource>>>,
     fresh: HashMap<String, Rc<Resource>>,
+    initial: Option<(std::time::SystemTime, &'a mut output::Verified)>,
 }
 
 impl<'a> Resources<'a> {
-    pub(super) fn new(previous: Option<&'a HashMap<String, Rc<Resource>>>) -> Self {
+    pub(super) fn new(
+        previous: Option<&'a HashMap<String, Rc<Resource>>>,
+        initial: Option<&'a mut output::Verified>,
+    ) -> Self {
         Self {
             previous,
+            initial: initial.map(|map| (std::time::SystemTime::now(), map)),
             fresh: HashMap::new(),
         }
     }
@@ -259,9 +264,10 @@ fn load(
     dest: &str,
     owner: &str,
     options: Option<&str>,
+    initial: Option<&mut (std::time::SystemTime, &mut output::Verified)>,
 ) -> CompileResult<Resource> {
     let root = if task.ui { &cfg.dist } else { &cfg.src };
-    let bytes = paths::read(root, &task.name, &task.at)?;
+    let (bytes, info) = paths::read_input(root, &task.name, &task.at)?;
     let input = (!task.ui).then(|| task.name.clone().into());
     let mut imports = vec![];
     let mut contextual = false;
@@ -340,7 +346,13 @@ fn load(
         )
     };
     if task.ui {
-        file.ui_input = Some(super::digest(&bytes));
+        let hash = super::digest(&bytes);
+        if let Some((start, verified)) = initial
+            && let Some(stamp) = output::initial_ui(&info, &hash, *start)
+        {
+            verified.insert(task.name.clone(), stamp);
+        }
+        file.ui_input = Some(hash);
     }
     Ok(Resource {
         source: input,
@@ -728,6 +740,7 @@ pub(super) fn generate(
                 &dest,
                 &owner,
                 has_options.then_some(options.as_str()),
+                cache.initial.as_mut(),
             )?);
             if !res.contextual {
                 cache.fresh.insert(owner, res.clone());

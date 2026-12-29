@@ -62,22 +62,44 @@ pub fn safe_name(name: &str) -> bool {
 }
 
 pub fn read(root: &Path, name: &str, at: &Location) -> CompileResult<Vec<u8>> {
-    read_bounded(root, name, at, usize::MAX)
+    read_input(root, name, at).map(|(bytes, _)| bytes)
 }
 
-pub fn read_bounded(root: &Path, name: &str, at: &Location, max: usize) -> CompileResult<Vec<u8>> {
+fn regular(root: &Path, name: &str, at: &Location) -> CompileResult<(PathBuf, fs::Metadata)> {
     if !safe_name(name) {
         return Err(at.error("NB2003", "Path must stay inside the resource root"));
     }
     let file = root.join(name);
     let missing = || at.error("NB2001", format!("Missing local file {name}"));
     let actual = fs::canonicalize(&file).map_err(|_| missing())?;
-    if actual != file || !actual.is_file() {
-        return Err(at.error("NB2003", "Use a regular file inside src without symlinks"));
+    if actual == file
+        && let Ok(info) = fs::metadata(&actual)
+        && info.is_file()
+    {
+        return Ok((file, info));
     }
+    Err(at.error("NB2003", "Use a regular file inside src without symlinks"))
+}
+
+// Return the validation metadata from before the read, never a later stat
+// that could describe a different version of the file.
+pub fn read_input(
+    root: &Path,
+    name: &str,
+    at: &Location,
+) -> CompileResult<(Vec<u8>, fs::Metadata)> {
+    let (file, info) = regular(root, name, at)?;
+    let bytes =
+        fs::read(file).map_err(|_| at.error("NB2001", format!("Missing local file {name}")))?;
+    Ok((bytes, info))
+}
+
+pub fn read_bounded(root: &Path, name: &str, at: &Location, max: usize) -> CompileResult<Vec<u8>> {
     if max == usize::MAX {
-        return fs::read(file).map_err(|_| missing());
+        return read(root, name, at);
     }
+    let (file, _) = regular(root, name, at)?;
+    let missing = || at.error("NB2001", format!("Missing local file {name}"));
     use std::io::Read;
     let mut bytes = vec![];
     fs::File::open(file)

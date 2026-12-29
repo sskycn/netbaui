@@ -4,6 +4,10 @@ This is the release history for the private `@netba/ui` package. Each version li
 
 ## Unreleased
 
+- The native builder overlaps independent encoding trials and staging writes. Retained builds reuse matching linked chunks and verified UI inputs. See the [second performance review](docs/native-performance.md) for timings, memory and transfer measurements.
+- Visible pages using `dev --reload` now wait for a relevant publication and renew idle requests every 20 seconds. Ordinary version probes still return immediately. Production HTML is unaffected.
+- Studio omits redundant control settings and pagination controls from the generated resource descriptors. Existing files keep working. Review `openapi --json` before applying a sync to obtain the smaller modules. Request adapters, types and saved field definitions keep their existing contracts.
+
 - `test` now checks the rendered SSG document and reports each repeated issue at its original location. SSR keeps checking every branch and CSR checks the static shell. A previously missed empty name can now fail `test`.
 - `dev --reload` follows each page’s published dependencies. It keeps the previous styles on a failed CSS request and retries without a further edit.
 - OpenAPI indexes operation IDs and routes. Studio reviews cascading dictionary removals and blocks incompatible linked GET parameter mappings before writing. Recheck affected dictionaries in the proposed changes.
