@@ -1,4 +1,5 @@
 {
   "base": "/ops/",
+  "styles": ["card", "data", "modal", "pages"],
   "manifest": true
 }

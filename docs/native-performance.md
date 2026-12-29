@@ -1,6 +1,6 @@
 # Native build and reload performance
 
-[简体中文](native-performance.zh-CN.md) · [Workflow](workflow.md) · [First review](quality-review.md)
+[简体中文](native-performance.zh-CN.md) · [Workflow](workflow.md) · [First review](quality-review.md) · [Third review](performance-round3.md)
 
 This review compares the 0.13.0 main branch at `2bff20c` with the second optimization pass. It uses the six-page Fleetdesk application, the shared compiler examples and two generated workloads. No configuration, browser dependency or public export changed.
 

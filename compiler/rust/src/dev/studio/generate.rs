@@ -690,6 +690,16 @@ export function createRequests(request: (options: {{
 // control descriptor can omit defaults. Keep options for existing helpers.
 fn control_field(field: &Field) -> Value {
     let mut value = json!(field);
+    if field.place == "output" {
+        // Detail rows never create controls. Keep display and lookup bindings.
+        value.as_object_mut().unwrap().retain(|name, _| {
+            matches!(
+                name.as_str(),
+                "place" | "name" | "label" | "format" | "dictionary" | "dependsOn"
+            )
+        });
+        return value;
+    }
     value
         .as_object_mut()
         .unwrap()
@@ -726,6 +736,15 @@ fn control_descriptors_keep_constraints_without_changing_the_editor_model() {
     assert_eq!(full["min"], 0.0);
     assert_eq!(full["maxLength"], 0);
     assert_eq!(full["options"], json!([false]));
+    field.place = "output".into();
+    field.dictionary = Some("locations".into());
+    field.depends_on = Some("region".into());
+    field.format = Some("badge".into());
+    assert_eq!(
+        control_field(&field),
+        json!({"place":"output","name":"","label":"",
+        "format":"badge","dictionary":"locations","dependsOn":"region"})
+    );
     for name in ["required", "nullable", "writeOnly"] {
         assert_eq!(full[name], true);
     }
@@ -772,12 +791,21 @@ fn module(page: &Page) -> String {
             })
             .map(control_field)
             .collect::<Vec<_>>();
-        let mut params = json!({"id":op.id,"kind":op.kind,"label":op.label,"row":op.path.contains('{'),
-            "method":op.method,"after":op.after,"fields":fields});
+        let mut params = json!({"id":op.id,"kind":op.kind,"label":op.label,"fields":fields});
+        if op.path.contains('{') {
+            params["row"] = json!(true);
+        }
+        // Request modules own the verb. The form needs it only for sparse patches.
+        if op.method == "PATCH" {
+            params["method"] = json!(op.method);
+        }
+        if op.after == "refresh" && op.kind != "detail" {
+            params["after"] = json!(op.after);
+        }
         if !op.confirm.is_empty() {
             params["confirm"] = json!(op.confirm);
         }
-        if op.kind == "detail" {
+        if op.kind == "detail" && !op.result.is_empty() {
             params["result"] = json!(op.result);
         }
         if let Some(variant) = &op.variant {

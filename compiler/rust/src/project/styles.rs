@@ -194,9 +194,6 @@ impl Selection {
         }
         let mut used = Self::default();
         used.add("foundation");
-        for name in &s.styles {
-            used.add(name);
-        }
         for action in &page.actions {
             match action.kind.as_str() {
                 "app" => {
@@ -252,6 +249,15 @@ impl Selection {
             used = Self::ALL;
         }
         Ok(Some(used))
+    }
+
+    // The regular sheet includes all requested runtime groups. Keep the
+    // markup selection separate for the optional script-free sheet.
+    pub fn with_groups(mut self, cfg: &Config) -> Self {
+        for name in &cfg.settings.styles {
+            self.add(name);
+        }
+        self
     }
 
     pub fn path(self, cfg: &Config) -> String {

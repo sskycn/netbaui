@@ -1339,6 +1339,40 @@ test('entry URL aliases bypass cached linking only when one document needs multi
   await build(script(''), false);
 });
 
+test('production hints cover static shared chunks without preloading lazy or protected scripts', () => {
+  const f = fixture({production:true});
+  const page = (src,attrs='',extra='') => '<!doctype html><html><head><meta charset="utf-8">'+extra+
+    '<title>Entry</title></head><body><script type="module" src="'+src+'"'+attrs+'></script></body></html>';
+  f.src('pages/sub/index.html',page('../../a.js'));
+  f.src('pages/b.html',page('../b.js'));
+  f.src('pages/credentials.html',page('../a.js',' crossorigin="use-credentials"'));
+  f.src('classic.js','window.started = true;');
+  f.src('pages/preload.html',page('../a.js','','<link rel="preload" as="script" href="../classic.js">'));
+  f.src('pages/template.html',page('../a.js','','<template></template>'));
+  f.src('pages/nonce.html',page('../a.js',' nonce="trusted"'));
+  f.src('pages/user.html',page('../a.js','','<link rel="modulepreload" href="../b.js">'));
+  f.src('pages/inline.html',page('../a.js','','<script type="importmap">{"imports":{}}</script>'));
+  f.src('pages/plain.html','<h1>Static</h1>');
+  f.src('a.js','import {shared} from "./common.js";export const a=shared();export const later=()=>import("./later.js");');
+  f.src('b.js','import {shared} from "./common.js";export const b=shared();');
+  f.src('common.js','export function shared(){return "'+'abc123'.repeat(400)+'"}');
+  f.src('later.js','export const lazy="'+'xyz789'.repeat(400)+'";');
+  for (const base of ['/site/', '']) {
+    f.run(['build','--base',base,'--manifest']);
+    const chunks=f.manifest().files.filter(file=>file.path.startsWith('_netba/c/'));
+    const common=chunks.find(({path})=>f.read('dist/'+path).includes('abc123'));
+    assert.ok(common);
+    const html=f.read('dist/sub/index.html');
+    assert.equal(html.match(/modulepreload/g)?.length,1,html);
+    assert.ok(html.slice(0,html.indexOf('<body')).includes((base||'../')+common.path),html);
+    for(const file of ['credentials','nonce','inline','plain','template','preload']) assert.doesNotMatch(f.read('dist/'+file+'.html'),/modulepreload/);
+    assert.equal(f.read('dist/user.html').match(/modulepreload/g)?.length,1);
+    verify(f.path('dist'),f.manifest());
+  }
+  f.run(['build','--no-max-compress','--optimize','--js-mode','shared']);
+  assert.doesNotMatch(f.read('dist/sub/index.html'),/modulepreload/);
+});
+
 test('modulepreload follows the emitted JS entry including typed paths, base and suffix', () => {
   for (const ext of ['js', 'ts', 'mts']) {
     const f = fixture();
@@ -1496,6 +1530,25 @@ test('test recognizes label associations across components and reports unnamed c
   const {status,stdout}=spawnSync(binary,['test','--json'],{cwd:f.cwd,encoding:'utf8',env:{...process.env,PATH:''}});
   assert.equal(status,1);
   assert.deepEqual(JSON.parse(stdout).warnings.map(w=>w.code).sort(),[...Array(4).fill('NB7006'),'NB7007']);
+});
+
+test('explicit runtime groups stay available in mixed and static-only builds',()=>{
+  const f=fixture({production:true});
+  f.put('netbaui.config.json','{"styles":["advanced","data"]}');
+  f.src('pages/guide.html','<nb-button>Read</nb-button>');
+  const build=()=>JSON.parse(f.run(['build','--json'])).manifest;
+  const shared='_netba/styles-shared.min.css';
+  assert.ok(build().pages[0].assets[shared]);
+  assert.match(f.read('dist/'+shared),/\.nb-calendar/);
+  f.src('pages/app.html','<script type="module" src="../app.js"></script>');
+  f.src('app.js','document.body.className=location.hash;');
+  const {pages}=build();
+  const small=Object.keys(pages.find(p=>p.html==='guide.html').assets).find(k=>k.endsWith('.css'));
+  assert.notEqual(small,shared);
+  assert.doesNotMatch(f.read('dist/'+small),/\.nb-calendar/);
+  assert.match(f.read('dist/'+shared),/\.nb-calendar/);
+  f.run(['build','--css-mode','shared','--manifest']);
+  assert.ok(f.manifest().pages.every(p=>p.assets[shared]));
 });
 
 test('a local stylesheet permits static UI splitting without rewriting IDs or author selectors',()=>{

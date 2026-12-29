@@ -63,8 +63,7 @@ fn variants(result: std::io::Result<Pair<Vec<u8>>>) -> CompileResult<Pair<Rc<Fil
     ])
 }
 
-// Pair a heavy stream with short inputs. Running two large Brotli encoders
-// together increases peak memory without helping the next HTML batch.
+// Limit concurrency to short inputs.
 pub(super) const SMALL: usize = 16 * 1024;
 
 pub(super) fn batch<'a>(
@@ -89,7 +88,11 @@ pub(super) fn batch<'a>(
     let mut jobs = [vec![], vec![]];
     let mut bytes = [0, 0];
     for (hash, data) in missing {
-        let i = usize::from(data.len() <= SMALL && bytes[0] > bytes[1]);
+        if data.len() > SMALL {
+            next.active.insert(hash.into(), variants(encode(data))?);
+            continue;
+        }
+        let i = usize::from(bytes[0] > bytes[1]);
         bytes[i] += data.len();
         jobs[i].push((hash, data, None));
     }

@@ -114,6 +114,8 @@ The [controller analysis](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702
 
 The [selector](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/styles.rs) otherwise falls back to full CSS for dynamic markup, scripts and unknown class families. If you know **all** runtime classes, declare the additional groups in JSON, for example `"styles": ["advanced", "data"]`. Unknown static families still force the full sheet. Maximum compression can remove impossible selectors and unused token dependencies when every page using a selected sheet has a known static class set. Check interactive states and themes when changing these declarations.
 
+In mixed sites using automatic CSS grouping, declared `styles` remain on the regular sheet. The packer can still isolate verified script-free pages using their markup alone. Explicit `cssMode` selections and declared groups on a static-only site keep their existing behavior.
+
 ### Share JavaScript across pages
 
 Use external `<script type="module" src="…">` entries, explicit relative imports with extensions and the documented `@netba/ui/<entry>` exports. Static imports, re-exports and literal `import()` calls contribute graph edges. Lazy imports remain lazy. Application scripts can import generated page options via `@netba/options`. Use `modules` for explicit UI entries and `extra` for additional source files, including runtime paths the compiler cannot infer. These options request output without adding script tags.
@@ -139,6 +141,8 @@ When several entries import two adjacent private chunks and the second already s
 
 If the linker cannot preserve module behavior, it keeps module boundaries. Examples include cyclic static imports, `import.meta`, top-level `await`, computed imports and URL-sensitive references. Computed paths still require explicit assets.
 
+Maximum compression can add `<link rel="modulepreload">` to the end of an explicit HTML head. For simple local module entries it follows static imports only, choosing up to four of the largest private shared chunks of at least 2 KiB. Dynamic imports keep their demand-loaded behavior. Pages with generated initializers, import maps, existing module hints, protected or customized scripts, and `.nbhtml` templates skip this optimization. To keep manual control, supply your own module hints or use `--js-mode modules`. Measure first paint as well as load time on the target network.
+
 ### Static assets and HTTP delivery
 
 Relative HTML resource URLs resolve from the file that declares them, including layouts and fragments. The compiler follows supported `srcset` candidates, linked CSS `@import` and `url()` references, images and fonts. External and root-relative URLs remain external to the graph.
@@ -149,11 +153,11 @@ Maximum compression can reuse identical images in static HTML when their URL is 
 
 Set `"inlineAssets": true` in JSON only when the server's CSP permits `data:` images. By default the compiler keeps image files separate. The option allows it to consider unshared, self-contained raster images up to 4 KiB on eligible static pages. It compares the compressed HTML before and after inlining against the bytes and estimated request overhead saved.
 
-`--precompress` compares Brotli qualities 11 and 10 and uses Gzip at best compression. Files up to 4 KiB can also use a second literal context model. For short documents with substantial multibyte text, the encoder tries a signed byte context when quality 10 is competitive. Files up to 512 bytes also try quality 4. This avoids the quality-9 encoder's fixed 32 MiB match table. The winning encoding can vary by file.
+`--precompress` starts with Brotli quality 11. It also tries quality 10 for inputs up to 2 KiB, streaming inputs from 64 KiB and highly repetitive data. Short inputs can use a second literal context model and files up to 512 bytes also try quality 4. Gzip compares levels 9 and 7 for inputs from 2 KiB to below 64 KiB and uses level 9 elsewhere. The compiler keeps the smallest result it tried for each encoding. Individual files can grow or shrink across compiler versions.
 
 The compiler writes a `.br` or `.gz` sibling only if that encoding saves bytes. Eligible files include HTML, CSS, JS, JSON, SVG, text, XML, web manifests and Wasm. Use `--no-precompress` when the server handles encoding or to reduce build time and disk use. In that case the packer compares plans with a fast Gzip estimate and writes no encoded variants.
 
-On a multicore host the compiler can use one extra thread for independent JS chunks or a large batch of uncached encodings. JS dependencies receive their final URLs before the compiler processes their consumers. The encoding worker takes only inputs up to 4 KiB. Small sites and single-core hosts can run the same passes sequentially.
+On a multicore host the compiler can use one extra thread for independent JS chunks or a large batch of uncached encodings. JS dependencies receive their final URLs before the compiler processes their consumers. Only inputs up to 16 KiB are encoded in parallel. Larger encoders run one at a time to limit peak memory. Small sites and single-core hosts can run the same passes sequentially.
 
 An incremental project reuses encoded bytes and their digests by source content. It keeps up to 16 replaced results totaling at most 64 KiB for one additional successful incremental build. With precompression disabled, it reuses the Gzip size estimates for unchanged candidates. On Unix the project verifies UI inputs outside the source tree, including the full stylesheet. It checks each regular file and resolves shared parent directories once per edit. It rereads content whenever a snapshot changes or the filesystem cannot reliably distinguish edits.
 

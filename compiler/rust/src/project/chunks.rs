@@ -23,22 +23,56 @@ struct Inputs {
     // Entry sets that actually load together. A change in page composition can
     // affect chunk placement without changing a single script.
     pages: Vec<Vec<usize>>,
-    modules: HashMap<String, String>,
+    modules: IndexMap<String, String>,
     minify: bool,
 }
 
 pub(super) struct Bundle {
     inputs: Inputs,
     files: Files,
-    edges: HashMap<String, Vec<String>>,
+    edges: HashMap<String, Imports>,
     emitted: HashMap<usize, Rc<Emitted>>,
 }
 
-// Only retained builds of minified, multi-chunk graphs benefit. Compare
-// the exact linked tree (including final import URLs and export bindings),
-// never just the entry's source hash. Lazy edges need the post-SWC scan.
+struct Imports {
+    names: Vec<String>,
+    // Only the leading static imports block evaluation. Leave import() lazy.
+    eager: usize,
+}
+
+impl Bundle {
+    pub(super) fn hints(&self, roots: &IndexSet<String>) -> Vec<&str> {
+        let mut pending: Vec<_> = roots.iter().rev().map(String::as_str).collect();
+        let mut visited = HashSet::new();
+        let mut hints = vec![];
+        while let Some(name) = pending.pop() {
+            if !visited.insert(name) {
+                continue;
+            }
+            let Some((path, edges)) = self.edges.get_key_value(name) else {
+                continue;
+            };
+            if !roots.contains(name)
+                && path.starts_with("_netba/c/")
+                && self.files[path].data.len() >= 2048
+            {
+                hints.push(path.as_str());
+            }
+            pending.extend(edges.names[..edges.eager].iter().rev().map(String::as_str));
+        }
+        // Bound extra head markup and prioritize large blocking imports.
+        hints.sort_by_key(|name| std::cmp::Reverse(self.files[*name].data.len()));
+        hints.truncate(4);
+        hints
+    }
+}
+
+// Keep the linked input (including final URLs, hygiene and export
+// bindings) instead of cloning a second SWC tree for every watched chunk.
+// Never cache lazy edges that still need the post-minification scan.
 struct Emitted {
-    tree: Module,
+    linked: String,
+    members: Vec<usize>,
     entry: Option<String>,
     root: bool,
     aliases: HashMap<Atom, Atom>,
@@ -758,21 +792,17 @@ struct Emission {
     index: usize,
     chunk: Chunk,
     tree: Module,
+    linked: Option<String>,
     lazy: bool,
     live: LiveImports,
     bytes: CompileResult<Vec<u8>>,
 }
 
 impl Emission {
-    fn run(&mut self, minify: bool, cache: bool) {
+    fn run(&mut self, minify: bool) {
         let chunk = &mut self.chunk;
-        let input = if cache && !self.lazy {
-            self.tree.clone()
-        } else {
-            std::mem::take(&mut self.tree)
-        };
         self.bytes = transform::emit_linked(
-            input,
+            std::mem::take(&mut self.tree),
             minify,
             Some(&mut |program| {
                 if minify && !chunk.root && chunk.exports.len() > 1 {
@@ -976,7 +1006,7 @@ impl Plan {
         let mut emitted = HashMap::new();
         let mut names = vec![String::new(); n];
         let mut files = Files::new();
-        let mut edges = HashMap::<String, Vec<String>>::new();
+        let mut edges = HashMap::new();
         // Schedule independent modules together. This only changes CPU
         // scheduling, never the order of imports in a generated module.
         let mut level = vec![0; n];
@@ -1000,12 +1030,18 @@ impl Plan {
                 let tree = self.assemble(i, &names, &path);
                 let chunk = &mut self.chunks[i];
                 let lazy = deps[i].len() > chunk.imports.len();
-                if cache
-                    && !lazy
-                    && let Some(saved) = previous.and_then(|b| b.emitted.get(&i))
+                let linked = (cache && !lazy).then(|| swc_ecma_codegen::to_code(&tree));
+                if let Some(code) = &linked
+                    && let Some(last) = previous
+                    && let Some(saved) = last.emitted.get(&i)
                     && saved.entry == chunk.entry
                     && saved.root == chunk.root
-                    && tree == saved.tree
+                    && *code == saved.linked
+                    && saved.members == chunk.members
+                    && chunk
+                        .members
+                        .iter()
+                        .all(|&m| last.inputs.modules.get_index(m) == inputs.modules.get_index(m))
                 {
                     chunk.names.clone_from(&saved.aliases);
                     emitted.insert(i, saved.clone());
@@ -1015,6 +1051,7 @@ impl Plan {
                 jobs.push(Emission {
                     index: i,
                     lazy,
+                    linked,
                     tree,
                     chunk,
                     live: LiveImports::default(),
@@ -1034,10 +1071,10 @@ impl Plan {
                     queues[i].push(job);
                 }
                 let [mut main, mut worker] = queues;
-                super::together(&mut main, &mut worker, |job| job.run(true, cache));
+                super::together(&mut main, &mut worker, |job| job.run(true));
             } else {
                 for job in &mut jobs {
-                    job.run(inputs.minify, cache);
+                    job.run(inputs.minify);
                 }
             }
             let mut completed = jobs.into_iter();
@@ -1054,7 +1091,8 @@ impl Plan {
                         lazy,
                         live,
                         bytes,
-                        tree,
+                        linked,
+                        ..
                     } = completed.next().unwrap();
                     debug_assert_eq!(index, i);
                     let path = chunk.entry.as_deref().unwrap_or(&placeholder);
@@ -1070,11 +1108,12 @@ impl Plan {
                         .clone()
                         .unwrap_or_else(|| format!("{prefix}{}.js", &file.hash[..12]));
                     file.owner = format!("chunk:{name}");
-                    if cache && !lazy {
+                    if let Some(linked) = linked {
                         emitted.insert(
                             i,
                             Rc::new(Emitted {
-                                tree,
+                                linked,
+                                members: chunk.members.clone(),
                                 root: chunk.root,
                                 entry: chunk.entry.clone(),
                                 aliases: chunk.names.clone(),
@@ -1092,7 +1131,10 @@ impl Plan {
                 names[i] = name.clone();
                 edges.insert(
                     name.clone(),
-                    deps[i].iter().map(|&j| names[j].clone()).collect(),
+                    Imports {
+                        eager: self.chunks[i].imports.len(),
+                        names: deps[i].iter().map(|&j| names[j].clone()).collect(),
+                    },
                 );
                 files.insert(name, file);
             }
@@ -1103,7 +1145,7 @@ impl Plan {
         let mut pending: Vec<_> = inputs.entries.iter().collect();
         while let Some(name) = pending.pop() {
             if keep.insert(name.clone()) {
-                pending.extend(edges[name].iter());
+                pending.extend(edges[name].names.iter());
             }
         }
         files.retain(|name, _| keep.contains(name));
@@ -1200,7 +1242,7 @@ pub(super) fn split(
                 .edges
                 .get(&name)
                 .ok_or_else(|| at.error("NB2005", format!("Missing bundled entry {name}")))?;
-            for path in imports.iter().rev() {
+            for path in imports.names.iter().rev() {
                 // An entry can now import another entry directly (e.g. page
                 // options). Visit it as a root to keep its public asset reason.
                 if !roots.contains(path) {

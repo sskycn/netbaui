@@ -18,6 +18,8 @@ netbaui-rs dev --reload
 
 Open the application URL printed in the terminal, including `/ops/`. Studio runs at a different local URL. Select the saved devices or orders page to edit its fields, theme or actions. Review the changes before writing. Run `openapi --check` again after editing. Keep `.netbaui/studio.json` with the generated sources. The page entries, scripts next to `api.js` and shared layouts belong to the application. Edit generated fragments and request modules through the contract or Studio.
 
+The example declares `card`, `data`, `modal` and `pages` in `styles` for the controls and dialogs created by scripts. Markup still selects its own groups. If you add a runtime component from another group, add that group or remove `styles` to restore full CSS fallback for dynamic markup. Existing projects can keep their current configuration.
+
 ## Exercise a shift
 
 1. The dashboard starts with 18 devices and four open orders. Refresh, change the theme or try a narrow screen.

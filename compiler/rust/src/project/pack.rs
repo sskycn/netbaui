@@ -12,7 +12,11 @@ use std::{
     rc::Rc,
 };
 
-pub(super) type Rewrites = BTreeMap<String, String>;
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct Rewrites {
+    urls: BTreeMap<String, String>,
+    hints: Vec<String>,
+}
 
 pub(super) fn html_file(cfg: &Config, page: &PageRecord, root: &Node) -> CompileResult<File> {
     let mut opts = cfg.html(&page.entry);
@@ -187,7 +191,7 @@ fn update(root: &mut Node, changes: &Rewrites) {
         if matches!(
             (root.tag.as_str(), key.as_str()),
             ("link", "href") | ("img", "src")
-        ) && let Some(new) = changes.get(value)
+        ) && let Some(new) = changes.urls.get(value)
         {
             value.clone_from(new);
         }
@@ -198,7 +202,22 @@ fn update(root: &mut Node, changes: &Rewrites) {
 }
 
 fn render(cfg: &Config, page: &PageRecord, root: &Node, changes: &Rewrites) -> CompileResult<File> {
-    if changes.is_empty() {
+    if !changes.hints.is_empty() {
+        let mut tree = root.clone();
+        let Some(head) = super::assets::head(&mut tree) else {
+            return html_file(cfg, page, root);
+        };
+        for path in &changes.hints {
+            head.children.push(root.element(
+                "link",
+                &[("rel", "modulepreload"), ("href", path)],
+                vec![],
+            ));
+        }
+        // A hint must not turn a page near its HTML byte limit into an error.
+        return html_file(cfg, page, &tree).or_else(|_| html_file(cfg, page, root));
+    }
+    if changes.urls.is_empty() {
         return html_file(cfg, page, root);
     }
     let mut tree = root.clone();
@@ -220,7 +239,9 @@ pub(super) fn finish(
     }
     let mut images_by_hash = HashMap::<_, Vec<String>>::new();
     let mut occurrences = HashMap::<&str, usize>::new();
-    for page in pages.iter() {
+    let can_pack_images =
+        cfg.settings.styles.is_empty() && next.pages.values().any(|p| p.classes.is_some());
+    for page in pages.iter().filter(|_| can_pack_images) {
         for name in page.assets.keys() {
             if let Some(kind) = mime(name) {
                 let count = occurrences.entry(name).or_default();
@@ -278,15 +299,24 @@ pub(super) fn finish(
         let built = &next.pages[&page.entry];
         let Some(root) = &built.pending else { continue };
         let url = |name: &str| paths::url(&page.html, name, &cfg.settings.base);
-        let mut changes = Rewrites::new();
-        if let Some((from, to)) = &sheet {
-            changes.insert(url(from), url(to));
-            let why = page.assets.shift_remove(from).unwrap();
-            page.assets.insert(to.clone(), why);
+        let mut changes = Rewrites::default();
+        if built.assets.hints {
+            if let Some(bundle) = &next.bundle {
+                changes.hints = bundle
+                    .hints(&built.assets.scripts)
+                    .into_iter()
+                    .map(url)
+                    .collect();
+            }
+        } else if let Some((from, to)) = &sheet {
+            changes.urls.insert(url(from), url(to));
+            page.assets.shift_remove(from);
+            page.assets
+                .insert(to.clone(), built.assets.styles.unwrap().reason());
         }
         let mut inline = vec![];
         let mut urls = HashSet::new();
-        if !choices.is_empty() && images(root, &mut urls) {
+        if built.classes.is_some() && !choices.is_empty() && images(root, &mut urls) {
             for name in built.record.assets.keys() {
                 if let Some(to) = choices.get(name)
                     && urls.contains(&url(name))
@@ -294,7 +324,7 @@ pub(super) fn finish(
                     if to.starts_with("data:") {
                         inline.push((name, to));
                     } else {
-                        changes.insert(url(name), url(to));
+                        changes.urls.insert(url(name), url(to));
                         obsolete.insert(name.clone());
                         let reason = page.assets.shift_remove(name).unwrap();
                         page.assets.entry(to.clone()).or_insert(reason);
@@ -318,7 +348,7 @@ pub(super) fn finish(
             let mut trial = changes.clone();
             let mut saved = 0;
             for (name, data) in &inline {
-                trial.insert(url(name), (*data).clone());
+                trial.urls.insert(url(name), (*data).clone());
                 saved += 2 * (files[*name].data.len() + 96);
             }
             let mut cost = |file| {
@@ -340,7 +370,9 @@ pub(super) fn finish(
                 }
             }
         }
-        page.assets.sort_by(|a, _, b, _| paths::order(a, b));
+        if !built.assets.hints {
+            page.assets.sort_by(|a, _, b, _| paths::order(a, b));
+        }
         if retain {
             next.rendered
                 .insert(page.entry.clone(), (changes, output.clone()));

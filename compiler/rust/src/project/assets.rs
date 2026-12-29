@@ -363,13 +363,17 @@ fn load(
     })
 }
 
-fn inject(root: &mut Node, nodes: Vec<Node>) {
-    if let Some(head) = root
+pub(super) fn head(root: &mut Node) -> Option<&mut Node> {
+    root.children
+        .iter_mut()
+        .find(|n| n.tag == "html")?
         .children
         .iter_mut()
-        .find(|n| n.tag == "html")
-        .and_then(|html| html.children.iter_mut().find(|n| n.tag == "head"))
-    {
+        .find(|n| n.tag == "head")
+}
+
+fn inject(root: &mut Node, nodes: Vec<Node>) {
+    if let Some(head) = head(root) {
         let i = head
             .children
             .iter()
@@ -387,6 +391,7 @@ pub(super) struct Generated {
     pub styles: Option<Selection>,
     pub scripts: IndexSet<String>,
     pub preserve_modules: bool,
+    pub hints: bool,
 }
 
 // Resolve inline URLs at the layout or fragment where they were authored.
@@ -558,6 +563,21 @@ pub(super) fn generate(
         preserve_modules |= first != tail;
         scripts.insert(dest.to_owned());
     };
+    // Only a complete HTML document with ordinary local module entries
+    // provides a reliable preload root. Never speculate about import maps,
+    // author preloads, credentials, inline code or non-rendered templates.
+    // Shared component initializers already coalesce imports across pages.
+    // Repeating their preload list on each page hurts warm navigation.
+    let mut hints = s.max_compress
+        && s.minify
+        && s.js_mode == "shared"
+        && s.modules.is_empty()
+        && s.extra.is_empty()
+        && !has_options
+        && compiled.actions.is_empty()
+        && cfg.single.is_none()
+        && !super::ssr::is_template(&page.entry)
+        && head(root).is_some();
     let mut protected = false;
     root.visit(&mut |n| {
         protected |= super::markup::protected(n);
@@ -581,6 +601,26 @@ pub(super) fn generate(
                 rel.split_ascii_whitespace()
                     .any(|token| token.eq_ignore_ascii_case("modulepreload"))
             });
+        if hints {
+            hints = !preload
+                && !(node.tag == "link"
+                    && node
+                        .attr("as")
+                        .is_some_and(|a| a.eq_ignore_ascii_case("script")))
+                && !matches!(node.tag.as_str(), "template" | "noscript")
+                && (node.tag != "script"
+                    || is_module
+                        && !node.foreign
+                        && node
+                            .attrs
+                            .iter()
+                            .all(|(name, _)| matches!(name.as_str(), "type" | "src"))
+                        && node.attr("src").is_some_and(|url| {
+                            !url.is_empty()
+                                && !paths::external(url)
+                                && !url.contains(['?', '#', '{'])
+                        }));
+        }
         let exact = node.has("integrity");
         if !protected && !node.foreign {
             let mut resolve = |raw: &str, module: bool| {
@@ -691,6 +731,7 @@ pub(super) fn generate(
         Ok(())
     })?;
     let style = if let Some(used) = selection {
+        let used = used.with_groups(cfg);
         let path = used.path(cfg);
         page.assets.insert(path.clone(), used.reason());
         path
@@ -808,6 +849,7 @@ pub(super) fn generate(
         files,
         originals,
         styles: selection,
+        hints: hints && !protected && !scripts.is_empty() && !preserve_modules,
         scripts,
         preserve_modules,
     })

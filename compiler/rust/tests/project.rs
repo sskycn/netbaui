@@ -796,7 +796,12 @@ fn retained_minified_chunks_track_renames_exports_and_lazy_reachability() {
     options.overrides.insert("minify".into(), true.into());
     options.overrides.insert("precompress".into(), true.into());
     put(root, "ui/dist/netbaui.min.css", "button{}");
-    let entry = |name: &str| format!(r#"<script type="module" src="../{name}.js"></script>"#);
+    options.overrides.insert("maxCompress".into(), true.into());
+    let entry = |name: &str| {
+        format!(
+            r#"<!doctype html><html><head><title>Test</title></head><body><script type="module" src="../{name}.js"></script></body></html>"#
+        )
+    };
     put(root, "src/pages/a.html", &entry("a"));
     put(root, "src/pages/b.html", &entry("b"));
     let script = r#"import {x,y} from "./common.js"; console.log(x, y);"#;
@@ -842,6 +847,28 @@ fn retained_minified_chunks_track_renames_exports_and_lazy_reachability() {
     assert!(!root.join("dist/a.js").exists());
     put(root, "src/common.js", "export const x=12,y=42;");
     compare(&["common.js"]);
+    put(
+        root,
+        "src/values.js",
+        &format!("export const one='{}',two=2;", "sample".repeat(400)),
+    );
+    for binding in ["one as x,two as y", "two as x,one as y"] {
+        put(
+            root,
+            "src/common.js",
+            &format!(r#"export {{{binding}}} from "./values.js";"#),
+        );
+        compare(&["common.js", "values.js"]);
+        let html = fs::read_to_string(root.join("dist/b.html")).unwrap();
+        assert_eq!(html.matches("modulepreload").count(), 1);
+    }
+    put(root, "src/common.js", "export const x=41,y=12;");
+    compare(&["common.js"]);
+    assert!(
+        !fs::read_to_string(root.join("dist/b.html"))
+            .unwrap()
+            .contains("modulepreload")
+    );
     for guard in ["false", "window.load", "false"] {
         put(
             root,

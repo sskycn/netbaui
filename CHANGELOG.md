@@ -4,6 +4,9 @@ This is the release history for the private `@netba/ui` package. Each version li
 
 ## Unreleased
 
+- The native compiler limits simultaneous encoder buffers, retains compact linked inputs and compares compression candidates by size. Eligible HTML pages can preload large static imports. The [third performance review](docs/performance-round3.md) reports peak memory, transfer sizes, load time and first paint.
+- Fleetdesk declares its runtime CSS groups. Automatic CSS grouping can still isolate script-free pages in mixed sites. Studio omits unused detail input settings from newly generated page modules. Existing projects need no configuration or API changes.
+
 - The native builder overlaps independent encoding trials and staging writes. Retained builds reuse matching linked chunks and verified UI inputs. See the [second performance review](docs/native-performance.md) for timings, memory and transfer measurements.
 - Visible pages using `dev --reload` now wait for a relevant publication and renew idle requests every 20 seconds. Ordinary version probes still return immediately. Production HTML is unaffected.
 - Studio omits redundant control settings and pagination controls from the generated resource descriptors. Existing files keep working. Review `openapi --json` before applying a sync to obtain the smaller modules. Request adapters, types and saved field definitions keep their existing contracts.

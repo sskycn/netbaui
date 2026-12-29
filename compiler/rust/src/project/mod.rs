@@ -434,17 +434,21 @@ impl Project {
         let mut names = vec![];
         let eligible = cfg.settings.max_compress
             && cfg.settings.minify
-            && cfg.settings.styles.is_empty()
             && cfg.settings.modules.is_empty()
             && cfg.settings.extra.is_empty()
             && !cfg.settings.manual;
-        let static_page = eligible && styles::closed(&root);
+        // Explicit style groups cover dynamic classes. Only the automatic
+        // split may isolate a verified script-free document from those users.
+        let static_page =
+            eligible && (cfg.settings.styles.is_empty() || cfg.auto_css) && styles::closed(&root);
         let bounded = eligible
+            && cfg.settings.styles.is_empty()
             && cfg.auto_css
             && cfg.single.is_none()
             && cfg.settings.js_mode == "shared"
             && (static_page || styles::bounded(&root, true));
         let short_ids = static_page
+            && cfg.settings.styles.is_empty()
             && markup::closed(&root)
             && entries.len() == 1
             && settings.html_mode == crate::HtmlMode::Minimal;
@@ -499,7 +503,7 @@ impl Project {
         }
         // Only retain expanded trees for pages with a pending site-wide
         // packing decision. Other pages can be serialized immediately.
-        let pending = if classes.is_some() {
+        let pending = if classes.is_some() || generated.hints {
             Some(root)
         } else {
             let file = pack::html_file(cfg, &page, &root)?;
@@ -592,6 +596,7 @@ impl Project {
                 }
             }
             if let Some(selection) = built.assets.styles {
+                let selection = selection.with_groups(cfg);
                 let (all, classes) = sheets
                     .entry(selection.path(cfg))
                     .or_insert_with(|| (styles::Selection::default(), Some(BTreeSet::new())));
@@ -618,6 +623,8 @@ impl Project {
         drop(resources);
         // Combine surviving pages too. Removing a page may shrink a shared sheet.
         for (path, (selection, classes)) in sheets {
+            // An explicit group belongs to the shared sheet even on a static-only site.
+            let classes = classes.filter(|_| cfg.settings.styles.is_empty());
             let key = (selection, cfg.settings.minify, classes);
             let previous = self
                 .graph

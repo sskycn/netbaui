@@ -1,6 +1,6 @@
 # 原生构建与热更新性能复核
 
-[English](native-performance.md) · [开发流程](workflow.zh-CN.md) · [首轮复核](quality-review.zh-CN.md)
+[English](native-performance.md) · [开发流程](workflow.zh-CN.md) · [首轮复核](quality-review.zh-CN.md) · [第三轮复核](performance-round3.zh-CN.md)
 
 本轮对比 0.13.0 主分支 `2bff20c` 与第二轮优化版，样本包括六页的 Fleetdesk 后台、共享模块示例和两组合成项目。公开导出、配置和浏览器依赖保持兼容。
 

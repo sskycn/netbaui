@@ -8,6 +8,7 @@ import { chromium } from '@playwright/test';
 import { binary, root } from '../../compiler/src/native.mjs';
 import { startSite } from '../../tests/serve-site.mjs';
 
+const throttle = process.argv.includes('--throttle');
 const median = samples => samples.sort((a,b)=>a-b)[Math.floor(samples.length/2)];
 async function measure(browser,source,kit) {
   const cwd = mkdtempSync(join(tmpdir(),'netbaui-transfer-'));
@@ -30,6 +31,17 @@ async function measure(browser,source,kit) {
         try {
           const cdp=await page.context().newCDPSession(page);
           await cdp.send('Performance.enable');
+          if (throttle) {
+            await cdp.send('Network.enable');
+            await cdp.send('Network.emulateNetworkConditions',{
+              offline:false,latency:80,downloadThroughput:1_250_000,uploadThroughput:625_000
+            });
+            await page.addInitScript(()=>{
+              new PerformanceObserver(list=>{
+                window.latestLargest=list.getEntries().at(-1).startTime;
+              }).observe({type:'largest-contentful-paint',buffered:true});
+            });
+          }
           await page.goto(site.url+name);
           if (fleet && name==='index.html') await page.locator('#overview').waitFor();
           if (fleet && name.endsWith('/index.html')) await page.locator('tbody tr').first().waitFor();
@@ -37,7 +49,7 @@ async function measure(browser,source,kit) {
           const result=await page.evaluate(()=>{
             const [nav]=performance.getEntriesByType('navigation');
             const files=[nav,...performance.getEntriesByType('resource')];
-            const scripts=files.filter(f=>f.initiatorType==='script');
+            const scripts=files.filter(f=>f.initiatorType==='script'||/\.m?js$/i.test(new URL(f.name).pathname));
             const metrics={
               files:files.length, body:files.reduce((n,f)=>n+f.encodedBodySize,0),
               script:scripts.reduce((n,f)=>n+f.encodedBodySize,0), load:nav.loadEventEnd
@@ -51,6 +63,15 @@ async function measure(browser,source,kit) {
             }
             return metrics;
           });
+          if (throttle) {
+            // Allow the observer to report content painted after window.load.
+            await page.waitForTimeout(140);
+            Object.assign(result,await page.evaluate(()=>({
+              fcp:performance.getEntriesByName('first-contentful-paint')[0]?.startTime,
+              lcp:window.latestLargest,
+              lastStart:Math.max(0,...performance.getEntriesByType('resource').map(f=>f.startTime))
+            })));
+          }
           result.scriptMs=Number((metrics.find(m=>m.name==='ScriptDuration').value*1000).toFixed(2));
           assert.equal(result.files,expected.files);
           assert.equal(result.body,expected.brotli);
@@ -69,6 +90,7 @@ async function measure(browser,source,kit) {
 const browser=await chromium.launch();
 try {
   console.log('Chromium',browser.version(),'· median of five fresh contexts');
+  if (throttle) console.log('CDP latency 80 ms, 10 Mbit/s down, 5 Mbit/s up');
   await measure(browser,'docs/workflow-example');
   await measure(browser,'examples/applications/fleetdesk',process.env.FLEETDESK_KIT);
 } finally {

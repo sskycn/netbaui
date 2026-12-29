@@ -210,6 +210,8 @@ Serve HTML as UTF-8, CSS as `text/css` and JS modules as `text/javascript` over 
 
 Shared JS uses `_netba/c/<hash>.js` when minified and `_netba/chunks/chunk-<hash>.js` otherwise. The hash is the first 12 lowercase hexadecimal digits of SHA-256 over the emitted bytes. A static host can cache these filenames as immutable when the deployment preserves them and keeps older chunks available to open pages. Revalidate stable entry scripts, styles and HTML. Do not apply this rule to every file in the directory.
 
+Maximum compression can add [module preload hints](compiler-rust.md#share-javascript-across-pages) for large static imports of local entry modules. Lazy imports stay on demand.
+
 Start with `pnpm build` in the checkout. Test in an independent destination.
 
 ```sh

@@ -28,8 +28,8 @@ pub fn encode(data: &[u8]) -> io::Result<[Option<Vec<u8>>; 2]> {
         .contains(&data.len())
         .then(|| vec![0; data.len()]);
     // Quality 9 allocates a 32 MiB match table even for tiny inputs.
-    // Compare the two high-quality encodings first. On large files the
-    // second quality-11 context pass cost more than any measured saving.
+    // Prefer quality 11 on mid-sized assets. Keep the quality 10 trial
+    // for small payloads, highly repetitive input and the streaming path.
     let mut trial = |quality, disable_literal_context_modeling, mode| {
         let params = BrotliEncoderParams {
             mode,
@@ -55,24 +55,23 @@ pub fn encode(data: &[u8]) -> io::Result<[Option<Vec<u8>>; 2]> {
         Ok::<_, io::Error>(bytes)
     };
     let mut best = trial(11, 0, BROTLI_MODE_GENERIC)?;
-    let other = trial(10, 0, BROTLI_MODE_GENERIC)?;
-    let close = other.len() <= best.len() + best.len() / 100;
-    if other.len() < best.len() {
-        best = other;
-    }
+    let compare_quality = data.len() <= 2048 || data.len() >= 65536 || best.len() < data.len() / 8;
     let mut consider = |candidate: Vec<u8>| {
         if candidate.len() < best.len() {
             best = candidate;
         }
     };
-    if data.len() <= 4096 {
-        // Short mixed-script documents favor byte context over disabling
-        // context entirely. Try an alternate prior when the first two are close.
+    if compare_quality {
+        consider(trial(10, 0, BROTLI_MODE_GENERIC)?);
+    }
+    // The alternate context helps short multilingual JS and CSS. On larger
+    // HTML documents it repeated the expensive search on each layout edit.
+    if data.len() <= 2048 || data.len() <= 4096 && !data.starts_with(b"<") {
         let mixed =
-            data.len() >= 1024 && data.iter().filter(|b| !b.is_ascii()).count() > data.len() / 16;
+            data.len() >= 1024 && data.iter().filter(|b| !b.is_ascii()).count() > data.len() / 24;
         if !mixed {
             consider(trial(11, 1, BROTLI_MODE_GENERIC)?);
-        } else if close {
+        } else {
             consider(trial(11, 0, BROTLI_FORCE_SIGNED_PRIOR)?);
         }
         if data.len() <= 512 {
@@ -80,10 +79,48 @@ pub fn encode(data: &[u8]) -> io::Result<[Option<Vec<u8>>; 2]> {
         }
     }
     let br = (best.len() < data.len()).then_some(best);
-    let mut encoder = GzEncoder::new(Vec::new(), Compression::best());
-    encoder.write_all(data)?;
-    let gzip = encoder.finish()?;
+    let gzip_trial = |level| {
+        let mut encoder = GzEncoder::new(Vec::new(), level);
+        encoder.write_all(data)?;
+        encoder.finish()
+    };
+    let mut gzip = gzip_trial(Compression::best())?;
+    // A shorter match search sometimes encodes minified modules better.
+    if (2048..65536).contains(&data.len()) {
+        let alternative = gzip_trial(Compression::new(7))?;
+        if alternative.len() < gzip.len() {
+            gzip = alternative;
+        }
+    }
     Ok([br, (gzip.len() < data.len()).then_some(gzip)])
+}
+
+#[test]
+fn variants_round_trip_across_trial_boundaries() {
+    use std::io::Read;
+    let source = "const label='维护工单';document.title=label;\n".repeat(1800);
+    for size in [512, 1024, 2047, 2048, 2049, 4096, 4097, 65535, 65536] {
+        let input = &source.as_bytes()[..size];
+        let [br, gz] = encode(input).unwrap().map(Option::unwrap);
+        let mut output = vec![];
+        brotli::Decompressor::new(&br[..], 4096)
+            .read_to_end(&mut output)
+            .unwrap();
+        assert_eq!(output.as_slice(), input);
+        output.clear();
+        flate2::read::GzDecoder::new(&gz[..])
+            .read_to_end(&mut output)
+            .unwrap();
+        assert_eq!(output.as_slice(), input);
+        for level in [9, 7] {
+            if level == 7 && !(2048..65536).contains(&size) {
+                continue;
+            }
+            let mut encoder = GzEncoder::new(Vec::new(), Compression::new(level));
+            encoder.write_all(input).unwrap();
+            assert!(gz.len() <= encoder.finish().unwrap().len());
+        }
+    }
 }
 
 #[test]

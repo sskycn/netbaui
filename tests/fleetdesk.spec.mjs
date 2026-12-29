@@ -107,6 +107,18 @@ test('Fleetdesk runs the equipment and maintenance workflow in a native release'
     await page.locator('#theme').selectOption('light');
     await menu('设备台账');
     await expect(row(page,'一号循环泵')).toBeVisible();
+    const imports = await page.evaluate(()=>{
+      const fetched=performance.getEntriesByType('resource');
+      return Array.from(document.querySelectorAll('link[rel=modulepreload]'),link=>({
+        path:new URL(link.href).pathname,
+        requests:fetched.filter(entry=>entry.name===link.href).length
+      }));
+    });
+    expect(imports.length).toBeGreaterThan(0);
+    for (const chunk of imports) {
+      expect(chunk.path).toMatch(/^\/ops\/_netba\/c\/[a-f0-9]+\.js$/);
+      expect(chunk.requests).toBe(1);
+    }
     await page.screenshot({path:info.outputPath('devices.png'),fullPage:true});
     await button(page,'下一页').click();
     await expect(row(page,'北线调压阀')).toBeVisible();
