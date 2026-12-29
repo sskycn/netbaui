@@ -4,6 +4,8 @@
 
 `netbaui serve` 和 `netbaui-rs serve` 从已有发布目录提供服务。默认所有页面都按静态文件返回。加 `--ssr FILE` 后，指定路由会在请求时读取应用提供的 JSON 并渲染 HTML。
 
+类 Razor 语法和 YAML Front Matter 仍在设计中，详见 [SSR 模板语法提案](ssr-templates.zh-CN.md)。下文命令使用当前已支持的 `data-nb-ssr`。
+
 同一次构建可以提供静态首页 `/guide/`，也可以为 `/guide/farms/:id` 下的每个农场返回不同的 HTML。服务器根据请求读取一条记录，填好文档标题、主标题和详情再返回。修改记录后，下次访问即可看到新内容。浏览器关闭 JavaScript 也能通过链接浏览。
 
 ## 命令

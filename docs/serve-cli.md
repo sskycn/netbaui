@@ -4,6 +4,8 @@
 
 `netbaui serve` and `netbaui-rs serve` serve an existing release. By default all published pages are static. Add `--ssr FILE` to render selected pages using fresh JSON from your application.
 
+See the [SSR template proposal](ssr-templates.md) for the planned Razor-style syntax and YAML Front Matter. The commands below use the current `data-nb-ssr` syntax.
+
 One build can serve a static guide at `/guide/` and a different HTML document for each farm at `/guide/farms/:id`. The server fetches the selected record and fills the title, heading and details before sending the response. Changing a record takes effect on the next request. The browser can follow links with JavaScript disabled.
 
 ## Command

@@ -1,0 +1,24 @@
+---
+layout: ../layouts/guide.nbhtml
+title: Farm guide
+lang: en
+---
+<nb-link href="./index.html">All farms</nb-link>
+<h1>@(Model.farm.name ?? "Farm details")</h1>
+@if (Model.farm.inSeason) {
+  <p>Current crop is @(Model.farm.crop ?? "unknown").</p>
+} else {
+  <p>Out of season</p>
+}
+<nb-card title="Plots">
+  <ul>
+    @foreach (var plot in Model.farm.plots) {
+      <li>@plot.name · @plot.hectares ha</li>
+    } @empty {
+      <li>No plots recorded</li>
+    }
+  </ul>
+</nb-card>
+@section footer {
+  <p>Contact farms@@example.org</p>
+}
