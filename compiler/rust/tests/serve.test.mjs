@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -16,7 +17,7 @@ const wrapper = join(root,'compiler/src/cli.mjs');
 const ssr = ['--ssr','netbaui.ssr.json'];
 const check = ['serve',...ssr,'--check'];
 const manifest = 'dist/netbaui-manifest.json';
-const page = 'src/pages/farm.html';
+const page = 'src/pages/farm.nbhtml';
 const network = {timeout:30000,skip:process.platform==='win32' && 'requires POSIX process signals'};
 
 function fixture(t) {
@@ -50,12 +51,10 @@ async function upstream(t,f,handle) {
   t.after(()=>{server.close(); server.closeAllConnections();});
 }
 
-test('manifest positions survive packing, includes, repeated fields, Unicode and entities',t=>{
-  const f = fixture(t);
-  const detail = f.read(page).replace('<h1 data-nb-ssr="farm.name">Farm details</h1>',
-    '<nb-include src="../title.html"></nb-include>');
-  f.put(page,detail);
-  f.put('src/title.html','<h1 data-nb-ssr="farm.name">茶 &amp; 🍐</h1>');
+test('template previews survive packing, includes, repeated fields, Unicode and entities',t=>{
+  const f=fixture(t);
+  f.put(page,f.read(page).replace('<nb-link','<nb-include src="../intro.html"></nb-include>\n<nb-link'));
+  f.put('src/intro.html','<p>茶 &amp; 🍐 @Model.literal {{nb:title}}</p>');
   for (const mode of ['readable','compact','minimal']) {
     const flags = ['--html-mode',mode,...mode==='minimal'?[]:['--no-max-compress']];
     if (mode==='readable') flags.push('--no-precompress');
@@ -63,46 +62,117 @@ test('manifest positions survive packing, includes, repeated fields, Unicode and
     f.cli(['build',...flags]);
     const m=f.json(manifest);
     if (mode==='readable') assert.ok(!m.brotli && !m.gzip);
-    assert.equal(m.ssr.version,1);
+    assert.equal(m.ssr.version,2);
     assert.equal(m.ssr.base,'/guide/');
-    assert.deepEqual(Object.keys(m.ssr.pages),['farm.html']);
-    const fields=m.ssr.pages['farm.html'];
-    const bytes=readFileSync(f.path('dist/farm.html'));
-    assert.deepEqual(fields.map(p=>p.field),['farm.name','farm.name','farm.crop','farm.hectares']);
-    const text=fields.map(({start,end})=>bytes.subarray(start,end).toString());
-    // Minimal HTML can use a literal ampersand before whitespace.
-    assert.match(text[1],/^茶 &(?:amp;)? 🍐$/);
-    assert.deepEqual([text[0],...text.slice(2)],['Farm details','Unknown','Unknown']);
+    assert.deepEqual(Object.keys(m.ssr.templates),['farm.html']);
+    const record=m.pages.find(p=>p.html==='farm.html');
+    assert.equal(record.entry,'pages/farm.nbhtml');
+    assert.deepEqual(record.dependencies,['intro.html','layouts/guide.nbhtml','pages/farm.nbhtml']);
+    const html=f.read('dist/farm.html');
+    assert.match(html,/<title>Farm details · Farm guide<\/title>/);
+    assert.match(html,/<h1>Farm details<\/h1>/);
+    assert.match(html,/茶 &amp; 🍐 @Model.literal Farm guide/);
+    assert.match(html,/Contact farms@example.org/);
+    assert.doesNotMatch(html,/__nb_ssr_|@if|@foreach|@Render|@Page|@section|@empty|No plots|Out of season|Current crop|---/);
     assert.equal(m.totals.js,0);
-    assert.doesNotMatch(f.read(manifest),/FARM_API_ORIGIN|detail\.json/);
+    assert.doesNotMatch(f.read(manifest),/FARM_API_ORIGIN|detail\.json|north-2/);
     assert.equal(f.cli(check),f.cli(check,null,true));
   }
+  f.cli(['build','--no-manifest'],/manifest/);
+  f.cli(['build','--base',''],/base/);
+  f.cli(['compile',page],/nbhtml/);
+  const last=f.read(manifest);
+  f.put('src/pages/farm.html','<p>collision</p>');
+  f.cli(['build'],/target farm.html/);
+  assert.equal(f.read(manifest),last);
+  rmSync(f.path(page));
+  f.put('src/pages/farm.html','<p data-nb-ssr="x">@Model.name</p>');
+  f.cli(['build']);
+  assert.ok(!('ssr' in f.json(manifest)));
+  assert.match(f.read('dist/farm.html'),/@Model.name/);
+  f.cli(check,/SSR metadata/);
   f.cli(['build','--no-manifest']);
   assert.equal(existsSync(f.path(manifest)),false);
   f.cli(check,/build --manifest/);
-  f.put(page,'<p>Static</p>');
+});
+
+const document = body=>'<!doctype html><html><head><title>Guide</title></head><body>\n'+body+'\n</body></html>';
+test('Front Matter, sections, comments, literal contexts and plain layout slots',t=>{
+  const f=fixture(t);
+  const source='\ufeff---\r\ntitle: "Tea & @Model.x"\r\nlang: en\r\n---\r\n'+document(
+    '<p>@Page.title @@ &#64;Model.x a@b.org @*<script>ignored</script>*@</p>\n'+
+    '<!-- @Model.comment --><pre>@Model.pre</pre><code>@Model.code</code>'+
+    '<textarea>@Model.text</textarea><template><p>@Model.literal</p></template>'+
+    '<style>@media print {p{display:block}}</style><script>const s="@Model.raw"</script>'+
+    '<svg><text>@Model.svg</text></svg>\n---\n<p>@(Model.n ?? 0)ha</p>');
+  f.put(page,source);
+  f.cli(['build','--no-max-compress']);
+  let html=f.read('dist/farm.html');
+  for(const s of ['Tea &amp; @Model.x @ @Model.x a@b.org','@Model.pre','@Model.code','@Model.text',
+    '@Model.literal','@media','@Model.raw','@Model.svg','---','0ha']) assert.ok(html.includes(s),s);
+  assert.doesNotMatch(html,/ignored/);
+  f.put('src/layouts/base.html',document('<p>No outlet</p>'));
+  f.put(page,'---\nlayout: ../layouts/base.html\n---\n');
+  f.cli(['check'],/default slot/);
+  f.put('src/layouts/base.html',document('<h1>{{nb:title}}</h1><nb-slot></nb-slot><nb-slot name="end"></nb-slot>'));
+  f.put(page,'---\nlayout: ../layouts/base.html\ntitle: "Cafe"\n---\n<p>@Page.title</p>\n@section end {\n<span>Footer</span>\n}');
   f.cli(['build']);
-  assert.ok(!('ssr' in f.json(manifest)));
-  f.cli(['serve','--check']);
-  f.cli(check,/SSR metadata/);
+  html=f.read('dist/farm.html');
+  assert.match(html,/<h1>Cafe<\/h1><p>Cafe<\/p>\s*<span>Footer/);
+  f.put('src/pages/index.html','<a href="./farm.nbhtml">Preview</a>');
+  f.cli(['build']);
+  assert.match(f.read('dist/index.html'),/\/guide\/farm\.html/);
+  assert.equal(existsSync(f.path('dist/farm.nbhtml')),false);
+  f.put('src/pages/index.html','<img src="../layouts/guide.nbhtml" alt="">');
+  f.cli(['build'],/cannot be published as a resource/);
 });
 
-test('check rejects unsupported field contexts and reports the source before writing',t=>{
-  const f = fixture(t);
-  f.put(page,'<nb-include src="../body.html"></nb-include>');
-  for(const html of ['<h1 data-nb-ssr="name"><em>Info</em></h1>','<p data-nb-ssr="name"></p>',
-    '<span data-nb-ssr="a..b">X</span>','<span data-nb-ssr="fn()">X</span>',
-    '<template><dd data-nb-ssr="a">X</dd></template>','<script data-nb-ssr="name">text</script>',
-    '<a data-nb-ssr="link">X</a>','<svg><title data-nb-ssr="name">X</title></svg>',
-    '<nb-button data-nb-ssr="name">X</nb-button>']) {
-    f.put('src/body.html',html);
-    f.cli(['check'],/body\.html:1:\d+.*data-nb-ssr/);
+test('check reports original files and rejects invalid headers, directives and unsafe contexts',t=>{
+  const f=fixture(t);
+  const good=f.read(page);
+  for(const head of ['title: a\ntitle: b','title: 7','title: 0x1a','title: 0o17','lang: false','title: null','title: [a]',
+    'layout: &x foo','title: !!str x','title: *other','<<: {title: a}','route: /private',
+    'title: {a: b}','title: ""','- title: a']) {
+    f.put(page,'---\n'+head+'\n---\n'+document('<p>@Model.name</p>'));
+    f.cli(['check'],/farm\.nbhtml:\d+:\d+.*NB6001/);
   }
-  f.cli(['check','--no-manifest']);
-  assert.equal(existsSync(f.path('dist')),false);
+  for (const body of [
+    '<p>@Model.name.trim()</p>', '<p>@Model.x[0]</p>', '<p>@(Model.age + 1)</p>', '<p>@{code}</p>',
+    '<p>@(Model.name ?? {})</p>', '<p>@Page.missing</p>', '<p>@unknown</p>', '<p>@*comment</p>',
+    '<a href="@Model.link">X</a>', '<p class="@(Model.x)">X</p>', '<nb-card title="@Model.name"></nb-card>',
+    '<p data-nb-ssr="name">Old</p>', '<div>@Model.x</div>', '<@Model.tag>bad</@Model.tag>',
+    '@if (Model.x) {\n<p>Hello</p>', '@if (Model.x) {\n<p>bad\n}\n</p>',
+    '@if (Model.x) {\n<script>1</script>\n}', '@if (Model.x) {\n<nb-tooltip text="Hi">Hi</nb-tooltip>\n}',
+    '@foreach (var x in Model.items) {\n<li id="a">X</li>\n}',
+    '@foreach (var x in Model.items) {\n<p>@x</p>\n} @empty {\n<p>@x</p>\n}',
+    '@foreach (var x in Model.items) {\n@foreach (var x in x.items) {\n}\n}',
+    '@foreach (var Model in Model.items) {\n}', '@foreach (var x in Model.items) {\n}\n<p>@x</p>',
+    '@if (Model.ok) {\n} @empty {\n}', '@if (Model.ok) {\n} else {\n} else {\n}',
+    '<label for="x">X</label>\n@if (Model.ok) {\n<input id="x">\n}',
+    '@if (Model.ok) {\n'.repeat(33)+'}\n'.repeat(33),
+    '@section foot {\n<p>X</p>\n}', '<p>__nb_ssr_0__</p>'
+  ]) {
+    f.put(page,document(body));
+    f.cli(['check'],/farm\.nbhtml:\d+:\d+.*error NB/);
+  }
+  f.put(page,'---\ntitle: foo');
+  f.cli(['check'],/Unclosed YAML/);
+  f.put(page,'---\ntitle: Hi\n---\n'+document('<p>🍐 @unknown</p>'));
+  f.cli(['check'],/farm\.nbhtml:5:7 .*out-of-scope/);
+  f.put(page,good.replace('../layouts/guide.nbhtml','../../outside.nbhtml'));
+  f.cli(['check'],/inside src/);
+  f.put(page,good.replace('footer {','missing {'));
+  f.cli(['check'],/Unused slot/);
+  f.put(page,good);
+  for(const bad of ['before @RenderBody()','@RenderBody() after','@RenderBody()@RenderBody()','@RenderSection("footer")','@RenderBody()@RenderSection("footer")@RenderSection("footer")']){
+    f.put('src/layouts/guide.nbhtml',document(bad));
+    f.cli(['check'],/guide\.nbhtml:.*error NB/);
+  }
+  f.put('src/layouts/guide.nbhtml',document('<main>@RenderBody()</main><p>@unknown</p><footer>@RenderSection("footer")</footer>'));
+  f.cli(['check'],/guide\.nbhtml:2:30 .*out-of-scope/);
 });
 
-test('serve validates commands, deployment settings, manifest, variants and SSR ranges offline',t=>{
+test('serve validates commands, deployment settings, manifest, variants and compiled templates offline',t=>{
   const f=fixture(t);
   const help=f.cli(['serve','--help']);
   assert.match(help,/--ssr FILE/);
@@ -123,9 +193,10 @@ test('serve validates commands, deployment settings, manifest, variants and SSR 
   for(const change of [
     c=>c.version='old',c=>c.files[0].hash='stale',c=>c.files[0].bytes++,c=>c.files[0].path='../project.json',
     c=>c.brotli[0].hash='stale',c=>c.gzip[0].path='unknown.gz',c=>c.pages[0].html='no.html',
-    c=>c.ssr.version++,c=>c.ssr.base='',c=>c.ssr.pages['farm.html'][0].field='mismatch',
-    c=>c.ssr.pages['farm.html'][1].start=0,c=>c.ssr.pages['farm.html'][1].end++,
-    c=>c.ssr.pages['farm.html'].pop(),c=>c.ssr.pages['index.html']=[],c=>delete c.ssr
+    c=>c.ssr={version:1,base:'/guide/',pages:{'farm.html':[{field:'name',start:0,end:1}]}},
+    c=>c.ssr.version++,c=>c.ssr.base='',c=>c.ssr.templates['farm.html'].ops[0].path=['Model','other'],
+    c=>c.ssr.templates['farm.html'].html+='stale',c=>delete c.ssr.templates['farm.html'],
+    c=>c.ssr.templates['index.html']=c.ssr.templates['farm.html'],c=>delete c.ssr
   ]) {
     const broken=structuredClone(m);
     change(broken);
@@ -172,20 +243,20 @@ test('SSR rejects conflicting patterns, invalid paths, invalid origins and incom
   f.cli(check);
 });
 
-test('SSR maps an index explicitly, checks every marked page and bounds escaped HTML',network,async t=>{
+test('SSR maps an index explicitly, checks every template and bounds escaped HTML',network,async t=>{
   const f=fixture(t);
   const cfg=f.json(ssr[1]);
-  f.put('src/pages/index.html','<!doctype html><title data-nb-ssr="name">Guide</title>'+
-    '<p data-nb-ssr="name">Loading</p>');
+  renameSync(f.path('src/pages/index.html'),f.path('src/pages/index.nbhtml'));
+  f.put('src/pages/index.nbhtml','<!doctype html><title>@Model.name</title><p>@Model.name</p>');
   f.cli(['build','--base','/']);
   const flags=[...ssr,'--base','/'];
   const validate=['serve','--check',...flags];
   f.cli(validate,/Missing SSR route/);
   const m=f.json(manifest);
   const broken=structuredClone(m);
-  delete broken.ssr.pages['index.html'];
+  delete broken.ssr.templates['index.html'];
   f.put(manifest,broken);
-  f.cli(validate,/Stale SSR ranges/);
+  f.cli(validate,/SSR template/);
   f.put(manifest,m);
   cfg.routes.push({path:'/',page:'index.html',get:'/data'});
   cfg.routes.push({path:'/:locale',page:'index.html',get:'/data/:locale'});
@@ -258,10 +329,10 @@ test('SSR returns fresh HTML, filters requests and isolates concurrent records a
     if (id==='stalled') return res.write('{"farm":');
     if (id==='big') return res.end(' '.repeat(1048576)+'{}');
     if (id==='bad') return res.end('not JSON');
-    const farm={name:id==='north'?name:id,crop:false,hectares:0};
-    if (id==='missing') delete farm.crop;
+    const farm={name:id==='north'?name:id,inSeason:true,crop:false,plots:[{name:'East',hectares:0}]};
+    if (id==='missing') delete farm.plots;
     if (id==='array') farm.crop=[];
-    if (id==='null') farm.crop=null;
+    if (id==='null') farm.plots[0].name=null;
     res.end(JSON.stringify({farm,revision:'private'}));
   });
   f.cli(['build']);
@@ -282,8 +353,8 @@ test('SSR returns fresh HTML, filters requests and isolates concurrent records a
   for(const key of ['set-cookie','content-encoding','etag']) assert.equal(res.headers.get(key),null);
   const text=await res.text();
   assert.equal(text.match(/茶 &amp; &lt;\/title&gt;&lt;strong&gt;Orchard&lt;\/strong&gt;/g)?.length,2);
-  assert.match(text,/>false<\/dd>/);
-  assert.match(text,/>0<\/dd>/);
+  assert.match(text,/Current crop is false\./);
+  assert.match(text,/East · 0 ha<\/li>/);
   assert.doesNotMatch(text,/Farm details|Unknown|private|<script|<strong>/);
   assert.equal(calls.length,1);
   assert.equal(calls[0].url,'/farms/north/detail.json?lang=en%26us');
@@ -349,4 +420,66 @@ test('shutdown drains an in-flight render and releases the port',network,async t
   await stopped;
   const next=await f.start([],site.port);
   assert.equal((await fetch(next.url)).status,200);
+});
+
+test('nested controls, strict comparisons, null fallbacks, tables and iteration budget',network,async t=>{
+  const f=fixture(t);
+  f.put(page,document([
+    '<p>@(Model.absent.value ?? "Tea & <B>)") @(Model.zero ?? 3) @(Model.flag ?? true) [@(Model.text ?? "x")]</p>',
+    '@if (Model.kind == null) {','<p>Missing</p>',
+    '} else if (Model.kind == "skip") {', '<p>@Model.unselected</p>',
+    '} else if (Model.kind != null) {','<p>Known</p>','} else {','<p>@Model.unselected</p>','}',
+    '@if (!Model.flag) {','<span>Off</span>','}',
+    '<table><tbody>',
+    '@foreach (var row in Model.rows) {',
+    '@if (row.n == 0) {','<tr><td>@row.key</td><td>',
+    '@foreach (var item in row.items) {','<span>@row.key=@(item)ha</span>','} @empty {','<span>None</span>','}',
+    '</td></tr>','} else {','<tr><td>@row.n</td></tr>','}',
+    '} @empty {','<tr><td>Empty</td></tr>','}',
+    '</tbody></table>',
+    '@foreach (var group in Model.groups) {','@foreach (var value in group) {','}','}'
+  ].join('\n')));
+  const model={zero:0,flag:false,text:'',kind:'known',rows:[{key:'A',n:0,items:[0,4]},{key:'B',n:0,items:[]},{n:1}],groups:[]};
+  let record=model;
+  await upstream(t,f,(_,res)=>res.end(JSON.stringify(record)));
+  f.cli(['build']);
+  const site=await f.start();
+  const load=()=>fetch(site.url+'farms/a');
+  const full=await (await load()).text();
+  assert.match(full,/Tea &amp; &lt;B&gt;\) 0 false \[\]/);
+  assert.match(full,/<p>Known<\/p>\s*<span>Off<\/span>/);
+  assert.match(full,/<td>A<\/td><td>\s*<span>A=0ha<\/span>\s*<span>A=4ha<\/span>/);
+  assert.match(full,/<td>B<\/td><td>\s*<span>None<\/span>/);
+  assert.match(full,/<td>1<\/td>/);
+  assert.doesNotMatch(full,/__nb_ssr_|@Model|@row|@foreach|Empty|Missing/);
+  record={...model,kind:null,rows:[],groups:[Array(9999).fill(0)]};
+  const empty=await (await load()).text();
+  assert.match(empty,/<td>Empty<\/td>/);
+  assert.match(empty,/<p>Missing<\/p>/);
+  for (record of [null,[],{...model,rows:null},{...model,kind:'skip'},{...model,kind:1},
+    {...model,flag:'false'},{...model,rows:[{n:'0'}]},{...model,absent:0},
+    {...model,groups:[Array(5000).fill(0),Array(5000).fill(1)]}]) {
+    assert.equal((await load()).status,502);
+  }
+});
+
+test('release validation checks scope, every arm and the exact preview independently of its checksum',t=>{
+  const f=fixture(t);
+  f.cli(['build']);
+  const original=f.json(manifest);
+  for(const change of [
+    p=>p.html=p.html.replace('Out of season','<script>bad()</script>'),
+    p=>p.html=p.html.replace('<li>__nb_ssr_6__','<li title="__nb_ssr_6__">'),
+    p=>p.html=p.html.replace('Farm guide','Changed'),
+    p=>p.ops[6].path=['other','x'],
+    p=>p.ops[8].op='else',
+    p=>p.ops.pop(),
+  ]){
+    const broken=structuredClone(original);
+    const plan=broken.ssr.templates['farm.html'];
+    change(plan);
+    plan.hash=createHash('sha256').update(JSON.stringify([plan.html,plan.ops])).digest('hex');
+    f.put(manifest,broken);
+    f.cli(check,/NB6003|Stale SSR preview/);
+  }
 });

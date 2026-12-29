@@ -43,6 +43,12 @@ impl Queue {
         why: &str,
         at: &Location,
     ) -> CompileResult<String> {
+        if !ui && super::ssr::is_template(name) {
+            return Err(at.error(
+                "NB2001",
+                "A .nbhtml source cannot be published as a resource",
+            ));
+        }
         let dest = destination(name, ui, module);
         if let Some(prev) = self.0.get(&dest) {
             if prev.ui != ui || prev.module != module || prev.name != name {
@@ -616,6 +622,13 @@ pub(super) fn generate(
                 if let Some(dest) = entries.get(&name) {
                     page.links.push(name);
                     return Ok(paths::url(out, dest, &s.base) + tail);
+                }
+                if let Some(stem) = name.strip_suffix(".html") {
+                    let template = format!("{stem}.nbhtml");
+                    if let Some(dest) = entries.get(&template) {
+                        page.links.push(template);
+                        return Ok(paths::url(out, dest, &s.base) + tail);
+                    }
                 }
                 if paths::is_html(path) {
                     return Err(node

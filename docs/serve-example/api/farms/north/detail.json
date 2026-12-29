@@ -1,4 +1,12 @@
 {
-  "farm": { "name": "Willow & Reed", "crop": "Pears", "hectares": 12 },
-  "revision": "north-1"
+  "farm": {
+    "name": "Willow & Reed",
+    "inSeason": true,
+    "crop": "Pears",
+    "plots": [
+      { "name": "East <A>", "hectares": 0 },
+      { "name": "West", "hectares": 12 }
+    ]
+  },
+  "revision": "north-2"
 }

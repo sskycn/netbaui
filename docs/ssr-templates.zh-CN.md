@@ -1,14 +1,14 @@
-# NetbaUI SSR 模板语法提案
+# NetbaUI SSR 模板语法
 
-[English](ssr-templates.md) · [现有 SSR 指南](serve-cli.zh-CN.md) · [页面](ssr-template-example/src/pages/farm.nbhtml) · [布局](ssr-template-example/src/layouts/guide.nbhtml)
+[English](ssr-templates.md) · [部署指南](serve-cli.zh-CN.md) · [页面](serve-example/src/pages/farm.nbhtml) · [布局](serve-example/src/layouts/guide.nbhtml)
 
-**设计提案，当前 CLI 尚未实现。** 现有固定结构的详情页可继续使用 `data-nb-ssr`。当一条记录能改变页面结构，例如决定是否显示作物、需要生成几行地块时，建议使用 `.nbhtml`。
+用 `.nbhtml` 页面将请求数据渲染为转义文本、条件分支和列表。普通 `.html` 和 `.htm` 页面保持静态。
 
 文件头的 YAML Front Matter 选择布局并提供静态参数。正文用类 Razor 的 `@` 语法读取本次请求的 JSON。应用继续在发布目录外的 `netbaui.ssr.json` 中定义路由和取数方式。浏览器收到完整 HTML，无需模板脚本或水合。
 
 ## 从一个农场详情页开始
 
-把[现有示例](serve-example/)中的 `src/pages/farm.html` 替换为 `src/pages/farm.nbhtml`，加入[布局](ssr-template-example/src/layouts/guide.nbhtml)，并用[配套数据](ssr-template-example/api/farms/)替换两个农场的 `detail.json`。保留首页、[项目配置](serve-example/netbaui.config.json)和[私有路由](serve-example/netbaui.ssr.json)。以下是完整的页面源码。
+按[部署指南](serve-cli.zh-CN.md#两个农场共用一个详情页)直接运行[示例](serve-example/)。示例已包含[项目配置](serve-example/netbaui.config.json)、[私有路由](serve-example/netbaui.ssr.json)和[两份数据](serve-example/api/farms/)。以下是 `src/pages/farm.nbhtml` 的完整源码。
 
 ```html
 ---
@@ -54,19 +54,19 @@ lang: en
 </html>
 ```
 
-构建时将 `farm.nbhtml` 映射到 `farm.html`。沿用 `base: /guide/`，路径 `/farms/:id` 仍只向 `/farms/:id/detail.json` 发一次 GET。以下是验收时应看到的差异。
+构建时将 `farm.nbhtml` 映射到 `farm.html`。沿用 `base: /guide/`，路径 `/farms/:id` 仍只向 `/farms/:id/detail.json` 发一次 GET。两个地址会返回不同的页面。
 
 | 浏览器请求 | 预期结果 |
 | --- | --- |
-| [北边农场](ssr-template-example/api/farms/north/detail.json) `/guide/farms/north` | 标题为 `Willow & Reed · Farm guide`，正文有 `Current crop is Pears.`，依次显示 `East <A> · 0 ha` 和 `West · 12 ha` |
-| [南边农场](ssr-template-example/api/farms/south/detail.json) `/guide/farms/south` | 标题为 `Lake Orchard · Farm guide`，正文有 `Out of season`，列表只有 `No plots recorded`。不会读取缺失的 `crop` |
+| [北边农场](serve-example/api/farms/north/detail.json) `/guide/farms/north` | 标题为 `Willow & Reed · Farm guide`，正文有 `Current crop is Pears.`，依次显示 `East <A> · 0 ha` 和 `West · 12 ha` |
+| [南边农场](serve-example/api/farms/south/detail.json) `/guide/farms/south` | 标题为 `Lake Orchard · Farm guide`，正文有 `Out of season`，列表只有 `No plots recorded`。不会读取缺失的 `crop` |
 | 两页共同要求 | 页脚显示 `Contact farms@example.org`，链接可回到首页。响应中没有 `revision`、Front Matter、模板指令或初始化脚本 |
 
 北边农场第一行的 HTML 片段应等价于 `<li>East &lt;A&gt; · 0 ha</li>`。浏览器应显示字符 `<A>`，列表中不产生链接元素。
 
 ## 入口和 Front Matter
 
-- 项目构建只从页面目录（默认 `pages/`）发现 `.nbhtml` 入口，输出时保留子目录。`farm.nbhtml` 与 `farm.html` 同时存在时构建失败。普通 `.html`、`.htm` 文件不启用新语法。一个站点可混用新旧页面，同一新模板展开结果中禁止再使用 `data-nb-ssr`。
+- 项目构建只从页面目录（默认 `pages/`）发现 `.nbhtml` 入口，输出时保留子目录。`farm.nbhtml` 与 `farm.html` 同时存在时构建失败。普通 `.html`、`.htm` 文件不启用新语法。同一站点可包含静态页和模板页，模板展开后禁止包含 `data-nb-ssr`。
 - 页面可省略文件头。去掉可选 UTF-8 BOM 后，第一行和结束行必须各自恰好是 `---`，支持 LF 和 CRLF。只有首行开启识别，结束后正文里的 `---` 是普通内容。文件头只允许一份 YAML 映射。拒绝未闭合、未知键、重复键、锚点、别名、合并键、显式标签和非字符串值。数字或布尔形式的文本需要加引号。
 - 布局和片段不声明 Front Matter。文件头不求值，不允许定义数据源、请求头、凭据或路由。所有静态值都应适合公开。
 
@@ -127,25 +127,24 @@ header    = "@if" "(" condition ")" "{"
 
 ## 编译和部署
 
-现有 `ssr.version: 1` 的字节区间适合替换固定文本。循环需要重复一段结构，条件需要跳过一段结构。建议保留原有区间格式，仅对新模板额外记录渲染步骤。
+项目必须显式设置 `base`（如 `/` 或 `/guide/`），并配置 `"manifest": true` 或传入 `--manifest`。安装 CLI 后，在[示例目录](serve-example/)中执行以下命令。
 
-1. **检查源码。** 新模板要求项目模式、显式 `base` 和 `manifest: true` 或 `--manifest`。单文件 `compile` 拒绝 `.nbhtml`。`check` 与 `build` 使用同一套检查。复用已有的 YAML 解析依赖和 HTML 解析器。先标记表达式和块边界，再展开布局、插槽和组件。标记必须在解析和优化后仍处于预期的父节点和顺序中。禁止用全局正则替换 HTML。诊断指向原文件，行号和 UTF-16 列号从 1 开始，计入文件头并保留引用链。
-2. **生成静态文件。** 收集所有分支的样式和资源，重写链接。优化器不得跨动态边界删除结束标签或合并文本。把最终输出分解为静态 HTML、转义文本、条件和数组遍历四种步骤。路径和条件在构建时解析，嵌套分支使用子步骤列表。浏览器不加载这些步骤。
-3. **生成预览。** 用同一组步骤生成 `dist/farm.html`。静态部分和 `Page` 正常输出，数据插值仅显示显式的 `??` 备用值，否则为空。跳过整个条件和循环，包括 `else` 和 `@empty`，避免把“未取数”显示成“没有地块”。`dev` 和未传 `--ssr` 的静态部署只显示此预览。示例标题为 `Farm details · Farm guide`。
-4. **记录并验证。** 仅含旧标记的项目保持 v1。有新模板时，`netbaui-manifest.json` 中的 `ssr.version` 升为 2。`base` 和 `pages` 保留原义，新增 `templates`，按输出路径保存上述步骤。两个映射的键互斥。文件摘要覆盖预览和资源。清单可包含静态片段和字段名，必须按公开信息处理。私有路由文件仍是 `version: 1`。
-5. **启动和请求。** `serve --ssr netbaui.ssr.json --check` 离线校验版本、文件、路由覆盖、作用域、步骤嵌套和每个插值的 HTML 上下文。重新生成的预览须与文件一致，未选分支也必须通过结构校验。拒绝未知步骤或版本。启用 SSR 后从静态映射移除两类页面和别名。每次请求只读复用已验证的步骤，使用独立的 JSON、循环作用域和输出缓冲区。无需重新解析 HTML 或执行模板源码。
+```sh
+netbaui check --manifest
+netbaui build --manifest
+export FARM_API_ORIGIN=http://127.0.0.1:9090
+netbaui serve --ssr netbaui.ssr.json --check
+```
 
-沿用[现有的取数和 HTTP 约定](serve-cli.zh-CN.md)，包括 3 秒上游超时、1 MiB JSON、8 MiB HTML、HEAD 处理和动态响应的 `private, no-store`。另建议将块嵌套限制为 32 层，每次请求的全部循环合计最多遍历 10,000 项，包括没有输出的迭代。嵌套超限在构建时报错。遍历或输出超限在发送响应头前返回 502，不发送残缺页面。
+1. **检查源码。** 项目模式的 `check` 和 `build` 使用相同的语法检查。单文件 `compile` 拒绝 `.nbhtml`。编译器展开静态参数、布局、插槽和组件，在解析和精简 HTML 后校验插值位置和块边界。`__nb_ssr_` 是内部保留前缀。源码诊断的行号和 UTF-16 列号从 1 开始，计入文件头。
+2. **查看静态预览。** 构建时收集所有分支的样式和资源。`dist/farm.html` 输出静态内容和 `Page` 参数，数据插值仅显示显式的 `??` 备用值，否则为空。预览跳过整个条件和循环，包括 `else` 和 `@empty`。`dev` 和未传 `--ssr` 的静态服务均显示此预览。示例标题为 `Farm details · Farm guide`。
+3. **发布完整产物。** 含模板的项目在 `netbaui-manifest.json` 中生成 `ssr.version` 2、`ssr.base` 和按输出路径索引的 `ssr.templates`。每项包含带标记的 HTML、已解析的渲染指令和摘要。常规文件摘要覆盖预览和资源。静态片段和字段名均应视为公开信息。私有路由文件 `netbaui.ssr.json` 仍用 `version: 1`，放在发布目录之外。
+4. **校验并启动服务。** 最后一条命令离线检查路由覆盖、文件摘要、指令嵌套、变量作用域和所有分支的 HTML 上下文，并逐字节比对重新生成的预览。启动[示例接口](serve-cli.zh-CN.md#两个农场共用一个详情页)后去掉 `--check` 即可监听。SSR 模式从静态映射移除模板预览及其别名。各请求共享已验证的渲染计划，独立使用数据、循环变量和输出缓冲区，无需解析 HTML 或执行模板源码。
 
-## 迁移和验收
+模板最多嵌套 32 层。每次请求的全部循环合计最多遍历 10,000 项，包含没有输出的迭代。遍历超限或 HTML 超过 8 MiB 时返回 502，不发送残缺页面。[取数和 HTTP 约定](serve-cli.zh-CN.md#路由和取数)还限制上游 JSON 为 1 MiB，超时为 3 秒。动态响应使用 `Cache-Control: private, no-store`。
 
-旧写法 `<h1 data-nb-ssr="farm.name">Farm details</h1>` 可改为 `<h1>@Model.farm.name</h1>` 保留请求时的严格缺值检查。若改用示例中的 `?? "Farm details"`，静态预览会有占位文本，接口缺值时也会成功显示它。迁移时需要明确选择这一行为。
+## 迁移文本绑定
 
-旧字段路径允许连字符、非 ASCII 字母或以数字开头的键。新语法只接受上面的标识符。遇到 `farm.display-name` 等字段时，可以保留原页面，或由应用另行提供 `displayName`。不自动改写键名。
+将 `farm.html` 改名为 `farm.nbhtml`，去掉 `data-nb-ssr` 后重新构建。私有路由中的输出路径仍为 `farm.html`。服务拒绝 v1 SSR 清单。普通 HTML 中的旧属性不触发渲染，模板中出现旧属性会导致构建失败。
 
-| 验收范围 | 建议用例 |
-| --- | --- |
-| 源码 | BOM、CRLF、重复键、越界布局、未闭合块、跨标签块、越作用域引用、属性插值、重复 ID。失败时保留上次成功构建的产物 |
-| 数据 | 两份样例、嵌套列表、缺值与 `null`、`0`、`false`、空串、空数组、错误类型、Unicode、含标记的文本。并发访问不同农场时内容互不影响 |
-| 发布 | v1 站点、混合站点、无 SSR 的预览、缺失路由、损坏的分支、不同 HTML 精简模式和预压缩。验证模板与预览不会作为动态原件或压缩副本直接访问 |
-| 浏览器 | Chromium、Firefox、WebKit 关闭脚本，检查标题、列表、文本转义、返回链接和键盘导航。测量清单增量、首屏传输量、启动内存与渲染延迟 |
+若要求接口必须提供名称，写成 `<h1>@Model.farm.name</h1>`。若希望预览和接口缺值时都显示备用文字，写成 `<h1>@(Model.farm.name ?? "Farm details")</h1>`。字段路径遵循上面的标识符规则，`display-name` 这样的键需要应用另行提供 `displayName`。

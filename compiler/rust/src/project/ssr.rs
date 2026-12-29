@@ -1,134 +1,228 @@
-//! Record only the byte ranges of native text nodes in the final HTML.
-use super::{Files, Graph, PageRecord};
+//! Build-only template syntax and the portable, verified release format.
+mod plan;
+mod syntax;
+
+pub use plan::RenderPlan;
+pub(crate) use syntax::Source;
+
+use super::{File, Files, Graph, PageRecord, digest};
 use crate::{
-    CompileResult, Diagnostic,
-    html::{self, Node, Origin},
+    CompileResult,
+    html::{self, Location, Node, Origin},
     parser,
 };
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::rc::Rc;
+
+const MAX_DEPTH: usize = 32;
+const MAX_HTML: usize = 8 * 1024 * 1024;
+const PREFIX: &str = "__nb_ssr_";
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SsrManifest {
     pub version: u8,
     pub base: String,
-    pub pages: IndexMap<String, Vec<SsrField>>,
+    pub templates: IndexMap<String, SsrTemplate>,
 }
 
-/// A half-open UTF-8 byte range in one uncompressed page.
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// All arms are serialized once, alongside typed operations. Only the preview
+/// is a public HTML file. Offsets and control flow are derived on release load.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SsrField {
-    pub field: String,
-    pub start: usize,
-    pub end: usize,
+pub struct SsrTemplate {
+    html: String,
+    ops: Vec<Op>,
+    hash: String,
 }
 
-fn walk(
-    node: &Node,
-    parent: &str,
-    inert: bool,
-    visit: &mut impl FnMut(&str, &Node),
-) -> CompileResult<()> {
-    let inert = inert || node.foreign || node.inert() || html::raw_text(&node.tag);
-    if let Some(field) = node.attr("data-nb-ssr") {
-        let valid = !inert
-            && (matches!(
-                node.tag.as_str(),
-                "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "span" | "dd" | "th" | "td"
-            ) || (node.tag == "title" && parent == "head"));
-        if !valid
-            || !matches!(node.children.as_slice(), [text] if text.tag == "#text" && !text.text.trim().is_empty())
-        {
-            return Err(node.at.error("NB1004", format!(
-                "data-nb-ssr={field:?} requires one nonempty text node in a supported native element"
-            )));
-        }
-        if !field.split('.').all(|key| {
-            !key.is_empty()
-                && key
-                    .chars()
-                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
-        }) {
-            return Err(node
-                .at
-                .error("NB1002", format!("Invalid data-nb-ssr field {field:?}")));
-        }
-        visit(field, &node.children[0]);
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, tag = "op")]
+enum Op {
+    Text {
+        path: Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        fallback: Option<Value>,
+    },
+    If {
+        path: Vec<String>,
+        test: Test,
+    },
+    ElseIf {
+        path: Vec<String>,
+        test: Test,
+    },
+    Else,
+    Each {
+        name: String,
+        path: Vec<String>,
+    },
+    Empty,
+    End,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Test {
+    True,
+    False,
+    Equal(Value),
+    NotEqual(Value),
+}
+
+fn marker(index: usize, op: &Op) -> String {
+    let key = format!("{PREFIX}{index}__");
+    if matches!(op, Op::Text { .. }) {
+        key
+    } else {
+        format!("<!--{key}-->")
     }
-    for child in &node.children {
-        walk(child, &node.tag, inert, visit)?;
+}
+
+impl SsrTemplate {
+    fn checksum(&self) -> String {
+        digest(&serde_json::to_vec(&(&self.html, &self.ops)).expect("serializable SSR plan"))
     }
-    Ok(())
-}
 
-pub(super) fn validate(root: &Node) -> CompileResult<Vec<String>> {
-    let mut names = vec![];
-    walk(root, "", false, &mut |field, _| {
-        names.push(field.to_owned())
-    })?;
-    Ok(names)
-}
-
-/// Check the final page again on release load so a stale offset cannot turn
-/// text into an attribute, a script or a different field.
-pub fn ssr_fields(file: &str, html: &str) -> Result<Vec<SsrField>, Diagnostic> {
-    let root = parser::parse(Rc::new(Origin {
-        file: file.into(),
-        input: Rc::from(html),
-        chain: vec![],
-    }))
-    .map_err(|e| *e)?;
-    let mut fields = vec![];
-    walk(&root, "", false, &mut |field, text| {
-        fields.push(SsrField {
-            field: field.to_owned(),
-            start: text.at.offset,
-            end: text.text_end as usize,
-        })
-    })
-    .map_err(|e| *e)?;
-    let mut end = 0;
-    for part in &fields {
-        if part.start < end || part.start >= part.end || html.get(part.start..part.end).is_none() {
-            return Err(*root.at.error(
-                "NB1004",
-                format!("Ambiguous data-nb-ssr range for {}", part.field),
-            ));
+    /// Validate every branch and reproduce the preview before accepting a release.
+    pub fn verify(&self, file: &str, preview: &[u8]) -> Result<RenderPlan, String> {
+        if self.hash != self.checksum() {
+            return Err(format!("Stale SSR template for {file}"));
         }
-        end = part.end;
+        let plan = self.plan(file, &[]).map_err(|e| e.to_string())?;
+        if plan.preview().as_deref() != Some(preview) {
+            return Err(format!("Stale SSR preview for {file}"));
+        }
+        Ok(plan)
     }
-    Ok(fields)
+
+    fn plan(&self, file: &str, locations: &[Location]) -> CompileResult<RenderPlan> {
+        let root = parser::parse(Rc::new(Origin {
+            file: file.into(),
+            input: Rc::from(&self.html[..]),
+            chain: vec![],
+        }))?;
+        plan::prepare(&root, &self.html, &self.ops, locations)
+    }
 }
 
+// Build positions from the final packed bytes, after shared CSS and asset
+// rewrites. Keep the marked file in the graph, publish only its preview.
 pub(super) fn index(
     base: &str,
+    max: usize,
     records: &[PageRecord],
     graph: &Graph,
-    files: &Files,
+    files: &mut Files,
 ) -> CompileResult<Option<SsrManifest>> {
-    let mut pages = IndexMap::new();
+    let mut templates = IndexMap::new();
     for page in records {
-        let names = &graph.pages[&page.entry].ssr;
-        if names.is_empty() {
+        let Some(source) = &graph.pages[&page.entry].ssr else {
             continue;
-        }
-        let html = std::str::from_utf8(&files[&page.html].data)
-            .map_err(|_| html::Location::project().error("NB1004", "Expected UTF-8 HTML"))?;
-        let fields = ssr_fields(&page.html, html)?;
-        if !fields.iter().map(|f| &f.field).eq(names) {
-            return Err(html::Location::project().error(
-                "NB1004",
-                format!("Ambiguous data-nb-ssr fields after packing {}", page.entry),
-            ));
-        }
-        pages.insert(page.html.clone(), fields);
+        };
+        let file = &mut files[&page.html];
+        let html = std::str::from_utf8(&file.data)
+            .map_err(|_| Location::project().error("NB6003", "Expected UTF-8 in SSR template"))?;
+        let mut template = SsrTemplate {
+            html: html.to_owned(),
+            ops: source.ops.clone(),
+            hash: String::new(),
+        };
+        let preview = template
+            .plan(&page.entry, &source.locations)?
+            .preview()
+            .filter(|bytes| bytes.len() <= max)
+            .ok_or_else(|| {
+                Location::project().error(
+                    "NB2004",
+                    format!("SSR preview exceeds byte limit for {}", page.entry),
+                )
+            })?;
+        template.hash = template.checksum();
+        *file = File::new(file.owner.clone(), preview);
+        templates.insert(page.html.clone(), template);
     }
-    Ok((!pages.is_empty()).then(|| SsrManifest {
-        version: 1,
+    Ok((!templates.is_empty()).then(|| SsrManifest {
+        version: 2,
         base: base.into(),
-        pages,
+        templates,
     }))
+}
+
+pub(crate) fn is_template(name: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("nbhtml"))
+}
+
+fn identifier(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+fn reserved(name: &str) -> bool {
+    matches!(
+        name,
+        "Model"
+            | "Page"
+            | "if"
+            | "else"
+            | "foreach"
+            | "empty"
+            | "section"
+            | "RenderBody"
+            | "RenderSection"
+            | "var"
+            | "in"
+    )
+}
+
+fn literal(tag: &str) -> bool {
+    html::raw_text(tag)
+        || matches!(
+            tag,
+            "pre" | "code" | "template" | "textarea" | "svg" | "math"
+        )
+}
+
+impl Source {
+    // Some enhancements only have a generated ID after component expansion.
+    // Check them here, while their original locations are still available.
+    pub(super) fn check_components(
+        &self,
+        root: &mut Node,
+        compiled: &crate::CompiledHtml,
+    ) -> CompileResult<()> {
+        let mut depth = 0;
+        let actions: std::collections::HashSet<_> =
+            compiled.actions.iter().map(|a| a.id.as_str()).collect();
+        root.visit(&mut |n| {
+            if n.tag == "#comment"
+                && let Some(key) = n.text.strip_prefix(PREFIX)
+            {
+                let op = key
+                    .strip_suffix("__")
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .and_then(|i| self.ops.get(i))
+                    .ok_or_else(|| n.at.error("NB6003", "Invalid SSR boundary"))?;
+                match op {
+                    Op::Each { .. } | Op::If { .. } => depth += 1,
+                    Op::End => depth -= 1,
+                    _ => (),
+                }
+            }
+            if depth > 0
+                && (n.enhance
+                    || n.tag == "script"
+                    || n.attr("id").is_some_and(|id| actions.contains(id)))
+            {
+                return Err(n.at.error(
+                    "NB6003",
+                    "Scripts and interaction bindings cannot be inside SSR blocks",
+                ));
+            }
+            Ok(())
+        })
+    }
 }

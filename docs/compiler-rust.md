@@ -67,7 +67,7 @@ Create a [blank App Shell](app-shell.md#start-with-a-blank-workbench) with `netb
 
 Run [`netbaui-rs openapi api.yaml --menu`](openapi-cli.md) to preview batch page generation without starting a server. Add `--write` to sync or `--check --json` to check for drift in CI. The native CLI handles local files and HTTP(S) URLs without Node.js.
 
-After `netbaui-rs build --manifest`, run [`netbaui-rs serve`](serve-cli.md) to serve the published files without a watcher or Studio. Add `--ssr netbaui.ssr.json` to render annotated pages on demand. The server can run from a deployment directory with the executable and release files alone. Keep the optional route file outside the web root.
+After `netbaui-rs build --manifest`, run [`netbaui-rs serve`](serve-cli.md) to serve the published files without a watcher or Studio. Add `--ssr netbaui.ssr.json` to render [`.nbhtml` templates](ssr-templates.md) on demand. The server can run from a deployment directory with the executable and release files alone. Keep the optional route file outside the web root.
 
 `watch` rebuilds without starting a server. Both commands follow source and configuration changes. After a build error, fix the input and save again. Press Ctrl+C to stop before writing to the same output directory from another process.
 
@@ -78,7 +78,7 @@ netbaui-rs build --manifest
 netbaui-rs compile src/pages/index.html -o preview/index.html
 ```
 
-`check` and `analyze` validate the output plan and file ownership without publishing. `analyze` also reports dependencies, component use, script-free pages and sizes. `build` discovers `.html` and `.htm` pages under `src/pages/` and preserves their directory structure in `dist/`. Use `compile` for one entry with its dependencies and `build` for a site with cross-page links.
+`check` and `analyze` validate the output plan and file ownership without publishing. `analyze` also reports dependencies, component use, script-free pages and sizes. `build` discovers `.html`, `.htm` and `.nbhtml` pages under `src/pages/` and preserves their directory structure in `dist/`. Use `compile` for one static entry with its dependencies. Use `build` for templates and sites with cross-page links. Templates require an explicit `base` and a manifest.
 
 `--config` and `--ui-root` are relative to the invocation directory. Project paths such as `src`, `outDir`, the single input and `-o` are relative to the config directory. `pages`, `layouts`, `components`, `assets` and paths in `extra` are relative to `src`. Keep the source and output trees separate.
 
@@ -233,6 +233,8 @@ fn main() -> Result<(), Diagnostic> {
 ```
 
 Keep the `Project` alive. Report all changes since the last successful publication relative to `src`, including both sides of a rename. Use `BuildRequest::Full` for incomplete change lists and `BuildRequest::Check` for read-only validation. `Project::config()` exposes the latest valid paths and preview settings.
+
+For a custom Rust server, find the `SsrTemplate` by HTML output path in `report.manifest.ssr` under `templates`. Call `template.verify(path, &preview_bytes)` once on the uncompressed preview. Reuse the returned `RenderPlan` and call `plan.render(&model)` with a `serde_json::Value` object per request. It returns `Some(Vec<u8>)` for a complete document or `None` for invalid data or a rendering limit. The host owns routing, data access and response headers.
 
 The project discovers entries, follows reverse dependencies and shares parsed layouts and fragments within a build. Incremental calls can reuse unchanged pages, UI transformations, selected CSS, linked modules and compressed bytes. A page change or removal can still affect shared files. Failed publications retain pending changes for retry.
 

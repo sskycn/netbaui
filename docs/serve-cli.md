@@ -4,7 +4,7 @@
 
 `netbaui serve` and `netbaui-rs serve` serve an existing release. By default all published pages are static. Add `--ssr FILE` to render selected pages using fresh JSON from your application.
 
-See the [SSR template proposal](ssr-templates.md) for the planned Razor-style syntax and YAML Front Matter. The commands below use the current `data-nb-ssr` syntax.
+Write [SSR templates](ssr-templates.md) in `.nbhtml` with YAML Front Matter and Razor-style expressions.
 
 One build can serve a static guide at `/guide/` and a different HTML document for each farm at `/guide/farms/:id`. The server fetches the selected record and fills the title, heading and details before sending the response. Changing a record takes effect on the next request. The browser can follow links with JavaScript disabled.
 
@@ -28,7 +28,7 @@ netbaui serve --ssr netbaui.ssr.json --port 8080
 | `--config FILE` | Read project settings from this file or the working directory's `netbaui.config.json` if present. An explicitly selected file must exist. |
 | `--out-dir DIR` | Use the published directory, relative to the config directory or the working directory without a config. Default `dist`. |
 | `--host HOST`, `--port PORT` | Default `127.0.0.1:4177`. Accept ports 1–65535. Bind other interfaces explicitly. |
-| `--base /path/` | Mount a static build at its compiled prefix. Empty means the root. For SSR use the recorded prefix and reject conflicting settings. |
+| `--base /path/` | Mount a static build at its compiled prefix. With no nonempty setting, use the template manifest prefix if present, otherwise `/`. SSR requires the recorded prefix and rejects conflicting settings. |
 | `--ssr FILE` | Enable only the routes in this private JSON file outside the published directory. Without it the server serves static files and never calls a data source. |
 | `--check` | Validate the release, routes and required environment settings, then exit without binding a socket or contacting the application. |
 
@@ -38,22 +38,15 @@ Command-line settings override JSON. Resolve `--config` and `--ssr` from the wor
 
 ## Two farms, one page
 
-Copy [the example](serve-example/) to a separate directory and run `netbaui build` there. The [project settings](serve-example/netbaui.config.json) enable the manifest and set `base` to `/guide/`. The [index](serve-example/src/pages/index.html) links to two routes. The [detail page](serve-example/src/pages/farm.html) contains ordinary fallback text.
+Copy [the example](serve-example/) to a separate directory and run `netbaui build` there. The [project settings](serve-example/netbaui.config.json) enable the manifest and set `base` to `/guide/`. The [index](serve-example/src/pages/index.html) links to two routes. The [detail page](serve-example/src/pages/farm.nbhtml) selects a [layout](serve-example/src/layouts/guide.nbhtml) in Front Matter. The layout sets the document title. The page chooses which paragraph to show and lists each plot. Here is the heading and condition.
 
 ```html
-<title data-nb-ssr="farm.name">Farm details</title>
-```
-
-```html
-<h1 data-nb-ssr="farm.name">Farm details</h1>
-<nb-card title="Growing season">
-  <dl>
-    <dt>Crop</dt>
-    <dd data-nb-ssr="farm.crop">Unknown</dd>
-    <dt>Area (ha)</dt>
-    <dd data-nb-ssr="farm.hectares">Unknown</dd>
-  </dl>
-</nb-card>
+<h1>@(Model.farm.name ?? "Farm details")</h1>
+@if (Model.farm.inSeason) {
+  <p>Current crop is @(Model.farm.crop ?? "unknown").</p>
+} else {
+  <p>Out of season</p>
+}
 ```
 
 The application supplies [netbaui.ssr.json](serve-example/netbaui.ssr.json).
@@ -90,8 +83,8 @@ curl -I http://127.0.0.1:8080/guide/farms/missing
 | Browser request | Server work | Expected response |
 | --- | --- | --- |
 | `/guide/` | Read `index.html` locally | 200 with links to both farms |
-| `/guide/farms/north?lang=en&campaign=summer` | One GET for [the north record](serve-example/api/farms/north/detail.json) at `/farms/north/detail.json?lang=en` | 200 with `Willow &amp; Reed` in the source of both title and heading, Pears and 12 in the details |
-| `/guide/farms/south` | One GET for [the south record](serve-example/api/farms/south/detail.json) | 200 with Lake Orchard, Peaches and 8 |
+| `/guide/farms/north?lang=en&campaign=summer` | One GET for [the north record](serve-example/api/farms/north/detail.json) at `/farms/north/detail.json?lang=en` | 200 with `Willow &amp; Reed` in the source of both title and heading, Pears and two plots, `East <A> · 0 ha` and `West · 12 ha` |
+| `/guide/farms/south` | One GET for [the south record](serve-example/api/farms/south/detail.json) | 200 with Lake Orchard, `Out of season` and `No plots recorded` |
 | `/guide/farms/missing` | Upstream returns 404 | 404, including on HEAD |
 | `/guide/farm.html`, `/guide/farm.html.br` | No public file for the SSR page or its variants in SSR mode | 404 without an upstream call |
 
@@ -109,19 +102,16 @@ pnpm netbaui serve --out-dir test-results/serve-site --ssr docs/serve-example/ne
 pnpm netbaui serve --out-dir test-results/serve-site --ssr docs/serve-example/netbaui.ssr.json --port 8080
 ```
 
-## Text bindings
+## Templates and previews
 
-- Set an explicit `base` such as `/` or `/guide/` at build time so generated CSS, script and page URLs work at any route depth. Use `check --manifest` to validate source locations before publication.
-- Place `data-nb-ssr` on the document's `title`, `h1`–`h6`, `p`, `span`, `dd`, `th` or `td`. Supply one nonempty text node. Nested markup, foreign elements and inert templates are invalid. Use dotted JSON object keys consisting of letters, digits, underscores or hyphens. Values can be strings, finite numbers and booleans, including zero and false. Missing or null values, arrays and objects at a leaf cause a 502.
-- Layouts, `{{nb:name}}` parameters, URL rewrites and interaction scripts are resolved during compilation. After minification, the compiler records the exact UTF-8 text ranges. Two fields can share fallback text and several elements can display one field.
-- Only annotated builds with a manifest get an `ssr` object in `netbaui-manifest.json`. It contains `version: 1`, `base` and `pages` keyed by HTML output path. The sorted `{field, start, end}` ranges use uncompressed bytes and an exclusive end. Keep this metadata and the `files` hashes together. Before listening the server verifies the release. In SSR mode it checks the ranges against the published elements and retains those page bytes.
-- On each request the server copies unchanged slices and inserts text with `&`, `<` and `>` escaped. The size check completes before any headers are sent. Values cannot create HTML, URLs, classes, attributes or executable code.
-
-This keeps the request path free of HTML parsing, template compilation and JavaScript execution. Version 1 covers public detail pages with fixed structure. Lists, expressions, dynamic attributes, browser hydration and authenticated data are outside this version. Existing interactive pages can keep their compiled ES modules. Application code must avoid fetching and replacing the same first view on load.
+- Set an explicit `base` such as `/` or `/guide/` so CSS, script and page URLs work at any route depth. Run `check --manifest` before publishing. Each `.nbhtml` produces a static `.html` preview. It includes static parameters and explicit `??` fallbacks and skips conditions and loops.
+- The compiler packs all branches and records the [template operations](ssr-templates.md#build-and-deployment) under `ssr.templates` in `netbaui-manifest.json`. Deploy this v2 SSR metadata alongside the matching previews and assets. The server verifies branches and previews before listening. Rebuild old releases after [migrating text bindings](ssr-templates.md#migrating-a-text-binding).
+- While serving, each request reads a JSON object and renders only the selected branches. Text escapes `&`, `<` and `>`. Values cannot set attributes or create markup. Limits are 32 nested blocks and 10,000 iterations across all loops per request. Invalid types, unresolved required fields and iteration or output overruns return 502 before sending the page.
+- The browser needs no SSR script. Keep any interactive modules outside dynamic blocks and avoid fetching the same first view on load.
 
 ## Routing and data
 
-- Require `version: 1`, `originEnv` and a nonempty `routes` array. Reject unknown settings. Each route requires `path`, `page` and `get`. Match `path` relative to the mounted site. Resolve `page` against `pages[].html` entries with recorded fields. Remove all annotated pages and their index aliases from the static map in SSR mode. Require a route for each. Reject overlapping patterns, collisions with remaining static paths and routes under `/_netba/`. File order has no effect.
+- Require `version: 1`, `originEnv` and a nonempty `routes` array. Reject unknown settings. Each route requires `path`, `page` and `get`. Match `path` relative to the mounted site. Resolve `page` against `pages[].html` entries with a compiled template. Remove all template previews and their index aliases from the static map in SSR mode. Require a route for each. Reject overlapping patterns, collisions with remaining static paths and routes under `/_netba/`. File order has no effect.
 - Match exact paths after stripping the configured base. A trailing slash selects `index.html` for static files. Unknown paths return 404. Split raw path segments and decode each once as UTF-8. Reject malformed encodings, embedded separators, NUL, dot segments and empty interior segments. Use exact manifest keys and ordinary files under the release root. Reject symlinks, directory listings and direct access to metadata or compressed variants.
 - `:id` captures one segment of 1–128 ASCII letters, digits, underscores or hyphens. Placeholders must occupy whole segments and refer to named captures. Construct the upstream path from fixed segments and individually encoded values. Forward only listed query keys, once each. Omitted `query` forwards nothing. Reject duplicate allowed keys with 400. Ignore unlisted keys.
 - Read `originEnv` once at startup. Require an HTTPS origin or HTTP on loopback, with no user information, path beyond `/`, query or fragment. `get` must be a single absolute path on that origin. Reject schemes, authority overrides and traversal. Never derive the origin from a request, follow redirects, forward browser headers or relay upstream headers. The application owns data selection, formatting and access control.
@@ -140,10 +130,10 @@ Only deploy trusted releases. Static files are streamed from disk, so keep the p
 
 ## Example measurements
 
-The two farm pages total 1,172 bytes of HTML and share 2,341 bytes of CSS before compression. They ship no JavaScript. On one macOS ARM64 run, the native release server used 8.3 MiB of resident memory after startup and 9.2 MiB after the requests. A Node 24 client made 50 warm-up requests and 1,000 sequential GETs per URL over loopback with keep-alive and identity encoding. The in-memory test API returned the north fixture. SSR timings include this local API call. Measure again with your application and network before sizing a deployment.
+The static index and farm preview total 1,047 bytes of HTML and share 2,341 bytes of CSS before compression. The rendered north page is 695 bytes. The compact `ssr` object adds 1,478 bytes of server metadata. These pages ship no JavaScript. On one macOS ARM64 run, the native release server used 8.7 MiB of resident memory after startup and 9.6 MiB after the requests. A Node 24 client made 50 warm-up requests and 1,000 sequential GETs per URL over loopback with keep-alive and identity encoding. The in-memory test API returned the north fixture. SSR timings include this local API call. Measure again with your application and network before sizing a deployment.
 
 | Request | Requests/s | Median | p95 |
 | --- | ---: | ---: | ---: |
-| JSON API only | 15,784 | 0.056 ms | 0.108 ms |
-| Static index | 12,679 | 0.077 ms | 0.094 ms |
-| Rendered north page | 8,771 | 0.114 ms | 0.151 ms |
+| JSON API only | 17,962 | 0.052 ms | 0.087 ms |
+| Static index | 14,373 | 0.068 ms | 0.081 ms |
+| Rendered north page | 9,028 | 0.111 ms | 0.129 ms |

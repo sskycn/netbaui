@@ -67,7 +67,7 @@ netbaui-rs dev --base /demo/
 
 运行 [`netbaui-rs openapi api.yaml --menu`](openapi-cli.zh-CN.md) 预览批量生成的页面、菜单和请求。加 `--write` 同步，或加 `--check --json` 在 CI 检查变更。原生 CLI 可直接处理本地文件和 HTTP(S) 地址，无需 Node.js 或开发服务器。
 
-执行 `netbaui-rs build --manifest` 后，用 [`netbaui-rs serve`](serve-cli.zh-CN.md) 提供静态服务，不监听源码变化，也不启动 Studio。加 `--ssr netbaui.ssr.json` 即可按请求渲染标记页。部署只需可执行文件和站点产物。可选的路由文件放在发布目录外。
+执行 `netbaui-rs build --manifest` 后，用 [`netbaui-rs serve`](serve-cli.zh-CN.md) 提供静态服务，不监听源码变化，也不启动 Studio。加 `--ssr netbaui.ssr.json` 即可按请求渲染 [`.nbhtml` 模板](ssr-templates.zh-CN.md)。部署只需可执行文件和站点产物。可选的路由文件放在发布目录外。
 
 已有服务器时可以用 `watch` 监听并重新构建。两条命令都会跟踪源码和配置文件的变化。构建出错后，修复输入并重新保存即可。用其他进程写入同一个输出目录前，请按 Ctrl+C 停止监听。
 
@@ -78,7 +78,7 @@ netbaui-rs build --manifest
 netbaui-rs compile src/pages/index.html -o preview/index.html
 ```
 
-`check` 和 `analyze` 会校验输出计划和文件归属，不写入文件。`analyze` 还会报告依赖、组件使用情况、无脚本页面和产物体积。`build` 从 `src/pages/` 发现 `.html` 和 `.htm` 页面，并在 `dist/` 中保留其目录结构。单入口及其依赖可以用 `compile` 编译。有跨页链接的站点请用 `build`。
+`check` 和 `analyze` 会校验输出计划和文件归属，不写入文件。`analyze` 还会报告依赖、组件使用情况、无脚本页面和产物体积。`build` 从 `src/pages/` 发现 `.html`、`.htm` 和 `.nbhtml` 页面，并在 `dist/` 中保留其目录结构。单个静态入口及其依赖可以用 `compile` 编译。使用模板或跨页链接的站点请用 `build`。模板要求显式指定 `base` 并开启清单。
 
 `--config` 和 `--ui-root` 相对于命令执行目录。`src`、`outDir`、单文件输入和 `-o` 等项目路径相对于配置文件所在目录。`pages`、`layouts`、`components`、`assets` 以及 `extra` 中的路径相对于 `src`。请将源码和输出放在互不重叠的目录中。
 
@@ -233,6 +233,8 @@ fn main() -> Result<(), Diagnostic> {
 ```
 
 复用同一个 `Project` 实例。传入上次发布成功以来的全部变更路径，路径相对于 `src`。重命名时需同时传入新旧路径。变更列表不完整时使用 `BuildRequest::Full`，只读校验使用 `BuildRequest::Check`。`Project::config()` 返回最近一次有效的项目路径和预览设置。
+
+自建 Rust 服务可按 HTML 输出路径在 `report.manifest.ssr` 的 `templates` 中找到 `SsrTemplate`，用未压缩的预览文件调用一次 `template.verify(path, &preview_bytes)`，复用返回的 `RenderPlan`。每次请求传入一个 `serde_json::Value` 对象并调用 `plan.render(&model)`。成功时返回包含完整文档的 `Some(Vec<u8>)`，数据无效或渲染超限时返回 `None`。路由、取数和响应头由宿主负责。
 
 编译器发现入口、沿反向依赖查找受影响的页面，并在同一轮构建中复用布局和片段的解析结果。增量调用可以复用未变更的页面、UI 转换结果、按需样式表、链接后的模块和压缩字节。页面变更或删除仍可能影响共享文件。发布失败会保留待处理的变更，以便重试。
 

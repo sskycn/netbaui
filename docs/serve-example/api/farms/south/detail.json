@@ -1,4 +1,8 @@
 {
-  "farm": { "name": "Lake Orchard", "crop": "Peaches", "hectares": 8 },
-  "revision": "south-1"
+  "farm": {
+    "name": "Lake Orchard",
+    "inSeason": false,
+    "plots": []
+  },
+  "revision": "south-2"
 }

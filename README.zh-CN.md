@@ -20,7 +20,7 @@
 
 在 [Studio 的批量生成面板](docs/dev-studio.zh-CN.md#可视化编辑批次清单)编辑 `netbaui.openapi.json`，按资源勾选接口、设置页面和菜单，预览并增量同步。也可运行 [`netbaui openapi api.yaml --menu`](docs/openapi-cli.zh-CN.md) 预览后台页面、菜单和请求逻辑，加 `--write` 写入。可用[批次清单](docs/openapi-example/netbaui.openapi.json)指定多个来源，在 CI 中运行 `netbaui openapi --check --json` 检查是否需要同步。
 
-执行 `netbaui build --manifest` 和 [`netbaui serve`](docs/serve-cli.zh-CN.md)，即可在 `127.0.0.1:4177` 访问发布产物。需要服务端渲染时，构建前显式设置 `base`，用 `data-nb-ssr` 标记动态文本，再运行 `netbaui serve --ssr netbaui.ssr.json`。原生服务直接返回完整 HTML，无需客户端水合或 Node.js 服务。
+执行 `netbaui build --manifest` 和 [`netbaui serve`](docs/serve-cli.zh-CN.md)，即可在 `127.0.0.1:4177` 访问发布产物。需要服务端渲染时，用类 Razor 表达式和可选的 YAML Front Matter 编写 [`.nbhtml` 模板](docs/ssr-templates.zh-CN.md)，构建时显式设置 `base`，再运行 `netbaui serve --ssr netbaui.ssr.json`。原生服务直接返回完整 HTML，无需客户端水合或 Node.js 服务。
 
 [原生编译器](docs/compiler-rust.zh-CN.md)可以在没有 Node 的使用端构建静态站点。在源码仓库运行 `pnpm pack:compiler` 即可生成适用于当前构建机器的工具包，包含配套的 UI 文件和 [Cargo 嵌入示例](docs/compiler-rust.zh-CN.md#将站点嵌入-rust-应用)。
 

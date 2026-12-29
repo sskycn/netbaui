@@ -18,7 +18,7 @@ Run `netbaui dev` and open the local [NetbaUI Studio](docs/dev-studio.md) addres
 
 Use the [Studio batch editor](docs/dev-studio.md#edit-a-batch-visually) to edit `netbaui.openapi.json`, select operations by resource, configure pages and menus and review incremental changes. Run [`netbaui openapi api.yaml --menu`](docs/openapi-cli.md) to preview pages, navigation and requests. Add `--write` to apply. Use a [batch file](docs/openapi-example/netbaui.openapi.json) to select multiple sources and run `netbaui openapi --check --json` in CI.
 
-Run `netbaui build --manifest` and [`netbaui serve`](docs/serve-cli.md) to serve a release on `127.0.0.1:4177`. For server-side rendering, build with an explicit `base`, mark text with `data-nb-ssr` and start `netbaui serve --ssr netbaui.ssr.json`. The native server returns complete HTML without a browser runtime or a Node.js process.
+Run `netbaui build --manifest` and [`netbaui serve`](docs/serve-cli.md) to serve a release on `127.0.0.1:4177`. For server-side rendering, write a [`.nbhtml` template](docs/ssr-templates.md) with Razor-style expressions and optional YAML Front Matter, build with an explicit `base` and start `netbaui serve --ssr netbaui.ssr.json`. The native server returns complete HTML without a browser runtime or a Node.js process.
 
 The [native compiler](docs/compiler-rust.md) builds static sites without Node on the consuming machine. Run `pnpm pack:compiler` in the source checkout for a host-specific archive and a [Cargo integration example](docs/compiler-rust.md#embed-a-site-in-a-rust-application).
 

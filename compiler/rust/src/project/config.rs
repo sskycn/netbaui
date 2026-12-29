@@ -67,7 +67,7 @@ pub(super) struct Settings {
     pub modules: Vec<String>,
     pub extra: Vec<String>,
     depth: usize,
-    max_bytes: usize,
+    pub(super) max_bytes: usize,
     pub host: String,
     pub port: u16,
 }
@@ -296,6 +296,11 @@ impl Config {
                 path.strip_prefix(&src)
                     .map_err(|_| invalid("Compile an HTML file inside src"))?,
             )?;
+            if super::ssr::is_template(&name) {
+                return Err(invalid(
+                    "Use project build --manifest for .nbhtml templates",
+                ));
+            }
             if !paths::is_html(&name) {
                 return Err(invalid("Compile an HTML file inside src"));
             }

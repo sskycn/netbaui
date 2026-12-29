@@ -1,14 +1,14 @@
 # SSR template syntax for NetbaUI
 
-[简体中文](ssr-templates.zh-CN.md) · [Current SSR guide](serve-cli.md) · [Page](ssr-template-example/src/pages/farm.nbhtml) · [Layout](ssr-template-example/src/layouts/guide.nbhtml)
+[简体中文](ssr-templates.zh-CN.md) · [Serving the example](serve-cli.md) · [Page](serve-example/src/pages/farm.nbhtml) · [Layout](serve-example/src/layouts/guide.nbhtml)
 
-**Design proposal. The current CLI does not implement this syntax.** Keep `data-nb-ssr` for fixed pages that only need text substitution. Use the proposed `.nbhtml` format when data changes the page structure, such as whether to show a crop or how many plots to list.
+Use a `.nbhtml` page to render request data as escaped text, conditional elements and lists. Ordinary `.html` and `.htm` pages stay static.
 
 YAML Front Matter selects the layout and supplies static parameters. Razor-style `@` expressions read the JSON for one request. The application still owns routing and data access through `netbaui.ssr.json` outside the published directory. The browser receives complete HTML without a template script or hydration.
 
 ## A farm details page
 
-In the [existing example](serve-example/), replace `src/pages/farm.html` with `src/pages/farm.nbhtml`, add the [layout](ssr-template-example/src/layouts/guide.nbhtml) and replace both farms' `detail.json` files with the [sample records](ssr-template-example/api/farms/). Keep the index, [project settings](serve-example/netbaui.config.json) and [private routes](serve-example/netbaui.ssr.json). The complete page would look like this.
+Follow the [example commands](serve-cli.md#two-farms-one-page) to build and serve the [farm guide](serve-example/). It includes [project settings](serve-example/netbaui.config.json), [private routes](serve-example/netbaui.ssr.json) and [two sample records](serve-example/api/farms/). Here is the complete `src/pages/farm.nbhtml`.
 
 ```html
 ---
@@ -54,12 +54,12 @@ The layout in `src/layouts/guide.nbhtml` can read both the static site title and
 </html>
 ```
 
-The compiler would map `farm.nbhtml` to `farm.html`. With `base: /guide/`, the route `/farms/:id` still issues one GET to `/farms/:id/detail.json`. These are the expected results.
+The compiler maps `farm.nbhtml` to `farm.html`. With `base: /guide/`, the route `/farms/:id` still issues one GET to `/farms/:id/detail.json`. These are the expected results.
 
 | Browser request | Expected result |
 | --- | --- |
-| [North](ssr-template-example/api/farms/north/detail.json) at `/guide/farms/north` | Title `Willow & Reed · Farm guide`, paragraph `Current crop is Pears.`, then `East <A> · 0 ha` and `West · 12 ha` in order |
-| [South](ssr-template-example/api/farms/south/detail.json) at `/guide/farms/south` | Title `Lake Orchard · Farm guide`, paragraph `Out of season` and just one list item, `No plots recorded`. The missing `crop` field is never read |
+| [North](serve-example/api/farms/north/detail.json) at `/guide/farms/north` | Title `Willow & Reed · Farm guide`, paragraph `Current crop is Pears.`, then `East <A> · 0 ha` and `West · 12 ha` in order |
+| [South](serve-example/api/farms/south/detail.json) at `/guide/farms/south` | Title `Lake Orchard · Farm guide`, paragraph `Out of season` and just one list item, `No plots recorded`. The missing `crop` field is never read |
 | Both | The footer reads `Contact farms@example.org`. The link returns to the index. No `revision`, Front Matter, template directives or initialization scripts appear in the response |
 
 The first northern plot produces the equivalent of `<li>East &lt;A&gt; · 0 ha</li>`. The browser displays the characters `<A>` without creating a link in the list.
@@ -79,7 +79,7 @@ These values appear only where referenced. The layout controls the `<title>` and
 
 ## Expressions and control flow
 
-The proposed language borrows Razor's notation for reading values, comparing them, branching and iterating over arrays. The application handles calculations, permissions and localized formatting. Reject arbitrary C#, Rust or JavaScript, `@{ ... }` code blocks, function calls, assignment, computed indexing and raw HTML output.
+The template syntax borrows Razor's notation for reading values, comparing them, branching and iterating over arrays. The application handles calculations, permissions and localized formatting. Reject arbitrary C#, Rust or JavaScript, `@{ ... }` code blocks, function calls, assignment, computed indexing and raw HTML output.
 
 | Syntax | Meaning |
 | --- | --- |
@@ -127,25 +127,24 @@ Allow `@section` only at the top level of pages declaring a layout. Keep layout 
 
 ## Build and deployment
 
-The existing `ssr.version: 1` byte ranges cover fixed text. A loop repeats a region and a conditional can skip one. Retain the range format and record additional rendering steps only for the new templates.
+Set an explicit `base` such as `/` or `/guide/` and enable `"manifest": true` or pass `--manifest`. Run these commands in the [example directory](serve-example/) with the CLI installed.
 
-1. **Check source.** New templates require project mode with an explicit `base` and either `manifest: true` or `--manifest`. Reject `.nbhtml` in single-file `compile`. Run the same checks for `check` and `build`. Reuse the existing YAML parser dependency and HTML parser. Mark expressions and block boundaries before expanding layouts, slots and components. Verify that parsing and optimization preserve expected parents and order. Avoid global regex replacement in HTML. Report original files, one-based lines and UTF-16 columns, counting the header and retaining the include chain.
-2. **Build static assets.** Collect styles and assets across all branches and rewrite links. Keep closing tags and text boundaries intact across dynamic regions. Represent the final output with four kinds of steps for static HTML, escaped text, a conditional and array iteration. Parse paths and conditions at build time. Use child lists for nested steps. Send none of these steps to the browser.
-3. **Produce a preview.** Generate `dist/farm.html` from the same steps. Render static content and `Page` normally. For data output use an explicit `??` fallback or empty text. Skip entire conditions and loops including `else` and `@empty`. A missing request should never imply an empty list. Both `dev` and static serving without `--ssr` show this preview. Its title in the example is `Farm details · Farm guide`.
-4. **Record and verify.** Keep v1 for sites with legacy fields alone. For builds with new templates, set `ssr.version` in `netbaui-manifest.json` to 2. Keep `base` and `pages` and add `templates` keyed by output path for these steps. The two page maps must have disjoint keys. File hashes cover the preview and assets. Treat all static fragments and field names in the manifest as public. Keep the private route file at `version: 1`.
-5. **Start and serve.** Use `serve --ssr netbaui.ssr.json --check` to verify versions, files, route coverage, scope, nesting and every interpolation's HTML context offline. Reproduce the preview and compare it with the file. Check structure in all branches, including those absent from the preview. Reject unknown steps or versions. In SSR mode remove both kinds of rendered page and their aliases from the static map. Reuse verified read-only steps with a separate JSON record, loop bindings and output buffer per request. No request parses HTML or executes template source.
+```sh
+netbaui check --manifest
+netbaui build --manifest
+export FARM_API_ORIGIN=http://127.0.0.1:9090
+netbaui serve --ssr netbaui.ssr.json --check
+```
 
-Keep the [current data and HTTP contract](serve-cli.md), including a 3-second upstream timeout, 1 MiB JSON and 8 MiB HTML limits, HEAD handling and `private, no-store` for dynamic responses. Proposed initial limits are 32 nested blocks and 10,000 total iterations per request across all loops, including iterations that emit nothing. Reject excessive depth during the build. Fail the request with 502 before sending headers if it exceeds the iteration or output limit.
+1. **Validate the source.** Project `check` and `build` process the same syntax. Single-file `compile` rejects `.nbhtml`. The compiler expands static parameters, layouts, slots and components, then checks that interpolation and block boundaries survive HTML parsing and packing. Reserve `__nb_ssr_` for internal markers. Source locations count the header and use one-based lines and UTF-16 columns.
+2. **Review the preview.** The build collects assets from all branches. `dist/farm.html` contains static content, including `Page` values. Request fields show their explicit `??` fallback or empty text. The preview skips entire conditions and loops, including `else` and `@empty`. Both `dev` and static serving without `--ssr` show this preview. Its title is `Farm details · Farm guide`.
+3. **Publish one complete release.** For builds containing templates, `netbaui-manifest.json` contains `ssr.version` 2, `ssr.base` and `ssr.templates` keyed by output path. Each template stores packed HTML with markers, typed operations and a hash. The normal file hashes cover previews and assets. Treat all fragments and field names as public. Keep the separate `netbaui.ssr.json` at `version: 1` outside the published directory.
+4. **Verify and serve.** The last command checks route coverage, file hashes, operation nesting, variable scope and HTML context in all branches, and reproduces each preview byte for byte. It does not contact the API. Start the [example API](serve-cli.md#two-farms-one-page) and drop `--check` to listen. In SSR mode the server removes template previews and their aliases from static serving. Requests share a verified plan and keep their own data, loop variables and output. They never parse HTML or execute template source.
 
-## Migration and acceptance
+A template can nest up to 32 blocks. Each request may iterate over 10,000 items in total, including iterations with no output. Exceeding this limit or 8 MiB of HTML returns 502 before sending any partial result. The [HTTP contract](serve-cli.md#routing-and-data) also limits upstream JSON to 1 MiB and the data request to 3 seconds. Dynamic responses use `Cache-Control: private, no-store`.
 
-Replace `<h1 data-nb-ssr="farm.name">Farm details</h1>` with `<h1>@Model.farm.name</h1>` to keep strict request-time checks for missing values. Choosing `?? "Farm details"` as in the example supplies preview text and also permits a successful response when the API omits the name. Choose this behavior explicitly when migrating.
+## Migrating a text binding
 
-Legacy paths can use keys with hyphens, non-ASCII letters or leading digits. The proposed syntax accepts only the identifiers above. For fields such as `farm.display-name`, keep the old page or have the application also supply `displayName`. Never rename keys automatically.
+Rename `farm.html` to `farm.nbhtml`, remove `data-nb-ssr` and rebuild. The output path in the private route stays `farm.html`. The server rejects v1 SSR manifests. Ordinary HTML treats the old attribute as inert. A template containing it fails to build.
 
-| Scope | Suggested checks |
-| --- | --- |
-| Source | BOM, CRLF, duplicate keys, layout outside the root, unclosed blocks, blocks crossing elements, scope errors, attribute bindings and duplicate IDs. Preserve the last successful build on failure |
-| Data | Both samples, nested arrays, missing and `null` values, `0`, `false`, empty strings and arrays, type mismatches, Unicode and markup in text. Concurrent requests for different farms stay isolated |
-| Release | v1 sites, mixed sites, previews without SSR, missing routes, corrupt branches, HTML packing modes and precompression. In SSR mode prevent direct access to previews or compressed copies |
-| Browser | With scripts off in Chromium, Firefox and WebKit check the title, list, escaped text, return link and keyboard navigation. Measure manifest growth, initial transfer, startup memory and rendering latency |
+Use `<h1>@Model.farm.name</h1>` for a required value or `<h1>@(Model.farm.name ?? "Farm details")</h1>` to show fallback text both in previews and when the API omits the name. Ask the application to expose keys such as `display-name` as `displayName`. Paths use the identifiers defined above.

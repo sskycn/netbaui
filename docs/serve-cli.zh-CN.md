@@ -4,7 +4,7 @@
 
 `netbaui serve` 和 `netbaui-rs serve` 从已有发布目录提供服务。默认所有页面都按静态文件返回。加 `--ssr FILE` 后，指定路由会在请求时读取应用提供的 JSON 并渲染 HTML。
 
-类 Razor 语法和 YAML Front Matter 仍在设计中，详见 [SSR 模板语法提案](ssr-templates.zh-CN.md)。下文命令使用当前已支持的 `data-nb-ssr`。
+在 `.nbhtml` 中使用 YAML Front Matter 和类 Razor 表达式编写 [SSR 模板](ssr-templates.zh-CN.md)。
 
 同一次构建可以提供静态首页 `/guide/`，也可以为 `/guide/farms/:id` 下的每个农场返回不同的 HTML。服务器根据请求读取一条记录，填好文档标题、主标题和详情再返回。修改记录后，下次访问即可看到新内容。浏览器关闭 JavaScript 也能通过链接浏览。
 
@@ -28,7 +28,7 @@ netbaui serve --ssr netbaui.ssr.json --port 8080
 | `--config FILE` | 读取指定项目配置。省略时尝试读取当前目录的 `netbaui.config.json`。显式指定的文件必须存在 |
 | `--out-dir DIR` | 指定已发布的目录，相对项目配置目录解析。没有配置时相对当前目录。默认为 `dist` |
 | `--host HOST`、`--port PORT` | 默认为 `127.0.0.1:4177`。端口范围为 1–65535。监听其他网卡需显式配置 |
-| `--base /path/` | 按构建时的路径前缀挂载静态站点。空值表示根路径。启用 SSR 时采用清单记录的前缀，配置冲突则报错 |
+| `--base /path/` | 按构建时的前缀挂载静态站点。未指定或为空时优先采用模板清单中的前缀，否则使用 `/`。启用 SSR 时必须与清单记录的前缀一致 |
 | `--ssr FILE` | 仅为指定 JSON 中的路由启用 SSR。该文件放在发布目录之外。省略时仅提供静态文件，不请求数据源 |
 | `--check` | 校验产物、路由和必需的环境设置后退出，不监听端口，也不连接应用接口 |
 
@@ -38,22 +38,15 @@ netbaui serve --ssr netbaui.ssr.json --port 8080
 
 ## 两个农场共用一个详情页
 
-把[示例目录](serve-example/)复制到独立目录，在里面执行 `netbaui build`。[项目配置](serve-example/netbaui.config.json)已开启清单并将 `base` 设为 `/guide/`。[首页](serve-example/src/pages/index.html)链接到两个动态地址。[详情页](serve-example/src/pages/farm.html)在文档头和正文中分别保留普通的占位文本。
+把[示例目录](serve-example/)复制到独立目录，在里面执行 `netbaui build`。[项目配置](serve-example/netbaui.config.json)已开启清单并将 `base` 设为 `/guide/`。[首页](serve-example/src/pages/index.html)链接到两个动态地址。[详情页](serve-example/src/pages/farm.nbhtml)通过 Front Matter 选择[布局](serve-example/src/layouts/guide.nbhtml)。布局设置文档标题，页面根据记录选择要显示的段落并列出地块。下面摘录了主标题和条件分支。
 
 ```html
-<title data-nb-ssr="farm.name">Farm details</title>
-```
-
-```html
-<h1 data-nb-ssr="farm.name">Farm details</h1>
-<nb-card title="Growing season">
-  <dl>
-    <dt>Crop</dt>
-    <dd data-nb-ssr="farm.crop">Unknown</dd>
-    <dt>Area (ha)</dt>
-    <dd data-nb-ssr="farm.hectares">Unknown</dd>
-  </dl>
-</nb-card>
+<h1>@(Model.farm.name ?? "Farm details")</h1>
+@if (Model.farm.inSeason) {
+  <p>Current crop is @(Model.farm.crop ?? "unknown").</p>
+} else {
+  <p>Out of season</p>
+}
 ```
 
 应用提供 [netbaui.ssr.json](serve-example/netbaui.ssr.json)。
@@ -90,8 +83,8 @@ curl -I http://127.0.0.1:8080/guide/farms/missing
 | 浏览器请求 | 服务端处理 | 预期响应 |
 | --- | --- | --- |
 | `/guide/` | 从本地读取 `index.html` | 200，包含两个农场链接 |
-| `/guide/farms/north?lang=en&campaign=summer` | 发一次 GET 请求到 `/farms/north/detail.json?lang=en`，读取[北边农场](serve-example/api/farms/north/detail.json) | 200，源代码中的文档标题和主标题均为 `Willow &amp; Reed`，详情包含 Pears 和 12 |
-| `/guide/farms/south` | 发一次 GET 请求读取[南边农场](serve-example/api/farms/south/detail.json) | 200，显示 Lake Orchard、Peaches 和 8 |
+| `/guide/farms/north?lang=en&campaign=summer` | 发一次 GET 请求到 `/farms/north/detail.json?lang=en`，读取[北边农场](serve-example/api/farms/north/detail.json) | 200，文档标题和主标题的源码均含 `Willow &amp; Reed`，显示 Pears 和两块地 `East <A> · 0 ha`、`West · 12 ha` |
+| `/guide/farms/south` | 发一次 GET 请求读取[南边农场](serve-example/api/farms/south/detail.json) | 200，显示 Lake Orchard、`Out of season` 和 `No plots recorded` |
 | `/guide/farms/missing` | 接口返回 404 | 404，HEAD 同样返回 404 |
 | `/guide/farm.html`、`/guide/farm.html.br` | SSR 模式下不直接公开详情页原件和压缩副本 | 404，不请求接口 |
 
@@ -109,19 +102,16 @@ pnpm netbaui serve --out-dir test-results/serve-site --ssr docs/serve-example/ne
 pnpm netbaui serve --out-dir test-results/serve-site --ssr docs/serve-example/netbaui.ssr.json --port 8080
 ```
 
-## 构建时确定文本位置
+## 模板和预览
 
-1. 构建时显式设置 `/` 或 `/guide/` 等前缀，让编译器生成的 CSS、脚本和页面链接在不同路由深度下都能正确解析。用 `check --manifest` 在发布前检查标记，错误会定位到源码和字段。
-2. 在文档标题 `title`、`h1`–`h6`、`p`、`span`、`dd`、`th` 或 `td` 上设置 `data-nb-ssr`。只允许一个非空文本节点。拒绝嵌套标签、非 HTML 命名空间和惰性模板。字段使用 `farm.name` 这样的点分对象路径，每段可以包含字母、数字、下划线和连字符。
-3. 编译器完成布局展开、`{{nb:name}}` 参数替换、资源重写和 HTML 精简后，解析最终未压缩的 HTML，记录文本的 UTF-8 字节区间。同一字段可以出现多次，不同字段也可使用相同占位文本。
-4. 存在标记页时，`netbaui-manifest.json` 会增加 `ssr` 对象。它包含 `version: 1`、构建时的 `base` 和按 HTML 输出路径索引的 `pages`。每页记录按位置排序的 `{field, start, end}` 数组，区间左闭右开。服务启动前核对清单版本、文件大小与摘要和页面引用。SSR 模式还会核对文本位置和字段名，运行期间只读复用已核验的页面字节。
-5. 每个请求独立读取 `farm.name` 这样的点分对象路径。支持字符串、有限数值和布尔值，保留 0 和 false。缺失、null、数组或对象作为最终值时按数据错误处理。按顺序复制原有字节片段，插入文本时转义 `&`、`<`、`>`，在发送响应头前完成渲染和体积检查。数据不能生成 HTML、URL、类名、属性或可执行代码。
-
-请求过程中无需解析 HTML、编译模板或运行 JavaScript。首版面向结构固定的公开详情页，暂不支持列表循环、表达式、动态属性、客户端水合或需要用户身份的数据。已有交互页可以继续加载编译后的 ES 模块。应用脚本应避免打开页面后立即重复请求并覆盖首屏。
+- 构建时显式设置 `/` 或 `/guide/` 等 `base` 前缀，让 CSS、脚本和页面链接在不同路由深度下都能正确解析。发布前执行 `check --manifest`。每个 `.nbhtml` 都生成一份静态 `.html` 预览，包含静态参数和显式 `??` 备用值，跳过条件和循环。
+- 编译器打包所有分支，将[渲染指令](ssr-templates.zh-CN.md#编译和部署)写入 `netbaui-manifest.json` 的 `ssr.templates`。将 v2 SSR 元数据与匹配的预览、资源一起部署。服务监听前校验分支和预览。旧项目需要[迁移文本绑定](ssr-templates.zh-CN.md#迁移文本绑定)后重新构建。
+- 每次请求读取一份 JSON 对象，仅渲染选中的分支。插值转义 `&`、`<`、`>`，不能设置属性或插入标记。模板最多嵌套 32 层，每次请求的全部循环总计最多遍历 10,000 项。类型错误、必填字段缺失、遍历或输出超限均在发送页面前返回 502。
+- 浏览器无需 SSR 脚本。交互模块放在动态块之外，页面加载时避免再次获取同一份首屏数据。
 
 ## 路由和取数
 
-- 配置要求 `version: 1`、`originEnv` 和非空的 `routes` 数组，拒绝未知配置项。每条路由必须指定 `path`、`page` 和 `get`。`path` 相对站点前缀匹配，`page` 指向已记录文本区间的 `pages[].html`。SSR 模式从静态映射移除所有标记页和对应的首页别名，每个标记页必须有路由。拒绝能同时匹配同一路径的规则、与剩余静态路径冲突的规则及 `/_netba/` 下的规则。文件顺序不影响结果。
+- 配置要求 `version: 1`、`originEnv` 和非空的 `routes` 数组，拒绝未知配置项。每条路由必须指定 `path`、`page` 和 `get`。`path` 相对站点前缀匹配，`page` 指向已编译模板对应的 `pages[].html`。SSR 模式从静态映射移除所有模板预览和对应的首页别名，每个模板必须有路由。拒绝能同时匹配同一路径的规则、与剩余静态路径冲突的规则及 `/_netba/` 下的规则。文件顺序不影响结果。
 - 去掉站点前缀后精确匹配。静态路径以斜杠结尾时查找 `index.html`，未知路径返回 404。先按原始路径段拆分，再按 UTF-8 解码一次。拒绝错误编码、段内分隔符、空字符、点路径和中间空段。只按清单中的精确名称读取发布根目录内的普通文件。拒绝符号链接、列目录以及直接访问元数据和压缩副本。
 - `:id` 匹配一个路径段，长度为 1–128 个 ASCII 字母、数字、下划线或连字符。参数必须独占一个路径段。上游路径只能引用路由声明的参数，逐段编码后和固定路径组合。只转发 `query` 列出的查询参数，省略时不转发。允许的参数出现多次返回 400，未列出的参数忽略。
 - 启动时读取一次 `originEnv` 指定的环境变量。只接受 HTTPS 来源或回环地址的 HTTP 来源，不允许用户信息、根路径以外的路径、查询串或片段。`get` 必须是同一来源上的绝对路径。拒绝协议、主机覆盖和目录越界。不根据请求选择主机，不跟随重定向，不转发浏览器请求头，也不透传上游响应头。应用负责数据选择、格式和权限检查。
@@ -140,10 +130,10 @@ pnpm netbaui serve --out-dir test-results/serve-site --ssr docs/serve-example/ne
 
 ## 示例实测
 
-两个页面的 HTML 共 1,172 字节，共用 2,341 字节的 CSS，均为压缩前大小，不包含 JavaScript。一次 macOS ARM64 本机测试中，原生发行版进程启动后的常驻内存为 8.3 MiB，完成请求后为 9.2 MiB。Node 24 客户端通过回环地址复用连接，每个地址预热 50 次后串行请求 1,000 次，不启用压缩。测试接口从内存返回北边农场的示例数据。SSR 耗时包含这次本地请求。部署前请用实际接口和网络重新测量。
+静态首页和农场预览的 HTML 共 1,047 字节，共用 2,341 字节的 CSS，均为压缩前大小。北边农场渲染后的 HTML 为 695 字节。服务端清单中的紧凑 `ssr` 对象为 1,478 字节。示例页面不包含 JavaScript。一次 macOS ARM64 本机测试中，原生发行版进程启动后的常驻内存为 8.7 MiB，完成请求后为 9.6 MiB。Node 24 客户端通过回环地址复用连接，每个地址预热 50 次后串行请求 1,000 次，不启用压缩。测试接口从内存返回北边农场的示例数据。SSR 耗时包含这次本地请求。部署前请用实际接口和网络重新测量。
 
 | 请求 | 每秒请求数 | 中位耗时 | p95 耗时 |
 | --- | ---: | ---: | ---: |
-| 直接请求 JSON 接口 | 15,784 | 0.056 ms | 0.108 ms |
-| 静态首页 | 12,679 | 0.077 ms | 0.094 ms |
-| SSR 农场详情页 | 8,771 | 0.114 ms | 0.151 ms |
+| 直接请求 JSON 接口 | 17,962 | 0.052 ms | 0.087 ms |
+| 静态首页 | 14,373 | 0.068 ms | 0.081 ms |
+| SSR 农场详情页 | 9,028 | 0.111 ms | 0.129 ms |

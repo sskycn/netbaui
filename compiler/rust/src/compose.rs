@@ -57,6 +57,8 @@ fn slot_name(key: &str) -> &str {
 // One source root per build. Cache pristine fragments only, before binding
 // parameters, slots or the diagnostic chain for a particular use.
 pub struct Templates {
+    #[cfg(feature = "project")]
+    pub template: Option<crate::project::ssr::Source>,
     root: PathBuf,
     nodes: HashMap<PathBuf, Node>,
     bytes: usize,
@@ -103,6 +105,8 @@ impl Templates {
     pub fn new(root: PathBuf) -> Self {
         Self {
             root,
+            #[cfg(feature = "project")]
+            template: None,
             nodes: HashMap::new(),
             bytes: 0,
         }
@@ -121,6 +125,12 @@ impl Templates {
             .unwrap_or(&options.filename);
         let path =
             relative(path, &at).map_err(|_| at.error("NB5002", "filename must be inside cwd"))?;
+        #[cfg(feature = "project")]
+        {
+            self.template = (source.is_none()
+                && crate::project::ssr::is_template(&path.to_string_lossy()))
+            .then(crate::project::ssr::Source::default);
+        }
         let mut composer = Composer {
             options,
             cache: self,
@@ -191,6 +201,10 @@ impl Composer<'_> {
             input,
             chain,
         });
+        #[cfg(feature = "project")]
+        if self.cache.template.is_some() && crate::project::ssr::is_template(&origin.file) {
+            return self.load_template(origin, entry, at, outlets);
+        }
         let mut root = if let Some(node) = cached {
             let mut copy = node.clone();
             copy.visit(&mut |n| {
@@ -240,6 +254,31 @@ impl Composer<'_> {
         Ok(root)
     }
 
+    // Template markers and layout parameters belong to this page only.
+    // Keep them out of the fragment cache and the recursive static load frame.
+    #[cfg(feature = "project")]
+    fn load_template(
+        &mut self,
+        origin: Rc<Origin>,
+        entry: bool,
+        at: &Location,
+        outlets: Option<&mut Slots>,
+    ) -> CompileResult<Node> {
+        let template = self.cache.template.as_mut().unwrap();
+        let mut root = template.parse(origin, entry)?;
+        let data = template.params.clone();
+        let layout = template.layout.clone();
+        self.substitute(&mut root, "", &data, at)?;
+        if entry && let Some(src) = layout {
+            root.tag = "nb-layout".into();
+            root.set("src", src);
+            root.attrs.extend(data.iter().cloned());
+            return self.instantiate(root, &data, None);
+        }
+        self.expand(&mut root, &data, outlets)?;
+        Ok(root)
+    }
+
     fn include(
         &mut self,
         n: &Node,
@@ -248,7 +287,12 @@ impl Composer<'_> {
     ) -> CompileResult<Node> {
         let src = n.required("src")?;
         let lower = src.to_ascii_lowercase();
-        if !(lower.ends_with(".html") || lower.ends_with(".htm"))
+        #[cfg(feature = "project")]
+        let template_layout =
+            n.tag == "nb-layout" && self.cache.template.is_some() && lower.ends_with(".nbhtml");
+        #[cfg(not(feature = "project"))]
+        let template_layout = false;
+        if !(lower.ends_with(".html") || lower.ends_with(".htm") || template_layout)
             || src.starts_with('/')
             || src.contains(['\\', '?', '#', '\0'])
             || src.split_once(':').is_some_and(|(scheme, _)| {
@@ -283,6 +327,10 @@ impl Composer<'_> {
             .collect();
         let mut slots = Slots::collect(&mut n)?;
         let result = self.include(&n, &data, Some(&mut slots))?;
+        #[cfg(feature = "project")]
+        if n.tag == "nb-layout" && self.cache.template.is_some() && !slots.consumed.contains("") {
+            return Err(n.at.error("NB4002", "SSR layout requires a default slot"));
+        }
         if let Some((key, _)) = slots.content.first() {
             return Err(n
                 .at

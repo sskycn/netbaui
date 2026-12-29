@@ -12,8 +12,8 @@ mod markup;
 mod output;
 mod pack;
 mod paths;
-mod ssr;
-pub use ssr::{SsrField, SsrManifest, ssr_fields};
+pub(crate) mod ssr;
+pub use ssr::{RenderPlan, SsrManifest, SsrTemplate};
 mod styles;
 mod transform;
 
@@ -233,7 +233,7 @@ fn unique(names: &mut Vec<String>) {
 
 struct BuiltPage {
     record: PageRecord,
-    ssr: Vec<String>,
+    ssr: Option<ssr::Source>,
     pending: Option<html::Node>,
     assets: assets::Generated,
     classes: Option<BTreeSet<String>>,
@@ -419,13 +419,33 @@ impl Project {
                 } else if kind.is_file() {
                     let path = child.path();
                     let name = paths::logical(path.strip_prefix(&cfg.pages).unwrap())?;
-                    if paths::is_html(&name) {
-                        entries.insert(paths::logical(path.strip_prefix(&cfg.src).unwrap())?, name);
+                    if paths::is_html(&name) || ssr::is_template(&name) {
+                        let dest = if ssr::is_template(&name) {
+                            if !cfg.settings.manifest || cfg.settings.base.is_empty() {
+                                return Err(Location::project().error(
+                                    "NB5002",
+                                    format!(
+                                        "{name} requires --manifest and an explicit base such as /"
+                                    ),
+                                ));
+                            }
+                            format!("{}.html", name.rsplit_once('.').unwrap().0)
+                        } else {
+                            name
+                        };
+                        entries.insert(paths::logical(path.strip_prefix(&cfg.src).unwrap())?, dest);
                     }
                 }
             }
         }
         entries.sort_by(|_, a, _, b| paths::order(a, b));
+        for pair in entries.values().zip(entries.values().skip(1)) {
+            if pair.0 == pair.1 {
+                return Err(
+                    Location::project().error("NB5001", format!("Two pages target {}", pair.0))
+                );
+            }
+        }
         Ok(entries)
     }
 
@@ -441,11 +461,7 @@ impl Project {
         let settings = cfg.html(entry);
         let mut deps = HashSet::new();
         let mut root = templates.compose(None, &settings, Some(&mut deps))?;
-        let ssr = if cfg.settings.manifest {
-            ssr::validate(&root)?
-        } else {
-            Vec::new()
-        };
+        let source = templates.template.take();
         let mut names = vec![];
         let eligible = cfg.settings.max_compress
             && cfg.settings.minify
@@ -465,6 +481,9 @@ impl Project {
             && settings.html_mode == crate::HtmlMode::Minimal;
         let compiled =
             components::expand_with_ids(&mut root, &settings, Some(&mut names), short_ids)?;
+        if let Some(input) = &source {
+            input.check_components(&mut root, &compiled)?;
+        }
         let closed = static_page
             && cfg.single.is_none()
             && compiled.actions.is_empty()
@@ -519,7 +538,7 @@ impl Project {
         page.assets.sort_by(|a, _, b, _| paths::order(a, b));
         Ok(BuiltPage {
             record: page,
-            ssr,
+            ssr: source,
             pending,
             assets: generated,
             classes,
@@ -656,7 +675,13 @@ impl Project {
         }
         pack::finish(cfg, &mut pages, &mut files, &self.graph, &mut next, retain)?;
         let ssr = if cfg.settings.manifest {
-            ssr::index(&cfg.settings.base, &pages, &next, &files)?
+            ssr::index(
+                &cfg.settings.base,
+                cfg.settings.max_bytes,
+                &pages,
+                &next,
+                &mut files,
+            )?
         } else {
             None
         };

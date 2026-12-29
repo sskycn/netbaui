@@ -32,7 +32,7 @@ Serve an existing release created by netbaui-rs build --manifest.
   --ssr FILE      Render routes from a private JSON file outside the published directory
   --check         Verify files and settings without listening or fetching data
 
-With data-nb-ssr fields, an explicit build base and the configured origin variable set:
+With .nbhtml templates, an explicit build base and the configured origin variable set:
   netbaui-rs serve --ssr netbaui.ssr.json --check
   netbaui-rs serve --ssr netbaui.ssr.json --port 8080";
 

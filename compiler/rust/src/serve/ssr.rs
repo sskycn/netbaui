@@ -1,6 +1,6 @@
 //! Request data is only used as URL components and escaped HTML text.
 use super::release::Asset;
-use netbaui_compiler::SsrField;
+use netbaui_compiler::RenderPlan;
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -11,7 +11,6 @@ use std::{
 use url::{Host, Url, form_urlencoded};
 
 const MAX_JSON: u64 = 1024 * 1024;
-const MAX_HTML: usize = 8 * 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -31,15 +30,10 @@ struct Route {
     query: Vec<String>,
 }
 
-pub(super) struct Template {
-    pub bytes: Vec<u8>,
-    pub fields: Vec<SsrField>,
-}
-
 pub(super) struct Renderer {
     origin: Url,
     routes: Vec<Route>,
-    templates: HashMap<String, Template>,
+    templates: HashMap<String, RenderPlan>,
     agent: ureq::Agent,
 }
 
@@ -163,7 +157,7 @@ impl Route {
 impl Renderer {
     pub fn new(
         input: &[u8],
-        templates: HashMap<String, Template>,
+        templates: HashMap<String, RenderPlan>,
         files: &HashMap<String, Asset>,
     ) -> Result<Self, String> {
         let config: Config =
@@ -253,7 +247,7 @@ impl Renderer {
             .read_to_vec()
             .map_err(upstream_error)?;
         let record: Value = serde_json::from_slice(&data).map_err(|_| 502u16)?;
-        self.templates[&route.page].fill(&record)
+        self.templates[&route.page].render(&record).ok_or(502u16)
     }
 }
 
@@ -262,55 +256,5 @@ fn upstream_error(error: ureq::Error) -> u16 {
         ureq::Error::Timeout(_) => 504,
         ureq::Error::Io(e) if e.kind() == std::io::ErrorKind::TimedOut => 504,
         _ => 502,
-    }
-}
-
-fn append(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), u16> {
-    if bytes.len() > MAX_HTML - out.len() {
-        return Err(502);
-    }
-    out.extend_from_slice(bytes);
-    Ok(())
-}
-
-fn escape(out: &mut Vec<u8>, text: &str) -> Result<(), u16> {
-    let bytes = text.as_bytes();
-    let mut start = 0;
-    for (i, b) in bytes.iter().enumerate() {
-        let entity = match b {
-            b'&' => "&amp;",
-            b'<' => "&lt;",
-            b'>' => "&gt;",
-            _ => continue,
-        };
-        append(out, &bytes[start..i])?;
-        append(out, entity.as_bytes())?;
-        start = i + 1;
-    }
-    append(out, &bytes[start..])
-}
-
-impl Template {
-    fn fill(&self, record: &Value) -> Result<Vec<u8>, u16> {
-        let mut out = Vec::with_capacity(self.bytes.len().min(MAX_HTML));
-        let mut cursor = 0;
-        for part in &self.fields {
-            append(&mut out, &self.bytes[cursor..part.start])?;
-            let value = part
-                .field
-                .split('.')
-                .try_fold(record, |v, k| v.get(k))
-                .ok_or(502u16)?;
-            match value {
-                Value::String(s) => escape(&mut out, s)?,
-                Value::Number(_) | Value::Bool(_) => {
-                    append(&mut out, value.to_string().as_bytes())?
-                }
-                _ => return Err(502),
-            }
-            cursor = part.end;
-        }
-        append(&mut out, &self.bytes[cursor..])?;
-        Ok(out)
     }
 }

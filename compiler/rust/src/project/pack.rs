@@ -15,7 +15,12 @@ use std::{
 pub(super) type Rewrites = BTreeMap<String, String>;
 
 pub(super) fn html_file(cfg: &Config, page: &PageRecord, root: &Node) -> CompileResult<File> {
-    let opts = cfg.html(&page.entry);
+    let mut opts = cfg.html(&page.entry);
+    // A branch can change which sibling follows a tag. Keep explicit closing
+    // tags and internal comment boundaries even under maximum compression.
+    if super::ssr::is_template(&page.entry) && opts.html_mode == HtmlMode::Minimal {
+        opts.html_mode = HtmlMode::Compact;
+    }
     let text = if cfg.settings.max_compress
         && cfg.settings.minify
         && opts.html_mode == HtmlMode::Minimal

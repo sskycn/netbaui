@@ -509,3 +509,71 @@ fn full_sheet_cache_tracks_external_changes_and_matches_one_shot_builds() {
         );
     }
 }
+
+#[test]
+fn template_layouts_are_page_local_and_incremental_rebuilds_are_atomic() {
+    let (dir, options) = fixture();
+    let root = dir.path();
+    put(
+        root,
+        "netbaui.config.json",
+        r#"{"base":"/","manifest":true}"#,
+    );
+    let layout = "<!doctype html><title>@Page.title</title><main>@RenderBody()</main>";
+    put(root, "src/layouts/guide.nbhtml", layout);
+    for (name, title) in [("x", "One"), ("y", "Two")] {
+        put(
+            root,
+            &format!("src/pages/{name}.nbhtml"),
+            &format!(
+                "---\nlayout: ../layouts/guide.nbhtml\ntitle: {title}\n---\n<p>@Model.{name}</p>"
+            ),
+        );
+    }
+    let mut project = Project::open(options.clone()).unwrap();
+    let report = project.build(Full).unwrap();
+    let templates = report.manifest.ssr.unwrap().templates;
+    for (page, title, expect) in [("x.html", "One", "a &amp; b"), ("y.html", "Two", "false")] {
+        let preview = fs::read(root.join("dist").join(page)).unwrap();
+        let plan = templates[page].verify(page, &preview).unwrap();
+        let output = String::from_utf8(
+            plan.render(&serde_json::json!({"x":"a & b","y":false}))
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(output.contains(&format!("<title>{title}</title>")));
+        assert!(output.contains(&format!("<p>{expect}</p>")));
+        assert!(plan.render(&serde_json::json!({})).is_none());
+    }
+    let manifest = root.join("dist/netbaui-manifest.json");
+    let last = fs::read(&manifest).unwrap();
+    put(
+        root,
+        "src/layouts/guide.nbhtml",
+        "<!doctype html><p>@Page.invalid</p>@RenderBody()",
+    );
+    assert!(
+        project
+            .build(Changed(vec!["layouts/guide.nbhtml".into()]))
+            .is_err()
+    );
+    assert_eq!(fs::read(&manifest).unwrap(), last);
+    put(
+        root,
+        "src/layouts/guide.nbhtml",
+        &layout.replace("main", "article"),
+    );
+    let next = project.build(Changed(vec![])).unwrap();
+    assert_eq!(next.rebuilt, ["pages/x.nbhtml", "pages/y.nbhtml"]);
+    let clean = Project::open(options).unwrap().build_once(Check).unwrap();
+    assert_eq!(
+        serde_json::to_value(next.manifest).unwrap(),
+        serde_json::to_value(clean.manifest).unwrap()
+    );
+    fs::remove_file(root.join("src/pages/x.nbhtml")).unwrap();
+    let reduced = project
+        .build(Changed(vec!["pages/x.nbhtml".into()]))
+        .unwrap();
+    assert_eq!(reduced.manifest.ssr.unwrap().templates.len(), 1);
+    assert!(!root.join("dist/x.html").exists());
+}

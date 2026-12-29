@@ -1,6 +1,6 @@
 //! Open a complete release without loading source files or UI distribution assets.
-use super::ssr::{Renderer, Template};
-use netbaui_compiler::{FileRecord, ProjectOptions, SsrManifest, UI_VERSION, ssr_fields};
+use super::ssr::Renderer;
+use netbaui_compiler::{FileRecord, ProjectOptions, SsrManifest, UI_VERSION};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -24,6 +24,7 @@ struct Settings {
 
 #[derive(Deserialize)]
 struct Page {
+    entry: String,
     html: String,
 }
 
@@ -185,21 +186,28 @@ impl Release {
                 "Expected UI {UI_VERSION}. Run netbaui build --manifest with a matching compiler."
             ));
         }
+        if release
+            .ssr
+            .as_ref()
+            .is_some_and(|s| s.version != 2 || s.templates.is_empty() || !prefix(&s.base))
+        {
+            return Err("Invalid or outdated SSR metadata. Rebuild .nbhtml templates with --manifest and an explicit base.".into());
+        }
         Ok(release)
     }
 
     fn base(&self, configured: Option<String>, render: bool) -> Result<String, String> {
         if render {
             let index = self.ssr.as_ref()
-                .filter(|s| s.version == 1 && !s.pages.is_empty() && s.pages.values().all(|fields| !fields.is_empty()))
-                .ok_or("Missing or outdated SSR metadata. Mark page text with data-nb-ssr and run netbaui build --manifest.")?;
-            if !prefix(&index.base) || configured.is_some_and(|b| b != index.base) {
+                .ok_or("Missing or outdated SSR metadata. Use .nbhtml pages and run netbaui build --manifest.")?;
+            if configured.is_some_and(|b| b != index.base) {
                 return Err("SSR requires a matching explicit build base. Run netbaui build --manifest --base / or use your deployment prefix.".into());
             }
             return Ok(index.base.clone());
         }
         let base = configured
             .filter(|s| !s.is_empty())
+            .or_else(|| self.ssr.as_ref().map(|s| s.base.clone()))
             .unwrap_or_else(|| "/".into());
         if !prefix(&base) {
             return Err("Expected base such as /guide/".into());
@@ -214,41 +222,35 @@ impl Site {
         let release = Release::load(&root)?;
         let base = release.base(settings.base, routes.is_some())?;
         let mut pages = HashSet::new();
+        let mut marked = release.ssr.map(|s| s.templates).unwrap_or_default();
         for page in release.pages {
+            let template = page
+                .entry
+                .rsplit_once('.')
+                .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("nbhtml"));
+            if template != marked.contains_key(&page.html) {
+                return Err(format!(
+                    "Missing or unexpected SSR template for {}",
+                    page.html
+                ));
+            }
             if !pages.insert(page.html) {
                 return Err("Duplicate page in manifest".into());
             }
         }
-        let mut marked = release.ssr.map(|s| s.pages).unwrap_or_default();
         let mut templates = HashMap::new();
         let mut files = HashMap::new();
         for file in release.files {
             // Retain only verified HTML that will be rendered. Other assets are
             // hashed in chunks, including the precompressed copies.
-            let inspect = pages.remove(&file.path) && routes.is_some();
+            let inspect = pages.remove(&file.path) && marked.contains_key(&file.path);
             let mut bytes = Vec::new();
             let original = Variant::verify(&root, &file, inspect.then_some(&mut bytes))?;
             if inspect {
-                let html = std::str::from_utf8(&bytes)
-                    .map_err(|_| format!("Expected UTF-8 HTML in {}", file.path))?;
-                let fields = marked.swap_remove(&file.path);
-                if fields.is_some() || html.contains("data-nb-ssr") {
-                    let actual = ssr_fields(&file.path, html).map_err(|e| e.to_string())?;
-                    if actual != fields.unwrap_or_default() {
-                        return Err(format!(
-                            "Stale SSR ranges for {}. Run netbaui build --manifest again.",
-                            file.path
-                        ));
-                    }
-                    if !actual.is_empty() {
-                        templates.insert(
-                            file.path.clone(),
-                            Template {
-                                bytes,
-                                fields: actual,
-                            },
-                        );
-                    }
+                let template = marked.swap_remove(&file.path).unwrap();
+                let plan = template.verify(&file.path, &bytes)?;
+                if routes.is_some() {
+                    templates.insert(file.path.clone(), plan);
                 }
             }
             if files
@@ -288,7 +290,7 @@ impl Site {
                 }
             }
         }
-        if !pages.is_empty() || (routes.is_some() && !marked.is_empty()) {
+        if !pages.is_empty() || !marked.is_empty() {
             return Err("Invalid page reference in manifest".into());
         }
         let renderer = if let Some(path) = routes {

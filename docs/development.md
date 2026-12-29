@@ -8,7 +8,7 @@ Use [Studio's visual editor](dev-studio.md#edit-a-batch-visually) or [`netbaui o
 
 Use [`netbaui serve`](serve-cli.md) ([中文指南](serve-cli.zh-CN.md)) after `build --manifest` to serve a read-only release. The [example](serve-example/) includes two pages and a local JSON data source for testing SSR. Run `pnpm exec playwright test tests/serve.spec.mjs` after building to check native navigation and progressive enhancement.
 
-The [SSR template proposal](ssr-templates.md) ([中文方案](ssr-templates.zh-CN.md)) describes Razor-style expressions, control flow and YAML Front Matter for a future compiler. The current CLI supports `data-nb-ssr` text fields.
+The [SSR template guide](ssr-templates.md) ([简体中文](ssr-templates.zh-CN.md)) covers Razor-style expressions, control flow, YAML Front Matter and release validation. Run the [farm example](serve-cli.md#run-from-the-source-checkout) to compare the static preview and rendered pages.
 
 ## Native library build
 
