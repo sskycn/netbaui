@@ -45,7 +45,7 @@
   "metrics": {
     "components": 66,
     "controllers": 38,
-    "entries": 34,
+    "entries": 36,
     "exportsCount": 40,
     "methods": 303,
     "adapterHooks": 20,
@@ -53,8 +53,8 @@
     "classes": 157,
     "properties": 73,
     "tokens": 49,
-    "modules": 73,
-    "edges": 179
+    "modules": 75,
+    "edges": 180
   },
   "initialization": {
     "core": {
@@ -76,6 +76,8 @@
     "./reset.css": "./dist/netbaui-reset.css",
     "./src/*": "./src/*",
     "./dist/*": "./dist/*",
+    "./state": "./dist/state.js",
+    "./resource": "./dist/resource.js",
     "./form": "./dist/components/form.js",
     "./data-form": "./dist/components/data-form.js",
     "./repeat": "./dist/components/repeat.js",
@@ -2161,6 +2163,8 @@
     "netbaui-layout-core.js": ["createAppLayout","createBreadcrumb","createMasterDetail","createMenu","createSplitPane"],
     "netbaui-pages-core.js": ["createDashboard","createDetailPage","createFormPage","createListPage"],
     "netbaui-selection-core.js": ["createAutoComplete","createSelect"],
+    "resource.js": ["createResource"],
+    "state.js": ["createState"],
     "auto.js": ["accordion","collapse","confirm","dialog","drawer","dropdown","init","loading","notification","popover","tabs","toast","tooltip","bindings"]
   },
   "graph": {
@@ -2236,7 +2240,9 @@
     "netbaui-hierarchy-core.js": ["components/cascader.js","components/tree-select.js","components/tree.js"],
     "netbaui-layout-core.js": ["components/app-layout.js","components/breadcrumb.js","components/master-detail.js","components/menu.js","components/split-pane.js"],
     "netbaui-pages-core.js": ["components/dashboard.js","components/detail-page.js","components/form-page.js","components/list-page.js"],
-    "netbaui-selection-core.js": ["components/auto-complete.js","components/select.js"]
+    "netbaui-selection-core.js": ["components/auto-complete.js","components/select.js"],
+    "resource.js": ["state.js"],
+    "state.js": []
   },
   "listeners": {
     "advanced/calendar.js": ["'change'","'input'"],
@@ -2311,8 +2317,10 @@
     "netbaui-hierarchy-core.js": [],
     "netbaui-layout-core.js": [],
     "netbaui-pages-core.js": [],
-    "netbaui-selection-core.js": []
+    "netbaui-selection-core.js": [],
+    "resource.js": [],
+    "state.js": ["'change'"]
   },
-  "utilities": ["advanced/calendar.js","advanced/choices.js","advanced/control.js","advanced/dates.js","advanced/forest.js","advanced/panel.js","advanced/select-shell.js","advanced/shared.js","advanced/time.js","advanced/upload.js","auto.js","core/dom.js","core/floating.js","core/handle.js","core/messages.js","core/overlay.js","core/position.js","data/controls.js","data/local.js","data/query.js","data/view.js","declarative.js","form/errors.js","form/fields.js","form/render.js","form/validation.js","layouts/link.js","layouts/page.js"],
+  "utilities": ["advanced/calendar.js","advanced/choices.js","advanced/control.js","advanced/dates.js","advanced/forest.js","advanced/panel.js","advanced/select-shell.js","advanced/shared.js","advanced/time.js","advanced/upload.js","auto.js","core/dom.js","core/floating.js","core/handle.js","core/messages.js","core/overlay.js","core/position.js","data/controls.js","data/local.js","data/query.js","data/view.js","declarative.js","form/errors.js","form/fields.js","form/render.js","form/validation.js","layouts/link.js","layouts/page.js","resource.js","state.js"],
   "development": ["benchmark-forms.mjs","benchmark-inputs.mjs","benchmark-layout.mjs","benchmark.mjs","build.mjs","check-pack-inputs.mjs","check-release.mjs","check-types.mjs","compare-releases.mjs","compiler.mjs","lint.mjs","pack-compiler.mjs","release-files.mjs","review/benchmark.mjs","review/catalog.mjs","review/consumer.mjs","review/date-filter.mjs","review/inventory.mjs","review/lifecycle.mjs","review/profile.mjs","review/query-stability.mjs","review/scenarios.mjs","serve.mjs"]
 }

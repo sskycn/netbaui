@@ -159,7 +159,7 @@ test('The CLI and Studio share field overrides, source identity, menu links and 
       '--ui-root',root,'openapi','--json',...args
     ],{cwd,encoding:'utf8'}));
     cpSync(join(root,'docs/openapi-example'),cwd,{recursive:true});
-    expect(cli('--write').files).toHaveLength(12);
+    expect(cli('--write').files).toHaveLength(14);
     await page.goto(studio);
     await expect(page.locator('#source')).toHaveText('./projects.yaml');
     await page.locator('#columns').getByLabel('name 显示名称').fill('Project name');
@@ -169,7 +169,7 @@ test('The CLI and Studio share field overrides, source identity, menu links and 
     writeFileSync(yaml,readFileSync(yaml,'utf8').replaceAll('/projects','/v2/projects')
       .replace('required: [name]','required: [name, ownerEmail]'));
     const result = cli('--write');
-    expect(result.files.map(f=>f.file)).toEqual(['.netbaui/studio.json','src/scripts/generated/projects.js']);
+    expect(result.files.map(f=>f.file)).toEqual(['.netbaui/studio.json','src/scripts/generated/projects.js','src/scripts/generated/projects.types.d.ts']);
     await page.reload();
     await expect(page.locator('#preview')).toContainText('Project name');
     const choose=page.waitForEvent('filechooser');

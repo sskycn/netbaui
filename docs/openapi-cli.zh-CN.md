@@ -73,7 +73,8 @@ pnpm netbaui build --config my-admin/netbaui.config.json
 ```text
 settings  .netbaui/studio.json
 update  src/scripts/generated/projects.js
-pending · 2 pages · 2 files
+update  src/scripts/generated/projects.types.d.ts
+pending · 2 pages · 3 files
 ```
 
 此时 `--check` 返回 2。执行 `--write` 后，原页面地址、菜单、项目适配器和团队页面保持不变。表单字段由生成的 JS 描述，因此这次不需要改 HTML。重复运行时没有差异，`--check` 返回 0，文件时间戳不变。
@@ -96,11 +97,11 @@ pending · 2 pages · 2 files
 | 默认路径 | 归属与冲突处理 |
 | --- | --- |
 | `src/pages/<slug>/index.html`、`src/scripts/<slug>.js`、共享 `src/scripts/api.js` | 仅缺失时创建，后续由项目维护。新页面遇到已有手写入口时终止 |
-| `src/layouts/generated/<slug>.html`、`src/scripts/generated/<slug>.js`、共享 `src/scripts/generated/resource.js`、可选的 `src/scripts/generated/_lookups.js` | 只写内容变化的文件。手改受管文件且将被替换时阻止整个批次，列出冲突路径 |
+| `src/layouts/generated/<slug>.html`、`src/scripts/generated/<slug>.js`, `src/scripts/generated/<slug>.types.d.ts`、共享 `src/scripts/generated/resource.js`、可选的 `src/scripts/generated/_lookups.js` | 只写内容变化的文件。手改受管文件且将被替换时阻止整个批次，列出冲突路径 |
 | `src/layouts/menu.html` | 启用菜单后一次合并全部缺失链接。按清单顺序追加，自动发现使用稳定的标识顺序。用 `data-nb-id` 和解析后的目标路径核对身份，保留已有标题、图标和分组。标识与目标冲突时报错。未知布局列出待手工接入的链接 |
 | `.netbaui/studio.json` | 合并一次，复用版本 1 的页面、来源、原始默认值和文件摘要，保留其他页面。应与源码一起提交以便 CI 复现。发布不需要此文件 |
 
-示例在空白 Shell 中写入 12 个不同文件，包括 5 个首次创建的文件、5 个受管文件、1 份菜单和 1 份状态。
+示例在空白 Shell 中写入 14 个不同文件，包括 5 个首次创建的文件、7 个受管文件、1 份菜单和 1 份状态。
 
 ## CI 检查
 

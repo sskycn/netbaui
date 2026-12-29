@@ -73,7 +73,8 @@ In `projects.yaml`, change the prefix of all three paths from `/projects` to `/v
 ```text
 settings  .netbaui/studio.json
 update  src/scripts/generated/projects.js
-pending · 2 pages · 2 files
+update  src/scripts/generated/projects.types.d.ts
+pending · 2 pages · 3 files
 ```
 
 At this point `--check` exits with 2. After `--write`, the page URL, menu, project adapter and team page remain intact. Generated JavaScript describes the fields, so the HTML stays unchanged. An identical rerun produces an empty diff, leaves modification times untouched and exits with 0 under `--check`.
@@ -96,11 +97,11 @@ Identify sources by normalized project-relative file path or a persistable full 
 | Default path | Ownership and conflict handling |
 | --- | --- |
 | `src/pages/<slug>/index.html`, `src/scripts/<slug>.js`, shared `src/scripts/api.js` | Create only when absent. The project maintains these files. Reject unrelated existing entries for new pages |
-| `src/layouts/generated/<slug>.html`, `src/scripts/generated/<slug>.js`, shared `src/scripts/generated/resource.js` and optional `src/scripts/generated/_lookups.js` | Write changed content only. If replacement would overwrite a manual edit, block the batch and list the paths |
+| `src/layouts/generated/<slug>.html`, `src/scripts/generated/<slug>.js`, `src/scripts/generated/<slug>.types.d.ts`, shared `src/scripts/generated/resource.js` and optional `src/scripts/generated/_lookups.js` | Write changed content only. If replacement would overwrite a manual edit, block the batch and list the paths |
 | `src/layouts/menu.html` | Merge missing links in one patch when enabled. Append in manifest order or stable slug order for discovery. Match both `data-nb-id` and resolved target. Keep existing labels, icons and groups. Reject conflicting identities. List manual links for unknown layouts |
 | `.netbaui/studio.json` | Merge version 1 pages, sources, original defaults and file digests once. Preserve unrelated pages. Commit with the sources for reproducible checks. Publication does not require this file |
 
-The blank Shell example touches 12 distinct files, including five starter files, five managed files, one menu and one settings file.
+The blank Shell example touches 14 distinct files, including five starter files, seven managed files, one menu and one settings file.
 
 ## CI checks
 

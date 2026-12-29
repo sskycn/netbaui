@@ -57,11 +57,11 @@ test('OpenAPI discovers local resources with no project and diagnoses invalid fl
   assert(!existsSync(path(state)));
 });
 
-test('A reviewed batch writes twelve files once, syncs only the affected module and detects stale plans',t=>{
+test('A reviewed batch writes fourteen files once, syncs only the affected module and types and detects stale plans',t=>{
   const {path,read,write,call,run} = fixture(t);
   const preview = call();
   assert.equal(preview.status,'pending');
-  assert.equal(preview.files.length,12);
+  assert.equal(preview.files.length,14);
   assert.deepEqual(preview.pages.map(p=>p.operations.filter(o=>o.selected).length),[5,1]);
   assert.equal(preview.files.filter(c=>c.kind==='patch').length,1);
   assert(!existsSync(path(state)));
@@ -84,7 +84,7 @@ test('A reviewed batch writes twelve files once, syncs only the affected module 
   const original = read(state);
   write('projects.yaml',read('projects.yaml').replaceAll('/projects','/v2/projects').replace('required: [name]', 'required: [name, ownerEmail]'));
   const drift = call(['--check'],2);
-  assert.deepEqual(drift.files.map(f=>f.file),[state,projects]);
+  assert.deepEqual(drift.files.map(f=>f.file),[state,projects,'src/scripts/generated/projects.types.d.ts']);
   assert(drift.pages[0].changes.some(change=>change.includes('ownerEmail')));
   assert.match(call(['--write','--expect',preview.planHash],1).diagnostics.at(-1).message,/Stale/);
   assert.equal(read(state),original);
@@ -245,4 +245,31 @@ test('Batch-relative files and defaults beside --config work outside the project
   assert.equal(restored.title,'My directory');
   assert.equal(restored.columns[0].label,'Legacy identifier');
   assert.equal(call(['--check']).status,'clean');
+});
+
+test('generated operation and row types compile strictly and stay out of the release',t=>{
+  const {call,path,read,run,write,cwd}=fixture(t);
+  call(['--write']);
+  const file='src/scripts/generated/projects.types.d.ts';
+  const generated=read(file);
+  assert.doesNotMatch(generated,/deleteProject/);
+  write('use.ts',`
+    import type { Row, Operations } from './src/scripts/generated/projects.types.js';
+    const body: Operations['createProject']['body'] = { name:'Demo' };
+    const row: Row = { name:body.name, id:'1' };
+    const list: Operations['listProjects']['result'] = [row];
+    const query: Operations['listProjects']['query'] = { page:1, limit:10 };
+    // @ts-expect-error Missing required name.
+    const missing: Operations['createProject']['body'] = {};
+    // @ts-expect-error Numeric pagination.
+    const bad: Operations['listProjects']['query'] = { page:'1' };
+  `);
+  const proc=spawnSync(process.execPath,[join(root,'node_modules/typescript/bin/tsc'),'--strict','--noEmit',
+    '--module','NodeNext','--target','ES2022','use.ts'],{cwd,encoding:'utf8'});
+  assert.equal(proc.status,0,proc.stdout+proc.stderr);
+  run(['build','--manifest']);
+  assert.doesNotMatch(read('dist/netbaui-manifest.json'),/\.types\.d\.ts/);
+  write(file,generated+'// User amendment\n');
+  assert.equal(call(['--write'],1).status,'blocked');
+  assert.match(read(file),/User amendment/);
 });

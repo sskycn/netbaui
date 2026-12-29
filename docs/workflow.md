@@ -54,4 +54,27 @@ Use `title`, `lang` and `description` with `@Page.title` in text and `{{nb:descr
 
 For custom errors set a nonempty base such as `/` so asset links work at any depth. Add static pages under `pages/errors/` named `404.html`, `403.html`, `502.html`, `503.html` or `504.html`. Dev displays the 404 for missing files. Serve uses the corresponding published file for missing paths and upstream errors, preserving status and no-store. Configure equivalent mappings on third-party static hosts. Keep output outside source control.
 
-The initial workshop measured 1,405 HTML bytes and 321 JS bytes in production. The schedule and error document load no scripts. Changing an SSG model invalidates only its consumers. Invalid JSON, missing fields or a render limit fail the build before publication. The manifest adds an optional `render` on pages with an explicit mode. Existing .nbhtml defaults and SSR plan version 2 are unchanged. Rebuild and serve mixed sites with the same updated CLI.
+The initial workshop measured 1,405 HTML bytes and 1,021 JS bytes with the optional state module in production. The schedule and error document load no scripts. Changing an SSG model invalidates only its consumers. Invalid JSON, missing fields or a render limit fail the build before publication. The manifest adds an optional `render` on pages with an explicit mode. Existing .nbhtml defaults and SSR plan version 2 are unchanged. Rebuild and serve mixed sites with the same updated CLI.
+
+## Optional state and requests
+
+Use a native event to announce an action. Share a local value when several controls need the same current state. See the [counter](workflow-example/src/scripts/counter.ts) for a complete example. Neither module runs on import.
+
+- Import `createState` from `@netba/ui/state`. Read the initial value with `get()`. `set(value)` returns false for an Object.is match. Replace objects to signal a change. `subscribe(callback, { signal })` listens to subsequent changes synchronously and returns an unsubscribe function. The options and signal are optional. Abort the signal on unmount or call the returned function. `destroy()` releases subscribers and the current value. Further use throws. Repeated destruction is safe.
+- Import `createResource` from `@netba/ui/resource`. Supply an asynchronous loader accepting a key and `{ signal }`. `read(key)` returns a promise. Same-key pending calls share it. A new key aborts the previous read. Forward the signal to your adapter. An adapter that ignores cancellation can delay the rejected promise, but its result cannot replace newer data. Handle rejection, including AbortError. A failed request can be retried immediately.
+- `get()` and `subscribe()` expose idle, loading, ready with data or error with the exception. Only the most recent successful key can be reused. Set `{ maxAge: 30000 }` for 30 seconds. The default is zero. Compare keys by identity. `clear()` cancels work and resets to idle. `destroy()` cancels and releases the view. Scope resources to one owner, clear on access changes, and keep credentials and sensitive data out of state. No persistence or global store is involved.
+- Bind plain text with textContent, use a labelled output or role=status and keep form validation and pagination in the [form](forms.md) and [table](data.md) controllers. The modules add no styles, attributes or keyboard handling.
+
+```js
+import { createResource } from '@netba/ui/resource';
+
+export function connect(output, load) {
+  const data = createResource(load, { maxAge: 30000 });
+  data.subscribe(view => {
+    output.textContent = view.status === 'ready' ? String(view.data) : view.status;
+  });
+  return data;
+}
+```
+
+[OpenAPI generation](openapi-cli.md) writes a type-only sibling for each page. For example, import `Row` and `Operations` with `import type { Row, Operations } from './generated/projects.types.js'`. Use `Operations['createProject']['body']` or `Operations['listProjects']['query']`. The result describes the mapped rows or detail fields after the adapter unwraps the response. Mutations have an unknown result. Types cover the supported flat fields, enum values, nullable values and required properties. Runtime validation remains necessary. The type files follow the same manual-edit conflict checks and stay out of production.

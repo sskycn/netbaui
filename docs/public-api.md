@@ -6,6 +6,8 @@ The [machine inventory](public-api.json) maps every package entry, module export
 
 ## Choose the smallest entry
 
+Use [state and asynchronous data](workflow.md#optional-state-and-requests) via `@netba/ui/state` and `@netba/ui/resource`. These modules have no DOM initialization.
+
 - Link `dist/netbaui.min.css` or import `@netba/ui` in a CSS-aware build. Reset is separate. No script is required for the 16 base components, four layout primitives or static form and application patterns.
 - With native ESM, preserve relative paths under `dist`. In a package resolver replace the initial dot in the entry column with `@netba/ui`. `./components/*` also exposes each controller. Import from `./core` for explicit interactions. Use `init(root)` for declarative descendants, then `scan()` for added content and `destroy()` for teardown. `./auto` initializes the document and exports `bindings`. Avoid initializing the same host through separate standalone bundles.
 - Use one connected element or a matching selector. By default the same factory returns the existing instance. Apply updates on the handle. Destroy owned instances when unmounting, including registered form controls through their owning form. Page compositions destroy children they create and borrow supplied instances. Temporary messages use `dismiss`, loading uses `hide` and `confirm` settles a promise.

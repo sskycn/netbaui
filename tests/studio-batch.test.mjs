@@ -61,7 +61,7 @@ test('Studio batches create only the reviewed manifest, then sync with CLI parit
   write(filename,compact);
   const loaded=await call('batch');
   const plan=await call('batch/plan',loaded);
-  assert.equal(plan.changes.length,12);
+  assert.equal(plan.changes.length,14);
   assert.equal(plan.pages.filter(p=>p.selected).length,2);
   assert(!existsSync(file(projects)));
   await call('apply',{id:plan.id});
@@ -99,7 +99,7 @@ test('Studio blocks stale documents, concurrent edits, invalid selectors and unc
   const sync=await call('batch');
   plan=await call('batch/plan',sync);
   assert(plan.requiresConfirmation);
-  assert.deepEqual(plan.changes.map(c=>c.file).sort(),['.netbaui/studio.json',projects]);
+  assert.deepEqual(plan.changes.map(c=>c.file).sort(),['.netbaui/studio.json',projects,'src/scripts/generated/projects.types.d.ts']);
   await call('apply',{id:plan.id},409);
   assert.match(read(projects),/method: "PATCH"/);
   const reviewed=await call('batch/plan',sync);

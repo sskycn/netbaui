@@ -41,3 +41,11 @@ NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具。使�
 正文可使用 `@Page.title` 等静态字段，布局属性用 `{{nb:description}}`。静态导航可引用源模板或输出的 .html，动态路由使用部署前缀下的公开地址。私有路由与上游地址不写入页面。
 
 显式设置 base，确保任意深度的错误页都能加载资源。可在 pages/errors/ 放置 404.html、403.html、502.html、503.html、504.html。开发预览支持缺失页面，发布服务支持缺失页面和上游错误，保留状态码并禁用缓存。第三方静态主机需配置相应映射。新清单对显式模式增加可选 render 字段，原有模板默认值和 SSR 计划版本 2 保持不变。混合站点请配套升级构建和发布工具。
+
+## 可选状态与异步数据
+
+从 `@netba/ui/state` 导入 `createState(initial)`。通过 get 读取初值，set 替换值并同步通知，Object.is 相等时不通知。subscribe 接收回调及可选的 `{ signal }`，返回取消订阅函数。用原生事件表达操作，多个组件可共享同一个局部状态。卸载时调用 destroy，见[计数器](workflow-example/src/scripts/counter.ts)。
+
+从 `@netba/ui/resource` 导入 `createResource(load, { maxAge: 30000 })`。read(key) 调用用户提供的 `load(key, { signal })`，同键合并进行中的请求，切换键取消旧请求。将 signal 传给适配器，并处理 Promise 拒绝和 AbortError。get 与 subscribe 提供 idle、loading、ready 和 error 状态。默认不缓存，maxAge 以毫秒设置最近一次成功结果的可复用时长。clear 取消并清空，destroy 释放资源。按视图隔离，权限变化时清空，避免保存凭据和敏感数据。用 textContent 和具备名称的 output 反馈结果。
+
+OpenAPI 每页生成受管的 `scripts/generated/<slug>.types.d.ts`。可通过 `import type { Row, Operations } from './generated/projects.types.js'` 导入，用 `Operations['createProject']['body']` 约束提交参数。类型覆盖支持的扁平字段、必填、枚举、可空值及映射后的列表和详情，写操作返回值为 unknown。运行时仍需校验。类型文件不发布，手工修改后同步会提示冲突。

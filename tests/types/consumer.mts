@@ -141,3 +141,18 @@ createTable<Farm>('#feed', {
     return { rows: farms, previousCursor: signal.aborted ? null : query.cursor };
   }
 });
+
+import { createState } from '@netba/ui/state';
+import { createResource } from '@netba/ui/resource';
+const shared = createState(0);
+shared.subscribe(count => count.toFixed());
+shared.set(1);
+// @ts-expect-error State is numeric.
+shared.set('1');
+shared.destroy();
+const items = createResource(async (name: string, {signal}) => ({name, stopped:signal.aborted}));
+items.subscribe(result => { if (result.status === 'ready') result.data.name.toUpperCase(); });
+void items.read('example');
+// @ts-expect-error The loader expects a string key.
+void items.read(2);
+items.destroy();
