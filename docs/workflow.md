@@ -35,7 +35,7 @@ On macOS arm64 the native production analyzer on `compiler/examples/netbaui.conf
 
 ## Project reports
 
-Use `netbaui-rs check --json`, `analyze --json`, `build --json` or `compile src/pages/index.html --json`. Success writes one JSON object with `manifest`, `rebuilt` and `warnings` on stdout. Project failure writes `{"error":{…}}` and exits 1. Read `code`, `severity`, `file`, one-based `line` and UTF-16 `column`, and `message` for diagnostics. Argument errors still go to stderr. Check and analyze leave the output directory untouched. The CLI adapter forwards these options. OpenAPI retains its own sync report.
+Use `netbaui-rs check --json`, `test --json`, `analyze --json`, `build --json` or `compile src/pages/index.html --json`. Success writes one JSON object with `manifest`, `rebuilt` and `warnings` on stdout. Project failure writes `{"error":{…}}` and exits 1. Read `code`, `severity`, `file`, one-based `line` and UTF-16 `column`, and `message` for diagnostics. Argument errors still go to stderr. Check and analyze leave the output directory untouched. The CLI adapter forwards these options. OpenAPI retains its own sync report.
 
 The compiler and server share configuration loading, CLI overrides and base validation. Studio takes its directories from the same configuration snapshot as the project. Dev and release decode one URL segment at a time and use the same directory indexes. The Rust workspace keeps the Brotli dependency and its streaming comparison in the encoding crate. Run `pnpm test:compiler:project` to include its tests.
 
@@ -93,3 +93,32 @@ Run `pnpm build` and `pnpm benchmark:workflow` in the checkout. Chromium 141.0.7
 | Counter | 3 | 7,690 | 446 | 4.4 ms | 1.6 ms |
 
 These observations depend on hardware, caching and network conditions. The click loop includes synchronous dispatch and text changes, excluding paint. Use deployment measurements for performance budgets.
+
+## Local development and delivery
+
+With the extracted native tool on PATH, run these commands from a writable directory. Stop the development server with Ctrl+C before running the checks.
+
+```sh
+netbaui-rs init site --template workshop
+cd site
+netbaui-rs dev --reload
+netbaui-rs check
+netbaui-rs test --json
+netbaui-rs analyze
+netbaui-rs build --manifest
+netbaui-rs preview --check
+netbaui-rs release site-v1
+netbaui-rs preview --out-dir site-v1
+```
+
+Open the printed /workshop/ URL. The default dev response uses the built files unchanged. With `--reload`, the development server adds an external module only to HTML responses. Visible pages check the last successful build every 750 ms. A CSS-only change refreshes same-origin linked styles in place. Other changes reload the document. Invalid builds keep the last good revision. The script stops on page hide. Reserve `_netbaui/reload.js` and `_netbaui/revision` under the base while using this option. A restrictive project CSP may block the script or its requests. Restart when changing the listener and open the new URL after changing the base.
+
+`test` performs the production check without publishing. It examines expanded HTML, including layouts and components, for missing language, title, mobile viewport, image alternatives, likely unnamed buttons and obsolete elements. In JSON mode read `warnings` even on exit 1. NB7001–NB7005 and NB7101 make this command fail. Ordinary `check` stays compatible. These heuristics cannot validate JavaScript-generated markup, resolve every accessible name, assess contrast or guarantee browser support. Exercise keyboard paths, screen readers and real target engines.
+
+`preview` is an alias for the read-only [serve command](serve-cli.md). `release DIRECTORY` builds from source with a manifest into temporary storage under an existing parent, verifies it with the same loader, then installs it at a **new** path relative to the configuration. It leaves dist and earlier releases alone. Do not pass --out-dir, --no-manifest or listener flags to release. It performs no upload. Run test first in CI and select a new directory for each version.
+
+- For static hosting, deploy public assets with the configured base and [encoding negotiation](compiler-rust.md#static-assets-and-http-delivery). Keep the manifest private. Ensure error documents retain their status.
+- For standalone SSR, use `netbaui-rs release site-v1 --ssr netbaui.ssr.json`, then `netbaui-rs serve --out-dir site-v1 --ssr netbaui.ssr.json`. Keep the manifest with the site for the loader. Keep routes and the origin variable private. Verification checks settings and files without calling the upstream. Exercise a real route before switching traffic.
+- For a Rust host, use [Cargo embed](compiler-rust.md#embed-a-site-in-a-rust-application). The [optional NetbaServer example](../compiler/examples/cargo/netbaserver.rs) implements a host module over the generated table. Use the example build.rs, web/ and configuration in a host crate with NetbaServer 0.1, bytes 1 and http 1. Copy the module to src/website.rs, declare `mod website;`, call `registry.register(website::Website)?;` before planning and set the instance module to website with an HTTP or HTTPS endpoint. The sample serves identity bytes at / with exact ASCII paths, GET and HEAD. The host owns policy and API routes. For dynamic rendering, point the private SSR origin at the application's HTTP endpoint.
+
+On the same macOS host with PATH empty and an explicit tool path, five warm executions of the three-page workshop after one warmup measured 44.87 ms median for check, 45.01 ms for test, 44.88 ms for build with a manifest and 47.49 ms for a new verified release. These times include process startup.

@@ -36,7 +36,7 @@ try {
     mkdirSync(dirname(dest), { recursive: true });
     copyFileSync(join('dist', file), dest);
   }
-  for (const file of ['Cargo.toml', 'Cargo.lock', 'build.rs', 'netbaui.config.json', 'src', 'web']) {
+  for (const file of ['Cargo.toml', 'Cargo.lock', 'build.rs', 'netbaserver.rs', 'netbaui.config.json', 'src', 'web']) {
     cpSync(join(sample, file), join(staged, 'example', file), { recursive: true });
   }
   copyFileSync(join(sample, 'README.md'), join(staged, 'README.md'));

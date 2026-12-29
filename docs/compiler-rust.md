@@ -59,9 +59,9 @@ netbaui-rs init
 netbaui-rs dev --base /demo/
 ```
 
-`init` creates `netbaui.config.json` and `src/pages/index.html`. It refuses to replace an existing config or `src`. Visit [the preview](http://127.0.0.1:4177/demo/), edit the page, then refresh after a successful build. `dev` serves regular output files with caching disabled and adds no reload script. Use it only for local development. Restart it to change `--host` or `--port`.
+`init` creates `netbaui.config.json` and `src/pages/index.html`. It refuses to replace an existing config or `src`. Visit [the preview](http://127.0.0.1:4177/demo/), edit the page, then refresh after a successful build. By default `dev` serves regular output files with caching disabled. Use [`dev --reload`](workflow.md#local-development-and-delivery) to refresh linked styles and reload other changes. Use it only for local development. Restart it to change `--host` or `--port`.
 
-Create a [blank App Shell](app-shell.md#start-with-a-blank-workbench) with `netbaui-rs init my-app --template shell`, then run `cd my-app` and `netbaui-rs dev`. For the [nine-page console](app-shell.md#create-an-admin-project), use `netbaui-rs init my-admin --template admin`. Omit the directory argument to initialize the current directory. The executable embeds the sources and `APP-SHELL.md` guide for each template. The matching UI distribution is needed for checking, previewing and building.
+Create a [blank App Shell](app-shell.md#start-with-a-blank-workbench) with `netbaui-rs init my-app --template shell`, then run `cd my-app` and `netbaui-rs dev`. For the [nine-page console](app-shell.md#create-an-admin-project), use `netbaui-rs init my-admin --template admin`. Omit the directory argument to initialize the current directory. The executable embeds the sources and `APP-SHELL.md` guide for both shell templates. Use `--template workshop` for a smaller SSG and CSR example. The matching UI distribution is needed for checking, previewing and building.
 
 [NetbaUI Studio](dev-studio.md) runs at the second, loopback-only address printed by `dev`. Use `netbaui-rs dev --no-studio` for preview alone.
 

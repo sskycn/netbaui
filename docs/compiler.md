@@ -120,15 +120,17 @@ Invoke `node "$cli"` in the project or `pnpm netbaui` in the checkout. A success
 
 | Command | Behavior |
 | --- | --- |
-| `init [directory] [--template minimal\|shell\|admin]` | Create editable sources for a single page (default), a blank workbench or the complete console. See [App Shell setup](app-shell.md#create-an-admin-project) for directory and conflict handling. |
+| `init [directory] [--template minimal\|shell\|admin\|workshop]` | Create editable sources for a single page (default), a blank workbench, the complete console or a [mixed-mode site](workflow.md). See [App Shell setup](app-shell.md#create-an-admin-project) for directory and conflict handling. |
 | `compile src/index.html -o dist/index.html` | Compile one document or fragment with its assets. Use a separate destination from a multi-page build. |
 | `build` | Discover `.html`, `.htm` and `.nbhtml` entries under `pages` recursively and publish a complete project. |
 | `check` | Validate the graph, generation and file ownership in memory. |
+| `test` | Check the production plan and [static page diagnostics](workflow.md#local-development-and-delivery). Use `--json` for reports from test, check, compile, build and analyze. |
+| `release DIRECTORY` | Build with a manifest, verify, then install a new directory. Add `--ssr FILE` for private route checks. |
 | `analyze` | Perform the same checks and print expansion counts, shared types, per-page dependencies, asset reasons, script-free pages and bytes. |
 | `watch` | Build, then watch the source tree. |
-| `dev` | Watch and serve the output tree without injecting scripts. [Studio](dev-studio.md) runs separately on a loopback port. Use `dev --no-studio` to disable it. |
+| `dev` | Watch and serve the output tree. Only `dev --reload` injects the refresh module. [Studio](dev-studio.md) runs separately on a loopback port. Use `dev --no-studio` to disable it. |
 | [`openapi`](openapi-cli.md) | Preview pages and requests from local files or URLs. Add `--menu` for navigation, `--write` to apply, or `--check --json` in CI. Checks exit with 0 when clean, 2 for pending changes and 1 on error. |
-| [`serve`](serve-cli.md) | Serve a completed `build --manifest` release. Use `--ssr FILE` to render templates with application data on selected routes. Add `--check` to validate without opening a port. |
+| [`serve`](serve-cli.md) | Serve a completed `build --manifest` release. The alias `preview` accepts the same options. Use `--ssr FILE` to render templates with application data on selected routes. Add `--check` to validate without opening a port. |
 | `--help`, `--version` | Display usage or the checkout version. |
 
 Production commands use [maximum compression](#production-options) automatically. The development defaults below can be overridden by `netbaui.config.json` or a file selected with `--config FILE`. CLI flags take precedence. Project and CLI paths resolve from the JSON directory, or the working directory without a config. For an unconfigured single file outside `src`, its parent becomes the source root. Choose disjoint input and output trees.
@@ -149,7 +151,7 @@ Production commands use [maximum compression](#production-options) automatically
 
 ## Composition and parsing
 
-- Use [`.nbhtml` templates](ssr-templates.md) for request data, conditions and lists. Set an explicit `base` and enable the manifest. The project compiler emits static `.html` previews and records the rendering steps in the manifest. Keep each output path unique. Templates retain explicit closing tags around dynamic regions. Single-file `compile` accepts static HTML only.
+- Use [`.nbhtml` templates](ssr-templates.md) for request data, conditions and lists. See [SSG and CSR](workflow.md#per-page-rendering-and-navigation) for explicit static rendering modes. For SSR, set an explicit `base` and enable the manifest. The project compiler emits static `.html` previews and records the rendering steps in the manifest. Keep each output path unique. Templates retain explicit closing tags around dynamic regions. Single-file `compile` accepts static HTML only.
 - A static page can be a document, fragment or a single `nb-layout` calling a full document. `nb-include` inserts a fragment in the caller's scope. `nb-use` creates a local scope with string parameters from its attributes other than `src`. Files resolve relative to the declaring file, must be regular local HTML under `src` and cannot use symlinks. No remote loading, computed paths or cycles.
 - A direct `nb-slot name="…"` supplies content. Other children supply the default slot. Explicit default and direct content conflict. Outlets in the receiving file consume each name once, use fallback children when absent and reject duplicate or unconsumed inputs. Named outlets directly inside a card, modal or page header also select its structural region. Caller content keeps its original source paths. Use a plain wrapper if a nested built-in region needs independent ownership.
 - `{{nb:name}}` uses a lowercase letter followed by lowercase letters, digits, underscores or hyphens. Values become text or attribute data in the AST, with HTML escaping on serialization. They cannot create markup. Static parameters cannot contain executable expressions or interpolate handler, style, script or directive paths. In ordinary HTML, `@` expressions pass through as text. Use trusted project sources and validate application URLs and data separately. This compiler preserves native code. Sanitize untrusted content separately.
@@ -189,6 +191,8 @@ Source diagnostics include a relative location, severity, code, excerpt and expa
 | NB3001–NB3002 | Resolve duplicate IDs or export names, target types and dangling references. |
 | NB4001–NB4003 | Supply missing parameters, correct slot ownership or move values out of executable contexts. |
 | NB5001–NB5002 | Resolve ownership conflicts, path overlap or invalid configuration. |
+| NB7001–NB7005 | Check the document language, title, viewport, image alternatives and button names in that order. |
+| NB7101 | Replace obsolete elements with standard HTML and CSS. |
 | NB5003 | Install the Node package and compiler from the same build. Check or unset `NETBAUI_RS`, then restart the Node process. |
 
 For automation, import `compileHTML(source, {cwd, filename})` or `project({cwd, config})` from `compiler/src/index.mjs`. The former returns `html`, `actions`, `options` and `warnings` without asset injection. The latter returns a configured builder. Await `build()` for a complete build, `build({check:true})` for validation or `build({changes:["pages/index.html"]})` with all changed source-relative names for incremental work. Results include `rebuilt`, `manifest` and `warnings`. Include both old and new names for moves. If the change set is uncertain, call `build()`. Await each build before starting another. Use `stats()` for graph counts. Call `dispose()` when finished to release builder caches. A disposed builder cannot be reused.

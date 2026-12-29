@@ -59,9 +59,9 @@ netbaui-rs init
 netbaui-rs dev --base /demo/
 ```
 
-`init` 会创建 `netbaui.config.json` 和 `src/pages/index.html`，已有配置文件或 `src` 时会拒绝覆盖。打开[本地预览](http://127.0.0.1:4177/demo/)，编辑页面，构建成功后刷新浏览器。`dev` 只提供输出目录中的普通文件，禁用缓存且不注入刷新脚本，仅适合本地开发。更改 `--host` 或 `--port` 后需要重启。
+`init` 会创建 `netbaui.config.json` 和 `src/pages/index.html`，已有配置文件或 `src` 时会拒绝覆盖。打开[本地预览](http://127.0.0.1:4177/demo/)，编辑页面，构建成功后刷新浏览器。`dev` 默认直接提供输出文件并禁用缓存。[`dev --reload`](workflow.zh-CN.md#本地开发与交付) 可自动更新样式和刷新页面，仅适合本地开发。更改 `--host` 或 `--port` 后需要重启。
 
-使用 `netbaui-rs init my-app --template shell` 创建[空白工作台](app-shell.zh-CN.md#从空白工作台开始)，进入 `my-app` 后运行 `netbaui-rs dev`。需要[九页后台示例](app-shell.zh-CN.md#创建后台项目)时，使用 `netbaui-rs init my-admin --template admin`。省略目录参数时会在当前目录创建。可执行文件内置了两套模板的源码和各自的接入指南 `APP-SHELL.md`。检查、预览和构建需要配套的 UI 发行包。
+使用 `netbaui-rs init my-app --template shell` 创建[空白工作台](app-shell.zh-CN.md#从空白工作台开始)，进入 `my-app` 后运行 `netbaui-rs dev`。需要[九页后台示例](app-shell.zh-CN.md#创建后台项目)时，使用 `netbaui-rs init my-admin --template admin`。省略目录参数时会在当前目录创建。可执行文件内置了两套模板的源码和各自的接入指南 `APP-SHELL.md`。使用 `--template workshop` 可创建 SSG 和 CSR 混合示例。检查、预览和构建需要配套的 UI 发行包。
 
 终端还会打印 [NetbaUI Studio](dev-studio.zh-CN.md) 的本机地址。只需预览应用时可运行 `netbaui-rs dev --no-studio`。
 
@@ -78,7 +78,7 @@ netbaui-rs build --manifest
 netbaui-rs compile src/pages/index.html -o preview/index.html
 ```
 
-`check` 和 `analyze` 会校验输出计划和文件归属，不写入文件。`analyze` 还会报告依赖、组件使用情况、无脚本页面和产物体积。`build` 从 `src/pages/` 发现 `.html`、`.htm` 和 `.nbhtml` 页面，并在 `dist/` 中保留其目录结构。单个静态入口及其依赖可以用 `compile` 编译。使用模板或跨页链接的站点请用 `build`。模板要求显式指定 `base` 并开启清单。
+`check` 和 `analyze` 会校验输出计划和文件归属，不写入文件。`analyze` 还会报告依赖、组件使用情况、无脚本页面和产物体积。`build` 从 `src/pages/` 发现 `.html`、`.htm` 和 `.nbhtml` 页面，并在 `dist/` 中保留其目录结构。单个静态入口及其依赖可以用 `compile` 编译。使用模板或跨页链接的站点请用 `build`。SSR 模板要求显式指定 `base` 并开启清单。其他模式见[按页渲染](workflow.zh-CN.md#按页渲染与导航)。
 
 `--config` 和 `--ui-root` 相对于命令执行目录。`src`、`outDir`、单文件输入和 `-o` 等项目路径相对于配置文件所在目录。`pages`、`layouts`、`components`、`assets` 以及 `extra` 中的路径相对于 `src`。请将源码和输出放在互不重叠的目录中。
 

@@ -11,18 +11,21 @@ use std::{env, path::Path, process::ExitCode};
 
 const HELP: &str = "NetbaUI front-end toolkit · Rust and native Web
   netbaui-rs dist [--manifest]  (build the UI library, optionally print runtime file hashes)
-  netbaui-rs init [directory] [--template minimal|shell|admin]
+  netbaui-rs init [directory] [--template minimal|shell|admin|workshop]
     minimal (default) creates a single page. shell creates a blank App Shell.
-    admin creates the nine-page App Shell with sample data.
+    admin creates the nine-page App Shell. workshop combines SSG, CSR and a custom 404.
   netbaui-rs openapi [SOURCE... | --batch FILE] [--menu] [--list | --write | --check] [--json]
   Run netbaui-rs openapi --help for page generation and incremental sync.
   netbaui-rs embed (Cargo build script, writes to OUT_DIR)
   netbaui-rs compile src/index.html -o dist/index.html
-  netbaui-rs build | check | analyze | watch | dev
-  netbaui-rs serve [--ssr FILE] [--check]
+  netbaui-rs build | check | test | analyze | watch | dev [--reload]
+    test checks accessibility and obsolete markup without writing.
+    dev --reload refreshes local CSS and reloads on other changes.
+  netbaui-rs release DIRECTORY [--ssr FILE]  (build and verify a new directory)
+  netbaui-rs serve [--ssr FILE] [--check]  (alias: preview)
     Run netbaui-rs serve --help for release and listener options.
   dev starts a local Studio for themes and OpenAPI pages. Use --no-studio for preview only.
-  --json  Print a structured build, check, analyze or compile report\n  --ui-root DIR  --config FILE  --src DIR  --pages DIR  --out-dir DIR  --base /path/
+  --json  Print a structured build, check, test, analyze or compile report\n  --ui-root DIR  --config FILE  --src DIR  --pages DIR  --out-dir DIR  --base /path/
   --asset-mode auto|full  --html-mode readable|compact|minimal  --css-mode full|shared|page  --js-mode modules|shared
   --optimize  --no-optimize  --max-compress  --no-max-compress  --precompress  --no-precompress
   --minify  --manual  --strict  --manifest  --host HOST  --port NUMBER  --help  --version
@@ -111,6 +114,7 @@ fn run() -> Result<ExitCode, String> {
     let mut positional = vec![];
     let mut template = None;
     let mut no_studio = false;
+    let mut reload = false;
     let mut ssr = None;
     let mut check = false;
     let mut json = false;
@@ -125,7 +129,7 @@ fn run() -> Result<ExitCode, String> {
             break;
         }
         if arg == "openapi" && positional.is_empty() {
-            if json || no_studio || template.is_some() || check || ssr.is_some() {
+            if json || reload || no_studio || template.is_some() || check || ssr.is_some() {
                 return Err("NB5002 Invalid openapi options".into());
             }
             return Ok(dev::openapi::run(args.collect(), options));
@@ -148,7 +152,10 @@ fn run() -> Result<ExitCode, String> {
         };
         match key {
             "-h" | "--help" => {
-                if positional.first().is_some_and(|s| s == "serve") {
+                if positional
+                    .first()
+                    .is_some_and(|s| s == "serve" || s == "preview")
+                {
                     println!("{}", serve::HELP);
                 } else {
                     println!("{HELP}");
@@ -159,6 +166,7 @@ fn run() -> Result<ExitCode, String> {
                 println!("{UI_VERSION}");
                 return Ok(ExitCode::SUCCESS);
             }
+            "--reload" if inline.is_none() && !reload => reload = true,
             "--no-studio" if inline.is_none() && !no_studio => no_studio = true,
             "--json" if inline.is_none() && !json => json = true,
             "--ssr" => ssr = Some(value()?.into()),
@@ -217,8 +225,17 @@ fn run() -> Result<ExitCode, String> {
     if no_studio && positional.first().map(String::as_str) != Some("dev") {
         return Err("NB5002 --no-studio is only valid with dev".into());
     }
-    if (check || ssr.is_some()) && positional.first().map(String::as_str) != Some("serve") {
-        return Err("NB5002 Use --ssr and --check with serve".into());
+    let mode = positional.first().map(String::as_str);
+    if reload && mode != Some("dev") {
+        return Err("NB5002 --reload is only valid with dev".into());
+    }
+    if (check || ssr.is_some())
+        && !matches!(mode, Some("serve" | "preview"))
+        && (mode != Some("release") || check)
+    {
+        return Err(
+            "NB5002 Use --ssr and --check with serve or preview, or --ssr with release".into(),
+        );
     }
     if template.is_some() && positional.first().map(String::as_str) != Some("init") {
         return Err("NB5002 --template is only valid with init".into());
@@ -227,11 +244,24 @@ fn run() -> Result<ExitCode, String> {
         println!("{HELP}");
         return Ok(ExitCode::SUCCESS);
     };
-    if json && !matches!(command, "check" | "build" | "analyze" | "compile") {
-        return Err("NB5002 Use --json with check, build, analyze or compile".into());
+    if json && !matches!(command, "check" | "test" | "build" | "analyze" | "compile") {
+        return Err("NB5002 Use --json with check, test, build, analyze or compile".into());
     }
     let request = match command {
-        "serve" if positional.len() == 1 && options.output.is_none() => {
+        "release" if positional.len() == 2 && options.output.is_none() => {
+            if let Some(key) = duplicate {
+                return Err(format!("NB5002 Duplicate {key}"));
+            }
+            if options.overrides.contains_key("outDir")
+                || seen.contains("--no-manifest")
+                || seen.contains("--host")
+                || seen.contains("--port")
+            {
+                return Err("NB5002 release requires a new directory and a manifest, without listener options".into());
+            }
+            return serve::publish(options, &positional[1], ssr).map(|()| ExitCode::SUCCESS);
+        }
+        "serve" | "preview" if positional.len() == 1 && options.output.is_none() => {
             if let Some(key) = duplicate {
                 return Err(format!("NB5002 Duplicate {key}"));
             }
@@ -273,6 +303,7 @@ fn run() -> Result<ExitCode, String> {
             return dev::run(
                 project,
                 command == "dev",
+                reload,
                 (!no_studio && command == "dev").then_some(options),
             )
             .map(|()| ExitCode::SUCCESS);
@@ -282,10 +313,25 @@ fn run() -> Result<ExitCode, String> {
             BuildRequest::Full
         }
         "build" if positional.len() == 1 => BuildRequest::Full,
-        "check" | "analyze" if positional.len() == 1 => BuildRequest::Check,
+        "check" | "test" | "analyze" if positional.len() == 1 => BuildRequest::Check,
         _ => return Err(format!("NB5002 Unsupported command or arguments\n{HELP}")),
     };
-    let result = Project::production(options).and_then(|project| project.build_once(request));
+    let result = Project::production(options).and_then(|project| {
+        if command == "test" {
+            project.test()
+        } else {
+            project.build_once(request)
+        }
+    });
+    let status = if command == "test"
+        && result
+            .as_ref()
+            .is_ok_and(|report| report.warnings.iter().any(|w| w.code.starts_with("NB7")))
+    {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    };
     if json {
         match result {
             Ok(report) => {
@@ -307,7 +353,7 @@ fn run() -> Result<ExitCode, String> {
                 } else {
                     println!("{}", serde_json::to_string(&report).unwrap());
                 }
-                return Ok(ExitCode::SUCCESS);
+                return Ok(status);
             }
             Err(error) => {
                 println!("{}", serde_json::json!({"error": error}));
@@ -327,7 +373,7 @@ fn run() -> Result<ExitCode, String> {
         }
         println!("{}", result.manifest.analyze());
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(status)
 }
 
 fn main() -> ExitCode {

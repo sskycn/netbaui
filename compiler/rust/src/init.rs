@@ -12,7 +12,7 @@ const SETTINGS: &str = r#"{
 }
 "#;
 const INDEX: &str = r#"<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Welcome</title></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Welcome</title></head>
 <body><nb-card title="Welcome"><nb-button variant="primary">Start</nb-button></nb-card></body></html>
 "#;
 const MINIMAL: &[(&str, &str)] = &[("src/pages/index.html", INDEX)];
@@ -21,12 +21,23 @@ const MINIMAL: &[(&str, &str)] = &[("src/pages/index.html", INDEX)];
 // for extra files or requiring a templates directory beside the executable.
 macro_rules! template_files {
     ($dir:literal, $($name:literal),+ $(,)?) => {
-        &[$(($name, include_str!(concat!("../../../examples/applications/", $dir, "/", $name)))),+]
+        &[$(($name, include_str!(concat!("../../../", $dir, "/", $name)))),+]
     };
 }
 
+const WORKSHOP: &[(&str, &str)] = template_files![
+    "docs/workflow-example",
+    "netbaui.config.json",
+    "src/data/sessions.json",
+    "src/layouts/site.nbhtml",
+    "src/pages/index.nbhtml",
+    "src/pages/counter.nbhtml",
+    "src/pages/errors/404.html",
+    "src/scripts/counter.ts",
+];
+
 const SHELL: &[(&str, &str)] = template_files![
-    "shell",
+    "examples/applications/shell",
     "APP-SHELL.md",
     "src/assets/shell.css",
     "src/layouts/menu.html",
@@ -36,7 +47,7 @@ const SHELL: &[(&str, &str)] = template_files![
 ];
 
 const ADMIN: &[(&str, &str)] = template_files![
-    "console",
+    "examples/applications/console",
     "APP-SHELL.md",
     "src/assets/console.css",
     "src/layouts/admin.html",
@@ -75,22 +86,25 @@ fn missing(path: &Path) -> bool {
 pub fn run(root: &Path, template: &str) -> Result<(), String> {
     let (sources, app_shell) = match template {
         "minimal" => (MINIMAL, None),
+        "workshop" => (WORKSHOP, None),
         "shell" => (SHELL, Some("blank")),
         "admin" => (ADMIN, Some("admin")),
         _ => {
             return Err(format!(
-                "NB5002 Unknown template {template:?}. Choose minimal, shell or admin."
+                "NB5002 Unknown template {template:?}. Choose minimal, shell, admin or workshop."
             ));
         }
     };
     let mut files = sources.to_vec();
-    if app_shell.is_some() && missing(&root.join(".gitignore")) {
+    if template != "minimal" && missing(&root.join(".gitignore")) {
         files.push((
             ".gitignore",
             "/dist/\n/.dist.netbaui-state.json\n/node_modules/\n",
         ));
     }
-    files.push((CONFIG, SETTINGS));
+    if !files.iter().any(|(name, _)| *name == CONFIG) {
+        files.push((CONFIG, SETTINGS));
+    }
 
     // Reject occupied paths, including dangling symlinks, before creating anything.
     let new_root = missing(root);
@@ -122,12 +136,17 @@ pub fn run(root: &Path, template: &str) -> Result<(), String> {
         if new_root {
             mkdir(root.to_owned())?;
         }
-        mkdir(root.join("src"))?;
-        mkdir(root.join("src/pages"))?;
-        if app_shell.is_some() {
-            for name in ["src/layouts", "src/assets", "src/scripts"] {
-                mkdir(root.join(name))?;
-            }
+        let mut folders = std::collections::BTreeSet::new();
+        for (name, _) in &files {
+            folders.extend(
+                Path::new(name)
+                    .ancestors()
+                    .skip(1)
+                    .filter(|p| !p.as_os_str().is_empty()),
+            );
+        }
+        for folder in folders {
+            mkdir(root.join(folder))?;
         }
         for (name, contents) in files {
             let path = root.join(name);

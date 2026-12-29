@@ -1,5 +1,6 @@
 //! Optional file-based compiler. Plan all pages in memory before publishing any output.
 mod assets;
+mod audit;
 mod bridge;
 pub use bridge::run_bridge;
 mod chunks;
@@ -309,6 +310,7 @@ pub struct Project {
     dirty: HashSet<String>,
     full: bool,
     production: bool,
+    audit: bool,
 }
 
 impl Project {
@@ -355,12 +357,20 @@ impl Project {
                 dirty: HashSet::new(),
                 full: true,
                 production,
+                audit: false,
             })
             .map_err(|e| *e)
     }
 
     pub fn build(&mut self, request: BuildRequest) -> Result<BuildReport, Diagnostic> {
         self.update(request, true)
+    }
+
+    /// Run the read-only project check with additional static page diagnostics.
+    /// NB7xxx warnings are gate failures in the native test command.
+    pub fn test(mut self) -> Result<BuildReport, Diagnostic> {
+        self.audit = true;
+        self.build_once(BuildRequest::Check)
     }
 
     /// Finish a project without keeping an incremental graph for another build.
@@ -485,10 +495,13 @@ impl Project {
             && markup::closed(&root)
             && entries.len() == 1
             && settings.html_mode == crate::HtmlMode::Minimal;
-        let compiled =
+        let mut compiled =
             components::expand_with_ids(&mut root, &settings, Some(&mut names), short_ids)?;
         if let Some(input) = &source {
             input.check_components(&mut root, &compiled)?;
+        }
+        if self.audit {
+            audit::page(&mut root, &mut compiled.warnings)?;
         }
         let closed = static_page
             && cfg.single.is_none()

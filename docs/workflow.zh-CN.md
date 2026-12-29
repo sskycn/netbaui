@@ -26,7 +26,7 @@ NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具。使�
 
 ## 项目报告
 
-`check`、`analyze`、`build`、`compile` 支持 `--json`。成功时标准输出包含 `manifest`、`rebuilt`、`warnings`，项目失败时输出 `error` 并返回 1。诊断含错误码、级别、文件、从 1 开始的行号和 UTF-16 列号、消息。命令参数错误仍使用标准错误流。检查与分析不写文件。OpenAPI 沿用已有同步报告。
+`check`、`test`、`analyze`、`build`、`compile` 支持 `--json`。成功时标准输出包含 `manifest`、`rebuilt`、`warnings`，项目失败时输出 `error` 并返回 1。诊断含错误码、级别、文件、从 1 开始的行号和 UTF-16 列号、消息。命令参数错误仍使用标准错误流。检查与分析不写文件。OpenAPI 沿用已有同步报告。
 
 编译与发布共用配置读取、覆盖值和路径前缀校验。Studio 使用同一快照中的目录，开发与发布共用分段 URL 解码和目录索引。Brotli 依赖和流式对照测试归入编码子包，`pnpm test:compiler:project` 覆盖 Rust 工作区。
 
@@ -57,3 +57,32 @@ OpenAPI 每页生成受管的 `scripts/generated/<slug>.types.d.ts`。可通过 
 在 macOS arm64、Rust 1.100.0 上，`pnpm benchmark:compiler:rust` 的 200 页 SSG 单模型编辑中位数从 9.51 ms 降至 1.30 ms，5 次编辑后与全量构建的清单一致。只有依赖节点未变且最终打包哈希相同才复用结果。每代图额外保留的模板输出不超过 maxBytes，一次性构建不保留。
 
 运行 `pnpm build` 和 `pnpm benchmark:workflow`。Chromium 141 在本地回环地址上用 5 个新上下文测得日程页中位加载时间 3.5 ms、正文 768 字节、零脚本。计数页 4.4 ms、正文 7,690 字节，其中 JS 446 字节。合成点击 1,000 次的同步分发和文本更新耗时 1.6 ms，不含绘制。部署环境需要单独实测。
+
+## 本地开发与交付
+
+将原生工具所在目录加入 PATH，在可写目录下执行以下命令。在检查前用 Ctrl+C 停止开发服务。
+
+```sh
+netbaui-rs init site --template workshop
+cd site
+netbaui-rs dev --reload
+netbaui-rs check
+netbaui-rs test --json
+netbaui-rs analyze
+netbaui-rs build --manifest
+netbaui-rs preview --check
+netbaui-rs release site-v1
+netbaui-rs preview --out-dir site-v1
+```
+
+打开终端打印的 /workshop/ 地址。默认开发响应保留产物原文。开启 `--reload` 只在开发 HTML 响应中加入外部模块。可见页面每 750 毫秒检查一次最近成功构建。只有 CSS 改变时原地更新同源外链样式，其他变化刷新文档，构建失败保留上一次成功版本。页面隐藏时暂停。使用此选项时请在 base 下保留 `_netbaui/reload.js` 和 `_netbaui/revision` 路径。项目 CSP 可能限制模块或请求。更改监听地址要重启，更改 base 后请打开新网址。
+
+`test` 在生产检查基础上检查展开后的文档、布局和组件，提示缺少语言、标题、移动端视口、图片替代文本、按钮名称以及使用过时元素等问题。NB7001 至 NB7005 和 NB7101 使该命令退出码为 1，使用 JSON 时也需读取 warnings。原有 check 行为不变。这些静态规则无法覆盖动态内容、所有可访问名称、对比度或浏览器特性，需要另测键盘、读屏和目标浏览器。
+
+`preview` 是只读 [serve](serve-cli.zh-CN.md) 的别名。`release DIRECTORY` 从源码重新构建，在已存在的父目录下暂存并验证完整清单与文件，成功后安装到相对配置文件的**新目录**，保留 dist 和旧版。不要同时传入 --out-dir、--no-manifest 或监听参数。命令只生成本地版本。CI 中先运行 test，按版本区分目录。
+
+- 静态托管时按 base 部署公开资源，配置[预压缩协商](compiler-rust.zh-CN.md)和错误页状态，保留清单供内部使用。
+- 独立 SSR 使用 `netbaui-rs release site-v1 --ssr netbaui.ssr.json`，然后运行 `netbaui-rs serve --out-dir site-v1 --ssr netbaui.ssr.json`。保留站点清单，私有路由与上游环境变量留在服务端。验证不发出上游请求，切换流量前需实测动态路由。
+- Rust 宿主可复用 [Cargo embed](compiler-rust.zh-CN.md)。[NetbaServer 示例](../compiler/examples/cargo/netbaserver.rs) 使用编译生成的资源表。在使用 NetbaServer 0.1、bytes 1 和 http 1 的宿主中复用示例 build.rs、web/ 与配置，将文件复制为 src/website.rs 并声明 `mod website;`。规划前调用 `registry.register(website::Website)?;`，为 website 实例设置 HTTP 或 HTTPS 端点。示例在根路径按 ASCII 路径精确提供未压缩的 GET 与 HEAD 响应。宿主管理访问策略和接口。动态渲染也可将私有 SSR 上游指向应用提供的 HTTP 接口。
+
+同一台 macOS 主机清空 PATH，以绝对路径运行三页工作坊，预热一次、测量五次，含进程启动的中位数为 check 44.87 ms、test 45.01 ms、带清单的 build 44.88 ms、新目录 release 47.49 ms。

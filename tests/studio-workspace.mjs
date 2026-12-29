@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { binary, root } from '../compiler/src/native.mjs';
 
-export async function workspace(run,template = 'shell',env = {}) {
+export async function workspace(run,template = 'shell',env = {},flags = []) {
   const dir = mkdtempSync(join(tmpdir(),'netbaui-studio-'));
   const cwd = join(dir,'workspace');
   const available = createServer();
@@ -19,7 +19,7 @@ export async function workspace(run,template = 'shell',env = {}) {
   let dev;
   try {
     execFileSync(binary,[...args,'init','workspace','--template',template],{ cwd:dir });
-    dev = spawn(binary,[...args,'dev','--port',String(port),'--base','/console/'],{ cwd, env:{...process.env,...env} });
+    dev = spawn(binary,[...args,'dev','--port',String(port),'--base','/console/',...flags],{ cwd, env:{...process.env,...env} });
     let log = '';
     dev.stdout.on('data',chunk => { log += chunk; });
     dev.stderr.on('data',chunk => { log += chunk; });

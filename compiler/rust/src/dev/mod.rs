@@ -97,6 +97,7 @@ impl Pending {
 pub fn run(
     mut project: Project,
     serve: bool,
+    reload: bool,
     editor: Option<netbaui_compiler::ProjectOptions>,
 ) -> Result<(), String> {
     let (tx, rx) = mpsc::channel();
@@ -106,7 +107,7 @@ pub fn run(
     })
     .map_err(|e| e.to_string())?;
     let config = project.config();
-    let preview = serve.then(|| Preview::start(&config)).transpose()?;
+    let preview = serve.then(|| Preview::start(&config, reload)).transpose()?;
     let mut studio = editor
         .map(|options| studio::Studio::start(options, &project, tx.clone()))
         .transpose()?;

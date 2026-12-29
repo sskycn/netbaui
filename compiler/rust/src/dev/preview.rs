@@ -3,11 +3,35 @@ use netbaui_compiler::{Manifest, ProjectConfig};
 use std::{
     collections::HashSet,
     fs::{self, File},
+    hash::{DefaultHasher, Hash, Hasher},
     path::PathBuf,
     sync::{Arc, RwLock},
     thread,
 };
 use tiny_http::{Header, Method, Request, Response, ResponseBox, Server};
+
+// Publishing the same bytes again must never trigger a reload loop.
+fn revisions(manifest: &Manifest) -> String {
+    let mut content = DefaultHasher::new();
+    let mut styles = DefaultHasher::new();
+    for file in &manifest.files {
+        let group = if file.path.ends_with(".css") {
+            &mut styles
+        } else {
+            &mut content
+        };
+        (&file.path, &file.hash).hash(group);
+    }
+    format!("{:016x}.{:016x}", content.finish(), styles.finish())
+}
+
+fn live_response(text: &str, mime: &str, status: u16) -> ResponseBox {
+    Response::from_string(text)
+        .with_status_code(status)
+        .with_header(Header::from_bytes("Content-Type", mime).unwrap())
+        .with_header(Header::from_bytes("Cache-Control", "no-store").unwrap())
+        .boxed()
+}
 
 struct Site {
     root: PathBuf,
@@ -15,12 +39,26 @@ struct Site {
     brotli: HashSet<PathBuf>,
     gzip: HashSet<PathBuf>,
     has_404: bool,
+    revision: Option<String>,
 }
 
 impl Site {
     fn open(&self, request: &Request) -> Option<ResponseBox> {
         let decoded = request_path(request.url().split('?').next()?)?;
         let name = decoded.strip_prefix(&self.base)?;
+        if let Some(revision) = &self.revision {
+            match name {
+                "_netbaui/reload.js" => {
+                    return Some(live_response(
+                        include_str!("reload.js"),
+                        "text/javascript",
+                        200,
+                    ));
+                }
+                "_netbaui/revision" => return Some(live_response(revision, "text/plain", 200)),
+                _ => {}
+            }
+        }
         let path = self.root.join(index_path(name).as_ref());
         self.file(request, path, 200).or_else(|| {
             if self.has_404 {
@@ -37,8 +75,12 @@ impl Site {
             return None;
         }
         let content_type = mime(&path);
-        let br = self.brotli.contains(&path);
-        let gzip = self.gzip.contains(&path);
+        let inject = self
+            .revision
+            .as_ref()
+            .filter(|_| content_type == "text/html");
+        let br = inject.is_none() && self.brotli.contains(&path);
+        let gzip = inject.is_none() && self.gzip.contains(&path);
         let Some(encoding) = negotiate(request, br, gzip) else {
             return Some(
                 Response::empty(406)
@@ -46,6 +88,24 @@ impl Site {
                     .boxed(),
             );
         };
+        if let Some(revision) = inject {
+            let mut html = fs::read_to_string(path).ok()?;
+            // Keep the doctype first. Do not search inline scripts for closing tags.
+            let end = html.trim_end();
+            let before_html = end.strip_suffix("</html>").unwrap_or(end).trim_end();
+            let offset = before_html
+                .strip_suffix("</body>")
+                .unwrap_or(before_html)
+                .len();
+            html.insert_str(
+                offset,
+                &format!(
+                    r#"<script type="module" src="{}_netbaui/reload.js?{revision}"></script>"#,
+                    self.base
+                ),
+            );
+            return Some(live_response(&html, "text/html; charset=utf-8", status));
+        }
         if encoding != "identity" {
             path.add_extension(if encoding == "br" { "br" } else { "gz" });
             if fs::canonicalize(&path).ok()? != path || !path.is_file() {
@@ -86,12 +146,13 @@ fn serve(request: Request, site: &RwLock<Option<Site>>) {
 }
 
 pub(super) struct Preview {
+    reload: bool,
     server: Arc<Server>,
     site: Arc<RwLock<Option<Site>>>,
 }
 
 impl Preview {
-    pub fn start(config: &ProjectConfig<'_>) -> Result<Self, String> {
+    pub fn start(config: &ProjectConfig<'_>, reload: bool) -> Result<Self, String> {
         let server = Arc::new(
             Server::http((config.host, config.port))
                 .map_err(|e| format!("Cannot listen on {}:{}: {e}", config.host, config.port))?,
@@ -107,7 +168,11 @@ impl Preview {
                 }
             })
             .map_err(|e| e.to_string())?;
-        Ok(Self { server, site })
+        Ok(Self {
+            server,
+            site,
+            reload,
+        })
     }
 
     pub fn published(&self, config: &ProjectConfig<'_>, manifest: &Manifest) {
@@ -120,6 +185,7 @@ impl Preview {
         let changed = current.as_ref().is_none_or(|site| site.base != base);
         *current = Some(Site {
             root: config.out_dir.to_owned(),
+            revision: self.reload.then(|| revisions(manifest)),
             base: base.to_owned(),
             has_404: manifest.pages.iter().any(|p| p.html == "errors/404.html"),
             brotli: manifest

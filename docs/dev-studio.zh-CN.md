@@ -12,7 +12,7 @@ netbaui dev
 
 已有项目只需最后一条命令。从源码仓库试用时，先运行 `pnpm build`，再运行 `pnpm netbaui init my-app --template shell` 和 `pnpm netbaui dev --config my-app/netbaui.config.json`。
 
-终端会打印两个地址。打开带 **NetbaUI Studio** 的本机地址，端口每次启动时分配。应用预览仍按 `host`、`port` 和 `base` 提供构建产物，不注入编辑器脚本。只需应用预览时用 `netbaui dev --no-studio`，仅监听源码时用 `netbaui watch`。Ctrl+C 会关闭服务。
+终端会打印两个地址。打开带 **NetbaUI Studio** 的本机地址，端口每次启动时分配。应用预览仍按 `host`、`port` 和 `base` 提供构建产物，不注入编辑器脚本。可加 [`--reload`](workflow.zh-CN.md#本地开发与交付) 自动刷新开发页面。只需应用预览时用 `netbaui dev --no-studio`，仅监听源码时用 `netbaui watch`。Ctrl+C 会关闭服务。
 
 批量生成和 CI 检查可使用 [`netbaui openapi`](openapi-cli.zh-CN.md)。命令行与编辑器共用 `.netbaui/studio.json`。在命令行写入后，请刷新 Studio 以读取新配置。
 

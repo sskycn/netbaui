@@ -3,7 +3,7 @@ mod release;
 mod ssr;
 
 use crate::media::{index_path, mime, negotiate, request_path};
-use netbaui_compiler::ProjectOptions;
+use netbaui_compiler::{BuildRequest, Project, ProjectOptions};
 use release::{Asset, Site};
 use std::{
     path::{Path, PathBuf},
@@ -170,6 +170,50 @@ fn render(site: &Site, job: Job) {
         now.elapsed().as_millis()
     );
     let _ = job.request.respond(response);
+}
+
+/// Build beside the requested destination. Only expose the verified tree,
+/// leaving compiler ownership data and the private routes outside it.
+pub fn publish(
+    mut options: ProjectOptions,
+    directory: &str,
+    routes: Option<PathBuf>,
+) -> Result<(), String> {
+    options.overrides.insert("manifest".into(), true.into());
+    options.overrides.insert("outDir".into(), directory.into());
+    let target = Project::production(options.clone())
+        .map_err(|e| e.to_string())?
+        .config()
+        .out_dir
+        .to_owned();
+    if target.try_exists().map_err(|e| e.to_string())? {
+        return Err(format!("NB5001 Refusing to replace {}", target.display()));
+    }
+    let stage = tempfile::Builder::new()
+        .prefix(".netbaui-release-")
+        .tempdir_in(target.parent().unwrap())
+        .map_err(|e| format!("NB5001 Cannot stage in the release parent directory: {e}"))?;
+    let site = stage.path().join("site");
+    options.overrides.insert(
+        "outDir".into(),
+        site.to_str().ok_or("Expected a UTF-8 output path")?.into(),
+    );
+    let report = Project::production(options.clone())
+        .and_then(|project| project.build_once(BuildRequest::Full))
+        .map_err(|e| e.to_string())?;
+    super::report(&report);
+    let verified = Site::load(options, routes)?;
+    drop(verified);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use rustix::fs::{CWD, RenameFlags, renameat_with};
+        renameat_with(CWD, &site, CWD, &target, RenameFlags::NOREPLACE)
+            .map_err(|e| format!("NB5001 Cannot install release: {e}"))?;
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    std::fs::rename(&site, &target).map_err(|e| format!("NB5001 Cannot install release: {e}"))?;
+    println!("Verified release at {}", target.display());
+    Ok(())
 }
 
 pub fn run(options: ProjectOptions, routes: Option<PathBuf>, check: bool) -> Result<(), String> {

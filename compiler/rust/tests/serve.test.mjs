@@ -541,3 +541,14 @@ test('SSG and CSR can build without SSR settings and validate their boundaries',
     f.cli(['check'],/NB2003/);
   }
 });
+
+test('release validates private SSR settings before installing any files',t=>{
+  const f=fixture(t);
+  f.cli(['release','v1','--ssr','missing.json'],/ssr|No such file/i);
+  assert.ok(!existsSync(f.path('v1')));
+  assert.match(f.cli(['release','v1',...ssr]),/Verified release/);
+  assert.match(f.cli(['preview','--check','--out-dir','v1',...ssr]),/guide/);
+  assert.ok(!existsSync(f.path('v1/netbaui.ssr.json')));
+  assert.ok(!existsSync(f.path('dist')));
+  assert.doesNotMatch(f.read('v1/netbaui-manifest.json'),/FARM_API_ORIGIN|detail\.json/);
+});

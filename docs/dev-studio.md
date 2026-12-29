@@ -12,7 +12,7 @@ netbaui dev
 
 For an existing project run just the last command. From a source checkout, run `pnpm build`, `pnpm netbaui init my-app --template shell` and `pnpm netbaui dev --config my-app/netbaui.config.json`.
 
-Open the **NetbaUI Studio** URL printed in the terminal. Each session gets a separate loopback port. The other URL serves the application using the configured host, port and base. Studio leaves the preview HTML untouched. Run `netbaui dev --no-studio` for application preview alone, or `netbaui watch` to rebuild without either server. Stop with Ctrl+C.
+Open the **NetbaUI Studio** URL printed in the terminal. Each session gets a separate loopback port. The other URL serves the application using the configured host, port and base. Studio leaves the preview HTML untouched. Add [`--reload`](workflow.md#local-development-and-delivery) to refresh the development page automatically. Run `netbaui dev --no-studio` for application preview alone, or `netbaui watch` to rebuild without either server. Stop with Ctrl+C.
 
 For batch generation and CI checks, use [`netbaui openapi`](openapi-cli.md). The editor and CLI share `.netbaui/studio.json`. Reload Studio after writing changes from the command line.
 

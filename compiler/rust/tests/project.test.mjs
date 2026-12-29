@@ -1416,3 +1416,49 @@ test('per-page transfer counts every reachable URL once with encoding fallback',
   }
   assert(!existsSync(f.path('dist')));
 });
+
+test('native workflow tests expanded pages and publishes a fresh verified site without Node', () => {
+  for (const template of ['minimal','shell','admin','workshop']) {
+    const f = fixture({production:true});
+    f.run(['init','--template',template]);
+    const result=JSON.parse(f.run(['test','--json']));
+    assert.deepEqual(result.warnings,[]);
+    assert.equal(existsSync(f.path('dist')),false);
+    if (template!=='workshop') continue;
+    assert.equal(result.manifest.pages.filter(p=>p.scriptFree).length,2);
+    assert.match(f.run(['release','v1']),/Verified release/);
+    assert.deepEqual(f.manifest('v1'),result.manifest);
+    verify(f.path('v1'),f.manifest('v1'));
+    assert.match(f.run(['preview','--out-dir','v1','--check']),/workshop/);
+    const before=f.read('v1/index.html');
+    f.src('data/sessions.json','{"sessions":[]}');
+    f.run(['release','v1'],/NB5001/);
+    assert.equal(f.read('v1/index.html'),before);
+    f.run(['release','src/oops'],/disjoint/);
+    for (const args of [['release','v2','--no-manifest'],['release','v2','--out-dir','v3'],
+      ['release','v2','--check'],['preview','--reload'],['build','--reload'],['dev','--reload','--reload']]) {
+      f.run(args,/NB5002/);
+    }
+    assert.equal(existsSync(f.path('v2')),false);
+    f.run(['release','v2']);
+    assert.match(f.read('v2/index.html'),/No sessions scheduled/);
+    assert.equal(existsSync(f.path('dist')),false);
+    assert.ok(!readdirSync(f.cwd).some(name=>name.startsWith('.netbaui-release-')));
+  }
+});
+
+test('page test diagnostics keep include locations and leave compatibility checks unchanged',()=>{
+  const f=fixture();
+  f.src('pages/index.html','<!doctype html><html><head><title> </title></head><body>\n'+
+    '<nb-include src="../part.html"></nb-include></body></html>');
+  f.src('part.html','<center>old</center>\n<img>\n<button><span aria-hidden="true">×</span></button>'+
+    '<img alt=""><button aria-label="Close"></button><button>Go</button><template><img></template>');
+  f.run(['check']);
+  f.run(['test'],/part.html:2:1 warning NB7004/);
+  const result=spawnSync(binary,['test','--json'],{cwd:f.cwd,encoding:'utf8',env:{...process.env,PATH:''}});
+  assert.equal(result.status,1);
+  assert.equal(result.stderr,'');
+  const {warnings}=JSON.parse(result.stdout);
+  assert.deepEqual(warnings.map(w=>w.code).sort(),['NB7001','NB7002','NB7003','NB7004','NB7005','NB7101']);
+  assert.equal(existsSync(f.path('dist')),false);
+});
