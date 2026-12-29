@@ -58,6 +58,11 @@ select.nb-input-source {
   color: var(--nb-color-on-primary);
 }
 .nb-option[aria-selected="true"] small { color: inherit; }
+.nb-option[data-active] {
+  outline: 2px solid var(--nb-color-focus);
+  outline-offset: -2px;
+}
+.nb-option[data-active]:where([aria-selected="true"]) { outline-color: currentColor; }
 :is(.nb-option,.nb-tree-item,.nb-calendar-days button)[aria-disabled="true"] {
   background: var(--nb-color-bg);
   color: var(--nb-color-text-disabled);
@@ -99,7 +104,7 @@ select.nb-input-source {
 .nb-preview-stage img { max-inline-size: 100%; max-block-size: 65dvh; min-inline-size: 0; }
 .nb-image-preview .nb-flex { margin-block-start: var(--nb-space-3); gap: var(--nb-space-2); }
 @media (forced-colors: active) {
-  .nb-option[data-active], .nb-tree-item:focus-visible { outline: 2px solid Highlight; }
+  .nb-option[data-active], .nb-tree-item:focus-visible { outline: 2px dashed Highlight; outline-offset: -4px; }
   .nb-option[aria-selected="true"], .nb-tree-item[aria-selected="true"], .nb-calendar-days [aria-pressed="true"] {
     border: 2px solid Highlight;
   }

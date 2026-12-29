@@ -20,7 +20,7 @@
   box-sizing: border-box;
   min-inline-size: 0;
 }
-:where(.nb-app, .nb-page, .nb-auth) :focus-visible, .nb-menu-item:focus-visible, .nb-separator:focus-visible {
+:where(.nb-app, .nb-page, .nb-auth) :focus-visible:not(:where(.nb-button)), .nb-menu-item:focus-visible, .nb-separator:focus-visible {
   outline: 2px solid var(--nb-color-focus);
   outline-offset: -2px;
 }

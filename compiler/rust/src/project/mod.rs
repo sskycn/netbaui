@@ -570,13 +570,15 @@ impl Project {
             files.extend(page.assets.originals.clone());
         }
         if !scripts.is_empty() {
-            next.bundle = chunks::split(
-                &mut files,
-                &mut pages,
-                &scripts,
-                cfg.settings.minify,
-                self.graph.bundle.as_ref(),
-            )?;
+            if !next.pages.values().any(|p| p.assets.preserve_modules) {
+                next.bundle = chunks::split(
+                    &mut files,
+                    &mut pages,
+                    &scripts,
+                    cfg.settings.minify,
+                    self.graph.bundle.as_ref(),
+                )?;
+            }
             // URL-sensitive graphs remain modular and skip the chunk hook.
             if next.bundle.is_none() && cfg.settings.minify {
                 for file in files.values_mut().filter(|f| f.module.is_some()) {

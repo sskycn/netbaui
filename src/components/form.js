@@ -204,6 +204,13 @@ function setup(form, config, signal) {
     const name = node.name;
     if (node.form !== form || !fields.get(name)?.includes(node) || !live()) return;
     const type = event.type;
+    // The picker replaces input.files before input/change. Upload accepts,
+    // merges and writes the final list in its own target change listener.
+    if (node.type === 'file' && adapters.get(name)?.element === node && (type === 'input' || type === 'change')) {
+      if (event.currentTarget === document || same(observed.get(node), raw(node))) return;
+      edit([name], 'file');
+      return;
+    }
     if (type === 'compositionstart') {
       composing.add(node);
       invalidate([name]);
@@ -370,7 +377,10 @@ function setup(form, config, signal) {
 
   try {
     refreshFields();
-    for (const adapter of adapters.values()) adapter.own?.();
+    for (const adapter of adapters.values()) {
+      adapter.own?.();
+      if (adapter.element.type === 'file') adapter.element.addEventListener('change', interact, { signal });
+    }
   } catch (error) {
     conditional.reset();
     throw error;

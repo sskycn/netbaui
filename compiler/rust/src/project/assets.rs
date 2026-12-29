@@ -348,6 +348,7 @@ pub(super) struct Generated {
     pub originals: Files,
     pub styles: Option<Selection>,
     pub scripts: IndexSet<String>,
+    pub preserve_modules: bool,
 }
 
 // Resolve inline URLs at the layout or fragment where they were authored.
@@ -434,6 +435,8 @@ pub(super) fn generate(
     let mut integrity = IndexSet::new();
     let mut originals = Files::new();
     let mut scripts = IndexSet::new();
+    let mut entry_urls = HashMap::new();
+    let mut preserve_modules = false;
     let mut pending = Queue::default();
     let mut injected = vec![];
     let out = &page.html;
@@ -508,6 +511,15 @@ pub(super) fn generate(
         }
     }
     let selection = Selection::collect(cfg, root, compiled)?;
+    // URL variants are distinct browser modules even when they share one
+    // output path. Inlining a dependency into both would run it twice.
+    let mut entry = |dest: &str, tail: &str| {
+        let first = entry_urls
+            .entry(dest.to_owned())
+            .or_insert_with(|| tail.to_owned());
+        preserve_modules |= first != tail;
+        scripts.insert(dest.to_owned());
+    };
     let mut protected = false;
     root.visit(&mut |n| {
         protected |= super::markup::protected(n);
@@ -526,6 +538,11 @@ pub(super) fn generate(
             && node
                 .attr("type")
                 .is_some_and(|v| v.eq_ignore_ascii_case("module"));
+        let preload = node.tag == "link"
+            && node.attr("rel").is_some_and(|rel| {
+                rel.split_ascii_whitespace()
+                    .any(|token| token.eq_ignore_ascii_case("modulepreload"))
+            });
         let exact = node.has("integrity");
         if !protected && !node.foreign {
             let mut resolve = |raw: &str, module: bool| {
@@ -556,7 +573,7 @@ pub(super) fn generate(
                     )?
                 };
                 if module {
-                    scripts.insert(dest.clone());
+                    entry(&dest, tail);
                 }
                 Ok(if module && s.base.is_empty() {
                     paths::module_path(out, &dest)
@@ -589,6 +606,7 @@ pub(super) fn generate(
             }
         }
         for (key, value) in &mut node.attrs {
+            let module = is_module && key == "src" || preload && key == "href";
             let mut rewrite = |raw: &str| -> CompileResult<String> {
                 if raw.is_empty() || paths::external(raw) || raw.contains("{{") {
                     return Ok(raw.into());
@@ -610,12 +628,12 @@ pub(super) fn generate(
                     return Ok(raw.into());
                 }
                 let why = format!("{} in {}", node.tag, node.at.origin.file);
-                let dest = pending.request(&name, false, is_module, &why, &node.at)?;
-                if exact && (is_module || name.ends_with(".css")) {
+                let dest = pending.request(&name, false, module, &why, &node.at)?;
+                if exact && (module || name.ends_with(".css")) {
                     integrity.insert(dest.clone());
                 }
-                if is_module {
-                    scripts.insert(dest.clone());
+                if module {
+                    entry(&dest, tail);
                 }
                 Ok(paths::url(out, &dest, &s.base) + tail)
             };
@@ -720,13 +738,20 @@ pub(super) fn generate(
                     offset: dep.offset,
                     origin: origin.clone(),
                 };
-                pending.request(
+                let imported = pending.request(
                     &dep.name,
                     dep.ui,
                     task.module,
                     &format!("imported by {dest}"),
                     &at,
                 )?;
+                if task.module
+                    && entry_urls
+                        .get(&imported)
+                        .is_some_and(|tail| !tail.is_empty())
+                {
+                    preserve_modules = true;
+                }
             }
         }
         if files.insert(dest.clone(), resource.file.clone()).is_some() {
@@ -742,5 +767,6 @@ pub(super) fn generate(
         originals,
         styles: selection,
         scripts,
+        preserve_modules,
     })
 }

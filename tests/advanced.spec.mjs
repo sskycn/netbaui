@@ -758,3 +758,140 @@ test('leaf-only cascade reports full groups without granting parent values', asy
   await page.evaluate(() => tree.destroy());
   await expect(root).toHaveCount(0);
 });
+
+test('lazy TreeSelect restores loaded IDs, keeps unresolved ones and drops ineligible rows without change events', async ({ page }) => {
+  await setup(page, '<select name="parts" multiple id="x"></select>');
+  await page.evaluate(() => {
+    window.changes = [];
+    x.onchange = () => changes.push(api.getValue());
+    window.api = createTreeSelect(x, {
+      nodes: [{ id: 1, label: 'Room' }], leafOnly: true, value: [3, 5, 6, 9],
+      resolvePath: id => [{ id, label: 'Saved ' + id }],
+      loadChildren: () => [
+        { id: 3, label: 'Desk', leaf: true }, { id: 4, label: 'Lamp', leaf: true },
+        { id: 5, label: 'Locked', leaf: true, disabled: true }, { id: 6, label: 'Branch' }
+      ]
+    });
+    api.open();
+  });
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowRight');
+  const desk = page.getByRole('treeitem', { name: 'Desk' });
+  await expect(desk).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('treeitem', { name: 'Locked' })).toHaveAttribute('aria-checked', 'false');
+  await expect(page.locator('.nb-tree-select > button').first()).toContainText('Room / Desk');
+  expect(await page.evaluate(() => [api.getValue(), changes])).toEqual([[3, 9], []]);
+  await page.getByRole('treeitem', { name: 'Lamp' }).click();
+  expect(await page.evaluate(() => [api.getValue(), new FormData(subject).getAll('parts')]))
+    .toEqual([[3, 9, 4], ['3', '9', '4']]);
+  await desk.press('Space');
+  expect(await page.evaluate(() => changes)).toEqual([[3, 9, 4], [9, 4]]);
+  await page.evaluate(() => api.destroy());
+});
+
+test('TreeSelect synchronizes single selection after loading and ignores stale paths and children', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => {
+    window.api = createTreeSelect(x, {
+      nodes: [{ id: 1, label: 'Room' }], value: 3, resolvePath: defer, loadChildren: defer
+    });
+    api.open();
+  });
+  await page.locator('.nb-tree-toggle').first().click();
+  await page.evaluate(() => tasks[1].resolve([{ id: 3, label: 'Desk', leaf: true }]));
+  await expect(page.getByRole('treeitem', { name: 'Desk' })).toHaveAttribute('aria-selected', 'true');
+  await page.evaluate(() => tasks[0].resolve([{ id: 3, label: 'Former' }]));
+  await expect(page.locator('.nb-tree-select > button').first()).toHaveText('Room / Desk');
+  await page.evaluate(() => {
+    api.update({ context: 2, nodes: [{ id: 2 }], expanded: [2], value: 7 });
+    api.update({ context: 3, nodes: [{ id: 8, label: 'Next', leaf: true }], value: 8 });
+    for (const task of tasks.slice(2)) task.resolve([{ id: 7, label: 'Old', leaf: true }]);
+  });
+  expect(await page.evaluate(() => [api.getValue(), x.value, api.target.textContent, tasks.slice(2).map(t => t.context.signal.aborted)]))
+    .toEqual([8, '8', 'Next', [true, true]]);
+});
+
+test('TreeSelect disabled options, native state and form conditions share a single submission state', async ({ page }) => {
+  await setup(page, '<input name="lock" type="checkbox"><select id="x" name="team"></select>');
+  expect(await page.evaluate(() => {
+    const team = createTreeSelect(x, { disabled: true, nodes: [{ id: 0 }, { id: 1 }], value: 0 });
+    const state = () => [x.disabled, team.target.disabled, team.target.ariaExpanded, new FormData(subject).get('team')];
+    team.open();
+    document.querySelectorAll('.nb-tree-item')[1].click();
+    const initial = state();
+    team.update({ disabled: false });
+    const enabled = state();
+    const form = createForm(subject, { controls: { team }, conditions: { team: { disabled: data => data.lock } } });
+    team.open();
+    form.setValue('lock', true);
+    const locked = state();
+    form.setValue('lock', false);
+    const unlocked = state();
+    form.destroy();
+    const restored = x.disabled;
+    x.disabled = true;
+    const native = createTreeSelect(x, { disabled: false });
+    const kept = native.target.disabled;
+    native.setDisabled(false);
+    native.destroy();
+    return [initial, enabled, locked, unlocked, restored, kept, x.disabled];
+  })).toEqual([[true, true, 'false', null], [false, false, 'false', '0'], [true, true, 'false', null],
+    [false, false, 'false', '0'], false, true, true]);
+});
+
+test('owned uploads evaluate conditions, dirty state and dependencies once per accepted picker change', async ({ page }) => {
+  await setup(page, '<input id="docs" type="file" name="docs" multiple><input name="reason"><input name="audit">');
+  await page.evaluate(() => {
+    window.events = { input: 0, change: 0, dirty: [], counts: [], dependencies: [], validated: [] };
+    window.upload = createUpload(docs, { accept: '.txt', maxFiles: 2 });
+    window.form = createForm(subject, {
+      controls: { docs: upload },
+      conditions: { reason: { visible: data => { events.counts.push(data.docs.length); return data.docs.length >= 2; } } },
+      rules: {
+        docs: { trigger: ['input', 'change'], validate(files) { events.validated.push(files.length); return true; } },
+        audit: { dependencies: ['docs'], validate(_, data) { events.dependencies.push(data.docs.length); return true; } }
+      }
+    });
+    docs.oninput = () => events.input++;
+    docs.onchange = () => events.change++;
+    subject.addEventListener('nb:dirtychange', event => events.dirty.push(event.detail.dirty));
+  });
+  const choose = name => page.setInputFiles('#docs', { name, mimeType: 'text/plain', buffer: Buffer.from('x') });
+  await choose('wrong.pdf');
+  expect(await page.evaluate(() => [form.isDirty(), events.dirty])).toEqual([false, []]);
+  await choose('a.txt');
+  await expect(page.locator('[name=reason]')).toBeHidden();
+  await choose('b.txt');
+  await expect(page.locator('[name=reason]')).toBeVisible();
+  await page.evaluate(() => form.setErrors({ docs: 'Review files' }));
+  await choose('c.txt');
+  expect(await page.evaluate(() => [form.getErrors().docs, form.getValue('docs').map(file => file.name)]))
+    .toEqual(['Review files', ['a.txt', 'b.txt']]);
+  await page.getByRole('button', { name: 'Remove a.txt' }).click();
+  await expect(page.locator('[name=reason]')).toBeHidden();
+  await page.getByRole('button', { name: 'Remove b.txt' }).click();
+  expect(await page.evaluate(() => events)).toEqual({
+    input: 6, change: 6, dirty: [true, false], counts: [0, 1, 2, 1, 0], dependencies: [1, 2, 1, 0], validated: [1, 2, 1, 0]
+  });
+});
+
+test('single-file picker replacement, rejection and drop use the final file', async ({ page }) => {
+  await setup(page, '<input id="doc" name="doc" type="file"><input name="note">');
+  await page.evaluate(() => {
+    window.names = [];
+    const upload = createUpload(doc, { accept: '.txt' });
+    window.form = createForm(subject, { controls: { doc: upload },
+      conditions: { note: { required: data => { names.push(data.doc?.name ?? null); return !!data.doc; } } } });
+  });
+  for (const name of ['one.txt', 'bad.pdf', 'two.txt']) {
+    await page.setInputFiles('#doc', { name, mimeType: 'text/plain', buffer: Buffer.from(name) });
+  }
+  expect(await page.evaluate(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['3'], 'three.txt'));
+    document.querySelector('.nb-drop').dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true }));
+    const file = form.getFormData().get('doc').name;
+    form.reset();
+    return [names, file, form.isDirty()];
+  })).toEqual([[null, 'one.txt', 'two.txt', 'three.txt', null], 'three.txt', false]);
+});

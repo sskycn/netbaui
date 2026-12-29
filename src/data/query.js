@@ -31,7 +31,7 @@ export function snapshot({ page, cursor, pageSize, search, filters, sort }) {
 
 export function checkRows(rows, key) {
   if (!Array.isArray(rows)) throw new TypeError('Expected rows');
-  const seen = new Set();
+  const seen = new Map();
   for (const row of rows) {
     if (row == null || typeof row !== 'object') throw new TypeError('Expected row objects');
     if (!key) continue;
@@ -39,7 +39,7 @@ export function checkRows(rows, key) {
     if (!(typeof id === 'string' && id.trim() || Number.isSafeInteger(id)) || seen.has(id)) {
       throw new TypeError('Invalid or duplicate row key');
     }
-    seen.add(id);
+    seen.set(id, row);
   }
   return seen;
 }

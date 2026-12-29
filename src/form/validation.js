@@ -46,9 +46,14 @@ export function validation(fields, config, view, snapshot, live) {
     for (const name of names) jobs.get(name)?.abort();
   }
 
+  function matches(rule, trigger) {
+    const triggers = [rule.trigger ?? 'blur'].flat();
+    // An upload commits both native events together, including rules listening to both.
+    return trigger === 'file' ? triggers.includes('input') || triggers.includes('change') : triggers.includes(trigger);
+  }
   async function check(name, trigger, values) {
     const selected = (rules.get(name) ?? []).filter(rule =>
-      trigger === 'submit' || trigger === 'dependency' || [rule.trigger ?? 'blur'].flat().includes(trigger));
+      trigger === 'submit' || trigger === 'dependency' || matches(rule, trigger));
     if (!selected.length && trigger === 'blur' && jobs.has(name)) return false;
     cancel([name]);
     const group = fields.get(name)?.filter(node => enabled(node) && node.willValidate);
@@ -135,8 +140,9 @@ export function validation(fields, config, view, snapshot, live) {
   function interaction(names, trigger, dependencies = true) {
     const targets = new Map();
     for (const name of names) {
-      if (trigger !== 'api' && (trigger === 'blur' || rules.get(name)?.some(rule =>
-        [rule.trigger].flat().includes(trigger)))) targets.set(name, trigger);
+      if (trigger !== 'api' && (trigger === 'blur' || rules.get(name)?.some(rule => matches(rule, trigger)))) {
+        targets.set(name, trigger);
+      }
       if (dependencies && trigger !== 'blur') {
         for (const target of dependents.get(name) ?? []) targets.set(target, 'dependency');
       }

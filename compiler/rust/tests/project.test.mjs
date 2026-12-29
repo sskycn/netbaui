@@ -1306,3 +1306,66 @@ test('tree shaking retires unreachable lazy graphs and retains them for survivin
   assert.deepEqual(final,initial);
   verify(f.path('dist'),final);
 });
+
+test('entry URL aliases bypass cached linking only when one document needs multiple module instances', async t => {
+  const f = fixture();
+  const script = tail => '<script type="module" src="../app.js' + tail + '"></script>';
+  f.src('app.js', 'import {state} from "./shared.js"; state.push("entry"); export {state};');
+  f.src('shared.js', 'export const state = [];');
+  f.src('pages/other.html', script('?other'));
+  const builder = project({ cwd: f.cwd, maxCompress: true, precompress: false, manifest: true });
+  t.after(() => builder.dispose());
+  const build = async (html, modular) => {
+    f.src('pages/index.html', html);
+    const { manifest } = await builder.build({ changes: ['pages/index.html'] });
+    verify(f.path('dist'), manifest);
+    assert.equal(existsSync(f.path('dist/shared.js')), modular);
+    f.run(['build', '--max-compress', '--no-precompress', '--manifest', '--out-dir', 'fresh']);
+    assert.deepEqual(f.manifest('fresh'), manifest);
+  };
+  await build(script('?one') + script('?one'), false);
+  await build(script('?one') + script('?two'), true);
+  const url = pathToFileURL(f.path('dist/app.js'));
+  const first = await import(url + '?one'), second = await import(url + '?two');
+  assert.equal(first.state, second.state);
+  assert.deepEqual(first.state, ['entry', 'entry']);
+  await build(script(''), false);
+  await build(script('') + '<script type="module">import "../app.js#again";</script>', true);
+  await build(script('#one') + script('#two'), true);
+  await build(script(''), false);
+});
+
+test('modulepreload follows the emitted JS entry including typed paths, base and suffix', () => {
+  for (const ext of ['js', 'ts', 'mts']) {
+    const f = fixture();
+    const ref = '../../scripts/app.' + ext + '?rev=2#main';
+    f.src('pages/sub/index.html', '<link rel="  ModulePreload\t" href="' + ref + '">' +
+      '<script type="module" src="' + ref + '"></script>');
+    f.src('scripts/app.' + ext, 'export const answer' + (ext === 'js' ? '' : ': number') + ' = 42;');
+    for (const mode of ['modules', 'shared']) {
+      const args = ['--base', '/guide/', '--js-mode', mode, '--manifest'];
+      f.run(['check', ...args]);
+      f.run(['build', ...args]);
+      const html = f.read('dist/sub/index.html');
+      assert.ok(html.includes('href="/guide/scripts/app.js?rev=2#main"'), html);
+      assert.ok(html.includes('src="/guide/scripts/app.js?rev=2#main"'), html);
+      assert.deepEqual(f.manifest().files.filter(file => file.path.startsWith('scripts/')).map(file => file.path),
+        ['scripts/app.js']);
+    }
+  }
+});
+
+test('UTF-8 BOM and non-ASCII text retain JS rewrite spans and dependency diagnostic positions', async () => {
+  const f = fixture();
+  f.src('pages/index.html', '<script type="module" src="../app.js"></script>');
+  f.src('app.js', '\uFEFF/* 茶园 */ import {x} from "./a.ts";\nexport {x}; export const read = () => import(\x60./b.mts\x60);');
+  f.src('a.ts', 'export const x: number = 1;');
+  f.src('b.mts', 'export const y: number = 2;');
+  f.run(['build']);
+  const app = await import(pathToFileURL(f.path('dist/app.js')));
+  assert.equal(app.x, 1);
+  assert.equal((await app.read()).y, 2);
+  assert.match(f.read('dist/app.js'), /^\uFEFF\/\* 茶园 \*\//);
+  f.src('app.js', '\uFEFF// 茶\nimport "./missing.ts";');
+  f.run(['check'], /app.js:2:9 error NB2001/);
+});

@@ -238,3 +238,40 @@ test('forced colors keep switch position and focus visible', async ({ page, brow
   await expect(toggle).not.toHaveCSS('justify-content', 'flex-end');
   expect(await toggle.evaluate(input => getComputedStyle(input, '::before').backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
 });
+
+test('keyboard focus contrasts with the adjacent App Shell surface and selected option', async ({ page, browserName }) => {
+  await visit(page, 'minimal');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setContent('<link rel="stylesheet" href="/dist/netbaui.min.css">' +
+    '<div class="nb-app"><button class="nb-button nb-button-primary">Save</button>' +
+    '<div role="option" class="nb-option" aria-selected="true" data-active>Saved</div></div>');
+  await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+  await expect(page.getByRole('button')).toBeFocused();
+  for (const theme of ['light', 'dark']) {
+    const ratios = await page.evaluate(theme => {
+      document.documentElement.dataset.nbTheme = theme;
+      const style = selector => getComputedStyle(document.querySelector(selector));
+      function luminance(color) {
+        const [r, g, b] = color.match(/\d+/g).map(channel => {
+          const x = Number(channel) / 255;
+          return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4;
+        });
+        return .2126 * r + .7152 * g + .0722 * b;
+      }
+      function contrast(style, background) {
+        const a = luminance(style.outlineColor), b = luminance(background);
+        return (Math.max(a,b) + .05) / (Math.min(a,b) + .05);
+      }
+      const button = style('button'), option = style('.nb-option');
+      return [parseFloat(button.outlineOffset), parseFloat(button.outlineWidth), parseFloat(option.outlineWidth),
+        contrast(button, style('.nb-app').backgroundColor), contrast(option, option.backgroundColor)];
+    }, theme);
+    expect(ratios.slice(0, 3)).toEqual([2, 2, 2]);
+    for (const ratio of ratios.slice(3)) expect(ratio).toBeGreaterThanOrEqual(3);
+  }
+  if (browserName === 'chromium') {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await expect(page.locator('.nb-option')).toHaveCSS('outline-style', 'dashed');
+    await expect(page.getByRole('button')).toHaveCSS('outline-style', 'solid');
+  }
+});

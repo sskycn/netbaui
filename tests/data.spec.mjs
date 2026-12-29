@@ -580,3 +580,45 @@ test('invalid initial filters and sort fail before mounting', async ({ page }) =
     return count;
   })).toBe(4);
 });
+
+test('local refresh reconciles off-page and filtered disabled rows in a single selection event', async ({ page }) => {
+  await fixture(page);
+  expect(await page.evaluate(async () => {
+    const changes = [];
+    const api = create(node, { ...config, selection: { mode: 'multiple', crossPage: true, disabled: row => row.locked } });
+    node.addEventListener('nb:selectionchange', () => changes.push(api.getSelectedKeys()));
+    const boxes = node.querySelectorAll('tbody input');
+    boxes[0].click();
+    boxes[1].click();
+    await api.setPage(2);
+    data[0].locked = true;
+    await api.refresh();
+    const offPage = [api.getState().page, api.getSelectedRows().map(row => row.id)];
+    await api.setSearch('Row 6');
+    data[1].locked = true;
+    await api.refresh();
+    await api.refresh();
+    return [offPage, api.getSelectedRows(), api.getState().selectedKeys, changes];
+  })).toEqual([[2, [1]], [], [], [[0], [0, 1], [1], []]]);
+});
+
+test('single-selection radio navigation stays local to each table and out of the enclosing form', async ({ page }) => {
+  await fixture(page);
+  await page.evaluate(async () => {
+    const { createForm } = await import('/dist/netbaui-form.min.js');
+    document.body.innerHTML = '<form><input name="title" value="Order"><table></table><table></table></form>';
+    window.tables = [...document.querySelectorAll('table')].map(table =>
+      create(table, { ...config, selection: 'single' }));
+    window.order = createForm('form');
+  });
+  const radios = page.getByRole('radio');
+  await radios.nth(3).check();
+  await radios.first().check();
+  await radios.first().press('ArrowDown');
+  await expect(radios.nth(1)).toBeChecked();
+  await expect(radios.nth(3)).toBeChecked();
+  expect(await page.evaluate(() => [tables.map(table => table.getSelectedKeys()), [...order.getFormData()],
+    order.getValues(), order.isDirty()])).toEqual([[[1], [0]], [['title', 'Order']], { title: 'Order' }, false]);
+  await page.evaluate(() => order.reset());
+  await expect(radios.nth(1)).toBeChecked();
+});

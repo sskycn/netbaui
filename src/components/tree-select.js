@@ -1,4 +1,5 @@
-import { create } from '../core/dom.js';
+import { create, remember } from '../core/dom.js';
+import { childrenLoaded } from '../advanced/forest.js';
 import { button, control, notify } from '../advanced/control.js';
 import { panel, requestSlot } from '../advanced/panel.js';
 import { selectShell } from '../advanced/select-shell.js';
@@ -6,7 +7,7 @@ import { createTree } from './tree.js';
 
 export const createTreeSelect = control('select', (host, config, signal) => {
   const multiple = config.multiple ?? host.multiple;
-  let initial = config.value ?? Array.from(host.selectedOptions, item => item.value);
+  let initial = config.value ?? config.selected ?? Array.from(host.selectedOptions, item => item.value);
   const root = create('div', 'nb-tree-select');
   const trigger = button('', () => layer.active() ? layer.close() : open());
   trigger.setAttribute('aria-haspopup', 'tree');
@@ -29,16 +30,26 @@ export const createTreeSelect = control('select', (host, config, signal) => {
   const layer = panel(trigger, popup, signal);
   const resolver = requestSlot(signal);
   const chosen = new Map();
-  let tree;
-  function onChange(value) {
-    resolver.cancel();
-    const unknown = [...chosen.values()].filter(item => !tree.getPath(item.value).length);
-    chosen.clear();
-    if (multiple) for (const item of unknown) chosen.set(String(item.value), item);
-    for (const id of [value].flat()) add(id, tree.getPath(id));
+  let tree, restoreDisabled, disabled;
+  function collect(keepUnknown) {
+    const ids = tree.getValues();
+    const selected = new Set(ids.map(String));
+    for (const [key, item] of chosen) {
+      if (!selected.has(key) && (!keepUnknown || tree.getPath(item.value).length)) chosen.delete(key);
+    }
+    for (const id of ids) add(id, tree.getPath(id));
     display();
+  }
+  function onChange() {
+    resolver.cancel();
+    collect(multiple);
     if (!multiple) layer.close();
     notify(host, signal);
+  }
+  function loaded() {
+    if (!chosen.size) return;
+    tree.setValue(getValue());
+    collect(true);
   }
   function add(value, path) {
     chosen.set(String(value), { value: path.at(-1)?.id ?? value,
@@ -66,7 +77,7 @@ export const createTreeSelect = control('select', (host, config, signal) => {
       for (const id of unknown) if (multiple || !chosen.size) add(id, []);
       resolver.run(context => Promise.all(unknown.map(id => config.resolvePath(id, context))), paths => {
         paths.forEach((path, i) => {
-          if (chosen.has(String(unknown[i]))) add(unknown[i], path);
+          if (chosen.has(String(unknown[i])) && !tree.getPath(unknown[i]).length) add(unknown[i], path);
         });
         display();
       }, () => {});
@@ -86,33 +97,43 @@ export const createTreeSelect = control('select', (host, config, signal) => {
     tree.setDisabled(trigger.disabled);
     clear.disabled = trigger.disabled || !chosen.size;
   }
+  function setDisabled(value) {
+    restoreDisabled ??= remember(host, 'disabled');
+    host.disabled = disabled = Boolean(value);
+    sync();
+  }
   search.oninput = () => tree.search(search.value);
   search.onkeydown = e => { if (e.key === 'ArrowDown') { e.preventDefault(); tree.focus(); } };
   try {
-    tree = createTree(container, { ...config, multiple, checkable: multiple, onChange });
+    tree = createTree(container, { ...config, multiple, checkable: multiple, onChange, [childrenLoaded]: loaded });
     setValue(initial);
     initial = getValue();
-    sync();
+    if (config.disabled) setDisabled(true);
+    else sync();
   } catch (error) {
+    restoreDisabled?.();
     tree?.destroy();
     shell.destroy();
     root.remove();
     throw error;
   }
   return {
-    target: trigger, getValue, setValue, open, close: layer.close, sync,
+    target: trigger, getValue, setValue, setDisabled, open, close: layer.close, sync,
     reset: () => setValue(initial), clear: () => setValue(null),
     update(patch) {
       if ('multiple' in patch && patch.multiple !== multiple) throw new TypeError('Recreate TreeSelect to change multiple');
       if ('checkable' in patch && patch.checkable !== multiple) throw new TypeError('TreeSelect checks follow multiple');
+      if ('disabled' in patch && Object.keys(patch).length === 1) return setDisabled(patch.disabled);
       resolver.cancel();
-      tree.update({ ...patch, multiple, checkable: multiple });
+      tree.update({ ...patch, multiple, checkable: multiple, onChange });
       Object.assign(config, patch);
       // The child tree owns the current hierarchy.
       delete config.nodes;
       delete config.options;
-      setValue(patch.value);
+      setValue(patch.value ?? patch.selected);
       initial = getValue();
+      if ('disabled' in patch) setDisabled(patch.disabled);
+      else sync();
     },
     destroy() {
       trigger.onclick = null;
@@ -120,6 +141,7 @@ export const createTreeSelect = control('select', (host, config, signal) => {
       root.replaceChildren();
       root.remove();
       shell.destroy();
+      if (host.disabled === disabled) restoreDisabled?.();
       chosen.clear();
     }
   };

@@ -1,3 +1,6 @@
+// Internal handoff after an accepted load, before the new rows are painted.
+export const childrenLoaded = Symbol('childrenLoaded');
+
 export function forest(config, signal, redraw) {
   const nodes = new Map();
   const roots = [];
@@ -95,6 +98,7 @@ export function forest(config, signal, redraw) {
       for (const [key, item] of next.additions) nodes.set(key, item);
       node.children = next.top;
       node.lazy = false;
+      config[childrenLoaded]?.();
       return true;
     } catch {
       if (tasks.get(node) === task) node.error = true;

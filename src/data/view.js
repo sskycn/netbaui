@@ -142,7 +142,11 @@ export function tableView(table, config, fields, selection, labels, signal, onSo
       if (selection) {
         const single = selection.mode === 'single';
         const input = check(labels.select + ' ' + key, single);
-        if (single) input.name = radioGroup;
+        if (single) {
+          input.name = radioGroup;
+          // Keep native radio navigation without submitting a generated name.
+          input.setAttribute('form', root.id);
+        }
         input.disabled = !!selection.disabled?.(record);
         if (!valid()) return;
         entry.input = input;

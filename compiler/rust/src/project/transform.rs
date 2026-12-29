@@ -27,9 +27,19 @@ pub(super) fn location(file: &str, input: &str) -> Location {
     }
 }
 
+// SWC strips a leading UTF-8 BOM before assigning positions. Keep the original
+// bytes for readable output, integrity checks and source diagnostics.
+fn source_offset(source: &Location, offset: usize) -> usize {
+    if source.origin.input.starts_with('\u{feff}') {
+        offset + '\u{feff}'.len_utf8()
+    } else {
+        offset
+    }
+}
+
 fn problem(source: &Location, at: impl Spanned, message: impl AsRef<str>) -> Box<Diagnostic> {
     let mut loc = source.clone();
-    loc.offset = at.span().lo.0.saturating_sub(1) as usize;
+    loc.offset = source_offset(source, at.span().lo.0.saturating_sub(1) as usize);
     loc.error("NB2005", message)
 }
 
@@ -63,7 +73,10 @@ impl Imports<'_> {
             return;
         };
         self.preserve |= !super::paths::external(value) && value.contains(['?', '#']);
-        match (self.link)(value, literal.span.lo.0 as usize) {
+        match (self.link)(
+            value,
+            source_offset(self.source, literal.span.lo.0 as usize),
+        ) {
             Ok(name) if name != value => {
                 self.edits
                     .push((literal.span, serde_json::to_string(&name).unwrap()));
@@ -190,9 +203,10 @@ pub(super) fn javascript(
             print(program.clone(), cm, None, None)?
         } else {
             let mut code = source.origin.input.to_string();
+            let start = source_offset(source, 0);
             for (span, replacement) in imports.edits.into_iter().rev() {
                 code.replace_range(
-                    (span.lo.0 - 1) as usize..(span.hi.0 - 1) as usize,
+                    start + (span.lo.0 - 1) as usize..start + (span.hi.0 - 1) as usize,
                     &replacement,
                 );
             }
@@ -423,7 +437,7 @@ pub(super) fn stylesheet(
     }
     let mut link = link;
     let mut resolve = |url: &str, offset| match &mut link {
-        Some(f) => f(url, offset),
+        Some(f) => f(url, source_offset(source, offset)),
         None => Err(source.error("NB2005", format!("Unexpected resource in UI styles: {url}"))),
     };
     let mut visitor = CssLinks {

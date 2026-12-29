@@ -8,6 +8,8 @@ import { createTable, type TableOptions, type CursorTableOptions, type CursorQue
 import { createPagination } from '@netba/ui/pagination';
 import { createListPage } from '@netba/ui/list-page';
 import { createForm } from '@netba/ui/form';
+import { createRepeat, type RepeatField } from '@netba/ui/repeat';
+import { createTreeSelect } from '@netba/ui/tree-select';
 import { createDataForm } from '@netba/ui/data-form';
 import { createFormPage } from '@netba/ui/form-page';
 import { createCascader } from '@netba/ui/cascader';
@@ -16,6 +18,19 @@ import { createUpload } from '@netba/ui/dist/netbaui-files.min.js';
 import { createTree } from '@netba/ui/tree';
 import { createDateRangePicker } from '@netba/ui/date-range-picker';
 import { createMenu } from '@netba/ui/menu';
+
+type Line = { qty: number; title: string };
+const lineFields = [{ name: 'qty', type: 'number', required: true, defaultValue: 2 }] satisfies RepeatField<Line>[];
+createRepeat<Line>('#lines', { form: createForm('form'), fields: lineFields });
+// @ts-expect-error Only DataForm installs parsers.
+const parsed: RepeatField<Line> = { name: 'qty', parse: Number };
+// @ts-expect-error Repeat uses boolean native constraints.
+const conditional: RepeatField<Line> = { name: 'qty', required: () => true };
+// @ts-expect-error Repeat does not register DataForm rules.
+const ruled: RepeatField<Line> = { name: 'qty', rules: { required: true } };
+// @ts-expect-error The default value must match the chosen key.
+const wrong: RepeatField<Line> = { name: 'title', defaultValue: 42 };
+createTreeSelect('select', { nodes: [{ id: 0 }], disabled: true, value: 0 }).update({ disabled: false });
 import { createDashboard } from '@netba/ui/dashboard';
 
 bindings.scan(document.body);

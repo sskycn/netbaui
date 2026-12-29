@@ -129,7 +129,22 @@ function setup(table, config, signal) {
     const before = selected.size;
     if (before) {
       const loaded = selection.crossPage ? available : new Set(result.rows.map(key));
-      const disabled = selection.disabled ? result.rows.filter(row => selection.disabled(row)).map(key) : [];
+      const disabled = [];
+      if (selection.disabled) {
+        if (selection.crossPage && available) {
+          // An explicit local refresh validates selected rows outside the visible page too.
+          for (const id of selected) {
+            if (available.has(id) && selection.disabled(available.get(id))) disabled.push(id);
+            if (!valid()) return false;
+          }
+        } else {
+          for (const row of result.rows) {
+            const id = key(row);
+            if (selected.has(id) && selection.disabled(row)) disabled.push(id);
+            if (!valid()) return false;
+          }
+        }
+      }
       if (!valid()) return false;
       if (loaded) for (const id of selected) if (!loaded.has(id)) selected.delete(id);
       for (const id of disabled) selected.delete(id);

@@ -591,3 +591,24 @@ test('keyboard failure reaches offscreen controls, disabled state stays visible'
   await expect(page.locator('.nb-error')).toBeVisible();
   await page.screenshot({ path: info.outputPath('focus.png') });
 });
+
+test('Repeat reads numeric native fields and validates static constraints through the parent', async ({ page }) => {
+  await page.goto('/examples/minimal/');
+  expect(await page.evaluate(async () => {
+    const { createForm } = await import('/dist/components/form.js');
+    const { createRepeat } = await import('/dist/components/repeat.js');
+    document.body.innerHTML = '<form><div id="lines"></div></form>';
+    const form = createForm('form');
+    const repeat = createRepeat('#lines', { form, fields: [
+      { name: 'qty', type: 'number', required: true, min: 1 },
+      { name: 'note', disabled: true, defaultValue: 'internal' }
+    ] });
+    repeat.add();
+    const invalid = await form.validate();
+    repeat.load([{ qty: 2 }]);
+    const result = [invalid, await form.validate(), repeat.getValues()];
+    repeat.destroy();
+    form.destroy();
+    return result;
+  })).toEqual([false, true, [{ qty: 2 }]]);
+});
