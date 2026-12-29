@@ -1,0 +1,16 @@
+---
+render: ssr
+title: 交班简报
+layout: ../layouts/sheet.nbhtml
+---
+<section class="nb-card nb-card-body">
+  <h2>@(Model.title ?? "交班简报预览")</h2>
+  <p>@(Model.note ?? "部署时通过私有路由加载值班记录。")</p>
+  <ul>
+  @foreach (var entry in Model.items) {
+    <li>@entry.text</li>
+  } @empty {
+    <li>本班次没有待交接事项。</li>
+  }
+  </ul>
+</section>

@@ -1,0 +1,148 @@
+openapi: 3.0.3
+info: {title: Fleetdesk, version: '1.0'}
+paths:
+  /devices:
+    get:
+      operationId: listDevices
+      parameters:
+        - {$ref: '#/components/parameters/Search'}
+        - {in: query, name: state, schema: {$ref: '#/components/schemas/DeviceState'}}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200':
+          description: Matched equipment
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Device'}}
+                  total: {type: integer}
+    post:
+      operationId: createDevice
+      summary: 新增设备
+      requestBody: {$ref: '#/components/requestBodies/Device'}
+      responses:
+        '201': {description: Created}
+  /devices/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    get:
+      operationId: getDevice
+      responses:
+        '200':
+          description: Equipment
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Device'}
+    patch:
+      operationId: editDevice
+      requestBody: {$ref: '#/components/requestBodies/Device'}
+      responses:
+        '204': {description: Updated}
+    delete:
+      operationId: deleteDevice
+      responses:
+        '204': {description: Removed}
+  /orders:
+    get:
+      operationId: listOrders
+      parameters:
+        - {$ref: '#/components/parameters/Search'}
+        - {in: query, name: state, schema: {$ref: '#/components/schemas/OrderState'}}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200':
+          description: Matched work orders
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Order'}}
+                  total: {type: integer}
+    post:
+      operationId: createOrder
+      summary: 新建工单
+      requestBody: {$ref: '#/components/requestBodies/Order'}
+      responses:
+        '201': {description: Created}
+  /orders/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    get:
+      operationId: getOrder
+      responses:
+        '200':
+          description: Work order
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+    patch:
+      operationId: editOrder
+      requestBody: {$ref: '#/components/requestBodies/Order'}
+      responses:
+        '204': {description: Updated}
+    delete:
+      operationId: deleteOrder
+      responses:
+        '204': {description: Removed}
+  /orders/{id}/finish:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    post:
+      operationId: finishOrder
+      summary: 完工
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resolution]
+              properties:
+                resolution: {type: string, title: 处理记录, minLength: 2, maxLength: 100}
+      responses:
+        '204': {description: Completed}
+components:
+  parameters:
+    Id: {in: path, name: id, required: true, schema: {type: string}}
+    Page: {in: query, name: page, schema: {type: integer, minimum: 1}}
+    Limit: {in: query, name: limit, schema: {type: integer, minimum: 1}}
+    Search: {in: query, name: q, schema: {type: string, title: 关键词, maxLength: 60}}
+  requestBodies:
+    Device:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Device'}
+    Order:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Order'}
+  schemas:
+    DeviceState: {type: string, title: 设备状态, enum: [运行中, 待检修, 已停机]}
+    OrderState: {type: string, title: 工单状态, enum: [待处理, 处理中, 已完成]}
+    Device:
+      type: object
+      required: [id, name, zone, state]
+      properties:
+        id: {type: string, title: 设备编号, readOnly: true}
+        name: {type: string, title: 设备名称, minLength: 2, maxLength: 36}
+        zone: {type: string, title: 所在区域, enum: [动力站, 净化区, 输配区]}
+        state: {$ref: '#/components/schemas/DeviceState'}
+        inspection: {type: string, title: 下次巡检, format: date, nullable: true}
+    Order:
+      type: object
+      required: [id, task, device, owner, priority, state]
+      properties:
+        id: {type: string, title: 工单号, readOnly: true}
+        task: {type: string, title: 维护事项, minLength: 2, maxLength: 48}
+        device: {type: string, title: 设备编号, minLength: 3, maxLength: 16}
+        owner: {type: string, title: 负责人, maxLength: 20}
+        priority: {type: string, title: 优先级, enum: [紧急, 常规]}
+        state: {type: string, title: 工单状态, readOnly: true}
+        resolution: {type: string, title: 处理记录, readOnly: true}

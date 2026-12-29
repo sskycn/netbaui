@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>@Page.title · 澄川运维</title>
+  <link rel="stylesheet" href="../assets/shell.css">
+</head>
+<body class="nb-body shell">
+  <main class="sheet nb-stack">
+    <a class="nb-link" href="../pages/index.html">← 返回运行总览</a>
+    <h1 class="nb-heading">@Page.title</h1>
+    @RenderBody()
+  </main>
+</body>
+</html>

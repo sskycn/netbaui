@@ -1,0 +1,14 @@
+---
+render: ssg
+title: 值班手册
+layout: ../layouts/sheet.nbhtml
+model: ../data/handbook.json
+---
+@foreach (var step in Model.steps) {
+  <section class="nb-card nb-card-body">
+    <h2>@step.title</h2>
+    <p>@step.note</p>
+  </section>
+}
+<p class="nb-secondary">示例仅使用虚构记录。请勿输入真实人员信息。</p>
+<a class="nb-link" href="./brief.nbhtml">查看交班简报</a>

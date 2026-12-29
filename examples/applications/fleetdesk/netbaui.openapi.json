@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "menu": true,
+  "sources": [
+    {
+      "input": "operations.yaml",
+      "base": "/api",
+      "pages": [
+        {
+          "slug": "devices",
+          "title": "设备台账",
+          "rowKey": "id",
+          "rows": "items",
+          "total": "total",
+          "pageKey": "page",
+          "sizeKey": "limit",
+          "operations": ["listDevices", "getDevice", "createDevice", "editDevice", "deleteDevice"]
+        },
+        {
+          "slug": "orders",
+          "title": "维护工单",
+          "rowKey": "id",
+          "rows": "items",
+          "total": "total",
+          "pageKey": "page",
+          "sizeKey": "limit",
+          "operations": ["listOrders", "getOrder", "createOrder", "editOrder", "finishOrder", "deleteOrder"]
+        }
+      ]
+    }
+  ]
+}

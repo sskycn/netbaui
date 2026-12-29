@@ -1,0 +1,29 @@
+<nb-layout src="../layouts/shell.html" title="运行总览" section="home">
+  <nb-slot name="actions">
+    <button type="button" id="refresh" class="nb-button nb-button-sm">刷新数据</button>
+  </nb-slot>
+  <p role="status" id="status" class="nb-secondary">正在读取运行数据…</p>
+  <div id="overview" class="nb-stack" hidden>
+    <section class="metrics" aria-label="运行指标">
+      <nb-use src="../components/metric.html" label="设备总数" id="count" unit="台"></nb-use>
+      <nb-use src="../components/metric.html" label="正常运行" id="running" unit="台"></nb-use>
+      <nb-use src="../components/metric.html" label="待检修" id="attention" unit="台"></nb-use>
+      <nb-use src="../components/metric.html" label="未完工单" id="pending" unit="项"></nb-use>
+    </section>
+    <div class="columns">
+      <section class="nb-card nb-card-body">
+        <header><h2>待办工单</h2><a class="nb-link" href="./orders/index.html">全部工单 →</a></header>
+        <ol id="queue"></ol>
+      </section>
+      <section class="nb-card nb-card-body">
+        <header><h2>分区运行率</h2></header>
+        <ul id="zones"></ul>
+      </section>
+    </div>
+    <section class="nb-card nb-card-body">
+      <header><h2>巡检安排</h2><a class="nb-link" href="./devices/index.html">设备台账 →</a></header>
+      <ol id="inspections"></ol>
+    </section>
+  </div>
+  <script type="module" src="../scripts/overview.ts"></script>
+</nb-layout>

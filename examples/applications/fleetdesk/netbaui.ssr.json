@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "originEnv": "FLEETDESK_ORIGIN",
+  "routes": [
+    {"path":"/brief.html","page":"brief.html","get":"/api/shifts/current"},
+    {"path":"/shifts/:id","page":"brief.html","get":"/api/shifts/:id"}
+  ]
+}

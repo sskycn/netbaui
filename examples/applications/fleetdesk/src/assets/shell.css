@@ -1,0 +1,105 @@
+.shell {
+  margin: 0;
+  background: var(--nb-color-bg);
+}
+.shell .nb-brand {
+  padding-inline: var(--nb-space-3);
+  min-block-size: 2.25rem;
+  gap: var(--nb-space-2);
+}
+.shell .nb-brand svg {
+  inline-size: 1.625rem;
+  block-size: 1.625rem;
+  fill: var(--nb-color-primary);
+}
+.shell :is(.nb-menu-item, [data-nb-sidebar-toggle]) svg {
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+}
+.shell .nb-app-header {
+  flex-wrap: nowrap;
+  padding-inline-start: calc(var(--nb-page-padding) - .375rem);
+}
+.shell .nb-app-header .nb-actions { flex: none; flex-wrap: nowrap; }
+.shell .nb-app-header .nb-select { inline-size: auto; }
+
+:root {
+  --nb-color-bg: light-dark(#f3f6f7,#0f1922);
+  --nb-color-primary: light-dark(#08695f,#64e2cf);
+  --nb-color-primary-hover: light-dark(#05584f,#8decde);
+  --nb-color-primary-active: light-dark(#004c45,#9af3e7);
+  --nb-color-focus: light-dark(#057468,#92f7eb);
+  --nb-sidebar-width: 14rem;
+}
+.shell .nb-sidebar {
+  --nb-color-text: #fff;
+  --nb-color-text-secondary: #c5d5dc;
+  --nb-color-focus: #8ce4d8;
+  --nb-color-surface: #102e36;
+  --nb-color-surface-hover: #213e45;
+  --nb-color-primary: #74f1d9;
+  --nb-color-primary-active: #a1fae5;
+  background: #102e36;
+  color: #fff;
+  padding-block-start: 1.3rem;
+  gap: 2rem;
+}
+.shell .nb-menu-item { margin-block-end: .45rem; gap: .8rem; min-block-size: 2.8rem; }
+.shell .nb-app-header { min-height: 3.9rem; }
+.area { color: var(--nb-color-text-secondary); font-size: .875rem; margin-inline-end: .75rem; }
+.shell h2 { margin: 0; font-size: 1rem; }
+.shell .nb-card { border-radius: .8rem; }
+#status { font-size: .84rem; margin: -.8rem 0 0; }
+.metrics, .columns { display: grid; gap: 1rem; grid-template-columns: repeat(4,minmax(0,1fr)); }
+.columns { grid-template-columns: minmax(0,1.55fr) minmax(0,1fr); }
+#overview { --nb-gap: 1rem; }
+#overview[hidden] { display: none; }
+.metric h2, .metric p, #overview small, #zones span, #inspections span {
+  font-size: .875rem; font-weight: 400; color: var(--nb-color-text-secondary);
+}
+.metric p { margin: .5rem 0 0; }
+.metric strong { font: 650 2rem/1.1 var(--nb-font-family,system-ui); color: var(--nb-color-text); }
+#attention { color:var(--nb-color-warning); }
+#running { color:var(--nb-color-success); }
+#overview :is(header, li) { display:flex; align-items:center; gap:.8rem; }
+#overview header { justify-content:space-between; font-size:.875rem; margin-bottom: .55rem; }
+#overview :is(ol,ul) { list-style:none; padding:0; margin:0; }
+#overview li { padding: .8rem 0; font-size: .91rem; overflow-wrap:anywhere; }
+#overview li+li { border-top: 1px solid var(--nb-color-border); }
+#overview li:last-child { padding-bottom:0; }
+#overview li strong { font-weight: 550; }
+#overview li small { display:block; font-size:.8rem; margin-top:.15rem; }
+#queue li span {
+  flex:none; padding:.22rem .55rem; border-radius:.35rem;
+  background:color-mix(in srgb,currentColor 9%,transparent);
+  font-size:.8rem; font-weight:600;
+}
+.urgent { color:var(--nb-color-danger); }
+.normal { color:var(--nb-color-primary); }
+#zones li { flex-wrap:wrap; padding-block:1.2rem; }
+#overview :is(#zones,#inspections) li span { margin-inline-start:auto; }
+#zones progress { width:100%; height:.75rem; accent-color:var(--nb-color-primary); }
+#inspections time { font-variant-numeric:tabular-nums; color:var(--nb-color-primary); }
+.sheet { max-width:44rem; margin:3rem auto; padding-inline:1rem; }
+.sheet p { margin-bottom:0; }
+/* Also support the original 0.12.0 table trigger on narrow columns. */
+.shell .nb-table td > [aria-haspopup="menu"] { white-space:nowrap; }
+.shell .nb-toolbar { align-items:end; }
+.shell form.nb-toolbar { flex: 1 1 30rem; }
+.shell form.nb-toolbar > .nb-field { min-width:0; }
+.shell .nb-toolbar :is(input,select) { min-width:0; }
+@media (max-width: 52rem) {
+  .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .columns { grid-template-columns:100%; }
+}
+@media (max-width: 35rem) {
+  .metrics { gap:.6rem; }
+  #inspections li { flex-wrap:wrap; gap:.4rem; }
+  #inspections li span { width:100%; }
+  .area { display:none; }
+  .shell form.nb-toolbar > .nb-field { flex-basis: 100%; }
+}
