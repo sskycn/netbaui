@@ -4,6 +4,14 @@ import { mkdirSync, writeFileSync, copyFileSync, readdirSync } from 'node:fs';
 import { gzipSync, brotliCompressSync } from 'node:zlib';
 import { bundle } from 'lightningcss';
 
+// Only include files written by this build when staging the native compiler.
+export const runtimeFiles = [];
+function writeRuntime(file, code) {
+  writeFileSync(file, code);
+  runtimeFiles.push(file);
+  measure(file, code);
+}
+
 function measure(file, code) {
   console.log(file, code.length, 'bytes | gzip', gzipSync(code).length, '| Brotli', brotliCompressSync(code).length);
 }
@@ -19,9 +27,8 @@ for (const [name, filename] of Object.entries({
       throw new Error('Expected self-contained CSS without warnings: ' + JSON.stringify(warnings));
     }
     const file = 'dist/' + name + (minify ? '.min.css' : '.css');
-    writeFileSync(file, code);
+    writeRuntime(file, code);
     writeFileSync(file.replace(/\.css$/, '.d.css.ts'), 'export {};\n');
-    measure(file, code);
   }
 }
 
@@ -30,6 +37,7 @@ for (const file of readdirSync('src', { recursive: true })) {
   if (!/\.(js|d\.ts)$/.test(file) || file === 'auto.js' || file === 'auto.d.ts') continue;
   mkdirSync(dirname('dist/' + file), { recursive: true });
   copyFileSync('src/' + file, 'dist/' + file);
+  if (file.endsWith('.js')) runtimeFiles.push('dist/' + file);
 }
 
 // Batch independent entry points without splitting or sharing standalone chunks.
@@ -57,8 +65,7 @@ for (const minify of [false, true]) {
   const suffix = minify ? '.min.js' : '.js';
   const { outputFiles } = await build({ ...options, entryPoints: entries, outdir: 'dist', outExtension: { '.js': suffix } });
   for (const file of outputFiles) {
-    writeFileSync(file.path, file.contents);
-    measure(relative(process.cwd(), file.path), file.contents);
+    writeRuntime(relative(process.cwd(), file.path), file.contents);
   }
   for (const [name, contents] of Object.entries({ data, shared })) {
     const result = await build({ ...options, stdin: { contents, resolveDir: process.cwd() } });
@@ -66,8 +73,7 @@ for (const minify of [false, true]) {
     if (name === 'shared') measure(minify ? 'shared (minified)' : 'shared (readable)', code);
     else {
       const path = 'dist/netbaui-data' + suffix;
-      writeFileSync(path, code);
-      measure(path, code);
+      writeRuntime(path, code);
     }
   }
 }

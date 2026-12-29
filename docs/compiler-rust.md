@@ -1,6 +1,42 @@
 # Rust HTML compiler for NetbaUI
 
-**The HTML core, project builder and incremental API are available from source.** The [Rust library](../compiler/rust/src/lib.rs) implements the HTML part of [the Node compiler](compiler.md), including [all 35 mappings](../compiler/tests/mappings.json). The latest local comparison used `@netba/ui` 0.9.1. [简体中文](compiler-rust.zh-CN.md)
+**Use the native archive to build static sites or embed a site in a Rust application.** The [Rust library](../compiler/rust/src/lib.rs) implements the HTML part of [the Node compiler](compiler.md), including [all 35 mappings](../compiler/tests/mappings.json). The latest local comparison used `@netba/ui` 0.10.0. [简体中文](compiler-rust.zh-CN.md)
+
+## Install the native compiler
+
+Use an archive for the OS and CPU of the **build host**, including when cross-compiling a Rust application. To produce one from a NetbaUI checkout, install the locked development tools, Rust 1.100.0 via rustup and tar. Run `pnpm pack:compiler`. This creates `artifacts/netbaui-rs-<version>-<platform>-<arch>.tar.gz` and a sibling `.sha256` file. The browser package stays separate. CI also retains the Linux x64 archive.
+
+From a directory containing one archive and its checksum, verify the archive, then try the included project. On macOS use `shasum -a 256 -c` in place of `sha256sum -c`.
+
+```sh
+sha256sum -c netbaui-rs-*.tar.gz.sha256
+tar -xzf netbaui-rs-*.tar.gz
+cd netbaui-rs-*/example
+export NETBAUI_RS="$PWD/../netbaui-rs"
+"$NETBAUI_RS" check
+"$NETBAUI_RS" build --manifest --max-compress
+```
+
+Keep the executable and `ui/` directory together. The native build needs neither Node nor Cargo on the consumer's machine. Ship the site under `dist/`. A Linux build may depend on host system libraries. Validate the archive on your build machines.
+
+## Embed a site in a Rust application
+
+In the extracted example, run `cargo run --locked --offline -- index.html`. The [build script](../compiler/examples/cargo/build.rs) invokes `netbaui-rs embed --config netbaui.config.json`, inheriting Cargo's `OUT_DIR`. It reads `NETBAUI_RS` or looks up `netbaui-rs` on `PATH`. Copy the build script, configuration and `web/` tree to your crate. No additional Cargo dependency is needed.
+
+```rust
+mod site {
+    include!(concat!(env!("OUT_DIR"), "/netbaui.rs"));
+}
+
+fn main() {
+    let page = site::get("index.html").expect("missing page");
+    println!("{} ({} bytes)", page.content_type, page.bytes.len());
+}
+```
+
+`embed` overrides the configured output directory with `OUT_DIR/netbaui-site` and rejects `--out-dir`. Reserve that directory, its adjacent build state and `OUT_DIR/netbaui.rs` for the compiler. Cargo tracks the compiler, existing config, source tree, UI metadata and UI files. Use an explicit config to track its changes from the first build. A failing compilation fails the Cargo build and preserves the last successful table.
+
+`site::ASSETS` contains the public originals in Rust string order. `site::get` takes a decoded path relative to the site root, with no leading slash, query or fragment. It returns `None` for unknown names. Generated build metadata and compressed variants have no separate entries. Each `Asset` exposes `path`, `content_type`, `bytes` and optional `brotli` bytes. Unknown media types use `application/octet-stream`. The application handles base paths, index routing and errors. Select Brotli only when accepted and available, keep the original media type, set `Content-Encoding: br` on compressed responses and `Vary: Accept-Encoding` on negotiated responses. Including both representations increases binary size. Disable `precompress` to embed only the originals.
 
 ## Use the library
 
@@ -175,7 +211,7 @@ cargo test --locked --manifest-path compiler/rust/Cargo.toml
 pnpm test:compiler:rust
 ```
 
-Rust tests check the shared fixtures byte for byte. The [differential test](../compiler/rust/tests/compat.mjs) sends identical inputs to the live Node API and a [test-only Rust driver](../compiler/rust/examples/compile_html.rs). It compares HTML, actions, option values and export order, warning and error locations, messages and include chains. The 0.9.1 run matched all 701 cases, including 184 expected errors and eight warnings. Coverage includes every component-specific attribute and all 11 example pages in readable and compact modes.
+Rust tests check the shared fixtures byte for byte. The [differential test](../compiler/rust/tests/compat.mjs) sends identical inputs to the live Node API and a [test-only Rust driver](../compiler/rust/examples/compile_html.rs). It compares HTML, actions, option values and export order, warning and error locations, messages and include chains. The 0.10.0 run matched all 701 cases, including 184 expected errors and eight warnings. Coverage includes every component-specific attribute and all 11 example pages in readable and compact modes.
 
 Compatibility is bounded by these tests. SWC and parse5 can recover malformed native HTML differently. Rust additionally checks the 200-level limit across composed markup and keeps parameters literal inside legacy raw text elements (`xmp`, `noembed`, `noframes`, `plaintext`). Treat input as trusted project source. Native scripts and handlers are preserved.
 

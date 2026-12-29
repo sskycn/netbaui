@@ -4,7 +4,7 @@ Use this build tool when shared HTML layouts, repeated controls or generated acc
 
 [Mappings and native output](compiler-components.md) · [Measurements](compiler-review-0.7.1.md) · [中文配置指南](compiler-optimization.zh-CN.md) · [Example sources](../compiler/examples/src/)
 
-The [Rust compiler](compiler-rust.md) ([中文说明](compiler-rust.zh-CN.md)) includes all 35 mappings, all seven CLI commands and a project API for incremental builds. It supports full, shared and per-page CSS with either separate ES modules or [shared JS chunks](compiler-rust.md#share-javascript-across-pages). Its optional [maximum compression preset](compiler-rust.md#minimize-transfer-size) adds minimal HTML and precompressed Brotli files. See [the Rust development commands](compiler-rust.md#start-a-project-and-preview-edits) for local preview. The commands below use Node.
+The [Rust compiler](compiler-rust.md) ([中文说明](compiler-rust.zh-CN.md)) includes all 35 mappings, the seven Node CLI commands, a [Cargo embedding command](compiler-rust.md#embed-a-site-in-a-rust-application) and a project API for incremental builds. It supports full, shared and per-page CSS with either separate ES modules or [shared JS chunks](compiler-rust.md#share-javascript-across-pages). Its optional [maximum compression preset](compiler-rust.md#minimize-transfer-size) adds minimal HTML and precompressed Brotli files. See [the Rust development commands](compiler-rust.md#start-a-project-and-preview-edits) for local preview. The commands below use Node.
 
 ## Install from a private archive
 
@@ -19,7 +19,7 @@ pnpm pack --pack-destination ../
 In a separate application next to the archive, add the tarball and the three compiler peers as development dependencies. Consumers using only CSS and browser modules can omit these peers.
 
 ```sh
-pnpm add -D --save-exact ../netba-ui-0.9.1.tgz parse5@8.0.0 esbuild@0.25.12 lightningcss@1.30.2
+pnpm add -D --save-exact ../netba-ui-0.10.0.tgz parse5@8.0.0 esbuild@0.25.12 lightningcss@1.30.2
 pnpm exec netbaui init
 pnpm exec netbaui check
 pnpm exec netbaui build

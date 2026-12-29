@@ -1,6 +1,42 @@
 # NetbaUI 的 Rust HTML 编译器
 
-**HTML 核心、项目构建和增量 API 已可从源码使用。** [Rust 库](../compiler/rust/src/lib.rs) 已实现 [Node 编译器](compiler.md) 的 HTML 编译功能，覆盖 [全部 35 个组件映射](../compiler/tests/mappings.json)。本轮以 `@netba/ui` 0.9.1 为对照。[English](compiler-rust.md)
+**使用原生工具包构建静态站点，或将站点嵌入 Rust 应用。** [Rust 库](../compiler/rust/src/lib.rs) 已实现 [Node 编译器](compiler.md) 的 HTML 编译功能，覆盖 [全部 35 个组件映射](../compiler/tests/mappings.json)。本轮以 `@netba/ui` 0.10.0 为对照。[English](compiler-rust.md)
+
+## 安装原生编译器
+
+按**运行编译器的机器**选择系统和 CPU 架构，交叉编译 Rust 应用时也按构建机选择。在 NetbaUI 仓库中安装锁定的开发工具、rustup 管理的 Rust 1.100.0 和 tar，运行 `pnpm pack:compiler`。产物为 `artifacts/netbaui-rs-<版本>-<系统>-<架构>.tar.gz` 及同名的 `.sha256` 文件。浏览器资源包独立分发。CI 也会保留 Linux x64 工具包。
+
+将一个工具包及其校验文件放在同一目录中，校验后运行内置示例。macOS 可将 `sha256sum -c` 换成 `shasum -a 256 -c`。
+
+```sh
+sha256sum -c netbaui-rs-*.tar.gz.sha256
+tar -xzf netbaui-rs-*.tar.gz
+cd netbaui-rs-*/example
+export NETBAUI_RS="$PWD/../netbaui-rs"
+"$NETBAUI_RS" check
+"$NETBAUI_RS" build --manifest --max-compress
+```
+
+保留可执行文件和同级的 `ui/` 目录。使用工具包构建静态站点无需安装 Node 或 Cargo，部署时只需 `dist/` 内的资源。Linux 版本可能依赖构建机的系统库，请在实际使用的构建环境中验证。
+
+## 将站点嵌入 Rust 应用
+
+在上面的示例目录运行 `cargo run --locked --offline -- index.html`。[构建脚本](../compiler/examples/cargo/build.rs) 会调用 `netbaui-rs embed --config netbaui.config.json`，沿用 Cargo 提供的 `OUT_DIR`。脚本优先使用 `NETBAUI_RS` 指定的路径，未设置时从 `PATH` 查找。将脚本、配置和 `web/` 目录复制到应用即可，无需新增 Cargo 依赖。
+
+```rust
+mod site {
+    include!(concat!(env!("OUT_DIR"), "/netbaui.rs"));
+}
+
+fn main() {
+    let page = site::get("index.html").expect("missing page");
+    println!("{} ({} bytes)", page.content_type, page.bytes.len());
+}
+```
+
+`embed` 将项目输出重定向到 `OUT_DIR/netbaui-site`，不接受 `--out-dir`。此目录、相邻的构建状态文件和 `OUT_DIR/netbaui.rs` 由编译器维护。Cargo 跟踪编译器、已有配置、源码树、UI 元数据和发行资源。建议从首次构建开始显式指定配置文件。编译出错会让 Cargo 构建失败，并保留上次成功生成的资源表。
+
+`site::ASSETS` 按 Rust 字符串顺序列出所有公开原件。`site::get` 接收已解码的站点相对路径，省略开头的斜杠、查询串和片段。未命中返回 `None`。构建元数据和压缩副本均无独立条目。每个 `Asset` 提供 `path`、`content_type`、`bytes` 和可选的 `brotli` 字节。未知媒体类型按 `application/octet-stream` 处理。应用负责基础路径、首页路由和错误响应。客户端接受 Brotli 且存在副本时才返回压缩内容，保留原媒体类型并设置 `Content-Encoding: br`，协商响应加上 `Vary: Accept-Encoding`。同时嵌入两种表示会增加二进制体积。只需原件时请关闭 `precompress`。
 
 ## 调用方式
 
@@ -175,7 +211,7 @@ cargo test --locked --manifest-path compiler/rust/Cargo.toml
 pnpm test:compiler:rust
 ```
 
-Rust 测试逐字节核对共享样例。[差异测试](../compiler/rust/tests/compat.mjs) 把相同输入交给现有 Node API 和 [Rust 测试程序](../compiler/rust/examples/compile_html.rs)，比较 HTML、交互描述、选项值与导出顺序，以及警告和错误的位置、消息和引用链。0.9.1 对照的 701 组用例全部一致，包含 184 组预期错误和 8 条警告。覆盖每个组件的专属属性，以及 11 个示例页面的可读与紧凑模式。
+Rust 测试逐字节核对共享样例。[差异测试](../compiler/rust/tests/compat.mjs) 把相同输入交给现有 Node API 和 [Rust 测试程序](../compiler/rust/examples/compile_html.rs)，比较 HTML、交互描述、选项值与导出顺序，以及警告和错误的位置、消息和引用链。0.10.0 对照的 701 组用例全部一致，包含 184 组预期错误和 8 条警告。覆盖每个组件的专属属性，以及 11 个示例页面的可读与紧凑模式。
 
 兼容结论限于已测范围。SWC 和 parse5 处理畸形原生 HTML 时可能存在差异。Rust 还对组合后的 HTML 检查 200 层上限，并在 `xmp`、`noembed`、`noframes`、`plaintext` 的原始文本中保留参数原文。请仅编译可信项目源码，原生脚本和事件属性会保留。
 

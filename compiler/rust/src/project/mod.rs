@@ -279,6 +279,11 @@ impl Project {
         }
     }
 
+    /// UI distribution used to resolve the project's browser assets.
+    pub fn ui_dist(&self) -> &Path {
+        &self.config.dist
+    }
+
     pub fn open(options: ProjectOptions) -> Result<Self, Diagnostic> {
         Config::load(options.clone())
             .map(|config| Self {

@@ -926,3 +926,80 @@ test('minified initializers preserve lookup order, custom IDs and different trig
     assert.ok(!f.read('dist/index.init.js').includes('nb-104'));
   }
 });
+
+test('embed confines generated files to Cargo OUT_DIR and keeps the last good module on failure', () => {
+  const f = fixture();
+  f.src('pages/index.html','<nb-button>Save</nb-button>');
+  f.put('netbaui.config.json',JSON.stringify({outDir:'public',manifest:true}));
+  const out = f.path('build output');
+  const embed = (dir, args = []) => spawnSync(binary,['embed',...args],{
+    cwd:f.cwd, encoding:'utf8', env:{...process.env, PATH:'', OUT_DIR:dir}
+  });
+  assert.match(embed('').stderr,/NB5002.*OUT_DIR/);
+  assert.match(embed(out,['--out-dir','elsewhere']).stderr,/NB5002.*--out-dir/);
+  f.put('build output/netbaui.rs','// caller file');
+  assert.match(embed(out).stderr,/NB5001.*unrelated/);
+  assert.equal(f.read('build output/netbaui.rs'),'// caller file');
+  rmSync(join(out,'netbaui.rs'));
+  const result = embed(out);
+  assert.equal(result.status,0,result.stderr);
+  assert.match(result.stdout,/cargo::rerun-if-changed=.*netbaui.config.json/);
+  assert.match(result.stdout,/cargo::rerun-if-changed=.*ui[/\\]dist/);
+  assert.ok(!existsSync(f.path('public')));
+  const module = f.read('build output/netbaui.rs');
+  assert.doesNotMatch(module,/manifest\.json|netbaui-state|\.br"/);
+  assert.ok(module.includes('index.html'));
+  const html = f.read('build output/netbaui-site/index.html');
+  f.src('pages/index.html','<nb-unknown></nb-unknown>');
+  assert.equal(embed(out).status,1);
+  assert.equal(f.read('build output/netbaui.rs'),module);
+  assert.equal(f.read('build output/netbaui-site/index.html'),html);
+});
+
+test('the offline Cargo example embeds only public originals and rebuilds after source edits', () => {
+  const f = fixture();
+  const sample = join(root,'compiler/examples/cargo');
+  for (const name of ['Cargo.toml','Cargo.lock','build.rs','netbaui.config.json','src','web']) {
+    cpSync(join(sample,name),f.path(name),{recursive:true});
+  }
+  const config = JSON.parse(f.read('netbaui.config.json'));
+  // These names sort differently under UTF-8 and UTF-16. Exercise literal escaping too.
+  const extra = ['\uE000.txt','🍃.txt',process.platform === 'win32' ? 'a b.txt' : 'a"b.txt'];
+  extra.forEach((file,i) => f.put('web/'+file,String(i)));
+  f.put('netbaui.config.json',JSON.stringify({...config,extra,manifest:true}));
+  const build = () => {
+    const result = spawnSync('cargo',['build','--quiet','--locked','--offline'],{
+      cwd:f.cwd,encoding:'utf8',env:{...process.env,NETBAUI_RS:binary,CARGO_TARGET_DIR:f.path('target')}
+    });
+    assert.equal(result.status,0,String(result.error || result.stderr));
+  };
+  const file = f.path('target/debug/embedded-site'+(process.platform === 'win32' ? '.exe' : ''));
+  const get = (...args) => spawnSync(file,args,{cwd:f.cwd,env:{PATH:''}});
+  build();
+  const html = get('index.html');
+  assert.equal(html.status,0,html.stderr.toString());
+  assert.match(html.stderr.toString(),/Content-Type: text\/html/);
+  assert.match(html.stdout.toString(),/class=.?nb-dialog/);
+  const compressed = get('index.html','br');
+  assert.match(compressed.stderr.toString(),/Content-Encoding: br/);
+  assert.deepEqual(brotliDecompressSync(compressed.stdout),html.stdout);
+  for (const [i,name] of extra.entries()) {
+    const tiny = get(name,'br');
+    assert.equal(tiny.stdout.toString(),String(i));
+    assert.doesNotMatch(tiny.stderr.toString(),/Content-Encoding/);
+  }
+  for (const path of ['index.html.br','netbaui-manifest.json','/index.html','missing']) {
+    assert.equal(get(path).status,1,path);
+  }
+  f.put('web/pages/index.html','<h1>Updated</h1>');
+  f.put('web/pages/new.html','<p>Second page</p>');
+  build();
+  assert.match(get('index.html').stdout.toString(),/Updated/);
+  assert.match(get('new.html').stdout.toString(),/Second page/);
+  assert.equal(get('index.init.js').status,1);
+  rmSync(f.path('web/pages/new.html'));
+  build();
+  assert.equal(get('new.html').status,1);
+  rmSync(f.path('target/debug/build'),{recursive:true});
+  assert.match(get('index.html').stdout.toString(),/Updated/);
+});

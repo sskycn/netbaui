@@ -2,6 +2,14 @@
 
 This is the release history for the private `@netba/ui` package. Each version lists relevant changes and upgrade steps. The [API index](docs/public-api.md) describes current behavior. Earlier reviews and measurements describe their own snapshots.
 
+## 0.10.0
+
+- The [Rust compiler](docs/compiler-rust.md) can initialize, watch and preview projects, share stylesheets and ES modules across pages, reuse unchanged work and precompress static assets with Brotli.
+- Run `pnpm pack:compiler` to create a separate archive for the build host. It includes the matching UI files and an offline Cargo example. The checksum is written alongside the archive. See the [application measurements](docs/performance.md#native-build-and-application-check-in-0100).
+- The Rust-only [`embed` command](docs/compiler-rust.md#embed-a-site-in-a-rust-application) generates a searchable asset table in Cargo's `OUT_DIR`. No additional application or browser dependency is required.
+
+**Compatibility.** The 0.9.1 browser modules, stylesheets, declarations and package exports are unchanged. Existing Node builds still work. Keep the native executable with the matching `ui/` directory. Use a binary for the build host even when cross-compiling. The application owns URL routing and encoding negotiation. Keep uncompressed files available for clients that need them.
+
 ## 0.9.1
 
 - Form acceptance cancels lazy cascader writes. Visible select controls follow conditional required states. Form snapshot array types reflect the frozen values passed to callbacks.

@@ -1,4 +1,4 @@
-# NetbaUI 0.9.1
+# NetbaUI 0.10.0
 
 [Changes and compatibility](CHANGELOG.md) · [TypeScript guide](docs/typescript.md) · [Continuous integration](docs/development.md#continuous-integration)
 
@@ -13,6 +13,8 @@ The original 16 HTML components and four layout primitives work with CSS alone. 
 Standard table filters accept `filter: 'boolean'`, `'text'`, `'number'` or `'date'`. Object filters continue to work. Use an object for select choices and custom predicates.
 
 ## Optional HTML compiler
+
+The [native compiler](docs/compiler-rust.md) builds static sites without Node on the consuming machine. Run `pnpm pack:compiler` in the source checkout for a host-specific archive and a [Cargo integration example](docs/compiler-rust.md#embed-a-site-in-a-rust-application).
 
 Use [the compiler tutorial](docs/compiler.md) to generate static pages from [35 component mappings](docs/compiler-components.md), layouts, local fragments and slots. Run `pnpm build`, then `pnpm build:compiler` and `pnpm netbaui dev --config compiler/examples/netbaui.config.json`. Open the [compiled examples](http://127.0.0.1:4177/) or the [fictional Agri application](http://127.0.0.1:4177/agri/). Only the contents of `compiler/examples/site/` are needed on a static server. Direct HTML, CSS and ESM consumers can skip this tool entirely. See [measurements and trade-offs](docs/compiler-performance.md).
 

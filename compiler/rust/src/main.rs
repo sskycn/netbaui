@@ -1,4 +1,6 @@
 mod dev;
+mod embed;
+mod media;
 
 use netbaui_compiler::{BuildReport, BuildRequest, Project, ProjectOptions, UI_VERSION};
 use serde_json::Value;
@@ -10,6 +12,7 @@ use std::{
 
 const HELP: &str = "NetbaUI Rust HTML compiler
   netbaui-rs init
+  netbaui-rs embed (Cargo build script, writes to OUT_DIR)
   netbaui-rs compile src/index.html -o dist/index.html
   netbaui-rs build | check | analyze | watch | dev
   --ui-root DIR  --config FILE  --src DIR  --pages DIR  --out-dir DIR  --base /path/
@@ -160,6 +163,7 @@ fn run() -> Result<(), String> {
     };
     let request = match command {
         "init" if positional.len() == 1 && options.output.is_none() => return init(),
+        "embed" if positional.len() == 1 && options.output.is_none() => return embed::run(options),
         "watch" | "dev" if positional.len() == 1 && options.output.is_none() => {
             let project = Project::open(options).map_err(|e| e.to_string())?;
             return dev::run(project, command == "dev");

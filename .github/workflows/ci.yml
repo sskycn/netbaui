@@ -16,7 +16,7 @@ concurrency:
 jobs:
   rust-compiler:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
@@ -35,6 +35,7 @@ jobs:
       - name: Check Rust and compare with the Node compiler
         run: |
           cargo fmt --manifest-path compiler/rust/Cargo.toml --check
+          cargo fmt --manifest-path compiler/examples/cargo/Cargo.toml --check
           cargo clippy --locked --manifest-path compiler/rust/Cargo.toml --all-targets --all-features -- -D warnings
           pnpm test:compiler:rust
           pnpm test:compiler:project
@@ -52,6 +53,24 @@ jobs:
             test-results/rust-max/
           if-no-files-found: error
           retention-days: 1
+      - name: Verify the host archive and embed its example offline
+        run: |
+          pnpm pack:compiler
+          cd artifacts
+          sha256sum --check *.sha256
+          tar -xzf netbaui-rs-*.tar.gz
+          cd netbaui-rs-*/example
+          export NETBAUI_RS="$PWD/../netbaui-rs"
+          cargo run --locked --offline -- index.html > embedded.html
+          grep -q nb-dialog embedded.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-compiler-linux-x64
+          path: |
+            artifacts/*.tar.gz
+            artifacts/*.sha256
+          if-no-files-found: error
+          retention-days: 7
   rust-browsers:
     needs: rust-compiler
     runs-on: ubuntu-24.04
