@@ -208,3 +208,163 @@ fn shared_build_relinks_cached_pages_and_protects_chunk_paths_inside_tokio() {
         bytes
     );
 }
+
+#[test]
+fn shared_templates_keep_page_parameters_slots_dependencies_and_diagnostics_local() {
+    let (dir, options) = fixture();
+    let root = dir.path();
+    let entry = |arg: &str, body: &str| {
+        format!(r#"<nb-use src="../parts/card.html" {arg}>{body}</nb-use>"#)
+    };
+    put(
+        root,
+        "src/parts/card.html",
+        r#"<nb-card title="{{nb:title}}"><nb-slot></nb-slot></nb-card>"#,
+    );
+    put(
+        root,
+        "src/pages/a.html",
+        &entry(r#"title="Apple""#, "First"),
+    );
+    put(root, "src/pages/b.html", &entry("", "Second"));
+    let mut app = Project::open(options).unwrap();
+    let err = app.build(Full).unwrap_err();
+    assert_eq!(err.code, "NB4001");
+    assert!(err.message.contains("via pages/b.html → parts/card.html"));
+    put(
+        root,
+        "src/pages/b.html",
+        &entry(r#"title="Berry""#, "Second"),
+    );
+    let report = app.build(Full).unwrap();
+    for (id, title, body) in [("a", "Apple", "First"), ("b", "Berry", "Second")] {
+        let html = fs::read_to_string(root.join(format!("dist/{id}.html"))).unwrap();
+        assert!(html.contains(title) && html.contains(body));
+    }
+    assert_eq!(report.manifest.pages[2].dependencies, ["pages/c.html"]);
+    put(
+        root,
+        "src/parts/card.html",
+        "<p>{{nb:title}} <nb-slot></nb-slot></p>",
+    );
+    let report = app.build(Changed(vec!["parts/card.html".into()])).unwrap();
+    assert_eq!(report.rebuilt, ["pages/a.html", "pages/b.html"]);
+    assert!(
+        fs::read_to_string(root.join("dist/b.html"))
+            .unwrap()
+            .contains("<p>Berry Second</p>")
+    );
+}
+
+#[test]
+fn shared_modules_follow_entry_changes_and_modified_ui_sources() {
+    let (dir, mut options) = fixture();
+    let root = dir.path();
+    put(
+        root,
+        "ui/package.json",
+        &format!(r#"{{"version":"{UI_VERSION}","exports":{{"./demo":"./dist/demo.js"}}}}"#),
+    );
+    put(
+        root,
+        "ui/dist/demo.js",
+        r#"export const text = "original";"#,
+    );
+    put(
+        root,
+        "src/dep.js",
+        r#"export {text} from "@netba/ui/demo";"#,
+    );
+    put(root, "src/main.js", r#"export {text} from "./dep.js";"#);
+    let tag = r#"<script type="module" src="../main.js"></script>"#;
+    put(root, "src/pages/a.html", tag);
+    options.overrides.insert("jsMode".into(), "shared".into());
+    let mut app = Project::open(options).unwrap();
+    let first = app.build(Full).unwrap();
+    let main = || fs::read_to_string(root.join("dist/main.js")).unwrap();
+    assert!(main().contains("original"));
+
+    // Keep the same module set, but change the page that owns the entry.
+    put(root, "src/pages/a.html", "Plain");
+    put(root, "src/pages/b.html", tag);
+    let moved = app
+        .build(Changed(vec!["pages/a.html".into(), "pages/b.html".into()]))
+        .unwrap();
+    assert!(!moved.manifest.pages[0].assets.contains_key("main.js"));
+    assert_eq!(
+        first.manifest.pages[0].assets.keys().collect::<Vec<_>>(),
+        moved.manifest.pages[1].assets.keys().collect::<Vec<_>>()
+    );
+    assert_eq!(
+        moved.manifest.pages[1].assets["main.js"],
+        "script in pages/b.html"
+    );
+
+    // Exposing an existing dependency changes the entry set without changing any JS.
+    let dep = root.join("dist/dep.js");
+    assert!(!dep.exists());
+    put(root, "src/pages/c.html", &tag.replace("main.js", "dep.js"));
+    app.build(Changed(vec!["pages/c.html".into()])).unwrap();
+    assert!(dep.exists());
+    put(root, "src/pages/c.html", "Plain");
+    app.build(Changed(vec!["pages/c.html".into()])).unwrap();
+    assert!(!dep.exists());
+
+    put(
+        root,
+        "ui/dist/demo.js",
+        r#"export const text = "replaced";"#,
+    );
+    let report = app.build(Changed(vec![])).unwrap();
+    assert_eq!(report.rebuilt.len(), 3);
+    assert!(main().contains("replaced"));
+    put(root, "dist/main.js", "edited externally");
+    assert_eq!(app.build(Changed(vec![])).unwrap_err().code, "NB5001");
+    assert_eq!(main(), "edited externally");
+}
+
+#[test]
+fn unchanged_outputs_detect_external_edits_even_with_restored_size_and_mtime() {
+    let (dir, options) = fixture();
+    let root = dir.path();
+    let mut app = Project::open(options).unwrap();
+    put(root, "src/pages/c.html", "<p>other</p>");
+    app.build(Full).unwrap();
+    let path = root.join("dist/c.html");
+    let original = fs::read_to_string(&path).unwrap();
+    let modified = path.metadata().unwrap().modified().unwrap();
+    app.build(Changed(vec![])).unwrap();
+    assert_eq!(path.metadata().unwrap().modified().unwrap(), modified);
+
+    let edited = original.replace("other", "edits");
+    assert_ne!(original, edited);
+    fs::write(&path, &edited).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert_eq!(path.metadata().unwrap().modified().unwrap(), modified);
+    put(root, "src/pages/a.html", "Pending");
+    let change = Changed(vec!["pages/a.html".into()]);
+    assert_eq!(app.build(change).unwrap_err().code, "NB5001");
+    assert_eq!(fs::read_to_string(&path).unwrap(), edited);
+
+    // A missing output must be restored, and the pending edit must survive failure.
+    fs::remove_file(&path).unwrap();
+    assert_eq!(
+        app.build(Changed(vec![])).unwrap().rebuilt,
+        ["pages/a.html"]
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    fs::write(&path, &edited).unwrap();
+    fs::remove_file(root.join("src/pages/c.html")).unwrap();
+    assert_eq!(
+        app.build(Changed(vec!["pages/c.html".into()]))
+            .unwrap_err()
+            .code,
+        "NB5001"
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), edited);
+}

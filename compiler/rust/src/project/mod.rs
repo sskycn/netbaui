@@ -121,9 +121,11 @@ impl Manifest {
 }
 
 fn digest(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut hash = String::with_capacity(64);
     for byte in Sha256::digest(bytes) {
-        write!(hash, "{byte:02x}").unwrap();
+        hash.push(HEX[(byte >> 4) as usize] as char);
+        hash.push(HEX[(byte & 15) as usize] as char);
     }
     hash
 }
@@ -175,7 +177,39 @@ struct Graph {
     pages: HashMap<String, Rc<BuiltPage>>,
     users: HashMap<PathBuf, HashSet<String>>,
     ui: HashMap<String, String>,
+    ui_resources: HashMap<String, Rc<assets::Resource>>,
     styles: HashMap<(styles::Selection, bool), File>,
+    bundle: Option<Rc<chunks::Bundle>>,
+    verified: output::Verified,
+}
+
+impl Graph {
+    fn index_users(&mut self, previous: &mut Graph) {
+        if self.pages.len() == previous.pages.len()
+            && self.pages.iter().all(|(entry, page)| {
+                previous.pages.get(entry).is_some_and(|old| {
+                    Rc::ptr_eq(old, page) || old.record.dependencies == page.record.dependencies
+                })
+            })
+        {
+            self.users = std::mem::take(&mut previous.users);
+            return;
+        }
+        for (entry, page) in &self.pages {
+            for dep in &page.record.dependencies {
+                // Directory removal or replacement invalidates its former descendants.
+                for path in Path::new(dep)
+                    .ancestors()
+                    .filter(|p| !p.as_os_str().is_empty())
+                {
+                    self.users
+                        .entry(path.into())
+                        .or_default()
+                        .insert(entry.clone());
+                }
+            }
+        }
+    }
 }
 
 /// Resolved paths and preview settings for tools observing a project.
@@ -299,22 +333,20 @@ impl Project {
         entries: &IndexMap<String, String>,
         entry: &str,
         dest: &str,
+        templates: &mut compose::Templates,
         resources: &mut HashMap<String, Rc<assets::Resource>>,
     ) -> CompileResult<BuiltPage> {
         let cfg = &self.config;
         let settings = cfg.html(entry);
-        let mut deps = vec![];
-        let mut root = compose::compose(None, &settings, Some(&mut deps))?;
+        let mut deps = HashSet::new();
+        let mut root = templates.compose(None, &settings, Some(&mut deps))?;
         let mut names = vec![];
         let compiled = components::expand(&mut root, &settings, Some(&mut names))?;
         let mut page = PageRecord {
             entry: entry.to_owned(),
             html: dest.to_owned(),
             components: names,
-            dependencies: deps
-                .iter()
-                .map(|path| paths::logical(path))
-                .collect::<CompileResult<_>>()?,
+            dependencies: deps.into_iter().collect(),
             links: vec![],
             interactions: compiled.actions.iter().map(|a| a.kind.clone()).collect(),
             assets: IndexMap::new(),
@@ -351,7 +383,14 @@ impl Project {
         let cfg = &self.config;
         let entries = self.entries()?;
         let mut files = Files::new();
-        let mut resources = HashMap::new();
+        let mut templates = compose::Templates::new(cfg.src.clone());
+        // Incremental builds have verified every retained UI input against disk.
+        // Source files and page-specific options still resolve in this build.
+        let mut resources = if self.full {
+            HashMap::new()
+        } else {
+            self.graph.ui_resources.clone()
+        };
         let mut warnings = vec![];
         let mut pages = vec![];
         let mut scripts = vec![];
@@ -369,7 +408,7 @@ impl Project {
                 old.clone()
             } else {
                 rebuilt.push(entry.clone());
-                Rc::new(self.compile_page(&entries, entry, dest, &mut resources)?)
+                Rc::new(self.compile_page(&entries, entry, dest, &mut templates, &mut resources)?)
             };
             for (name, file) in &built.assets.files {
                 if let Some(prev) = files.get(name) {
@@ -384,6 +423,10 @@ impl Project {
                         let key = name.strip_prefix("_netba/").unwrap();
                         let hash = file.ui_input.as_ref().unwrap_or(&file.hash);
                         next.ui.insert(key.to_owned(), hash.clone());
+                        if let Some(resource) = resources.get(&file.owner) {
+                            next.ui_resources
+                                .insert(file.owner.clone(), resource.clone());
+                        }
                     }
                     files.insert(name.clone(), file.clone());
                 }
@@ -400,18 +443,6 @@ impl Project {
             }
             warnings.extend(built.warnings.iter().cloned());
             if !check {
-                for dep in &built.record.dependencies {
-                    // Directory removal or replacement invalidates its former descendants.
-                    for path in Path::new(dep)
-                        .ancestors()
-                        .filter(|p| !p.as_os_str().is_empty())
-                    {
-                        next.users
-                            .entry(path.into())
-                            .or_default()
-                            .insert(entry.clone());
-                    }
-                }
                 next.pages.insert(entry.clone(), built);
             }
         }
@@ -427,7 +458,13 @@ impl Project {
             next.styles.insert(key, sheet);
         }
         if !scripts.is_empty() {
-            chunks::split(&mut files, &mut pages, &scripts, cfg.settings.minify)?;
+            next.bundle = chunks::split(
+                &mut files,
+                &mut pages,
+                &scripts,
+                cfg.settings.minify,
+                self.graph.bundle.as_ref(),
+            )?;
         }
         files.sort_by(|a, _, b, _| paths::order(a, b));
         let mut totals = Totals::default();
@@ -472,8 +509,14 @@ impl Project {
                 return Err(Location::project().error("NB5001", "Reserved manifest path"));
             }
         }
-        output::publish(cfg, &files, check)?;
+        next.verified = output::publish(
+            cfg,
+            &files,
+            check,
+            (!self.full).then_some(&self.graph.verified),
+        )?;
         if !check {
+            next.index_users(&mut self.graph);
             self.graph = next;
             self.full = false;
             self.dirty.clear();

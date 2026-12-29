@@ -17,26 +17,37 @@ fn conflict(detail: impl std::fmt::Display) -> Box<Diagnostic> {
 }
 
 // Inspect each ancestor before probing a child. Never follow an output symlink.
-fn check(path: &Path, directory: bool, checked: &mut HashSet<PathBuf>) -> CompileResult<bool> {
-    if directory && checked.contains(path) {
-        return Ok(true);
+fn check_directory(path: &Path, checked: &mut HashSet<PathBuf>) -> CompileResult<()> {
+    if checked.contains(path) {
+        return Ok(());
     }
     if let Some(parent) = path.parent() {
-        check(parent, true, checked)?;
+        check_directory(parent, checked)?;
     }
-    let exists = match fs::symlink_metadata(path) {
-        Ok(info) if directory && info.is_dir() => true,
-        Ok(info) if !directory && info.is_file() => true,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+    match fs::symlink_metadata(path) {
+        Ok(info) if info.is_dir() => (),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
         _ => return Err(conflict(path.display())),
-    };
-    if directory {
-        checked.insert(path.to_owned());
     }
-    Ok(exists)
+    checked.insert(path.to_owned());
+    Ok(())
+}
+
+fn inspect(path: &Path, checked: &mut HashSet<PathBuf>) -> CompileResult<Option<fs::Metadata>> {
+    if let Some(parent) = path.parent() {
+        check_directory(parent, checked)?;
+    }
+    match fs::symlink_metadata(path) {
+        Ok(info) if info.is_file() => Ok(Some(info)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        _ => Err(conflict(path.display())),
+    }
 }
 
 fn folded(name: &str) -> String {
+    if name.is_ascii() {
+        return name.to_ascii_lowercase();
+    }
     name.nfc().collect::<String>().to_lowercase()
 }
 
@@ -49,8 +60,51 @@ pub fn validate(src: &Path, out: &Path) -> CompileResult<()> {
     if a.starts_with(&b) || b.starts_with(&a) {
         return Err(conflict("src and outDir must be disjoint"));
     }
-    check(out, true, &mut HashSet::new())?;
-    Ok(())
+    check_directory(out, &mut HashSet::new())
+}
+
+// Only reuse a check from the last successful publication. Even when mtime
+// was restored, replacement changes the inode and in-place edits change ctime.
+#[derive(PartialEq, Eq)]
+pub(super) struct Snapshot {
+    digest: String,
+    device: u64,
+    inode: u64,
+    size: u64,
+    changed: (i64, i64),
+    modified: (i64, i64),
+}
+
+pub(super) type Verified = HashMap<String, Snapshot>;
+
+#[cfg(unix)]
+fn snapshot(info: &fs::Metadata, hash: &str, state: Option<&fs::Metadata>) -> Option<Snapshot> {
+    use std::os::unix::fs::MetadataExt;
+    let state = state?;
+    let changed = (info.ctime(), info.ctime_nsec());
+    // The state file is installed last. If both changes landed in the same
+    // filesystem clock tick, a later edit could still have the same timestamp.
+    if !info.is_file()
+        || info.ino() == 0
+        || info.nlink() != 1
+        || info.dev() != state.dev()
+        || changed >= (state.ctime(), state.ctime_nsec())
+    {
+        return None;
+    }
+    Some(Snapshot {
+        digest: hash.into(),
+        device: info.dev(),
+        inode: info.ino(),
+        size: info.len(),
+        changed,
+        modified: (info.mtime(), info.mtime_nsec()),
+    })
+}
+
+#[cfg(not(unix))]
+fn snapshot(_: &fs::Metadata, _: &str, _: Option<&fs::Metadata>) -> Option<Snapshot> {
+    None
 }
 
 #[derive(Serialize, Deserialize)]
@@ -82,7 +136,12 @@ fn same_entry(old: &Path, new: &Path) -> bool {
     matches!((old.canonicalize(), new.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
-pub fn publish(cfg: &Config, files: &Files, dry_run: bool) -> CompileResult<()> {
+pub(super) fn publish(
+    cfg: &Config,
+    files: &Files,
+    dry_run: bool,
+    verified: Option<&Verified>,
+) -> CompileResult<Verified> {
     validate(&cfg.src, &cfg.out)?;
     let parent = cfg.out.parent().unwrap();
     let state = parent.join(format!(
@@ -91,7 +150,8 @@ pub fn publish(cfg: &Config, files: &Files, dry_run: bool) -> CompileResult<()> 
     ));
     let owner = paths::relative(parent, &cfg.src)?;
     let mut checked = HashSet::new();
-    let exists = check(&state, false, &mut checked)?;
+    let state_info = inspect(&state, &mut checked)?;
+    let exists = state_info.is_some();
     let mut previous = HashMap::new();
     if exists {
         let invalid = || conflict(state.display());
@@ -116,6 +176,8 @@ pub fn publish(cfg: &Config, files: &Files, dry_run: bool) -> CompileResult<()> 
         files: IndexMap::new(),
     };
     let mut changes = vec![];
+    let mut snapshots = Verified::new();
+    let mut installed = vec![];
     let mut names: Vec<_> = previous.keys().chain(files.keys()).collect();
     names.sort_by(|a, b| paths::order(a, b));
     names.dedup();
@@ -139,31 +201,53 @@ pub fn publish(cfg: &Config, files: &Files, dry_run: bool) -> CompileResult<()> 
             return Err(conflict(name));
         }
         let dest = cfg.out.join(name);
-        let mut existed = check(&dest, false, &mut checked)?;
+        let mut existing = inspect(&dest, &mut checked)?;
         if let Some(retired) = prior.get(&key)
             && retired != name
         {
-            if cfg.single.is_some() || (existed && !same_entry(&cfg.out.join(retired), &dest)) {
+            if cfg.single.is_some()
+                || (existing.is_some() && !same_entry(&cfg.out.join(retired), &dest))
+            {
                 return Err(conflict(name));
             }
-            existed = false;
+            existing = None;
         }
         let old = previous.get(*name);
-        if existed
-            && (old.is_none()
-                || old != Some(&digest(&fs::read(&dest).map_err(|_| conflict(name))?)))
-        {
-            return Err(conflict(name));
-        }
         let file = files.get(*name);
+        if let Some(info) = &existing {
+            let saved = old.ok_or_else(|| conflict(name))?;
+            if let Some(item) = file.filter(|item| &item.hash == saved) {
+                let current = snapshot(info, saved, state_info.as_ref());
+                let reuse = !dry_run
+                    && current.is_some()
+                    && current.as_ref() == verified.and_then(|v| v.get(*name));
+                if !reuse
+                    && fs::read(&dest).map_err(|_| conflict(name))?.as_slice() != item.data.as_ref()
+                {
+                    return Err(conflict(name));
+                }
+                if let Some(current) = current {
+                    snapshots.insert((*name).clone(), current);
+                }
+            } else if digest(&fs::read(&dest).map_err(|_| conflict(name))?) != *saved {
+                // Every replacement and retirement must verify the old bytes.
+                return Err(conflict(name));
+            }
+        }
         if let Some(file) = file {
             next.files.insert((*name).clone(), file.hash.clone());
         } else if cfg.single.is_some() {
             next.files.insert((*name).clone(), old.unwrap().clone());
             continue;
         }
+        let existed = existing.is_some();
         let current = if existed { old } else { None };
         if current != file.map(|f| &f.hash) {
+            if cfg!(unix)
+                && let Some(file) = file
+            {
+                installed.push((*name, &file.hash));
+            }
             changes.push(Change {
                 dest,
                 existed,
@@ -172,16 +256,26 @@ pub fn publish(cfg: &Config, files: &Files, dry_run: bool) -> CompileResult<()> 
         }
     }
     if dry_run || (exists && changes.is_empty() && previous.len() == next.files.len()) {
-        return Ok(());
+        return Ok(snapshots);
     }
     let data = serde_json::to_vec(&next).unwrap();
     // Publish the ownership file last. Staging and backups stay on the same filesystem.
     changes.push(Change {
-        dest: state,
+        dest: state.clone(),
         existed: exists,
         data: Some(&data),
     });
-    apply(parent, &changes, |from, to| fs::rename(from, to)).map_err(|e| conflict(e.to_string()))
+    apply(parent, &changes, |from, to| fs::rename(from, to))
+        .map_err(|e| conflict(e.to_string()))?;
+    let state_info = state.symlink_metadata().ok();
+    for (name, hash) in installed {
+        if let Ok(info) = cfg.out.join(name).symlink_metadata()
+            && let Some(current) = snapshot(&info, hash, state_info.as_ref())
+        {
+            snapshots.insert(name.clone(), current);
+        }
+    }
+    Ok(snapshots)
 }
 
 fn apply(
@@ -202,10 +296,11 @@ fn apply(
     }
     let mut applied = 0;
     let mut created = vec![];
+    let mut prepared = HashSet::new();
     let result = (|| {
         for (i, c) in changes.iter().enumerate() {
             let folder = c.dest.parent().unwrap();
-            if !folder.exists() {
+            if prepared.insert(folder) && !folder.exists() {
                 created.extend(
                     folder
                         .ancestors()

@@ -105,13 +105,17 @@ fn main() -> Result<(), Diagnostic> {
 }
 ```
 
-Files and their parent directories map to dependent pages. Navigation changes are rechecked if a destination disappears. Each request still discovers entries and verifies owned output bytes. Configuration or UI changes force a full rebuild. A failed publication retains pending edits for the next call. Use `Full` for uncertain change sets. Use only one writer per output tree.
+Files and their parent directories map to dependent pages. Navigation changes are rechecked if a destination disappears. Every request discovers entries. Pages in one build share parsed layouts and fragments with separate parameters, slots, diagnostics and dependency lists. The cache is cleared at the source byte budget or 10,000 fragments and discarded after each build.
+
+Incremental builds reuse transformed UI resources after checking their source digests. Shared JS reuses the last successful bundle when public entries, module paths and bytes, URL eligibility and minification match. Page assets are recalculated even when a script moves between pages. Configuration or UI changes force page recompilation.
+
+On Unix, an incremental build can reuse a previous content check for unchanged outputs. The digest, device, inode, size, ctime and mtime must match. The file must have a single link and a change timestamp strictly earlier than the published state file on the same device. Ambiguous cases and other platforms use byte checks. Full builds, checks, replacements and removals always verify existing files by content. No cached metadata is persisted. A failed publication retains pending edits for the next call. Use `Full` for uncertain change sets and only one writer per output tree.
 
 ### Project checks
 
 Run `pnpm test:compiler:project` for the [portable CLI comparisons](../compiler/rust/tests/project.test.mjs), [incremental tests](../compiler/rust/tests/project.rs) and rollback test. After `pnpm build`, run `pnpm build:compiler:rust` followed by `NETBA_COMPILER_ROOT=test-results/rust-site pnpm exec playwright test tests/compiler.spec.mjs --output=test-results/rust-browser` to exercise the native site.
 
-With the example configuration at UI 0.9.1, both implementations produced 11 pages, 92 component instances, four script-free pages and 68 files excluding the manifest. Adding the linker increased the macOS arm64 Rust release executable from 16,255,120 to 35,793,936 bytes, excluding the companion UI directory. The tests compare page records, public entries, exact HTML and original assets, then verify each build's own SHA-256 digests and sizes. The Node → Rust → Node handoff uses a disposable directory. Tests compare selected styles after processing both outputs with the same Lightning CSS printer.
+With the example configuration at UI 0.9.1, both implementations produced 11 pages, 92 component instances, four script-free pages and 68 files excluding the manifest. The tests compare page records, public entries, exact HTML and original assets, then verify each build's own SHA-256 digests and sizes. The Node → Rust → Node handoff uses a disposable directory. Tests compare selected styles after processing both outputs with the same Lightning CSS printer.
 
 | Example output in bytes | HTML | CSS | JS | Other | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -123,6 +127,26 @@ With the example configuration at UI 0.9.1, both implementations produced 11 pag
 In shared JS mode, Rust emitted 43 files including 14 chunks. Node emitted 42 files including 13 chunks. Chunk boundaries, names and JS bytes can differ. Tests execute both outputs to check live exports, module identity, evaluation order and lazy imports.
 
 On the same site, per-page selection reduced the Rust index stylesheet from 39,543 to 17,176 bytes. Total CSS grew from 40,473 to 112,307 bytes because distinct sets repeat common rules. Shared CSS included the full sheet for the dynamic pages. With `--optimize`, the Rust site totaled 147,696 bytes.
+
+### Reproduce the project benchmark
+
+After `pnpm build`, run `pnpm benchmark:compiler:rust` and `pnpm benchmark:compiler` separately. The [Rust benchmark](../compiler/rust/examples/benchmark.rs) checks rebuilt page counts and compares the final incremental manifest and files with a clean build. The first fixture matches the [Node benchmark](../compiler/benchmark.mjs) with three cards on each of 1,000 pages. The second uses the 11 example pages with `--optimize --js-mode shared`.
+
+These are five-run medians in milliseconds on one Apple M4 running macOS arm64, UI 0.9.1, Rust 1.100.0 release and Node 24.22.3. The baseline uses the same Rust benchmark on `df3a5ad`. Timings include publication and exclude process startup, fixture writes and the clean comparison. They vary with the filesystem and machine load.
+
+| Workload | Rust before | Rust after | Node |
+| --- | ---: | ---: | ---: |
+| 1,000 pages, full | 258.71 | 167.78 | 245.55 |
+| Edit one page | 24.41 | 3.81 | 7.59 |
+| Edit the common layout | 370.77 | 276.99 | 306.85 |
+| No changes | 22.67 | 3.07 | — |
+| Examples, full | 19.11 | 19.00 | — |
+| Edit farm page text | 11.95 | 2.37 | — |
+| Edit five pages' layout | 15.23 | 3.85 | — |
+| Edit the farm script | 11.80 | 8.14 | — |
+| Examples, no changes | 7.91 | 1.24 | — |
+
+Peak resident memory for the Rust benchmark process measured 38.92 MiB before and 39.06 MiB after with `/usr/bin/time -l`. The macOS arm64 release executable went from 35,793,936 to 27,633,776 bytes excluding the UI directory. Release builds strip symbols. For symbolized debugging use the development profile or set `CARGO_PROFILE_RELEASE_STRIP=none`.
 
 ## Verify compatibility
 
@@ -137,7 +161,7 @@ Rust tests check the shared fixtures byte for byte. The [differential test](../c
 
 Compatibility is bounded by these tests. SWC and parse5 can recover malformed native HTML differently. Rust additionally checks the 200-level limit across composed markup and keeps parameters literal inside legacy raw text elements (`xmp`, `noembed`, `noframes`, `plaintext`). Treat input as trusted project source. Native scripts and handlers are preserved.
 
-The parser adapter isolates the pinned SWC crates (Apache-2.0) to retain source positions and HTML recovery. Serde (MIT or Apache-2.0) supplies serialization. The JSON driver is a development target. On macOS arm64 with Rust 1.99.0 its release executable measured 1,427,840 bytes. These dependencies add no browser code. No Rust speedup has been measured.
+The parser adapter isolates the pinned SWC crates (Apache-2.0) to retain source positions and HTML recovery. Serde (MIT or Apache-2.0) supplies serialization. The JSON driver is a development target. These dependencies add no browser code.
 
 ## One page through the compiler
 
@@ -270,4 +294,4 @@ pnpm benchmark:compiler
 | Example config | 68 | 17,243 | 40,473 | 91,777 | 271 |
 | With `--optimize --js-mode shared` | 42 | 16,343 | 40,473 | 88,891 | 271 |
 
-Both runs have 11 pages, 92 component instances and four script-free pages. The [benchmark](../compiler/benchmark.mjs) with 1,000 pages and three cards per page took 268.06 ms for a full build, 8.45 ms for one page edit and 324.57 ms for a layout edit. These are five-run medians excluding process startup. Compare a release build of Rust on the same machine and inputs with equivalent output checks. Measure cold CLI startup, peak resident memory, tool size and unchanged writes separately. No Rust speedup has been measured.
+Both runs have 11 pages, 92 component instances and four script-free pages. The [benchmark](../compiler/benchmark.mjs) with 1,000 pages and three cards per page took 268.06 ms for a full build, 8.45 ms for one page edit and 324.57 ms for a layout edit. These are five-run medians excluding process startup. See the [paired measurements for 0.9.1](#reproduce-the-project-benchmark) for the current comparison.

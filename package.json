@@ -58,6 +58,7 @@
     "build:compiler:rust": "cargo +1.100.0 run --locked --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs -- build --ui-root . --config compiler/examples/netbaui.config.json --out-dir ../../test-results/rust-site",
     "build:compiler": "node compiler/src/cli.mjs build --config compiler/examples/netbaui.config.json",
     "benchmark:compiler": "node --expose-gc compiler/benchmark.mjs",
+    "benchmark:compiler:rust": "cargo +1.100.0 run --locked --release --manifest-path compiler/rust/Cargo.toml --features project --example benchmark",
     "build": "node scripts/build.mjs",
     "dev": "pnpm build && node scripts/serve.mjs",
     "lint": "node scripts/lint.mjs",

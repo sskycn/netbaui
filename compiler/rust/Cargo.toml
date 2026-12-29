@@ -5,9 +5,16 @@ edition = "2024"
 publish = false
 description = "Build-time NetbaUI HTML expansion for Rust"
 
+[profile.release]
+strip = "symbols"
+
 [[bin]]
 name = "netbaui-rs"
 path = "src/main.rs"
+required-features = ["project"]
+
+[[example]]
+name = "benchmark"
 required-features = ["project"]
 
 [features]

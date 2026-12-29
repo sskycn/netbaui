@@ -54,10 +54,18 @@ fn slot_name(key: &str) -> &str {
     if key.is_empty() { "default" } else { key }
 }
 
+// One source root per build. Cache pristine fragments only, before binding
+// parameters, slots or the diagnostic chain for a particular use.
+pub struct Templates {
+    root: PathBuf,
+    nodes: HashMap<PathBuf, Node>,
+    bytes: usize,
+}
+
 struct Composer<'a> {
     options: &'a HtmlOptions,
-    root: PathBuf,
-    cache: HashMap<PathBuf, Node>,
+    cache: &'a mut Templates,
+    dependencies: Option<&'a mut HashSet<String>>,
     visits: usize,
     bytes: usize,
     expanded: usize,
@@ -78,11 +86,7 @@ fn relative(path: &Path, at: &Location) -> CompileResult<PathBuf> {
     Ok(out)
 }
 
-pub fn compose(
-    source: Option<&str>,
-    options: &HtmlOptions,
-    dependencies: Option<&mut Vec<PathBuf>>,
-) -> CompileResult<Node> {
+pub fn compose(source: &str, options: &HtmlOptions) -> CompileResult<Node> {
     let at = Location::project();
     if options.depth == 0 || options.depth > 128 || options.max_bytes == 0 {
         return Err(at.error("NB5002", "Expected depth 1 to 128 and a positive maxBytes"));
@@ -91,32 +95,48 @@ pub fn compose(
         .ok()
         .filter(|p| p.is_dir())
         .ok_or_else(|| at.error("NB5002", "Expected an existing cwd directory"))?;
-    let path = options
-        .filename
-        .strip_prefix(&root)
-        .unwrap_or(&options.filename);
-    let path =
-        relative(path, &at).map_err(|_| at.error("NB5002", "filename must be inside cwd"))?;
-    let mut composer = Composer {
-        options,
-        root,
-        cache: HashMap::new(),
-        visits: 0,
-        bytes: 0,
-        expanded: 0,
-        nesting: 0,
-    };
-    let root = composer.load(&path, &at, source, &[], None, false)?;
-    if let Some(files) = dependencies {
-        files.push(path);
-        files.extend(composer.cache.into_keys());
+    Templates::new(root).compose(Some(source), options, None)
+}
+
+impl Templates {
+    // Project configuration has already validated the limits and canonicalized src.
+    pub fn new(root: PathBuf) -> Self {
+        Self {
+            root,
+            nodes: HashMap::new(),
+            bytes: 0,
+        }
     }
-    Ok(root)
+
+    pub fn compose(
+        &mut self,
+        source: Option<&str>,
+        options: &HtmlOptions,
+        dependencies: Option<&mut HashSet<String>>,
+    ) -> CompileResult<Node> {
+        let at = Location::project();
+        let path = options
+            .filename
+            .strip_prefix(&self.root)
+            .unwrap_or(&options.filename);
+        let path =
+            relative(path, &at).map_err(|_| at.error("NB5002", "filename must be inside cwd"))?;
+        let mut composer = Composer {
+            options,
+            cache: self,
+            dependencies,
+            visits: 0,
+            bytes: 0,
+            expanded: 0,
+            nesting: 0,
+        };
+        composer.load(&path, &at, source, &[], None, false)
+    }
 }
 
 impl Composer<'_> {
     fn read(&self, path: &Path, name: &str, at: &Location) -> CompileResult<Rc<str>> {
-        let file = self.root.join(path);
+        let file = self.cache.root.join(path);
         let missing = || at.error("NB2001", format!("Missing local file {name}"));
         let canonical = fs::canonicalize(&file).map_err(|_| missing())?;
         let info = fs::metadata(&canonical).map_err(|_| missing())?;
@@ -153,7 +173,10 @@ impl Composer<'_> {
             return Err(at.error("NB2004", "Too many nested or repeated fragments"));
         }
         chain.push(name.clone());
-        let cached = self.cache.get(path);
+        if let Some(files) = self.dependencies.as_mut() {
+            files.insert(name.clone());
+        }
+        let cached = self.cache.nodes.get(path);
         let input = match (source, cached) {
             (Some(text), _) => Rc::from(text),
             (_, Some(node)) => node.at.origin.input.clone(),
@@ -178,7 +201,16 @@ impl Composer<'_> {
         } else {
             let node = parser::parse(origin)?;
             if !entry {
-                self.cache.insert(path.into(), node.clone());
+                // Bound retained sources even when every page uses different fragments.
+                let size = node.at.origin.input.len();
+                if self.cache.bytes + size > self.options.max_bytes
+                    || self.cache.nodes.len() >= 10_000
+                {
+                    self.cache.nodes.clear();
+                    self.cache.bytes = 0;
+                }
+                self.cache.bytes += size;
+                self.cache.nodes.insert(path.into(), node.clone());
             }
             node
         };

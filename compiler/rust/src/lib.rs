@@ -131,7 +131,7 @@ type CompileResult<T> = Result<T, Box<Diagnostic>>;
 /// Compile a document or fragment. Only local HTML directives can read files under cwd.
 /// Project HTML is trusted source code. Native scripts and event handlers are preserved.
 pub fn compile_html(source: &str, options: &HtmlOptions) -> Result<CompiledHtml, Diagnostic> {
-    let mut root = compose::compose(Some(source), options, None).map_err(|e| *e)?;
+    let mut root = compose::compose(source, options).map_err(|e| *e)?;
     let mut result = components::expand(&mut root, options, None).map_err(|e| *e)?;
     result.html = html::serialize(&root, options).map_err(|e| *e)?;
     Ok(result)
