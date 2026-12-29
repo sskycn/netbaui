@@ -1,8 +1,25 @@
 # SWC toolchain validation against 0.10.0
 
-[简体中文](swc-validation.zh-CN.md) · [Earlier 0.9.1 benchmark and method](compiler-benchmark.md)
+[简体中文](swc-validation.zh-CN.md) · [Production benchmarks and method](compiler-benchmark.md)
 
-**Recommendation for the tested revision.** Keep the current production toolchain available for applications that use shared modules. Resolve the module fallback below before making SWC the default for those applications. The static workload benefited on both hosts. Browser contracts, build performance and distribution size have different outcomes.
+## Follow-up at `107443d`
+
+**Check the host's cache rules before switching applications that share modules.** This revision fixed the property assignment fallback. The same Console journey still made 26 repeat requests for chunks. Extending the cache rule in a temporary host eliminated all 26 repeat transfers.
+
+| Compiler and host | Static requests | Response body bytes |
+|---|---:|---:|
+| 0.10.0 release `aae8bbc`, original host | 34 | 393,243 |
+| Initial SWC `82551ee`, original host | 104 | 402,584 |
+| SWC `107443d`, original host | 56 | 393,401 |
+| SWC `107443d`, experimental host | 30 | 271,849 |
+
+Both test hosts used Console `63e3d1f` and the same lockfile. Only the experimental host extended its immutable cache rule to `/_netba/c/<hash>.js`. All 15 chunk names matched the first 12 hexadecimal digits of the file's SHA-256. Each host reproduced its result in three fresh Chromium contexts using the four steps below. Maximum compression also went from 56 to 30 requests. This was a local experiment. Verify that changed content gets a new URL before enabling long-lived caching in a deployment.
+
+On Linux x64 the [11-page example](compiler-benchmark.md#cache-and-transfer-follow-up) totaled 46,501 Brotli bytes. Five clean builds per workload gave median times of 381.14 ms for examples, 122.23 ms for static and 283.64 ms for mixed. Input hashes matched the original study. These samples ran separately from the ten-run comparison below.
+
+Chromium, Firefox and WebKit on Linux passed 667 tests with two expected skips, 96 checks across four build modes and 60 Console recovery checks. macOS arm64 and Linux x64 produced 177 identical distribution files and 108 identical production site files. Both hosts passed offline package checks. Pin the package and native executable together while different builds report 0.10.0.
+
+## Original comparison at `82551ee`
 
 The baseline is the released 0.10.0 commit `aae8bbc`. The candidate is `82551ee`, the SWC merge, also labeled 0.10.0. Later changes are outside this comparison. Pin the commit and check the archive digest when reproducing these results.
 
