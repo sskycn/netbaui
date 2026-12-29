@@ -1,4 +1,4 @@
-# NetbaUI 0.9.1
+# NetbaUI 0.10.0
 
 [版本变更与兼容性](CHANGELOG.md) · [TypeScript 使用指南](docs/typescript.md) · [持续集成](docs/development.md#continuous-integration)
 
@@ -14,9 +14,11 @@
 
 ## 可选 HTML 编译器
 
+[原生编译器](docs/compiler-rust.zh-CN.md)可以在没有 Node 的使用端构建静态站点。在源码仓库运行 `pnpm pack:compiler` 即可生成适用于当前构建机器的工具包，包含配套的 UI 文件和 [Cargo 嵌入示例](docs/compiler-rust.zh-CN.md#将站点嵌入-rust-应用)。
+
 [编译器教程](docs/compiler.md)介绍了如何用 [35 个组件映射](docs/compiler-components.md)、布局、本地片段和插槽生成静态页面。依次执行 `pnpm build`、`pnpm build:compiler` 和 `pnpm netbaui dev --config compiler/examples/netbaui.config.json`，即可打开[编译示例](http://127.0.0.1:4177/)和[虚构的青禾农场应用](http://127.0.0.1:4177/agri/)。部署只需复制 `compiler/examples/site/` 内的文件。直接使用 HTML、CSS 和 ES 模块的项目可以跳过编译器。详见[性能和产物体积](docs/compiler-performance.md)。
 
-0.7.1 可按需启用紧凑 HTML、样式分组和共享 ES 模块。完成 UI 构建后，可运行 `pnpm netbaui build --config compiler/examples/netbaui.config.json --optimize --js-mode shared --out-dir "$PWD/test-results/optimized"`。详见[中文配置指南](docs/compiler-optimization.zh-CN.md)和[同机对照数据](docs/compiler-review-0.7.1.md)。
+[Rust 和 SWC 原生构建](docs/compiler-rust.zh-CN.md)可独立生成 UI 发行包与站点，无需 Node.js。生产命令默认启用精简 HTML、按需样式、共享脚本以及 Brotli 和 Gzip 预压缩。详见[中文配置指南](docs/compiler-optimization.zh-CN.md)和[体积、浏览器传输与构建性能对照](docs/compiler-benchmark.md)。
 
 ## 直接使用静态文件
 
@@ -158,7 +160,7 @@ const shell = createAppLayout('#app', { mobileDrawer: true });
 
 ## 开发和验证
 
-使用 Node.js 22 或 24 和 pnpm 12.4.1。浏览器测试需要 Playwright 浏览器及对应系统依赖。
+开发流程使用 Rustup、Rust 1.100.0、Node.js 22 或 24 和 pnpm 12.4.1。浏览器测试需要 Playwright 浏览器及对应系统依赖。
 
 ```sh
 pnpm install --frozen-lockfile

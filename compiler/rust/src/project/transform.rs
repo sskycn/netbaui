@@ -179,7 +179,7 @@ pub(super) fn javascript(
         if minify && !shared {
             return Ok(super::File::new(
                 owner,
-                print(program, cm, Some((unresolved, top)))?,
+                print(program, cm, Some((unresolved, top)), None)?,
             ));
         }
         // Syntax contexts belong to the current SWC Globals, never to a cached page.
@@ -187,7 +187,7 @@ pub(super) fn javascript(
             program = program.apply(hygiene());
         }
         let bytes = if ts {
-            print(program.clone(), cm, None)?
+            print(program.clone(), cm, None, None)?
         } else {
             let mut code = source.origin.input.to_string();
             for (span, replacement) in imports.edits.into_iter().rev() {
@@ -221,7 +221,15 @@ impl VisitMut for ClearMarks {
     }
 }
 
-pub(super) fn emit(mut tree: Module, minify: bool) -> CompileResult<Vec<u8>> {
+pub(super) fn emit(tree: Module, minify: bool) -> CompileResult<Vec<u8>> {
+    emit_linked(tree, minify, None)
+}
+
+pub(super) fn emit_linked(
+    mut tree: Module,
+    minify: bool,
+    inspect: Option<&mut dyn FnMut(&Program)>,
+) -> CompileResult<Vec<u8>> {
     GLOBALS.set(&Globals::new(), || {
         tree.visit_mut_with(&mut ClearMarks);
         let mut program = Program::Module(tree);
@@ -230,7 +238,7 @@ pub(super) fn emit(mut tree: Module, minify: bool) -> CompileResult<Vec<u8>> {
             program.mutate(resolver(marks.0, marks.1, false));
             marks
         });
-        print(program, Default::default(), marks)
+        print(program, Default::default(), marks, inspect)
     })
 }
 
@@ -238,6 +246,7 @@ fn print(
     mut program: Program,
     cm: Lrc<SourceMap>,
     marks: Option<(Mark, Mark)>,
+    inspect: Option<&mut dyn FnMut(&Program)>,
 ) -> CompileResult<Vec<u8>> {
     let minify = marks.is_some();
     if let Some((unresolved_mark, top_level_mark)) = marks {
@@ -293,6 +302,9 @@ fn print(
         }
     }
     program.mutate(fixer(None));
+    if let Some(inspect) = inspect {
+        inspect(&program);
+    }
     let mut bytes = Vec::new();
     swc_ecma_codegen::Emitter {
         cfg: swc_ecma_codegen::Config::default()

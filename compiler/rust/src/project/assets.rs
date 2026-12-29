@@ -248,7 +248,12 @@ fn load(
             contextual,
         });
     }
-    let text: Rc<str> = String::from_utf8_lossy(&bytes).as_ref().into();
+    let text: Rc<str> = std::str::from_utf8(&bytes)
+        .map_err(|_| {
+            task.at
+                .error("NB2005", format!("Expected UTF-8 in {}", task.name))
+        })?
+        .into();
     let mut chain = task.at.origin.chain.clone();
     chain.push(task.name.clone());
     let source = Location {
@@ -340,6 +345,7 @@ fn inject(root: &mut Node, nodes: Vec<Node>) {
 
 pub(super) struct Generated {
     pub files: Files,
+    pub originals: Files,
     pub styles: Option<Selection>,
     pub scripts: IndexSet<String>,
 }
@@ -425,6 +431,8 @@ pub(super) fn generate(
     page: &mut PageRecord,
 ) -> CompileResult<Generated> {
     let mut files = Files::new();
+    let mut integrity = IndexSet::new();
+    let mut originals = Files::new();
     let mut scripts = IndexSet::new();
     let mut pending = Queue::default();
     let mut injected = vec![];
@@ -514,7 +522,11 @@ pub(super) fn generate(
         if node.tag == "script" {
             page.script_free = false;
         }
-        let is_module = node.tag == "script" && node.attr("type") == Some("module");
+        let is_module = node.tag == "script"
+            && node
+                .attr("type")
+                .is_some_and(|v| v.eq_ignore_ascii_case("module"));
+        let exact = node.has("integrity");
         if !protected && !node.foreign {
             let mut resolve = |raw: &str, module: bool| {
                 if raw.is_empty() || paths::external(raw) {
@@ -599,6 +611,9 @@ pub(super) fn generate(
                 }
                 let why = format!("{} in {}", node.tag, node.at.origin.file);
                 let dest = pending.request(&name, false, is_module, &why, &node.at)?;
+                if exact && (is_module || name.ends_with(".css")) {
+                    integrity.insert(dest.clone());
+                }
                 if is_module {
                     scripts.insert(dest.clone());
                 }
@@ -672,6 +687,26 @@ pub(super) fn generate(
             }
             res
         };
+        if integrity.contains(&dest) {
+            // Keep the same bytes for every consumer of a URL with subresource
+            // integrity. Rewriting a TS or package import would invalidate it.
+            if task.name != dest
+                || resource.contextual
+                || (task.module
+                    && resource
+                        .imports
+                        .iter()
+                        .any(|r| r.ui || destination(&r.name, false, true) != r.name))
+            {
+                return Err(task
+                    .at
+                    .error("NB2005", "Integrity requires browser-ready assets"));
+            }
+            originals.insert(
+                dest.clone(),
+                File::new(resource.file.owner.clone(), resource.text.as_bytes()),
+            );
+        }
         if !resource.imports.is_empty() {
             let mut chain = task.at.origin.chain.clone();
             chain.push(task.name.clone());
@@ -704,6 +739,7 @@ pub(super) fn generate(
     }
     Ok(Generated {
         files,
+        originals,
         styles: selection,
         scripts,
     })

@@ -26,6 +26,8 @@ For tests, packaging and the optional Node API, use Node.js 22 or 24 and the pnp
 | `pnpm install --frozen-lockfile` | Install the locked development tools |
 | `pnpm exec playwright install chromium firefox webkit` | Download the browser engines for the current platform |
 | `pnpm build` | Generate four CSS files, twenty-four standalone ESM files, modular ESM and their declarations, then report runtime sizes |
+| `pnpm pack:compiler` | Build and test a [native host archive](compiler-rust.md#install-the-native-compiler) with Rust 1.100.0 and tar |
+| `pnpm test:compiler:project` | Test the Rust project builder, standalone CLI, preview server and offline Cargo embedding |
 | `pnpm dev` | Build once and serve the examples on loopback port 4173. Set PORT to change it |
 | `pnpm lint` | Parse source CSS, check naming and prohibited resources and resolve imports |
 | `pnpm test` | Build both distributions, run compiler and UI Node checks and start Playwright with temporary servers on ports 4186 and 4187 |
@@ -43,6 +45,8 @@ Use `pnpm benchmark` for the Chromium [data benchmark](data-performance.md). It 
 ## Continuous integration
 
 [GitHub Actions](../.github/workflows/ci.yml) runs on pull requests, pushes to main and manual dispatch. It builds the release binary with Rust 1.100.0 and exercises both distribution and site compilation with an empty `PATH`. Development checks use Node 24, the package manager from `package.json`, a frozen install and the Linux Playwright image matching `@playwright/test`. Keep the image and dependency versions aligned. The workflow has read-only repository permissions. Failure diagnostics under `test-results/` are retained for seven days.
+
+The Rust job checks formatting, Clippy, compiler parity and an offline Cargo consumer. It unpacks the release archive, checks its digest, runs the example and retains the Linux x64 archive and checksum for seven days. A separate job runs the generated full, per-page, shared and maximum-compression sites in all three engines.
 
 The Playwright 1.56.1 Noble container supplies JPEG XL 0.7 while its WebKit binary links to 0.8. The [CI helper](../.github/scripts/webkit-noble.sh) verifies a pinned conda-forge archive and extracts only the required shared library inside the disposable x64 container. Recheck this step when upgrading Playwright.
 

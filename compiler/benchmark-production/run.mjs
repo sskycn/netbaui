@@ -232,6 +232,8 @@ async function measureLoads(browser, files, name, visits) {
 
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'netbaui-production-')));
 try {
+  const version = execFileSync(binary, ['--version'], { encoding: 'utf8', env: nativeEnv }).trim();
+  assert.equal(version, JSON.parse(readFileSync(join(ui, 'package.json'))).version, 'Compiler and UI must match');
   const driver = join(work, 'incremental');
   // Cargo 1.100 stores dependency artifacts in per-package output directories.
   execFileSync('rustc', ['+1.100.0', '--edition', '2024', '-O', join(import.meta.dirname, 'incremental.rs'),
@@ -239,7 +241,7 @@ try {
     ...globSync(['deps', 'build/*/*/out'], { cwd: release }).map(p => '-Ldependency=' + join(release, p)),
     '-o', driver]);
   const report = {
-    compiler: { bytes: statSync(binary).size, sha256: sha(readFileSync(binary)) },
+    compiler: { version, bytes: statSync(binary).size, sha256: sha(readFileSync(binary)) },
     system: { cpu: cpus()[0]?.model, arch: process.arch, platform: process.platform, node: process.version },
     settings, runs, workloads: {}
   };

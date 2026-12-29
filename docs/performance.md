@@ -2,6 +2,21 @@
 
 The tables below describe historical releases. For current sizes, follow the [native build instructions](development.md#native-library-build) or run the [production compiler benchmark](compiler-benchmark.md).
 
+## Native build and application check in 0.10.0
+
+The 177 files in `dist/` matched the saved 0.9.1 SHA-256 inventory byte for byte. The [host archive and Cargo adapter](compiler-rust.md#install-the-native-compiler) are separate from the browser package. Installing the tool adds no requests to a page.
+
+An isolated Netba Console 0.1.0 source snapshot (`63e3d1f`) exercised eight pages, 37 component instances and 24 public files. The application kept its full stylesheet and shared JS configuration. The extracted macOS arm64 compiler produced the same manifest as the source build. The second run added `--max-compress` in a separate output directory. Explicit CSS and JS modes still applied.
+
+| Build | HTML bytes | CSS bytes | JS bytes | Original bytes | Bytes with available Brotli variants |
+|---|---:|---:|---:|---:|---:|
+| Application configuration | 37,002 | 43,233 | 100,529 | 180,764 | 180,764 |
+| Maximum compression | 36,726 | 43,233 | 100,529 | 180,488 | 57,178 |
+
+Each file is counted once, excluding the manifest and HTTP overhead. All 24 files had smaller Brotli variants in the second run. The last column assumes the client accepts Brotli and the host negotiates it. A single page may fetch only part of this set. Embedding both representations stores both sets of bytes.
+
+Using the application configuration, 15 Node tests passed. Chromium and WebKit passed 44 browser cases with temporary data and simulated responses on macOS. On Linux, the same static build passed 30 recovery cases with simulated responses across Chromium, Firefox and WebKit. The application dependency lock and deployed services were unchanged.
+
 ## State and update fixes in 0.9.1
 
 Standalone production files from Node 24.22.3. The minified CSS and automatic interactions remain at 7,891 and 7,823 gzip bytes. The private archive now includes guides and examples for offline use. Loading a browser entry does not fetch these files.

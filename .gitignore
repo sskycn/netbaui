@@ -9,3 +9,6 @@ playwright-report/
 
 /compiler/rust/target/
 /compiler/bin/
+
+/compiler/examples/cargo/target/
+/artifacts/

@@ -4,6 +4,23 @@
 
 [原生 CLI](../compiler/rust/src/main.rs) 可以构建 NetbaUI 发行包，也可以编译使用它的网站。SWC 处理 HTML、CSS、JavaScript 和 TypeScript。NetbaUI 编译器负责展开组件、解析资源依赖和发布静态文件。两种生产构建均无需 Node.js。浏览器直接使用 HTML、CSS 和原生 ES 模块，无需运行时加载器。
 
+## 安装原生编译器
+
+按**运行编译器的机器**选择系统和 CPU 架构，交叉编译 Rust 应用时也按构建机选择。在 NetbaUI 仓库中安装锁定的开发工具、rustup 管理的 Rust 1.100.0 和 tar，运行 `pnpm pack:compiler`。产物为 `artifacts/netbaui-rs-<版本>-<系统>-<架构>.tar.gz` 及同名的 `.sha256` 文件。浏览器资源包独立分发。CI 也会保留 Linux x64 工具包。
+
+将一个工具包及其校验文件放在同一目录中，校验后运行内置示例。macOS 可将 `sha256sum -c` 换成 `shasum -a 256 -c`。
+
+```sh
+sha256sum -c netbaui-rs-*.tar.gz.sha256
+tar -xzf netbaui-rs-*.tar.gz
+cd netbaui-rs-*/example
+export NETBAUI_RS="$PWD/../netbaui-rs"
+"$NETBAUI_RS" check
+"$NETBAUI_RS" build --manifest --max-compress
+```
+
+保留可执行文件和同级的 `ui/` 目录。使用工具包构建静态站点无需安装 Node 或 Cargo，部署时只需 `dist/` 内的资源。Linux 版本可能依赖构建机的系统库，请在实际使用的构建环境中验证。
+
 ## 使用 Rust 完成构建
 
 在 NetbaUI 仓库根目录构建可执行文件，生成 UI 发行包，再编译示例站点。
@@ -15,7 +32,7 @@ compiler/rust/target/release/netbaui-rs dist
 compiler/rust/target/release/netbaui-rs build --ui-root . --config compiler/examples/netbaui.config.json --manifest --out-dir ../../test-results/rust-site
 ```
 
-- `dist` 读取当前仓库的 `src/`，向 `dist/` 写入 CSS、可独立使用的脚本包、按模块组织的 ES 文件和 TypeScript 声明。命令会报告原始、Brotli 和 Gzip 体积。项目构建时按需选择的 UI 样式模块已按[导入顺序](../src/netbaui.css)嵌入可执行文件。修改这些源码后请重新编译可执行文件并运行 `dist`。
+- `dist` 读取当前仓库的 `src/`，向 `dist/` 写入 CSS、可独立使用的脚本包、按模块组织的 ES 文件和 TypeScript 声明。默认报告原始、Brotli 和 Gzip 体积。`dist --manifest` 改为向标准输出写入 JSON，将本次构建的 CSS 和 JS 文件相对于 `dist/` 的路径映射到 SHA-256 摘要。工具包仅收录这份清单中的运行时文件。项目构建时按需选择的 UI 样式模块已按[导入顺序](../src/netbaui.css)嵌入可执行文件。修改这些源码后请重新编译可执行文件并运行 `dist`。
 - 如需独立使用，复制可执行文件，在它旁边创建 `ui/` 目录，放入同一源码版本的 `package.json` 和 `dist/`。也可以通过 `--ui-root DIR` 指向包含这两项的目录。编译器会按 `--version` 显示的 UI 版本进行校验，并读取本地导出配置。
 - [npm 打包流程](development.md)也会准备对应平台的可执行文件。JavaScript API 通过它调用 Rust。部署时只需将站点产物交给静态服务器，或嵌入其他程序。
 
@@ -47,7 +64,7 @@ netbaui-rs compile src/pages/index.html -o preview/index.html
 
 | 默认设置 | HTML | CSS | JS | 代码压缩 | 静态预压缩 |
 | --- | --- | --- | --- | --- | --- |
-| `dev`、`watch`、`Project::open` | `readable` | `full` | `modules` | 关闭 | 关闭 |
+| `dev`、`watch`、`embed`、`Project::open` | `readable` | `full` | `modules` | 关闭 | 关闭 |
 | `--optimize` | `compact` | `shared` | `modules` | 开启 | 关闭 |
 | `--max-compress` | `minimal` | `shared` | `shared` | 开启 | 开启 |
 
@@ -67,7 +84,7 @@ netbaui-rs dev --max-compress
 
 `--css-mode full` 使用发行包的完整样式表。`page` 按类名前缀所属的组件和交互选择样式模块，选择结果相同的页面共用一个文件。`shared` 合并多个页面需要的样式模块。单文件编译只考虑当前入口。
 
-启用最大压缩且未显式指定 `cssMode` 时，如果站点既有静态页也有动态页，[打包器](../compiler/rust/src/project/pack.rs)可以为静态页单独提取一份更小的样式表。它根据 Brotli 和 Gzip 的实际响应体积，估算每个静态页分别冷启动一次、再共享缓存访问全部页面一次的开销。只有预计节省的字节足以抵消缓存额外样式表的开销时，才保留拆分结果。显式指定 `--css-mode shared` 可强制生成一份合并样式表。
+启用最大压缩且未显式指定 `cssMode` 时，如果站点既有静态页也有动态页，[打包器](../compiler/rust/src/project/pack.rs)可以为静态页单独提取一份更小的样式表。预压缩开启时，它根据 Brotli 和 Gzip 的实际响应体积，估算每个静态页分别冷启动一次、再共享缓存访问全部页面一次的开销。只有预计节省的字节足以抵消缓存额外样式表的开销时，才保留拆分结果。显式指定 `--css-mode shared` 可强制生成一份合并样式表。
 
 遇到动态标记、脚本和未知类名系列时，[样式选择器](../compiler/rust/src/project/styles.rs)会回退到完整 CSS。如果能确定运行时生成的**全部**类名，可以通过 JSON 声明额外的样式组，例如 `"styles": ["advanced", "data"]`。遇到未知静态类名系列时仍使用完整样式表。当共用同一份按需样式表的每个页面都能确定静态类名集合时，最大压缩模式可以移除无法匹配的选择器和未使用的设计变量依赖。修改样式组声明后请验证交互状态和主题。
 
@@ -88,23 +105,51 @@ export const label: string = "Plots";
 
 公开入口会输出为 `scripts/app.js`。已解析的 TypeScript 导入会改用 JavaScript URL。`app.ts` 和 `app.js` 等文件若产生相同输出路径，编译器会报错。请单独运行类型检查。编译器面向浏览器 ES 模块，不提供通用 npm 解析、CommonJS 转换或框架加载器。
 
-`--js-mode modules` 在 URL 和 TypeScript 转换后保留各个模块的路径。`shared` 模式下，[链接器](../compiler/rust/src/project/chunks.rs)根据各模块的使用入口和执行顺序合并兼容的模块。SWC 可以进行多轮常量折叠、函数内联、死代码消除和内部标识符缩短。私有分块使用内容哈希命名，请与公开入口一起部署。
+`--js-mode modules` 在 URL 和 TypeScript 转换后保留各个模块的路径。`shared` 模式下，[链接器](../compiler/rust/src/project/chunks.rs)根据各模块的使用入口和执行顺序合并兼容的模块。SWC 可以进行多轮常量折叠、函数内联、死代码消除和内部标识符缩短。消除死代码后，链接器会检查优化后的语法树中仍然存在的动态导入，移除不可达的私有分块，同时保留增量更新需要的源文件依赖。私有分块使用内容哈希命名，请与公开入口一起部署。
 
-当链接器无法保证模块行为一致时，会保留模块边界，例如静态循环导入、`import.meta`、顶层 `await`、动态拼接的导入路径和依赖 URL 身份的引用。动态拼接的路径仍需显式声明相应资源。请在外部模块和样式表中声明依赖，便于编译器相对于正确的源文件解析路径。
+当链接器无法保证模块行为一致时，会保留模块边界，例如静态循环导入、`import.meta`、顶层 `await`、动态拼接的导入路径和依赖 URL 身份的引用。动态拼接的路径仍需显式声明相应资源。
 
 ### 静态资源与 HTTP 部署
 
 HTML 相对资源路径以声明它的源文件为基准，包括布局和片段文件。编译器跟踪支持的 `srcset` 候选、外部 CSS 的 `@import` 和 `url()` 引用、图片和字体。外部 URL 和以根目录开头的 URL 不纳入本地依赖图。
 
+受支持的内联 `<script type="module">` 导入、`<style>` 和 `style` 属性中的相对依赖同样以声明它们的源文件为基准。页面含有 CSP `<meta>`、`nonce` 或 `integrity` 属性时，编译器会跳过整页的内联依赖重写。此时请按发布后的页面路径编写引用，并用 `extra` 包含仅由这些引用使用的文件。带有 `integrity` 的本地模块和样式表保留原始字节，请为此类引用提供浏览器能够直接使用的文件。
+
 最大压缩模式可在静态 HTML 中复用内容相同且 URL 不可观察的图片。响应式图片、链接、动态标记和依赖原始 URL 的引用可能阻止重写。SVG 保留原目录，确保相对引用仍然有效。
 
 仅在服务器的 CSP 允许使用 `data:` 图片时，才在 JSON 中设置 `"inlineAssets": true`。默认保留独立的图片文件。启用后，编译器会在符合条件的静态页面上考虑内联不超过 4 KiB、无外部依赖且未共享的位图，比较内联前后压缩 HTML 的体积变化与节省的图片字节和预估请求开销。
 
-`--precompress` 会尝试 Brotli 的 9 至 11 级压缩，其中 11 级尝试两种配置，同时以最高压缩级别生成 Gzip。每种编码只有在小于原文件时才写出同名 `.br` 或 `.gz` 文件。支持 HTML、CSS、JS、JSON、SVG、文本、XML、Web 应用清单和 Wasm。服务器自行编码，或需要减少构建时间和磁盘占用时，可使用 `--no-precompress`。
+`--precompress` 会尝试 Brotli 的 9 至 11 级压缩，其中 11 级尝试两种配置，同时以最高压缩级别生成 Gzip。每种编码只有在小于原文件时才写出同名 `.br` 或 `.gz` 文件。支持 HTML、CSS、JS、JSON、SVG、文本、XML、Web 应用清单和 Wasm。服务器自行编码，或需要减少构建时间和磁盘占用时，可使用 `--no-precompress`。此时编译器以快速 Gzip 估算比较不同的打包方案，不写入预压缩文件。
 
 - 原文件和预压缩版本一起部署。保留原 URL 和 MIME 类型，依据 `Accept-Encoding` 协商。编码后的响应发送 `Content-Encoding: br` 或 `Content-Encoding: gzip`，所有版本均发送 `Vary: Accept-Encoding`。客户端允许原始编码时可回退到原文件。
 - 对 HTML、入口脚本、共享样式和初始化模块等稳定 URL 启用缓存再验证。初始化模块名可由绑定计划决定，即使链接后字节变化，名称也可能保持不变。仅对根据最终内容寻址的文件使用不可变缓存。
 - `--manifest` 输出 `netbaui-manifest.json`，记录各页依赖、资源引入原因、文件哈希和体积。`files` 和 `totals` 对原文件只计一次。`brotli` 和 `gzip` 分别列出体积更小的编码版本。统计不包含清单自身。可达资源包含延迟加载的依赖，实际导航、请求和缓存情况请在浏览器中测量。
+
+## 将站点嵌入 Rust 应用
+
+在上面的示例目录运行 `cargo run --locked --offline -- index.html`。[构建脚本](../compiler/examples/cargo/build.rs) 会调用 `netbaui-rs embed --config netbaui.config.json`，沿用 Cargo 提供的 `OUT_DIR`。脚本优先使用 `NETBAUI_RS` 指定的路径，未设置时从 `PATH` 查找。将脚本、配置和 `web/` 目录复制到应用即可，无需新增 Cargo 依赖。
+
+`embed` 使用 `Project::open` 的默认设置。示例配置显式开启 `optimize` 和 `precompress`。如需在发布构建中启用最大压缩，请在构建脚本的 `embed` 命令中加入 `--max-compress`，或在对应的项目配置中设置 `"maxCompress": true`。Cargo 的 `--release` 参数本身不会更改站点预设。
+
+```rust
+mod site {
+    include!(concat!(env!("OUT_DIR"), "/netbaui.rs"));
+}
+
+fn main() {
+    let page = site::get("index.html").expect("missing page");
+    println!("{} ({} bytes)", page.content_type, page.bytes.len());
+    for (name, variant) in [("br", page.brotli), ("gzip", page.gzip)] {
+        if let Some(bytes) = variant {
+            println!("{name} ({} bytes)", bytes.len());
+        }
+    }
+}
+```
+
+`embed` 将项目输出重定向到 `OUT_DIR/netbaui-site`，不接受 `--out-dir`。此目录、相邻的构建状态文件和 `OUT_DIR/netbaui.rs` 由编译器维护。Cargo 跟踪编译器、已有配置、源码树、UI 元数据和发行资源。建议从首次构建开始显式指定配置文件。编译出错会让 Cargo 构建失败，并保留上次成功生成的资源表。
+
+`site::ASSETS` 按 Rust 字符串顺序列出所有公开原件。`site::get` 接收已解码的站点相对路径，省略开头的斜杠、查询串和片段。未命中返回 `None`。构建元数据和压缩副本均无独立条目。每个 `Asset` 提供 `path`、`content_type`、`bytes` 和分别可选的 `brotli`、`gzip` 字节。未知媒体类型按 `application/octet-stream` 处理。应用负责基础路径、首页路由、内容协商和错误响应。按上文的 HTTP 部署说明选择客户端接受且存在的编码。嵌入额外的编码版本会增加二进制体积。只需原文件时请关闭 `precompress`。
 
 ## 调用 Rust 库
 

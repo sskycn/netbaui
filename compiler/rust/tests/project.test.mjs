@@ -1065,3 +1065,135 @@ test('incremental changes invalidate nested source assets, including failed edit
   assert.match(f.read('dist/scripts/a.js'),/Third/);
   assert.deepEqual(edited.manifest,(await p.build()).manifest);
 });
+
+test('embed confines generated files to Cargo OUT_DIR and keeps the last good module on failure', () => {
+  const f = fixture();
+  f.src('pages/index.html','<nb-button>Save</nb-button>');
+  f.put('netbaui.config.json',JSON.stringify({outDir:'public',manifest:true}));
+  const out = f.path('build output');
+  const embed = (dir, args = []) => spawnSync(binary,['embed',...args],{
+    cwd:f.cwd, encoding:'utf8', env:{...process.env, PATH:'', OUT_DIR:dir}
+  });
+  assert.match(embed('').stderr,/NB5002.*OUT_DIR/);
+  assert.match(embed(out,['--out-dir','elsewhere']).stderr,/NB5002.*--out-dir/);
+  f.put('build output/netbaui.rs','// caller file');
+  assert.match(embed(out).stderr,/NB5001.*unrelated/);
+  assert.equal(f.read('build output/netbaui.rs'),'// caller file');
+  rmSync(join(out,'netbaui.rs'));
+  const result = embed(out);
+  assert.equal(result.status,0,result.stderr);
+  assert.match(result.stdout,/cargo::rerun-if-changed=.*netbaui.config.json/);
+  assert.match(result.stdout,/cargo::rerun-if-changed=.*ui[/\\]dist/);
+  assert.ok(!existsSync(f.path('public')));
+  const module = f.read('build output/netbaui.rs');
+  assert.doesNotMatch(module,/manifest\.json|netbaui-state|\.br"/);
+  assert.ok(module.includes('index.html'));
+  const html = f.read('build output/netbaui-site/index.html');
+  f.src('pages/index.html','<nb-unknown></nb-unknown>');
+  assert.equal(embed(out).status,1);
+  assert.equal(f.read('build output/netbaui.rs'),module);
+  assert.equal(f.read('build output/netbaui-site/index.html'),html);
+});
+
+test('the offline Cargo example embeds only public originals and rebuilds after source edits', () => {
+  const f = fixture();
+  const sample = join(root,'compiler/examples/cargo');
+  for (const name of ['Cargo.toml','Cargo.lock','build.rs','netbaui.config.json','src','web']) {
+    cpSync(join(sample,name),f.path(name),{recursive:true});
+  }
+  const config = JSON.parse(f.read('netbaui.config.json'));
+  // These names sort differently under UTF-8 and UTF-16. Exercise literal escaping too.
+  const extra = ['\uE000.txt','🍃.txt',process.platform === 'win32' ? 'a b.txt' : 'a"b.txt'];
+  extra.forEach((file,i) => f.put('web/'+file,String(i)));
+  f.put('netbaui.config.json',JSON.stringify({...config,extra,manifest:true}));
+  const build = () => {
+    const result = spawnSync('cargo',['build','--quiet','--locked','--offline'],{
+      cwd:f.cwd,encoding:'utf8',env:{...process.env,NETBAUI_RS:binary,CARGO_TARGET_DIR:f.path('target')}
+    });
+    assert.equal(result.status,0,String(result.error || result.stderr));
+  };
+  const file = f.path('target/debug/embedded-site'+(process.platform === 'win32' ? '.exe' : ''));
+  const get = (...args) => spawnSync(file,args,{cwd:f.cwd,env:{PATH:''}});
+  build();
+  const html = get('index.html');
+  assert.equal(html.status,0,html.stderr.toString());
+  assert.match(html.stderr.toString(),/Content-Type: text\/html/);
+  assert.match(html.stdout.toString(),/class=.?nb-dialog/);
+  const compressed = get('index.html','br');
+  assert.match(compressed.stderr.toString(),/Content-Encoding: br/);
+  assert.deepEqual(brotliDecompressSync(compressed.stdout),html.stdout);
+  const zipped = get('index.html','gzip');
+  assert.match(zipped.stderr.toString(),/Content-Encoding: gzip/);
+  assert.deepEqual(gunzipSync(zipped.stdout),html.stdout);
+  for (const [i,name] of extra.entries()) {
+    const tiny = get(name,'br');
+    assert.equal(tiny.stdout.toString(),String(i));
+    assert.doesNotMatch(tiny.stderr.toString(),/Content-Encoding/);
+  }
+  for (const path of ['index.html.br','index.html.gz','netbaui-manifest.json','/index.html','missing']) {
+    assert.equal(get(path).status,1,path);
+  }
+  f.put('web/pages/index.html','<h1>Updated</h1>');
+  f.put('web/pages/new.html','<p>Second page</p>');
+  build();
+  assert.match(get('index.html').stdout.toString(),/Updated/);
+  assert.match(get('new.html').stdout.toString(),/Second page/);
+  assert.equal(get('index.init.js').status,1);
+  rmSync(f.path('web/pages/new.html'));
+  build();
+  assert.equal(get('new.html').status,1);
+  rmSync(f.path('target/debug/build'),{recursive:true});
+  assert.match(get('index.html').stdout.toString(),/Updated/);
+});
+
+test('a local integrity attribute protects bytes across pages and disables linking through the protected URL',()=>{
+  const f=fixture({production:true});
+  const css='/* keep exact */ .test { color: #ff0000; }\n';
+  const js='import { label } from "./label.js"; document.title = label;\n';
+  const integrity=text=>'sha256-'+createHash('sha256').update(text).digest('base64');
+  f.src('pages/a.html','<script type="module" src="../main.js"></script><link rel="stylesheet" href="../theme.css">');
+  f.src('pages/b.html','<script type="module" src="../main.js" integrity="'+integrity(js)+'"></script>'+
+    '<link rel="stylesheet" href="../theme.css" integrity="'+integrity(css)+'">');
+  f.src('theme.css',css);
+  f.src('main.js',js);
+  f.src('label.js','export const label="Tea";');
+  f.run(['build','--manifest','--no-precompress']);
+  assert.equal(f.read('dist/main.js'),js);
+  assert.equal(f.read('dist/theme.css'),css);
+  assert.ok(existsSync(f.path('dist/label.js')));
+  assert.ok(f.read('dist/b.html').includes(integrity(css)));
+  f.src('main.js','import {label} from "./data.ts"; document.title=label;');
+  f.src('data.ts','export const label:string="Tea";');
+  f.run(['build','--no-precompress'],/NB2005.*Integrity/);
+  assert.equal(f.read('dist/main.js'),js);
+});
+
+test('tree shaking retires unreachable lazy graphs and retains them for surviving consumers',async t=>{
+  const f=fixture();
+  const entry=enabled=>'export function load(){ if('+enabled+') return import("./optional.js"); return 0; }';
+  for(const id of ['left','right']) {
+    f.src('pages/'+id+'.html','<script type="module" src="../'+id+'.js"></script>');
+    f.src(id+'.js',entry(false));
+  }
+  f.src('optional.js','export const label="Lazy"; export function next(){return import("./nested.js");}');
+  f.src('nested.js','export const value="Nested";');
+  const p=project({cwd:f.cwd,maxCompress:true,precompress:true,manifest:true});
+  t.after(()=>p.dispose());
+  const initial=(await p.build()).manifest;
+  assert.deepEqual(initial.files.filter(f=>f.path.endsWith('.js')).map(f=>f.path),['left.js','right.js']);
+  assert.ok(initial.pages[0].dependencies.includes('optional.js'));
+  f.src('right.js',entry(true));
+  const live=(await p.build({changes:['right.js']})).manifest;
+  const chunks=live.files.map(f=>f.path).filter(isChunk);
+  assert.equal(chunks.length,2);
+  for(const path of chunks) {
+    assert.ok(!Object.hasOwn(live.pages[0].assets,path));
+    assert.ok(Object.hasOwn(live.pages[1].assets,path));
+  }
+  const right=await import(pathToFileURL(f.path('dist/right.js')));
+  assert.equal((await (await right.load()).next()).value,'Nested');
+  f.src('right.js',entry(false));
+  const final=(await p.build({changes:['right.js']})).manifest;
+  assert.deepEqual(final,initial);
+  verify(f.path('dist'),final);
+});

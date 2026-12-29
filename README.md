@@ -1,4 +1,4 @@
-# NetbaUI 0.9.1
+# NetbaUI 0.10.0
 
 [Changes and compatibility](CHANGELOG.md) · [TypeScript guide](docs/typescript.md) · [Continuous integration](docs/development.md#continuous-integration)
 
@@ -14,9 +14,11 @@ Standard table filters accept `filter: 'boolean'`, `'text'`, `'number'` or `'dat
 
 ## Optional HTML compiler
 
+The [native compiler](docs/compiler-rust.md) builds static sites without Node on the consuming machine. Run `pnpm pack:compiler` in the source checkout for a host-specific archive and a [Cargo integration example](docs/compiler-rust.md#embed-a-site-in-a-rust-application).
+
 Use [the compiler tutorial](docs/compiler.md) to generate static pages from [35 component mappings](docs/compiler-components.md), layouts, local fragments and slots. Run `pnpm build`, then `pnpm build:compiler` and `pnpm netbaui dev --config compiler/examples/netbaui.config.json`. Open the [compiled examples](http://127.0.0.1:4177/) or the [fictional Agri application](http://127.0.0.1:4177/agri/). Only the contents of `compiler/examples/site/` are needed on a static server. Direct HTML, CSS and ESM consumers can skip this tool entirely. See [measurements and trade-offs](docs/compiler-performance.md).
 
-Version 0.7.1 adds opt-in compact HTML, stylesheet selection and shared ESM chunks. After building the UI, try `pnpm netbaui build --config compiler/examples/netbaui.config.json --optimize --js-mode shared --out-dir "$PWD/test-results/optimized"`. See the [settings](docs/compiler.md#production-options) and [paired measurements](docs/compiler-review-0.7.1.md).
+The [Rust and SWC build](docs/compiler-rust.md#build-a-project-without-node) prepares the UI and the site without Node.js. Production commands default to minimal HTML, adaptive CSS, shared JavaScript and Brotli/Gzip variants. See [configuration and migration](docs/compiler.md#production-options) and [measured changes in size, transfer and build time](docs/compiler-benchmark.md).
 
 ## Use a static file
 
@@ -156,7 +158,7 @@ const shell = createAppLayout('#app', { mobileDrawer: true });
 
 ## Develop and verify
 
-Use Node.js 22 or 24 and pnpm 12.4.1. Browser tests require Playwright browser binaries and their host libraries.
+For the development workflow, use Rustup with Rust 1.100.0, Node.js 22 or 24 and pnpm 12.4.1. Browser tests require Playwright binaries and their host libraries.
 
 ```sh
 pnpm install --frozen-lockfile

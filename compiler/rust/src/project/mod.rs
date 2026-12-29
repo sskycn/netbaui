@@ -287,6 +287,11 @@ impl Project {
         }
     }
 
+    /// UI distribution used to resolve the project's browser assets.
+    pub fn ui_dist(&self) -> &Path {
+        &self.config.dist
+    }
+
     pub fn open(options: ProjectOptions) -> Result<Self, Diagnostic> {
         Self::configured(options, false)
     }
@@ -548,6 +553,11 @@ impl Project {
                 );
             }
             next.styles.insert(key, sheet);
+        }
+        for page in next.pages.values() {
+            // Integrity applies to the final URL even when only a cached page
+            // requests it. A protected JS entry also keeps its module edges.
+            files.extend(page.assets.originals.clone());
         }
         if !scripts.is_empty() {
             next.bundle = chunks::split(

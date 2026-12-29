@@ -1,10 +1,10 @@
 # Production compiler benchmark
 
-This benchmark compares the Rust project compiler at `7d95e3b` and the SWC release on the same machine. Each revision supplies its own UI distribution. Both compile identical sources with `maxCompress`, `manifest` and `precompress` enabled.
+This benchmark compares the Rust project compiler at `7d95e3b` (NetbaUI 0.9.1) and the SWC compiler with NetbaUI 0.10.0 on the same machine. Each revision supplies its matching UI distribution. The new binary includes the Cargo embedding command. The measurements cover static site builds with identical sources and `maxCompress`, `manifest` and `precompress` enabled.
 
 ## Release results
 
-Measured on an Apple M4 with macOS 27.3.1 arm64, Rust 1.100.0, Node 24.22.3 and Chromium 141.0.7390.37. Each pair gives the baseline followed by the SWC build. The stripped native CLI changed from 28,746,112 to 15,882,208 bytes (44.8% smaller). The CLI size excludes the UI distribution.
+Measured on an Apple M4 with macOS 27.3.1 arm64, Rust 1.100.0, Node 24.22.3 and Chromium 141.0.7390.37. Each pair gives the baseline followed by the SWC build. The stripped native CLI changed from 28,746,112 to 15,983,376 bytes (44.4% smaller). The CLI size excludes the UI distribution.
 
 | Site | Files | Raw bytes | Brotli bytes | Gzip level 9 bytes | New native Gzip bytes |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -39,9 +39,9 @@ Agri visits the dashboard, farms, devices, farm detail and settings in order. Th
 
 | Site | Clean (ms) | Clean without precompression (ms) | One edit (ms) | Peak RSS (MiB) |
 | --- | ---: | ---: | ---: | ---: |
-| Examples | 449.59 → 369.82 | 49.26 → 51.13 | 9.64 → 7.66 | 70.81 → 58.88 |
-| Static | 132.13 → 79.49 | 14.21 → 13.97 | 4.01 → 5.08 | 55.92 → 45.56 |
-| Mixed | 262.51 → 219.79 | 28.17 → 23.99 | 5.91 → 4.86 | 66.05 → 52.39 |
+| Examples | 278.02 → 285.13 | 27.20 → 40.72 | 6.75 → 6.26 | 70.44 → 57.58 |
+| Static | 110.64 → 72.06 | 12.19 → 12.81 | 4.17 → 3.31 | 55.42 → 44.78 |
+| Mixed | 220.93 → 175.77 | 24.55 → 20.50 | 4.69 → 4.01 | 65.50 → 51.59 |
 
 ### One setting at a time
 

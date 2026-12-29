@@ -1,4 +1,6 @@
 mod dev;
+mod embed;
+mod media;
 
 use netbaui_compiler::{BuildReport, BuildRequest, Project, ProjectOptions, UI_VERSION};
 use serde_json::Value;
@@ -9,8 +11,9 @@ use std::{
 };
 
 const HELP: &str = "NetbaUI Rust HTML compiler
-  netbaui-rs dist  (build the UI library in its source checkout)
+  netbaui-rs dist [--manifest]  (build the UI library, optionally print runtime file hashes)
   netbaui-rs init
+  netbaui-rs embed (Cargo build script, writes to OUT_DIR)
   netbaui-rs compile src/index.html -o dist/index.html
   netbaui-rs build | check | analyze | watch | dev
   --ui-root DIR  --config FILE  --src DIR  --pages DIR  --out-dir DIR  --base /path/
@@ -167,11 +170,13 @@ fn run() -> Result<(), String> {
             if positional.len() == 1
                 && options.config.is_none()
                 && options.output.is_none()
-                && options.overrides.is_empty() =>
+                && options.overrides.keys().all(|key| key == "manifest") =>
         {
-            return netbaui_compiler::build_distribution().map_err(|e| e.to_string());
+            let manifest = options.overrides.get("manifest") == Some(&Value::Bool(true));
+            return netbaui_compiler::build_distribution(manifest).map_err(|e| e.to_string());
         }
         "init" if positional.len() == 1 && options.output.is_none() => return init(),
+        "embed" if positional.len() == 1 && options.output.is_none() => return embed::run(options),
         "watch" | "dev" if positional.len() == 1 && options.output.is_none() => {
             let project = Project::open(options).map_err(|e| e.to_string())?;
             return dev::run(project, command == "dev");

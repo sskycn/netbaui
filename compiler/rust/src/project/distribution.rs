@@ -109,7 +109,7 @@ fn measure(name: &str, bytes: &[u8]) -> std::io::Result<()> {
 
 /// Build the public CSS, ESM and declaration files from the NetbaUI checkout.
 #[doc(hidden)]
-pub fn build_distribution() -> Result<(), Box<dyn Error>> {
+pub fn build_distribution(manifest: bool) -> Result<(), Box<dyn Error>> {
     let root = env::current_dir()?.canonicalize()?;
     let read = |path| paths::read(&root, path, &Location::project());
     let auto = read("src/auto.d.ts")?;
@@ -125,7 +125,9 @@ pub fn build_distribution() -> Result<(), Box<dyn Error>> {
         let (code, min) = transform::distribution_pair(&transform::location(name, &source))?;
         for (suffix, css) in [("", code), (".min", min)] {
             let path = format!("{name}{suffix}.css");
-            measure(&format!("dist/{path}"), css.as_bytes())?;
+            if !manifest {
+                measure(&format!("dist/{path}"), css.as_bytes())?;
+            }
             files.insert(path, css.into_bytes());
             files.insert(format!("{name}{suffix}.d.css.ts"), b"export {};\n".to_vec());
         }
@@ -159,11 +161,24 @@ pub fn build_distribution() -> Result<(), Box<dyn Error>> {
         );
         for (suffix, code) in [("", js.code), (".min", js.min)] {
             let path = format!("{name}{suffix}.js");
-            measure(&format!("dist/{path}"), code.as_bytes())?;
+            if !manifest {
+                measure(&format!("dist/{path}"), code.as_bytes())?;
+            }
             if files.insert(path.clone(), code.into_bytes()).is_some() {
                 return Err(format!("Standalone entry collides with {path}").into());
             }
         }
+    }
+    if manifest {
+        // Package this invocation's runtime files only, even in a nonempty dist.
+        output::publish_distribution(&root, &files)?;
+        let runtime: BTreeMap<_, _> = files
+            .iter()
+            .filter(|(path, _)| path.ends_with(".css") || path.ends_with(".js"))
+            .map(|(path, bytes)| (path, super::digest(bytes)))
+            .collect();
+        println!("{}", serde_json::to_string(&runtime)?);
+        return Ok(());
     }
     // Report the cost of the shared utilities without shipping another entry.
     let shared = files

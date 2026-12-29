@@ -4,6 +4,23 @@
 
 The [native CLI](../compiler/rust/src/main.rs) builds both the NetbaUI distribution and sites that use it. SWC handles HTML, CSS, JavaScript and TypeScript. The NetbaUI compiler expands components, resolves dependencies and publishes static files. Neither production build needs Node.js. The browser uses HTML, CSS and native ES modules without a runtime loader.
 
+## Install the native compiler
+
+Use an archive for the OS and CPU of the **build host**, including when cross-compiling a Rust application. To produce one from a NetbaUI checkout, install the locked development tools, Rust 1.100.0 via rustup and tar. Run `pnpm pack:compiler`. This creates `artifacts/netbaui-rs-<version>-<platform>-<arch>.tar.gz` and a sibling `.sha256` file. The browser package stays separate. CI also retains the Linux x64 archive.
+
+From a directory containing one archive and its checksum, verify the archive, then try the included project. On macOS use `shasum -a 256 -c` in place of `sha256sum -c`.
+
+```sh
+sha256sum -c netbaui-rs-*.tar.gz.sha256
+tar -xzf netbaui-rs-*.tar.gz
+cd netbaui-rs-*/example
+export NETBAUI_RS="$PWD/../netbaui-rs"
+"$NETBAUI_RS" check
+"$NETBAUI_RS" build --manifest --max-compress
+```
+
+Keep the executable and `ui/` directory together. The native build needs neither Node nor Cargo on the consumer's machine. Ship the site under `dist/`. A Linux build may depend on host system libraries. Validate the archive on your build machines.
+
 ## Build a project without Node
 
 From a NetbaUI source checkout, build the executable, prepare the UI distribution, then compile the example site.
@@ -15,7 +32,7 @@ compiler/rust/target/release/netbaui-rs dist
 compiler/rust/target/release/netbaui-rs build --ui-root . --config compiler/examples/netbaui.config.json --manifest --out-dir ../../test-results/rust-site
 ```
 
-- `dist` reads the checkout's `src/` and writes CSS, standalone bundles, modular ES files and TypeScript declarations to `dist/`. Its size report measures original, Brotli and Gzip bytes. The compiler embeds the UI stylesheet modules in [import order](../src/netbaui.css) for project builds. Rebuild the binary and run `dist` again after changing these sources.
+- `dist` reads the checkout's `src/` and writes CSS, standalone bundles, modular ES files and TypeScript declarations to `dist/`. The default report measures original, Brotli and Gzip bytes. `dist --manifest` prints a JSON map of this build's CSS and JS paths relative to `dist/` and their SHA-256 digests. The host archive includes only the runtime files from that map. The compiler embeds the UI stylesheet modules in [import order](../src/netbaui.css) for project builds. Rebuild the binary and run `dist` again after changing these sources.
 - For standalone use, copy the executable and place `package.json` and `dist/` from the same revision under a sibling `ui/` directory. Alternatively, pass `--ui-root DIR` pointing to the directory that contains both. The compiler checks the UI version shown by `--version` and reads local exports.
 - The optional [npm packaging workflow](development.md) also prepares the platform executable. The JavaScript API calls Rust. You can deploy only the site's output to a static server or embed it in another binary.
 
@@ -47,7 +64,7 @@ netbaui-rs compile src/pages/index.html -o preview/index.html
 
 | Defaults | HTML | CSS | JS | Minify | Precompress |
 | --- | --- | --- | --- | --- | --- |
-| `dev`, `watch`, `Project::open` | `readable` | `full` | `modules` | No | No |
+| `dev`, `watch`, `embed`, `Project::open` | `readable` | `full` | `modules` | No | No |
 | `--optimize` | `compact` | `shared` | `modules` | Yes | No |
 | `--max-compress` | `minimal` | `shared` | `shared` | Yes | Yes |
 
@@ -67,7 +84,7 @@ netbaui-rs dev --max-compress
 
 `--css-mode full` uses the distribution stylesheet. `page` selects modules by class family and component actions, sharing a file for identical selections. `shared` combines selections across pages. A single-file build limits the selection to its entry.
 
-With maximum compression and no explicit `cssMode`, the [packer](../compiler/rust/src/project/pack.rs) can split off a smaller sheet for static pages on a mixed site. It compares Brotli and Gzip body sizes for one cold visit per static page and one tour with a shared cache. It keeps the split only if the predicted savings cover the additional cached sheet. Specify `--css-mode shared` to force a single union.
+With maximum compression and no explicit `cssMode`, the [packer](../compiler/rust/src/project/pack.rs) can split off a smaller sheet for static pages on a mixed site. With precompression enabled it compares Brotli and Gzip body sizes for one cold visit per static page and one tour with a shared cache. It keeps the split only if the predicted savings cover the additional cached sheet. Specify `--css-mode shared` to force a single union.
 
 The [selector](../compiler/rust/src/project/styles.rs) falls back to full CSS for dynamic markup, scripts and unknown class families. If you know **all** runtime classes, declare the additional groups in JSON, for example `"styles": ["advanced", "data"]`. Unknown static families still force the full sheet. Maximum compression can remove impossible selectors and unused token dependencies when every page using a selected sheet has a known static class set. Check interactive states and themes when changing these declarations.
 
@@ -88,23 +105,51 @@ export const label: string = "Plots";
 
 The public entry becomes `scripts/app.js`. Resolved TypeScript imports use JavaScript URLs. Conflicting outputs such as `app.ts` and `app.js` are rejected. Run type checking separately. The compiler targets browser ES modules and provides no general npm resolver, CommonJS conversion or framework loader.
 
-`--js-mode modules` preserves individual module paths after URL and TypeScript conversion. In `shared` mode the [linker](../compiler/rust/src/project/chunks.rs) combines compatible modules based on which entries need them and their evaluation order. SWC can fold constants, inline functions, remove dead code and shorten internal bindings over multiple passes. Private chunks use content hashes. Deploy them alongside the public entries.
+`--js-mode modules` preserves individual module paths after URL and TypeScript conversion. In `shared` mode the [linker](../compiler/rust/src/project/chunks.rs) combines compatible modules based on which entries need them and their evaluation order. SWC can fold constants, inline functions, remove dead code and shorten internal bindings over multiple passes. After dead code elimination, the linker checks the surviving dynamic imports in the optimized tree. It omits unreachable private chunks and keeps their source dependencies for incremental invalidation. Private chunks use content hashes. Deploy them alongside the public entries.
 
-If the linker cannot preserve module behavior, it keeps module boundaries. Examples include cyclic static imports, `import.meta`, top-level `await`, computed imports and URL-sensitive references. Computed paths still require explicit assets. Put dependencies in external modules and stylesheets so the compiler can resolve them relative to the correct file.
+If the linker cannot preserve module behavior, it keeps module boundaries. Examples include cyclic static imports, `import.meta`, top-level `await`, computed imports and URL-sensitive references. Computed paths still require explicit assets.
 
 ### Static assets and HTTP delivery
 
 Relative HTML resource URLs resolve from the file that declares them, including layouts and fragments. The compiler follows supported `srcset` candidates, linked CSS `@import` and `url()` references, images and fonts. External and root-relative URLs remain external to the graph.
 
+Supported relative imports in inline `<script type="module">` blocks and references in `<style>` blocks and `style` attributes also resolve from the file that declares them. A CSP `<meta>` tag, a `nonce` or an `integrity` attribute disables inline dependency rewriting for the whole page. In that case, write URLs relative to the published page and list files reachable only through these references in `extra`. Local modules and stylesheets with `integrity` retain their original bytes across consumers. Use browser-ready files for these references.
+
 Maximum compression can reuse identical images in static HTML when their URL is unobservable. Responsive images, links, dynamic markup and URL-sensitive references can prevent rewriting. SVG files keep their directory so relative references still resolve.
 
 Set `"inlineAssets": true` in JSON only when the server's CSP permits `data:` images. By default the compiler keeps image files separate. The option allows it to consider unshared, self-contained raster images up to 4 KiB on eligible static pages. It compares the compressed HTML before and after inlining against the bytes and estimated request overhead saved.
 
-`--precompress` tries Brotli qualities 9–11, including two quality-11 configurations, and Gzip at best compression. It writes a `.br` or `.gz` sibling only if that encoding saves bytes. Eligible files include HTML, CSS, JS, JSON, SVG, text, XML, web manifests and Wasm. Use `--no-precompress` when the server handles encoding or to reduce build time and disk use.
+`--precompress` tries Brotli qualities 9–11, including two quality-11 configurations, and Gzip at best compression. It writes a `.br` or `.gz` sibling only if that encoding saves bytes. Eligible files include HTML, CSS, JS, JSON, SVG, text, XML, web manifests and Wasm. Use `--no-precompress` when the server handles encoding or to reduce build time and disk use. In that case the packer compares plans with a fast Gzip estimate and writes no encoded variants.
 
 - Deploy originals and variants together. Keep the original URL and MIME type. Negotiate `Accept-Encoding`, send `Content-Encoding: br` or `Content-Encoding: gzip` for encoded responses and `Vary: Accept-Encoding` for all variants. Use the original as a fallback when the client accepts identity encoding.
 - Revalidate stable URLs such as HTML, entry scripts, shared styles and initializers. Initializer names may identify a binding plan even when linked bytes change. Reserve immutable caching for final content-addressed files.
 - `--manifest` emits `netbaui-manifest.json` with per-page dependencies and asset reasons, file hashes and sizes. `files` and `totals` count originals once. `brotli` and `gzip` list smaller alternatives when present. Totals exclude the manifest itself. Reachable assets include lazy dependencies, so measure actual navigation, requests and caching in a browser.
+
+## Embed a site in a Rust application
+
+In the extracted example, run `cargo run --locked --offline -- index.html`. The [build script](../compiler/examples/cargo/build.rs) invokes `netbaui-rs embed --config netbaui.config.json`, inheriting Cargo's `OUT_DIR`. It reads `NETBAUI_RS` or looks up `netbaui-rs` on `PATH`. Copy the build script, configuration and `web/` tree to your crate. No additional Cargo dependency is needed.
+
+`embed` uses the defaults from `Project::open`. The example explicitly enables `optimize` and `precompress` in JSON. To select maximum compression for a release, add `--max-compress` to the build script's `embed` invocation or set `"maxCompress": true` in the project's configuration. Cargo's `--release` flag alone leaves the site preset unchanged.
+
+```rust
+mod site {
+    include!(concat!(env!("OUT_DIR"), "/netbaui.rs"));
+}
+
+fn main() {
+    let page = site::get("index.html").expect("missing page");
+    println!("{} ({} bytes)", page.content_type, page.bytes.len());
+    for (name, variant) in [("br", page.brotli), ("gzip", page.gzip)] {
+        if let Some(bytes) = variant {
+            println!("{name} ({} bytes)", bytes.len());
+        }
+    }
+}
+```
+
+`embed` overrides the configured output directory with `OUT_DIR/netbaui-site` and rejects `--out-dir`. Reserve that directory, its adjacent build state and `OUT_DIR/netbaui.rs` for the compiler. Cargo tracks the compiler, existing config, source tree, UI metadata and UI files. Use an explicit config to track its changes from the first build. A failing compilation fails the Cargo build and preserves the last successful table.
+
+`site::ASSETS` contains the public originals in Rust string order. `site::get` takes a decoded path relative to the site root, with no leading slash, query or fragment. It returns `None` for unknown names. Generated build metadata and compressed variants have no separate entries. Each `Asset` exposes `path`, `content_type`, `bytes` and independently optional `brotli` and `gzip` bytes. Unknown media types use `application/octet-stream`. The application handles base paths, index routing, content negotiation and errors. Use an available encoding accepted by the client as described under HTTP delivery above. Extra representations increase binary size. Disable `precompress` to embed only the originals.
 
 ## Use the library
 

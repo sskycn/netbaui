@@ -2,13 +2,13 @@
 
 Use this build tool when shared HTML layouts, repeated controls or generated accessibility references save maintenance work. Direct consumers can keep using the [native distribution](../README.md) as before. There is no compiler import, renderer, hydration step, client router or mandatory script in the UI package.
 
-[Mappings and native output](compiler-components.md) · [Measurements](compiler-review-0.7.1.md) · [中文配置指南](compiler-optimization.zh-CN.md) · [Example sources](../compiler/examples/src/)
+[Mappings and native output](compiler-components.md) · [Production benchmarks](compiler-benchmark.md) · [中文配置指南](compiler-optimization.zh-CN.md) · [Example sources](../compiler/examples/src/)
 
-The [Rust compiler](compiler-rust.md) ([中文说明](compiler-rust.zh-CN.md)) includes all 35 mappings, all seven CLI commands and a project API for incremental builds. It supports full, shared and per-page CSS with either separate ES modules or [shared JS chunks](compiler-rust.md#share-javascript-across-pages). Its optional [maximum compression preset](compiler-rust.md#minimize-transfer-size) adds minimal HTML and precompressed Brotli files. See [the Rust development commands](compiler-rust.md#start-a-project-and-preview-edits) for local preview. The commands below use Node.
+The [Rust compiler](compiler-rust.md) ([中文说明](compiler-rust.zh-CN.md)) uses SWC and the NetbaUI project packer for all 35 mappings. The [native build](compiler-rust.md#build-a-project-without-node) produces both the UI distribution and sites without Node.js. It also supports [embedding in Cargo](compiler-rust.md#embed-a-site-in-a-rust-application). The tutorial below uses the optional Node wrapper around that same executable.
 
 ## Install from a private archive
 
-Use Node 24 and pnpm 12.4.1. Build the UI first in a clean checkout.
+Use Rustup with Rust 1.100.0, Node 24 and pnpm 12.4.1. Build the UI first in a clean checkout.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -16,10 +16,10 @@ pnpm build
 pnpm pack --pack-destination ../
 ```
 
-In a separate application next to the archive, add the tarball and the three compiler peers as development dependencies. Consumers using only CSS and browser modules can omit these peers.
+Package the executable for the consumer's build OS and CPU. Install the matching private archive as a development dependency in a separate application. The wrapper uses the bundled binary or the path in `NETBAUI_RS`. Browser imports work across platforms.
 
 ```sh
-pnpm add -D --save-exact ../netba-ui-0.9.1.tgz parse5@8.0.0 esbuild@0.25.12 lightningcss@1.30.2
+pnpm add -D --save-exact ../netba-ui-0.10.0.tgz
 pnpm exec netbaui init
 pnpm exec netbaui check
 pnpm exec netbaui build
@@ -104,11 +104,11 @@ Check, build, inspect and serve. Run the following commands from `field-guide/` 
 node "$cli" check
 node "$cli" build
 node "$cli" analyze
-cat dist/index.html dist/about.html dist/about.init.js
+cat dist/index.html dist/about.html
 node "$cli" dev
 ```
 
-Open [Home](http://127.0.0.1:4177/), follow About, open the dialog and press Escape. Refresh after edits. Stop with Ctrl+C. To serve independently, point any ordinary static HTTP server at `field-guide/dist/`, for example `python3 -m http.server 8080 --bind 127.0.0.1 --directory dist`. Home loads a stylesheet only. About also loads `about.init.js` and the native module graph under `_netba/`.
+Open [Home](http://127.0.0.1:4177/), follow About, open the dialog and press Escape. Refresh after edits. Stop with Ctrl+C. To serve independently, point any ordinary static HTTP server at `field-guide/dist/`, for example `python3 -m http.server 8080 --bind 127.0.0.1 --directory dist`. Home loads a stylesheet only. About loads an interaction module. Production builds can share its generated path under `_netba/`. Development builds use `about.init.js` by default.
 
 From the NetbaUI root, `pnpm build:compiler` builds the larger examples. Run `pnpm netbaui dev --config compiler/examples/netbaui.config.json`. Try [the lookup form](http://127.0.0.1:4177/), [handwritten controls](http://127.0.0.1:4177/native.html), [the static guide](http://127.0.0.1:4177/static/), [interactions](http://127.0.0.1:4177/interactive.html), [searchable selection](http://127.0.0.1:4177/select.html) and [Agri](http://127.0.0.1:4177/agri/). Agri uses fictional data and stores demonstration preferences in session storage. Copy the entire site, including sibling assets used by nested pages.
 
@@ -127,7 +127,7 @@ Invoke `node "$cli"` in the project or `pnpm netbaui` in the checkout. A success
 | `dev` | Watch and serve only the output tree. No scripts are injected for preview. |
 | `--help`, `--version` | Display usage or the checkout version. |
 
-The defaults below can be overridden by `netbaui.config.json` or a file selected with `--config FILE`. CLI flags take precedence. Project and CLI paths resolve from the JSON directory, or the working directory without a config. For an unconfigured single file outside `src`, its parent becomes the source root. Choose disjoint input and output trees.
+Production commands use [maximum compression](#production-options) automatically. The development defaults below can be overridden by `netbaui.config.json` or a file selected with `--config FILE`. CLI flags take precedence. Project and CLI paths resolve from the JSON directory, or the working directory without a config. For an unconfigured single file outside `src`, its parent becomes the source root. Choose disjoint input and output trees.
 
 ```json
 {
@@ -135,6 +135,7 @@ The defaults below can be overridden by `netbaui.config.json` or a file selected
   "layouts": "layouts", "components": "components", "assets": "assets",
   "base": "", "assetMode": "auto", "minify": false, "manual": false,
   "optimize": false, "htmlMode": "readable", "cssMode": "full", "jsMode": "modules", "styles": [],
+  "maxCompress": false, "precompress": false, "inlineAssets": false,
   "strict": true, "manifest": false, "modules": [], "extra": [],
   "depth": 32, "maxBytes": 8388608, "host": "127.0.0.1", "port": 4177
 }
@@ -147,19 +148,20 @@ The defaults below can be overridden by `netbaui.config.json` or a file selected
 - A page can be a document, fragment or a single `nb-layout` calling a full document. `nb-include` inserts a fragment in the caller's scope. `nb-use` creates a local scope with string parameters from its attributes other than `src`. Files resolve relative to the declaring file, must be regular local HTML under `src` and cannot use symlinks. No remote loading, computed paths or cycles.
 - A direct `nb-slot name="…"` supplies content. Other children supply the default slot. Explicit default and direct content conflict. Outlets in the receiving file consume each name once, use fallback children when absent and reject duplicate or unconsumed inputs. Named outlets directly inside a card, modal or page header also select its structural region. Caller content keeps its original source paths. Use a plain wrapper if a nested built-in region needs independent ownership.
 - `{{nb:name}}` uses a lowercase letter followed by lowercase letters, digits, underscores or hyphens. Values become text or attribute data in the AST, with HTML escaping on serialization. They cannot create markup. There are no expressions, functions, conditions, loops, runtime bindings or interpolated handler, style, script or directive paths. Other template syntax passes through HTML parsing. Use trusted project sources and validate application URLs and data separately. This compiler preserves native code. Sanitize untrusted content separately.
-- parse5 applies HTML5 parsing, entity decoding and serialization. Expect canonical quoting, normalized line endings, explicit empty values for boolean attributes and implied HTML elements. Close every `nb-*` element, even `nb-input`. Native void elements retain HTML behavior. Use native cells and options in table and select contexts. Avoid nested forms, interactive children of buttons and block output inside paragraphs.
-- Native custom elements, comments, script and style text, SVG and whitespace are preserved according to HTML semantics. Use escaped examples in `pre` and `code`. Literal component children there are serialized as text. Native `textarea` is text. Native `template` contents stay inert and are outside asset analysis. Raw component tags in inert templates or SVG are rejected. Use a separate HTML conformance checker for general validation.
-- Explicit IDs are reserved before generation. Deterministic `nb-N` IDs skip reserved values. Generated associations include labels, help, errors, modal titles, triggers and tab panels. Use explicit IDs for stable external references across edits. Full strict documents reject dangling labels and supported ARIA references. Fragments warn about external references.
+- SWC parses HTML, decodes entities and supplies source locations. Expect normalized line endings and implied elements. Quoting and boolean attribute spelling depend on the selected HTML mode. Close every `nb-*` element, even `nb-input`. Native void elements retain HTML behavior. Use native cells and options in table and select contexts. Avoid nested forms, interactive children of buttons and block output inside paragraphs.
+- Readable output retains comments, script and style text, SVG and whitespace according to HTML semantics. Use escaped examples in `pre` and `code`. Literal component children there are serialized as text. Native `textarea` is text. Native `template` contents stay inert and are outside asset analysis. Raw component tags in inert templates or SVG are rejected. Use a separate HTML conformance checker for general validation.
+- Explicit IDs are reserved before generation. Deterministic `nb-N` IDs skip reserved values. On an isolated static page, maximum compression may shorten compiler-owned IDs and all generated associations. Generated associations include labels, help, errors, modal titles, triggers and tab panels. Use explicit IDs for stable external references across edits. Full strict documents reject dangling labels and supported ARIA references. Fragments warn about external references.
 
 ## Asset and initialization rules
 
-By default the compiler injects the established full CSS file before author styles. Fragments get a leading link and any initialization script. Use `compileHTML` below for bare markup. Keep the normal reset opt-in. Full CSS includes all dynamic classes.
+The compiler inserts the selected UI stylesheet before author styles. Fragments get a leading link and any initialization script. Use `compileHTML` below for bare markup. Keep the normal reset opt-in. Full CSS includes all dynamic classes.
 
-- `auto` emits direct imports for recognized interactions with a page-local external ESM initializer. Multiple controls share the same native modules and instance registries. `full` uses `declarative.js` and `init(document)` for the supported declarative behaviors. Enhanced menus and application shells use their explicit factories. Pure static pages receive no initializer in either mode.
+- `auto` emits direct imports for recognized interactions with an external ESM initializer. Multiple controls share the same native modules and instance registries. `full` uses `declarative.js` and `init(document)` for the supported declarative behaviors. Enhanced menus and application shells use their explicit factories. Pure static pages receive no initializer in either mode.
 - `manual` suppresses generated initialization. Use it if the application already owns initialization or teardown. Do not also load an automatic bundle or run a second declarative scan. Generated bindings target a document lifetime. For replaceable subtrees use manual factories and their `destroy()` methods.
 - `modules: ["select", "components/dialog"]` includes extra library entries for dynamic controls. `extra: ["assets/logo.svg", "scripts/lazy.js"]` includes project files relative to `src`. Inclusion alone does not execute a module. Add your own imports or markup.
 - Local `href`, `src`, `srcset` and `poster` resolve at the declaring file. Entry links are remapped into the page tree. Asset paths mirror their position under `src`. Use forward slashes in references. On Windows the compiler converts native path separators when assigning logical names to sources, dependencies, manifests and outputs. URL encoding applies once per path segment. Queries and fragments survive. Empty base uses relative URLs. A configured prefix changes HTML references. Native imports and CSS resources remain relative to their files. Absolute web paths, URL schemes, fragment-only links and extensionless navigation routes are left to the application. No downloads. Use `base` in place of an HTML base element.
-- Use external CSS for Lightning CSS dependency analysis of `@import` and `url()`. Use external `type="module"` scripts with explicit relative filenames, `@netba/ui/…` modular entries or `@netba/options`. By default esbuild resolves literal module edges while keeping modules separate. `--minify` optimizes these scripts, generated code and processed styles and selects the minified UI CSS. HTML remains readable with `--minify` alone. Classic scripts, inline script/style text, computed URLs, native templates and server-generated paths require caller-managed paths and explicit assets.
+- SWC follows CSS `@import`, `url()`, image sets, static module imports, re-exports and literal dynamic imports. Use explicit relative filenames, `@netba/ui/…` modular entries or `@netba/options`. A module script can target `.js`, `.mjs`, `.ts` or `.mts`. TypeScript inputs become `.js` after type stripping. Check types separately.
+- Inline module and CSS references resolve from the declaring fragment. Pages with CSP metadata, nonce or integrity attributes retain caller-managed inline content. For local resources marked with `integrity`, provide browser-ready files. TypeScript or package rewrites there would change the protected bytes. Supply explicit files for classic script dependencies, computed URLs, inert templates and server-generated paths.
 - `@netba/options` references the current page's `*.options.js`. Use a dedicated entry script per such page to avoid conflicting rewrites of one shared file. Tables and searchable selects generate serializable options only. The application supplies data, validation, formatting, network calls, persistence and callbacks. See [farms.js](../compiler/examples/src/scripts/farms.js) and [select.js](../compiler/examples/src/scripts/select.js).
 
 ## Operation and diagnostics
@@ -187,9 +189,7 @@ For automation, import `compileHTML(source, {cwd, filename})` or `project({cwd, 
 
 ## Deployment and dependencies
 
-Serve HTML as UTF-8, CSS as `text/css` and JS modules as `text/javascript` over HTTP. Preserve the tree and the configured base. A Rust application with `src/main.rs` beside the project's `dist` directory can embed `include_str!("../dist/index.html")` and `include_bytes!("../dist/_netba/netbaui.css")`. For interactive pages include every module and asset in the report and map its public path and MIME type. The server needs no Node installation.
-
-parse5 8.0.0 and its transitive entities 6.0.1 dependency use MIT licenses. They provide HTML5 tree construction, entity handling, token positions and serialization in the development environment. The parser-specific adapter is isolated in `compiler/src/html.mjs`. Pinning matters because upgrades can change tree recovery and token hooks. Re-run fixtures before upgrades. The existing esbuild, Lightning CSS, Node test runner and Playwright cover the rest. No compiler tooling is exported or copied into the browser graph.
+Serve HTML as UTF-8, CSS as `text/css` and JS modules as `text/javascript` over HTTP. Preserve the tree and the configured base. For Rust applications, use the [Cargo adapter](compiler-rust.md#embed-a-site-in-a-rust-application) to include the actual output paths and encodings. For static hosts, negotiate Brotli and Gzip using the [deployment guide](compiler-rust.md#static-assets-and-http-delivery). Only site assets belong in the public directory.
 
 ## Production options
 
@@ -200,16 +200,20 @@ pnpm netbaui build --config compiler/examples/netbaui.config.json --optimize --j
 pnpm netbaui analyze --config compiler/examples/netbaui.config.json --optimize --css-mode page --out-dir "$PWD/test-results/by-page"
 ```
 
-`--optimize` sets `minify: true`, `htmlMode: "compact"` and `cssMode: "shared"`. CLI values override explicit JSON values, which override preset defaults. `--no-optimize` disables preset defaults. `assetMode` still selects the initialization policy and `manual` still leaves initialization to the caller.
+The CLI commands `build`, `compile`, `check` and `analyze` default to maximum compression when neither preset key is present. The Rust API offers `Project::production` for those defaults. The Node builder, `Project::open`, Cargo embedding, `dev` and `watch` retain development defaults unless configured. Either preset key, including an explicit false value, selects the caller's policy. CLI flags override their JSON counterparts and presets supply only missing fields.
 
 | Option | Choices and impact |
 | --- | --- |
-| `--html-mode` | `readable` by default. `compact` checks serialized HTML with parse5 and shortens safe attribute spellings. Text, spaces, comments, code, scripts, templates and SVG retain their HTML meaning. This costs a second parse. |
-| `--css-mode` | `full` by default. `shared` emits one union in canonical import order for multi-page caching. `page` shares identical module sets under stable names. Try this for a landing page. Different sets duplicate common CSS across the site. Single-file compilation always scopes selected styles to that file. |
-| `--js-mode` | `modules` by default for readable paths and small invalidations. `shared` links all resolved JS entries together with esbuild, preserving public entry URLs and sharing hashed ESM chunks. This re-links the graph during incremental builds. Deploy chunks with their entries. |
+| `--max-compress` | Enable minification, minimal HTML, shared JS, adaptive shared CSS and precompression. Use `--no-max-compress` to opt out. |
+| `--optimize` | Enable minification, compact HTML and shared CSS. Leave JS modular unless explicitly changed. |
+| `--html-mode` | `readable` preserves explicit markup. `compact` shortens safe attributes. `minimal` can omit optional tags. SWC optimizes eligible inline code, comments, simple SVG and attributes under maximum compression. |
+| `--css-mode` | `full` loads the distribution. `shared` forces one union. `page` shares identical module selections. Without an explicit mode, maximum compression can extract a smaller static sheet when estimated cold visits justify the extra cached file. |
+| `--js-mode` | `modules` retains files. `shared` combines compatible modules in evaluation order. The linker preserves public entry names, live bindings and lazy imports. Private chunks use content hashes. |
+| `--precompress` | Write smaller Brotli and Gzip variants. With `--no-precompress` the packer uses fast Gzip estimates for size decisions. |
+| `inlineAssets` in JSON | Set to `true` only when CSP allows image data URLs. Eligible unique raster images up to 4 KiB are inlined when estimated transfer costs fall. |
 
-CSS selection uses whole modules from [the UI stylesheet](../src/netbaui.css). It follows emitted and handwritten class families, native actions and module dependencies. It always keeps foundation and application root properties, including public tokens and scoped overrides. Module selection preserves state rules, media queries and animation definitions within each file. No individual selector or variable is pruned.
+CSS selection follows the [UI stylesheet](../src/netbaui.css) in cascade order. For sheets used only by statically known pages, maximum compression can prune impossible selectors and unreachable custom properties, including transitive references and fallbacks. Application styles and reusable distribution styles keep their selectors. Public classes, token names, authored IDs, JS property names and entry exports remain stable.
 
 Scripts, event attributes, native templates, recognized templating in class names and explicit JS entries trigger a conservative full fallback. An unrecognized NetbaUI class family also forces full CSS. To take responsibility for dynamic classes, set a nonempty JSON `styles` list such as `["advanced","data","feedback"]` covering **all** modules needed by your application code. The list supplements detected classes and overrides the script/template fallback. For arbitrary runtime content, use full CSS. The accepted names are `foundation layout button link divider controls field card status table modal floating disclosure feedback data form advanced application pages`. Inspect the selected sets or fallback in `analyze`. Rebuild the checkout before using changed UI sources.
 
-For shared JS, use explicit relative imports. Graphs containing non-`.js` module paths, `import.meta` or local imports with query or fragment suffixes stay modular. Keep `modules` for order-sensitive side effects or code that depends on original module locations. Register dynamic entry points with `extra` or `modules`. Pure static pages still get no generated script. See [the review](compiler-review-0.7.1.md) for measured trade-offs.
+For shared JS, use explicit relative imports. Graphs containing non-`.js` output paths, cycles, top-level `await`, `import.meta` or local imports with query or fragment suffixes stay modular. Keep `modules` for order-sensitive side effects or code that depends on original module locations. Register dynamic entry points with `extra` or `modules`. Pure static pages still get no generated script. See [the benchmark](compiler-benchmark.md) for measured trade-offs.

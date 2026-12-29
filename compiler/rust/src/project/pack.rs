@@ -149,11 +149,20 @@ pub(super) fn finish(
     old: &Graph,
     next: &mut Graph,
 ) -> CompileResult<()> {
+    if !next.pages.values().any(|page| page.pending.is_some()) {
+        return Ok(());
+    }
     let sheet = static_sheet(cfg, pages, files, old, next)?;
     let mut images_by_hash = HashMap::<_, Vec<String>>::new();
+    let mut occurrences = HashMap::<&str, usize>::new();
     for page in pages.iter() {
         for name in page.assets.keys() {
             if let Some(kind) = mime(name) {
+                let count = occurrences.entry(name).or_default();
+                *count += 1;
+                if *count > 1 {
+                    continue;
+                }
                 let file = &files[name];
                 // SVG may contain relative URLs. Keep its directory and never
                 // replace it with a data URL. Animated images retain identity.
@@ -181,7 +190,7 @@ pub(super) fn finish(
     }
     let mut choices = HashMap::new();
     for ((_, kind, _), mut names) in images_by_hash {
-        let shared = names.len() > 1;
+        let shared = names.len() > 1 || occurrences[names[0].as_str()] > 1;
         names.sort_by(|a, b| a.len().cmp(&b.len()).then(a.cmp(b)));
         for name in &names {
             let data = &files[name].data;
