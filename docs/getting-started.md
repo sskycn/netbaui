@@ -2,7 +2,7 @@
 
 [简体中文](getting-started.zh-CN.md) · [Project README](../README.md)
 
-NetbaUI provides CSS for native HTML, optional JavaScript controllers, and an optional compiler. Choose the parts your application needs. The UI library does not require the compiler or a framework at runtime. The `@netba/ui` package is private and unpublished; the examples below use a source checkout.
+NetbaUI provides CSS for native HTML, optional JavaScript controllers, and an optional compiler. Choose the parts your application needs. The UI library does not require the compiler or a framework at runtime. The examples below use a source checkout. For registry installation, see [npm releases](npm.md).
 
 ## Build and preview
 

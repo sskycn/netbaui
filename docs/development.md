@@ -27,7 +27,7 @@ After editing UI CSS, rebuild the executable as well as the distribution. Site c
 
 ## Development tools
 
-For tests, packaging and the optional Node API, use Node.js 22 or 24 and the pnpm version pinned in `package.json`. `pnpm build` prepares the native release binary, copies it into `compiler/bin/<platform>-<arch>/` and invokes `dist`. Set `NETBAUI_RS` to the absolute path of an existing compatible executable to skip Cargo. Build the private package separately on each supported host platform.
+For tests, packaging and the optional Node API, use Node.js 22 or 24 and the pnpm version pinned in `package.json`. `pnpm build` prepares the native release binary, copies it into `compiler/bin/<platform>-<arch>/` and invokes `dist`. Set `NETBAUI_RS` to the absolute path of an existing compatible executable to skip Cargo. Build the private package separately on each supported host platform. The [npm release workflow](npm.md) assembles the verified host packages into one public archive.
 
 | Command | Result |
 | --- | --- |

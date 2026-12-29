@@ -1,6 +1,11 @@
 name: CI
 
 on:
+  workflow_call:
+    inputs:
+      npm_release:
+        type: boolean
+        default: false
   push:
     branches: [main]
   pull_request:
@@ -16,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -72,7 +77,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   macos-release:
-    runs-on: ${{ inputs.macos_runner || 'macos-15-intel' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: >-
+          ${{ fromJSON(inputs.npm_release && '["macos-26-intel","macos-15","ubuntu-24.04-arm"]'
+            || format('["{0}"]', inputs.macos_runner || 'macos-15-intel')) }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -87,7 +98,7 @@ jobs:
           rustup default 1.100.0
           npm install --global "$(node -p 'require("./package.json").packageManager')"
           pnpm install --frozen-lockfile
-          echo "HOST_ARCH=$(node -p 'process.arch')" >> "$GITHUB_ENV"
+          node -p '"HOST=" + process.platform + "-" + process.arch' >> "$GITHUB_ENV"
       - name: Build and verify native and private archives
         run: |
           pnpm build
@@ -96,12 +107,13 @@ jobs:
           node compiler/benchmark-production/check-packages.mjs artifacts/*.tar.gz artifacts/*.tgz
           (cd artifacts && shasum -a 256 -c *.sha256)
       - name: Exercise Node and native file watching on macOS
+        if: runner.os == 'macOS'
         run: |
-          export NETBAUI_RS="$PWD/compiler/bin/darwin-$HOST_ARCH/netbaui-rs"
+          export NETBAUI_RS="$PWD/compiler/bin/$HOST/netbaui-rs"
           node --test --test-concurrency=1 --test-name-pattern='watch|rename|dev serves' compiler/tests/*.test.mjs compiler/rust/tests/project.test.mjs
       - uses: actions/upload-artifact@v4
         with:
-          name: native-compiler-darwin-${{ env.HOST_ARCH }}
+          name: native-compiler-${{ env.HOST }}
           path: |
             artifacts/*.tar.gz
             artifacts/*.sha256
@@ -199,7 +211,14 @@ jobs:
           pattern: native-compiler-*-*
           path: artifacts/platforms
       - name: Compare all non-executable paths and SHA-256 digests
-        run: node scripts/compare-releases.mjs
+        run: node scripts/compare-releases.mjs ${{ inputs.npm_release && '--npm' || '' }}
+      - uses: actions/upload-artifact@v4
+        if: inputs.npm_release
+        with:
+          name: npm-package
+          path: artifacts/npm/*.tgz
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:

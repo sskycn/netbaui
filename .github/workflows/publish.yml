@@ -1,0 +1,84 @@
+name: Publish to npm
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'sskycn/netbaui' && (github.event_name == 'workflow_dispatch' || !github.event.release.prerelease)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - name: Match the stable tag to the package version
+        if: github.event_name == 'release'
+        run: |
+          node --input-type=module <<'JS'
+          import { checkTag } from './scripts/pack-npm.mjs';
+          import pkg from './package.json' with { type: 'json' };
+          checkTag(process.env.GITHUB_REF_NAME, pkg.version);
+          JS
+
+  build:
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+    with:
+      npm_release: true
+
+  install:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26-intel, ubuntu-24.04, ubuntu-24.04-arm, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-package
+      - name: Install the final archive offline and build a new project
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --offline --no-audit --no-fund --ignore-scripts ./netba-ui-*.tgz
+          version=$(node -p 'require("./node_modules/@netba/ui/package.json").version')
+          test "$(node_modules/.bin/netbaui --version)" = "$version"
+          node_modules/.bin/netbaui init demo
+          cd demo
+          ../node_modules/.bin/netbaui build
+          grep -q nb-button-primary dist/index.html
+
+  publish:
+    needs: install
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-package
+      - name: Publish the tested archive with npm OIDC
+        run: npm publish ./netba-ui-*.tgz --ignore-scripts --access public --registry=https://registry.npmjs.org/

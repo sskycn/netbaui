@@ -2,6 +2,10 @@
   "name": "@netba/ui",
   "version": "0.13.0",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sskycn/netbaui.git"
+  },
   "description": "NetbaUI front-end toolkit for native Web projects with independent UI components, Rust compiler and Studio",
   "packageManager": "pnpm@12.4.1",
   "type": "module",

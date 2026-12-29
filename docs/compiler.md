@@ -6,6 +6,8 @@ Use this build tool when shared HTML layouts, repeated controls or generated acc
 
 The [Rust compiler](compiler-rust.md) ([中文说明](compiler-rust.zh-CN.md)) uses SWC and the NetbaUI project packer for all 35 mappings. The [native build](compiler-rust.md#build-a-project-without-node) produces both the UI distribution and sites without Node.js. It also supports [embedding in Cargo](compiler-rust.md#embed-a-site-in-a-rust-application). The tutorial below uses the optional Node wrapper around that same executable.
 
+For a published version, use `npm install -D @netba/ui` and `npx netbaui --version`. See [npm platform support](npm.md).
+
 ## Install from a private archive
 
 Use Rustup with Rust 1.100.0, Node 24 and pnpm 12.4.1. Build the UI first in a clean checkout.
@@ -32,7 +34,7 @@ For a [blank App Shell](app-shell.md#start-with-a-blank-workbench), use `pnpm ex
 
 ## Build a two-page site
 
-Start in a checkout with Node 24 and the pinned pnpm. The CLI is local and unpublished. The checkout provides the native assets in its own `dist/`. Use a separate directory for your project.
+Start in a checkout with Node 24 and the pinned pnpm. The checkout provides the native assets in its own `dist/`. Use a separate directory for your project.
 
 ```sh
 pnpm install --frozen-lockfile

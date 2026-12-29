@@ -8,11 +8,11 @@ With the native tool installed, run `netbaui-rs init site --template workshop`, 
 
 For a complete admin project, copy `fleetdesk/` from the native archive. Run `netbaui-rs dev --reload` in the copy. The [operations console](examples/applications/fleetdesk/README.md) combines a TypeScript dashboard, generated equipment and work order pages, a static handbook and an optional SSR handover. See the [seven-stage review](docs/audit-0.12.0.md) for measured results and remaining limits.
 
-The private package includes declarations for all 38 controllers and both initialization modes. Import types from the same subpath as the JavaScript API. Existing CSS and JavaScript imports continue to work.
+The package includes declarations for all 38 controllers and both initialization modes. Import types from the same subpath as the JavaScript API. Existing CSS and JavaScript imports continue to work.
 
 [简体中文](README.zh-CN.md) · [Component showcase](examples/showcase/index.html)
 
-The original 16 HTML components and four layout primitives work with CSS alone. Add 12 optional native interactions and two independent data components, DataTable and Pagination. Enhance native forms, generate controls or add repeated groups independently. No runtime dependencies, external fonts, mandatory reset, framework or special server are required. The local package is private and unpublished.
+The original 16 HTML components and four layout primitives work with CSS alone. Add 12 optional native interactions and two independent data components, DataTable and Pagination. Enhance native forms, generate controls or add repeated groups independently. No runtime dependencies, external fonts, mandatory reset, framework or special server are required.
 
 [API index](docs/public-api.md) · [0.6.1 review and compatibility](docs/phase-6.1-review.md) · [Measurements](docs/performance.md) · [0.7.1 stability review](docs/phase-7.1-stability.md) · [0.7.2 lifecycle and performance](docs/phase-7.2-review.md)
 
@@ -68,7 +68,7 @@ Copy the generated `dist/netbaui.min.js` alongside the CSS. Keep the stylesheet 
 
 ## Use a local package
 
-After building, run `pnpm add link:../netbaui` in a sibling project. With a CSS-aware bundler, import `@netba/ui/styles.css`. The optional global reset is `@netba/ui/reset.css` and should load first. For smaller selections see [source modules](docs/development.md).
+For a [published release](docs/npm.md), use `npm install @netba/ui`. To try a local build instead, run `pnpm add link:../netbaui` in a sibling project. With a CSS-aware bundler, import `@netba/ui/styles.css`. The optional global reset is `@netba/ui/reset.css` and should load first. For smaller selections see [source modules](docs/development.md).
 
 For modular usage, omit the standalone script above. Neither `@netba/ui/core` nor component imports initialize the page. For automatic setup use `@netba/ui/auto` alone. Keep standalone bundles and the modular tree on separate pages.
 

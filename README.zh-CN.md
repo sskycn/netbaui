@@ -8,11 +8,11 @@ NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具，覆�
 
 要试用完整后台，可复制原生包中的 `fleetdesk/`，在副本执行 `netbaui-rs dev --reload`。[澄川运维](examples/applications/fleetdesk/README.zh-CN.md)包含 TypeScript 总览、自动生成的设备和工单页面、静态值班手册及可选的 SSR 交班简报。[七阶段代码复审](docs/audit-0.12.0.zh-CN.md)列出逐项结论、实测数据和当前限制。
 
-私有包已为全部 38 个控制器、手动初始化和自动绑定入口提供类型声明。升级时保留现有 CSS 和 JavaScript 导入路径即可。TypeScript 项目可从组件子路径导入类型，例如 `import type { CursorTableOptions } from '@netba/ui/table'`。使用 NodeNext 或 Bundler 解析模块。若启用样式副作用导入检查，请同时开启 `allowArbitraryExtensions`。静态部署仍只需浏览器资源。
+安装包已为全部 38 个控制器、手动初始化和自动绑定入口提供类型声明。升级时保留现有 CSS 和 JavaScript 导入路径即可。TypeScript 项目可从组件子路径导入类型，例如 `import type { CursorTableOptions } from '@netba/ui/table'`。使用 NodeNext 或 Bundler 解析模块。若启用样式副作用导入检查，请同时开启 `allowArbitraryExtensions`。静态部署仍只需浏览器资源。
 
 [English](README.md) · [组件展示页](examples/showcase/index.html)
 
-原有 16 个原生 HTML 组件和 4 个布局基元只需 CSS 即可使用。另有 12 个可选原生交互组件和两个独立的数据组件 DataTable、Pagination。可按需增强原生表单、生成字段或添加重复组。无需运行时依赖、外部字体、全局重置样式、框架或特定服务器。本地包为私有包，尚未发布。
+原有 16 个原生 HTML 组件和 4 个布局基元只需 CSS 即可使用。另有 12 个可选原生交互组件和两个独立的数据组件 DataTable、Pagination。可按需增强原生表单、生成字段或添加重复组。无需运行时依赖、外部字体、全局重置样式、框架或特定服务器。
 
 [API 索引](docs/public-api.md) · [0.6.1 审查与兼容性](docs/phase-6.1-review.md) · [实测数据](docs/performance.md) · [0.7.1 查询一致性、跨平台路径及回归测试](docs/phase-7.1-stability.md) · [0.7.2 生命周期与性能复核](docs/phase-7.2-review.md)
 
@@ -68,7 +68,7 @@ NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具，覆�
 
 ## 使用本地包
 
-构建后，在同级消费项目中运行 `pnpm add link:../netbaui`。使用支持 CSS 的打包工具引入 `@netba/ui/styles.css`。如需全局重置样式，请在主样式前引入 `@netba/ui/reset.css`。按需加载方式见[源码模块](docs/development.md)。
+[正式版本发布后](docs/npm.zh-CN.md)，可运行 `npm install @netba/ui`。试用本地构建时，在同级消费项目中运行 `pnpm add link:../netbaui`。使用支持 CSS 的打包工具引入 `@netba/ui/styles.css`。如需全局重置样式，请在主样式前引入 `@netba/ui/reset.css`。按需加载方式见[源码模块](docs/development.md)。
 
 使用模块化入口时，省略上面的独立脚本。`@netba/ui/core` 和各组件导入时不会自动绑定页面。需要自动初始化时，可单独使用 `@netba/ui/auto`。同一页面不要混用独立包与模块化入口。
 

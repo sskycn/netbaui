@@ -2,7 +2,7 @@
 
 [English](getting-started.md) · [项目 README](../README.zh-CN.md)
 
-NetbaUI 提供适用于原生 HTML 的 CSS、可选的 JavaScript 控制器和可选的编译器。应用可以按需选用；UI 库在运行时不依赖编译器或框架。`@netba/ui` 是尚未发布的私有包，以下示例使用源码仓库。
+NetbaUI 提供适用于原生 HTML 的 CSS、可选的 JavaScript 控制器和可选的编译器。应用可以按需选用；UI 库在运行时不依赖编译器或框架。以下示例使用源码仓库。安装发布版本请参阅 [npm 发布指南](npm.zh-CN.md)。
 
 ## 构建与预览
 
