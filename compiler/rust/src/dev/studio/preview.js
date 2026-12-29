@@ -1,5 +1,6 @@
 import { createTable } from './netbaui-data.min.js';
 import { mountResource } from './resource.js';
+import { createLookups } from './lookups.js';
 
 const byId = id => document.getElementById(id);
 const names = ['林沐','周祺','陈语','许川'];
@@ -26,6 +27,40 @@ function put(obj, path, value) {
 }
 
 let view;
+// Exercise the generated selectors without ever contacting a business API.
+function simulateDictionaries(page) {
+  const fields=[...page.columns,...page.operations.flatMap(op=>op.fields)];
+  const values=new Map();
+  const sources=(page.dictionaries || []).map(d=>{
+    if (!d.remote) return d;
+    const options=fields.find(f=>f.dictionary===d.id && f.options.length)?.options;
+    values.set(d.id,options || (d.kind==='boolean' ? [false,true] : d.kind==='string' ? ['A','B','C'] : [1,2,3]));
+    const parent=d.remote.parameter || d.remote.path.includes('{');
+    return {...d,remote:{operation:d.id,path:'/',rows:'',valueKey:'value',labelKey:'label',parameter:parent?'parent':''}};
+  });
+  const byId=new Map(sources.map(d=>[d.id,d]));
+  function options({operation,query}) {
+    const prefix=query.parent==null ? '' : query.parent+' · ';
+    return values.get(operation).map((value,i)=>({value,label:prefix+byId.get(operation).name+' '+(i+1)}));
+  }
+  function record(i) {
+    const row=Object.create(null);
+    function fill(f) {
+      if (!f || Object.hasOwn(row,f.name)) return;
+      row[f.name]=sample(f,i);
+      const d=byId.get(f.dictionary);
+      if (!d || f.name===page.rowKey) return;
+      if (f.dependsOn) fill(page.columns.find(p=>p.name===f.dependsOn));
+      const choices=values.get(d.id) || (d.items || [])
+        .filter(item=>item.parent==null || item.parent===String(row[f.dependsOn])).map(item=>item.value);
+      if (choices.length) row[f.name]=choices[i%choices.length];
+    }
+    page.columns.forEach(fill);
+    return row;
+  }
+  return {record,lookups:sources.length ? createLookups(sources,'',options,()=>true) : undefined};
+}
+
 export function preview(page) {
   view?.destroy();
   byId('active-page').textContent = byId('crumb').textContent = byId('title').textContent = page.title;
@@ -38,7 +73,8 @@ export function simulate(page,root,trace,failControl,emptyControl) {
   const { rowKey, rows, total, pageKey, sizeKey } = page;
   const columns = page.columns.filter(c => c.visible);
   const list = page.operations.find(op => op.kind === 'list');
-  let records = Array.from({ length:4 }, (_, i) => Object.fromEntries(page.columns.map(f => [f.name,sample(f,i)])));
+  const {record,lookups}=simulateDictionaries(page);
+  let records = Array.from({ length:4 }, (_, i) => record(i));
   let sequence = records.length;
   function run(op, { id, query, body, signal }) {
     signal.throwIfAborted();
@@ -54,7 +90,8 @@ export function simulate(page,root,trace,failControl,emptyControl) {
     const row = records.find(r => r[rowKey] === id);
     if (op.kind === 'list') {
       let data = emptyControl?.checked ? [] : records.filter(r => Object.entries(query).every(([name, value]) =>
-        name === pageKey || name === sizeKey || Object.values(r).some(v => String(v).includes(String(value)))));
+        name === pageKey || name === sizeKey || (Object.hasOwn(r,name) && op.fields.some(f=>f.name===name && f.dictionary)
+          ? r[name]===value : Object.values(r).some(v => String(v).includes(String(value))))));
       const length = data.length;
       if (pageKey) data = data.slice((query[pageKey]-1)*query[sizeKey], query[pageKey]*query[sizeKey]);
       const result = put(Object.create(null), rows, data);
@@ -78,8 +115,8 @@ export function simulate(page,root,trace,failControl,emptyControl) {
       throw new Error('行操作需要列表与有效的行键');
     const operations = page.operations.filter(op=>!op.hidden).map(op => ({ ...op, row:op.path.includes('{'),
       fields:op.fields.filter(f => f.visible), run:args => run(op,args) }));
-    return mountResource(root, createTable, { ...page, columns }, operations, () => true);
-  } catch (error) { root.textContent = error.message; }
+    return mountResource(root, createTable, { ...page, columns }, operations, () => true,lookups);
+  } catch (error) { lookups?.destroy(); root.textContent = error.message; }
 }
 
 export function destroyPreview() { view?.destroy(); }

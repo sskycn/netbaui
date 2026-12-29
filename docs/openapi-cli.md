@@ -85,6 +85,7 @@ At this point `--check` exits with 2. After `--write`, the page URL, menu, proje
 | Renamed or moved operations | Within each source, pair operations one to one by unique `operationId`, then method and full path. Explicit selectors must resolve in the new document. IDs can follow path changes. Update literal paths manually. Resolve duplicate IDs by method and path |
 | Missing selected operation, split resource or ambiguous match | Block writes. Identify unmatched entries and require a revised batch. A matching slug alone never permits replacement |
 | Method, operation kind or row placement changes | Require an explicit selection, show the old and new behavior and confirm with `--write --expect HASH`. Confirmation cannot override validation errors or conflicts |
+| [Dictionaries](dev-studio.md#dictionaries-and-related-apis) | Preserve compatible bindings. Linked GET lists can come from resources without pages in the same document. Sync follows operation IDs and checks the value, label and parent parameter. Manual paths stay fixed. The CLI never fetches business data |
 | Changed fields | Match by location and name. Apply explicit overrides first, compatible Studio edits second and inferred defaults last. Keep labels, order, visibility and page themes. Show newly required inputs. Omit read-only fields from requests and write-only or password fields from displays |
 | Description or formatting edits only | If only the document digest changes, report a settings-only change and leave generated code untouched |
 
@@ -95,7 +96,7 @@ Identify sources by normalized project-relative file path or a persistable full 
 | Default path | Ownership and conflict handling |
 | --- | --- |
 | `src/pages/<slug>/index.html`, `src/scripts/<slug>.js`, shared `src/scripts/api.js` | Create only when absent. The project maintains these files. Reject unrelated existing entries for new pages |
-| `src/layouts/generated/<slug>.html`, `src/scripts/generated/<slug>.js`, shared `src/scripts/generated/resource.js` | Write changed content only. If replacement would overwrite a manual edit, block the batch and list the paths |
+| `src/layouts/generated/<slug>.html`, `src/scripts/generated/<slug>.js`, shared `src/scripts/generated/resource.js` and optional `src/scripts/generated/_lookups.js` | Write changed content only. If replacement would overwrite a manual edit, block the batch and list the paths |
 | `src/layouts/menu.html` | Merge missing links in one patch when enabled. Append in manifest order or stable slug order for discovery. Match both `data-nb-id` and resolved target. Keep existing labels, icons and groups. Reject conflicting identities. List manual links for unknown layouts |
 | `.netbaui/studio.json` | Merge version 1 pages, sources, original defaults and file digests once. Preserve unrelated pages. Commit with the sources for reproducible checks. Publication does not require this file |
 

@@ -130,7 +130,7 @@ pub(super) fn editor(bytes: Vec<u8>, remote: bool) -> Result<Value> {
     let result = import(bytes, remote)?;
     let parsed = super::contract::parse(&result["document"], &Default::default())?;
     Ok(
-        json!({"groups":parsed.groups,"warnings":parsed.warnings,"format":result["format"],"digest":result["digest"]}),
+        json!({"groups":parsed.groups,"endpoints":super::dictionary::endpoints(&parsed.groups),"warnings":parsed.warnings,"format":result["format"],"digest":result["digest"]}),
     )
 }
 

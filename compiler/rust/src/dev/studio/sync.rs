@@ -131,6 +131,11 @@ fn merge_fields(
     let index = |f: &Field| indexes.get(&(f.place.as_str(), f.name.as_str())).copied();
     next.sort_by_key(|f| index(f).unwrap_or(previous.len()));
     let mut seen = HashSet::new();
+    let available = next
+        .iter()
+        .filter(|f| !f.write_only && f.kind != "password")
+        .map(|f| (f.place.clone(), f.name.clone()))
+        .collect::<HashSet<_>>();
     for f in next {
         let Some(i) = index(f) else {
             changes.push(format!(
@@ -142,6 +147,24 @@ fn merge_fields(
         };
         seen.insert(i);
         let before = &previous[i];
+        f.dictionary = None;
+        f.depends_on = None;
+        if let Some(id) = &before.dictionary {
+            let compatible = old.dictionaries.iter().any(|d| &d.id == id && d.accepts(f));
+            let parent_present = before
+                .depends_on
+                .as_ref()
+                .is_none_or(|parent| available.contains(&(f.place.clone(), parent.clone())));
+            if compatible && parent_present {
+                f.dictionary.clone_from(&before.dictionary);
+                f.depends_on.clone_from(&before.depends_on);
+            } else {
+                changes.push(format!(
+                    "{name} · {} 类型或上级字段已变化，已解除字典绑定",
+                    f.name
+                ));
+            }
+        }
         // Keep explicit labels even if an intermediate schema adopts the same text.
         f.custom_label = before.custom_label;
         if before.custom_label
@@ -281,6 +304,7 @@ pub(super) fn reconcile(page: &mut Page, old: &Page) -> Result<Review> {
     page.slug = old.slug.clone();
     page.title = old.title.clone();
     page.theme = old.theme.clone();
+    page.dictionaries.clone_from(&old.dictionaries);
     page.base = old.base.clone();
     let list = page.operations.iter().find(|op| op.kind == "list");
     for (key, label, next, prev) in [
@@ -345,12 +369,14 @@ pub(super) fn compare(body: &[u8]) -> Result<Value> {
     let Comparison { groups, previous } =
         serde_json::from_slice(body).map_err(|_| "无效的页面映射")?;
     let mut results = vec![];
+    let endpoints = super::dictionary::endpoints(&groups);
     let mut budget = 16 * 1024 * 1024usize;
     for old in previous {
         let result = resource_for(&groups, &old)
             .and_then(|index| {
                 let mut page = groups[index].clone();
                 let mut review = reconcile(&mut page, &old)?;
+                super::dictionary::refresh(&mut page, &endpoints, &mut review.changes)?;
                 review.changes.extend(
                     review
                         .candidates

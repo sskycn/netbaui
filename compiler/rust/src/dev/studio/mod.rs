@@ -1,5 +1,6 @@
 //! Separate loopback editor. Only the dev worker owns the project and writes files.
 mod contract;
+mod dictionary;
 mod document;
 mod generate;
 pub(crate) mod openapi;
@@ -61,6 +62,12 @@ fn edit(
         "/batch" => editor::load(&workspace),
         "/batch/source" => editor::discover(&workspace, body),
         "/batch/design" => editor::design(&workspace, body),
+        "/batch/validate" => {
+            let page: generate::Page =
+                serde_json::from_slice(body).map_err(|e| format!("配置格式错误 · {e}"))?;
+            page.validate()?;
+            Ok(json!({}))
+        }
         "/batch/plan" => {
             let (plan, guard, result) = editor::review(workspace, options, body)?;
             *pending = Some(Review {
@@ -166,6 +173,10 @@ impl Studio {
                             "/batch.js" => ("text/javascript", include_bytes!("batch.js")),
                             "/controls.js" => ("text/javascript", include_bytes!("controls.js")),
                             "/designer.js" => ("text/javascript", include_bytes!("designer.js")),
+                            "/dictionaries.js" => {
+                                ("text/javascript", include_bytes!("dictionaries.js"))
+                            }
+                            "/lookups.js" => ("text/javascript", include_bytes!("lookups.js")),
                             "/designer.css" => ("text/css", include_bytes!("designer.css")),
                             "/batch.css" => ("text/css", include_bytes!("batch.css")),
                             "/preview.js" => ("text/javascript", include_bytes!("preview.js")),
@@ -209,6 +220,7 @@ impl Studio {
                                 | "/batch"
                                 | "/batch/source"
                                 | "/batch/design"
+                                | "/batch/validate"
                                 | "/batch/plan"
                         )
                     {

@@ -49,6 +49,35 @@ Keep source selection, page mappings and menu settings in `netbaui.openapi.json`
 - New fields follow existing ones. Hidden inputs that become required reappear. Incompatible formats or controls revert to the schema defaults with a diagnostic. Constraints, enum choices and request paths come from the updated document.
 - Renaming a field removes the old one and adds a new one. Review the design again if the operation kind or row binding changes. Method changes still require approval. Manual conflicts and stale reviews block writes. Run `netbaui openapi --check --json` for manifest-managed pages after sync.
 
+## Dictionaries and related APIs
+
+Use **页面设计 → 数据字典** to give raw values readable labels. A dictionary belongs to one page. Reuse it across columns, filters, detail fields and different forms. Expand a field to bind it individually, start with **从枚举创建** for enums or booleans, or choose **按接口定义** to remove a binding. **恢复字段默认值** also unbinds that field. Deleting a dictionary detaches all its references after confirmation.
+
+Try the [contacts contract](dictionary-example/contacts.yaml) and its [batch file](dictionary-example/netbaui.openapi.json) from a checkout with dependencies installed. The sample needs no business server for the Studio preview.
+
+```sh
+pnpm build
+pnpm netbaui init my-directory --template shell
+cp docs/dictionary-example/* my-directory/
+pnpm netbaui dev --config my-directory/netbaui.config.json
+```
+
+1. In **批量生成 → 设计页面**, expand the `status` column and choose **从枚举创建**. Change the display names for `enabled` and `disabled`. Under **绑定字段**, check the other `status` fields. The UI shows labels while requests keep the original values.
+2. Choose **新建字典**, name it 地区, pick **关联接口** and select `listRegions`. The editor infers the root array, integer `id` and display field `name`. Bind the `regionId` fields.
+3. Add 城市 using `listCities`. Check that the list path is `items` and the parent query parameter is `regionId`. Bind the `cityId` fields and select `regionId` as **上级字段** for each. Try changing regions in the filters and in the create form. Child selections clear down the chain. Editing a row restores matching selections in parent order.
+4. Choose **保留设计 → 查看变更 → 应用并同步**. Only the contacts page needs to be in the batch. The generated page expects real GET responses such as `[{"id":0,"name":"East"}]` from `/api/regions` and `{"items":[{"id":12,"name":"Suzhou"}]}` from `/api/cities?regionId=0`.
+
+| Source | Configuration and behavior |
+| --- | --- |
+| **固定选项** | Enter up to 500 nonempty values of a single type (string, integer, number or boolean) with labels. For **按上级值筛选**, enter the raw parent value as text on each item. Values must be unique per parent. Enum inputs stay within the contract. For independent fixed lists, new enum choices fall back to their raw text. |
+| **关联接口** | Select a GET list from the loaded document, including resources without generated pages. Reload the document for the full list when editing a saved page. Alternatively enter a relative GET path, e.g. `/regions/{id}/cities`. Use a single path placeholder or one query parameter for a parent. Leave the list path empty for a root array. Manual response paths can use dots, e.g. `data.items` and `profile.name`. Provide one complete array with distinct typed values. There is no automatic pagination or server-side search. |
+
+Parents belong to the same column set or the same operation and location. Keep input parents visible. A hidden output column can still supply a row value. Cycles, pagination inputs, passwords and write-only fields are excluded. Badge styling also works with mapped column labels. Unmatched values and failed lookups show raw values in cells. Selects expose loading, empty and retry states.
+
+Studio uses simulated options. The generated page uses the project's API base, `request` adapter and `can(operation)` check with the selected operation ID or `GET /path` for a manual path. Authorize each request on the server. Reads are shared by dictionary and parent within the mounted page. Closing a form releases its subscriptions. Destroying the page aborts outstanding reads and clears the in-memory cache. Never put credentials in dictionary settings.
+
+Sync preserves compatible bindings in `.netbaui/studio.json` and reports detached bindings when a field changes type or loses its parent. Selected lists follow operation IDs, with a route fallback, and update their response paths. A missing list or incompatible value, label or query key blocks batch writes. Open **设计页面** again and repair the binding. Manual paths stay under project control.
+
 ## Edit a batch visually
 
 Choose **批量生成** or append `#batch` to the Studio URL. Studio loads `netbaui.openapi.json` beside the project configuration, starting a draft if the file is missing. Opening the editor, selecting a source or reloading the manifest never contacts document servers.
@@ -111,6 +140,7 @@ A project theme links into a recognized layout or a complete standalone home doc
 | `src/pages/members/index.html` | Project-owned after creation. Rename the entry title and existing navigation manually |
 | `src/layouts/generated/members.html`, `src/scripts/generated/members.js` | Managed content, field definitions and explicit operation functions |
 | `src/scripts/generated/resource.js` | Shared project helper for native controls, table interaction, cancellation and cleanup |
+| `src/scripts/generated/_lookups.js` | Optional helper for value labels, cascading controls and option reads. Only pages with active bindings import it |
 | `src/scripts/api.js`, `src/scripts/members.js` | Created only if absent. Extend the adapter and the page here |
 | `src/layouts/menu.html`, shared layout, preference script | Review optional menu and theme integration patches |
 
@@ -127,4 +157,4 @@ The adapter exports `request({ operation, method, path, query, body, signal })`.
 
 The native CLI's optional `project` feature uses `ureq` with Rustls for bounded HTTPS requests and `saphyr-parser` for streaming YAML events. Both direct dependencies offer MIT and Apache-2.0 licensing. The importer limits nesting and event count before constructing the JSON data model. These crates stay out of the browser and the standalone HTML expansion library.
 
-On macOS arm64 with Rust 1.100.0, the stripped CLI grew from 12,343,040 to 12,425,648 bytes with the page designer. The shared generated helper grew from 10,523 to 11,479 bytes (3,786 to 4,091 with gzip -9). The designer itself stays in the development server. Generated applications use a browser helper without a YAML parser or a background sync client.
+On macOS arm64 with Rust 1.100.0, the stripped CLI grew from 12,425,648 to 12,558,096 bytes with dictionaries. The generated `resource.js` helper grew from 11,479 to 12,672 bytes (4,091 to 4,430 with gzip -9). Pages with active bindings also import `_lookups.js` at 7,532 bytes (2,639 with gzip -9), plus their own dictionary settings. The designer, YAML parser and sync client stay out of the browser application.

@@ -34,6 +34,21 @@
 .design-options > .text { justify-self: start; }
 .design-options .route { overflow-wrap: anywhere; }
 .design-options input:invalid { border-color: #b5253e; }
+.designer .line button[aria-pressed] { padding: .3rem .5rem; border-radius: .4rem; white-space: nowrap; }
+.designer .line button[aria-pressed=true] { background: #e7efff; color: #154abb; }
+.dictionary-binding, .dict-links { display: grid; grid-template-columns: minmax(0,1fr); gap: .5rem; }
+.dictionary-binding { padding-block: .6rem; border-block: var(--line); }
+.dict-links { border: var(--line); background: #f6f9ff; border-radius: .55rem; padding: .7rem; }
+.dict-links .check { min-height: 1.5rem; overflow-wrap: anywhere; }
+.dict-links label:not(.check) { padding-inline-start: 1.4rem; }
+.dict-panel .nb-input:read-only { background: #f3f6fb; color: #475a75; }
+.design-caption .dict-tag { border-radius: .25rem; padding-inline: .32rem; background: #e3f5ee; color: #176653; }
+.dict-panel .dict-delete { color: #aa1936; }
+.dict-item, .dict-labels { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) 1.6rem; gap: .4rem; }
+:is(.dict-item,.dict-labels):has(:nth-child(4)) { grid-template-columns: repeat(3,minmax(0,1fr)) 1.6rem; }
+.dict-item button { font-size: 1.1rem; }
+.dict-labels { margin-block-end: -.4rem; }
+.dict-panel :user-invalid { border-color: #b5253e; }
 #design-dialog { width: min(81rem,96vw); padding: 0; color: #172943; border: var(--line); border-radius: .8rem; max-height: 94dvh; }
 #design-dialog[open] { display: flex; flex-direction: column; height: min(54rem,94dvh); }
 #design-dialog::backdrop { background: #16233a65; }

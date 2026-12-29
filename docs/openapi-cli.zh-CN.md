@@ -85,6 +85,7 @@ pending · 2 pages · 2 files
 | 操作改名或迁移 | 同一来源内先按唯一 `operationId`，再按请求方法和完整路径一对一匹配。显式选择器必须在新文档中成立。ID 可跟随路径迁移，字面路径必须手动更新。重名 ID 要用方法和路径 |
 | 已选操作消失、资源拆分或匹配不唯一 | 阻止写入，列出无法匹配的项，要求调整清单。不能凭相同页面标识覆盖另一个来源 |
 | 方法、操作类型或行级与页面级位置改变 | 要求清单明确选择新操作，预览标出新旧行为，使用 `--write --expect HASH` 确认。确认不能跳过校验或强制覆盖冲突 |
+| [数据字典](dev-studio.zh-CN.md#数据字典和关联接口) | 保留兼容绑定。关联的 GET 列表可来自同一文档内未生成页面的资源。同步检查值、名称和上级参数，跟随操作 ID 更新路径。手填路径保持不变。CLI 不请求业务数据 |
 | 字段变化 | 按位置和名称匹配，显式清单优先，其次是兼容的 Studio 手改值，最后是新文档推断值。保留标签、顺序、可见性和主题。新增必填字段必须显示。请求排除只读字段，展示排除只写和密码字段 |
 | 只改了文档描述或排版 | 如果只有原文摘要变化，仅更新状态，报告中单独标明。不会重写生成代码 |
 
@@ -95,7 +96,7 @@ pending · 2 pages · 2 files
 | 默认路径 | 归属与冲突处理 |
 | --- | --- |
 | `src/pages/<slug>/index.html`、`src/scripts/<slug>.js`、共享 `src/scripts/api.js` | 仅缺失时创建，后续由项目维护。新页面遇到已有手写入口时终止 |
-| `src/layouts/generated/<slug>.html`、`src/scripts/generated/<slug>.js`、共享 `src/scripts/generated/resource.js` | 只写内容变化的文件。手改受管文件且将被替换时阻止整个批次，列出冲突路径 |
+| `src/layouts/generated/<slug>.html`、`src/scripts/generated/<slug>.js`、共享 `src/scripts/generated/resource.js`、可选的 `src/scripts/generated/_lookups.js` | 只写内容变化的文件。手改受管文件且将被替换时阻止整个批次，列出冲突路径 |
 | `src/layouts/menu.html` | 启用菜单后一次合并全部缺失链接。按清单顺序追加，自动发现使用稳定的标识顺序。用 `data-nb-id` 和解析后的目标路径核对身份，保留已有标题、图标和分组。标识与目标冲突时报错。未知布局列出待手工接入的链接 |
 | `.netbaui/studio.json` | 合并一次，复用版本 1 的页面、来源、原始默认值和文件摘要，保留其他页面。应与源码一起提交以便 CI 复现。发布不需要此文件 |
 

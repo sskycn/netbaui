@@ -257,7 +257,7 @@ export function createBatch(getProject, save) {
     busy(true);
     status('正在读取页面配置…');
     try {
-      const {page:model,notes}=await post('batch/design',{
+      const {page:model,notes,endpoints}=await post('batch/design',{
         source:{...source,pages:[p]},design:designDraft(p)
       },task.signal);
       if (task.signal.aborted) return;
@@ -272,17 +272,32 @@ export function createBatch(getProject, save) {
       el('name').textContent=model.title+' · /'+p.slug+'/';
       el('title').textContent=model.title;
       const original=JSON.stringify(model);
-      const validDesign=designPage($('designer'),model,redraw);
+      const validDesign=designPage($('designer'),model,redraw,null,endpoints);
       el('cancel').onclick=()=>dialog.close();
-      el('done').onclick=()=>{
+      const validation=new AbortController();
+      el('done').onclick=async()=>{
         if (!validDesign()) return;
-        if (JSON.stringify(model)!==original) designs.set(p,{model,baseline:JSON.stringify(getProject().pages[p.slug])});
+        const snapshot=JSON.stringify(model);
+        if (model.dictionaries?.length) {
+          el('done').disabled=true;
+          try {
+            await post('batch/validate',model,validation.signal);
+          } catch (error) {
+            if (!validation.signal.aborted) validDesign(error.message);
+            return;
+          } finally {
+            el('done').disabled=false;
+          }
+          if (!dialog.open || validation.signal.aborted || snapshot!==JSON.stringify(model)) return;
+        }
+        if (snapshot!==original) designs.set(p,{model,baseline:JSON.stringify(getProject().pages[p.slug])});
         dialog.close();
         summary();
         inspector();
         status(designs.has(p)?'页面设计已保留在草稿中。点击「查看变更」一起同步。':'');
       };
       dialog.onclose=()=>{
+        validation.abort();
         view?.destroy();
         el('preview').replaceChildren();
         $('designer').oninput=null;

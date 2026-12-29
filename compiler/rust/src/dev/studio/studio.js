@@ -11,6 +11,7 @@ const batching = () => !$('batch-stage').hidden;
 let project, page, theme, sample, selected, plan, untouched;
 let loading = 0, importing, sourceLink, editingSlug, updates = [], linked = [];
 let stalePage = false;
+let endpoints = [];
 
 function message(text, problem = false) {
   $('status').hidden = !text;
@@ -47,7 +48,7 @@ function ready() {
   $('attach').disabled = !$('include-theme').checked;
 }
 function renderDesigner() {
-  designPage($('designer'),page,edited,selected);
+  designPage($('designer'),page,edited,selected,endpoints);
 }
 
 function display(model, enabled, chosen) {
@@ -151,7 +152,7 @@ async function readDocument({file,url,example = false,initial = false,sync = fal
         throw new Error('仅支持 HTTP 或 HTTPS 文档地址，请去掉用户名、密码和片段');
     }
     if (example) file = await (await fetch('./example.json',{signal:controller.signal})).blob();
-    const {groups,warnings,format,digest} = await post('document',remote ? {url:remote.href} : file,controller.signal);
+    const {groups,warnings,format,digest,endpoints:lists} = await post('document',remote ? {url:remote.href} : file,controller.signal);
     if (ticket !== loading) return;
     if (!groups.length) throw new Error(['没有可生成的接口', ...warnings.slice(0,15)].join('\n'));
     const source = remote ? remote.host + remote.pathname : example ? 'team.json' : file.name;
@@ -183,6 +184,7 @@ async function readDocument({file,url,example = false,initial = false,sync = fal
       if (!old && saved) notes.unshift('页面标识已被占用，请更改标识或在项目页面中同步。');
       if (current && !selected.size) throw new Error('没有匹配的操作，请重新导入后选择。');
       sourceLink = remote?.href;
+      endpoints=lists;
       sample = example;
       untouched = initial;
       if (!current) editingSlug = old?.slug;
@@ -223,6 +225,7 @@ function saved() {
   $('import-status').textContent = '';
   $('group-label').hidden = true;
   const old = structuredClone(project.pages[slug]);
+  if (old.digest!==page?.digest) endpoints=[];
   editingSlug = slug;
   sourceLink = old.sourceUrl;
   $('doc-url').value = sourceLink || '';

@@ -1,0 +1,88 @@
+openapi: 3.1.0
+info: {title: Contact directory, version: '1.0'}
+paths:
+  /contacts:
+    get:
+      operationId: listContacts
+      summary: 查询
+      parameters:
+        - {name: status, in: query, schema: {$ref: '#/components/schemas/Status'}}
+        - {name: regionId, in: query, schema: {type: integer, title: 地区}}
+        - {name: cityId, in: query, schema: {type: integer, title: 城市}}
+      responses:
+        '200':
+          description: Contacts
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Contact'}}
+    post:
+      operationId: createContact
+      summary: 新增
+      requestBody: {$ref: '#/components/requestBodies/Contact'}
+      responses:
+        '201': {description: Created}
+  /contacts/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    get:
+      operationId: getContact
+      summary: 详情
+      responses:
+        '200':
+          description: Contact
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Contact'}
+    patch:
+      operationId: updateContact
+      summary: 编辑
+      requestBody: {$ref: '#/components/requestBodies/Contact'}
+      responses:
+        '204': {description: Updated}
+  /regions:
+    get:
+      operationId: listRegions
+      responses:
+        '200':
+          description: Regions
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Location'}}
+  /cities:
+    get:
+      operationId: listCities
+      parameters:
+        - {name: regionId, in: query, required: true, schema: {type: integer}}
+      responses:
+        '200':
+          description: Cities in a region
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Location'}}
+components:
+  requestBodies:
+    Contact:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Contact'}
+  schemas:
+    Status: {type: string, title: 状态, enum: [enabled, disabled]}
+    Location:
+      type: object
+      properties:
+        id: {type: integer}
+        name: {type: string}
+    Contact:
+      type: object
+      required: [name, regionId, cityId]
+      properties:
+        id: {type: integer, readOnly: true, title: 编号}
+        name: {type: string, title: 姓名}
+        status: {$ref: '#/components/schemas/Status'}
+        regionId: {type: integer, title: 地区}
+        cityId: {type: integer, title: 城市}
+        verified: {type: boolean, title: 已认证}

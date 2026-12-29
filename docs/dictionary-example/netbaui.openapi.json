@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "menu": true,
+  "sources": [
+    {
+      "input": "contacts.yaml",
+      "base": "/api",
+      "pages": [
+        {
+          "slug": "contacts",
+          "title": "联系人",
+          "operations": ["listContacts", "getContact", "createContact", "updateContact"],
+          "rowKey": "id"
+        }
+      ]
+    }
+  ]
+}

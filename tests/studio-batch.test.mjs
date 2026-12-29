@@ -35,7 +35,7 @@ test('Studio batches create only the reviewed manifest, then sync with CLI parit
   const draft = await call('batch');
   assert.equal(draft.manifestHash,null);
   assert.deepEqual(draft.batch,{version:1,menu:true,sources:[]});
-  for (const path of ['batch','batch/source','batch/design','batch/plan']) {
+  for (const path of ['batch','batch/source','batch/design','batch/validate','batch/plan']) {
     await call(path,{},403,{'X-Netba-Studio':''});
     await call(path,{},403,{Origin:new URL(app).origin});
   }
@@ -203,4 +203,65 @@ test('Draft designs are validated without changing bindings, schema constraints,
   assert.equal(savedCreate.fields[0].help,'Name <script> example');
   assert.doesNotMatch(read(projects),/unrelated|customLabel/);
   assert.equal(check().status,'clean');
+}));
+
+test('Dictionaries validate typed, acyclic bindings and let designers repair changed related lists before sync',()=>batch(async ({call,read,write,file,check})=>{
+  cpSync(join(root,'docs/dictionary-example'),file(''),{recursive:true});
+  const draft=await call('batch');
+  const source=draft.batch.sources[0];
+  const {page,endpoints}=await call('batch/design',{source});
+  assert.deepEqual(endpoints.map(ep=>ep.id),['listContacts','listRegions','listCities']);
+  const columns=Object.fromEntries(page.columns.map(c=>[c.name,c]));
+  const cities={id:'city',name:'城市',kind:'integer',remote:{
+    operation:'listCities',path:'/cities',rows:'items',parameter:'regionId',valueKey:'id',labelKey:'name'
+  }};
+  const flags={id:'flag',name:'认证',kind:'boolean',items:[{value:false,label:'未认证'},{value:true,label:'已认证'}]};
+  page.dictionaries=[cities,flags];
+  Object.assign(columns.cityId,{dictionary:'city',dependsOn:'regionId'});
+  columns.verified.dictionary='flag';
+  const plan=()=>call('batch/plan',{...draft,designs:[page]},409);
+  const validate=()=>call('batch/validate',page,409);
+  flags.items[0].value='false';
+  assert.match((await validate()).error,/认证/);
+  flags.items[0].value=false;
+  columns.regionId.dictionary='city';
+  columns.regionId.dependsOn='cityId';
+  assert.match((await plan()).error,/循环/);
+  delete columns.regionId.dictionary;
+  delete columns.regionId.dependsOn;
+  columns.cityId.dependsOn='unknown';
+  assert.match((await validate()).error,/上级字段/);
+  columns.cityId.dependsOn='regionId';
+  const clean=cities.remote;
+  for (const extra of [{path:'//others.test/a'},{path:'/a?key=1'},{path:'/../a'},{rows:'constructor.name'},
+    {method:'POST'},{headers:{a:'b'}},{path:'/regions/{id}/cities'},{valueKey:'missing'},{parameter:'missing'}]) {
+    cities.remote={...clean,...extra};
+    await plan();
+  }
+  assert(!existsSync(file('.netbaui/studio.json')));
+  cities.remote=clean;
+  const initial=await call('batch/plan',{...draft,designs:[page]});
+  await call('apply',{id:initial.id});
+  assert.equal(check().status,'clean');
+  const settings=read('.netbaui/studio.json');
+  const yaml=read('contacts.yaml').replace('name: {type: string}', 'label: {type: string}');
+  write('contacts.yaml',yaml);
+  const sync=await call('batch');
+  assert.match((await call('batch/plan',sync,409)).error,/关联 GET/);
+  assert.equal(read('.netbaui/studio.json'),settings);
+  const edit=await call('batch/design',{source});
+  assert(edit.notes.some(n=>n.message.includes('关联 GET')));
+  edit.page.dictionaries[0].remote.labelKey='label';
+  const repaired=await call('batch/plan',{...sync,designs:[edit.page]});
+  await call('apply',{id:repaired.id});
+  assert.equal(check().status,'clean');
+  write('contacts.yaml',yaml.replace('cityId: {type: integer','cityId: {type: string'));
+  const changed=await call('batch/plan',await call('batch'));
+  assert(changed.pages[0].changes.some(c=>c.includes('解除字典绑定')));
+  await call('apply',{id:changed.id});
+  const saved=JSON.parse(read('.netbaui/studio.json')).pages.contacts;
+  assert.equal(saved.columns.find(c=>c.name==='cityId').dictionary,undefined);
+  assert.equal(saved.columns.find(c=>c.name==='verified').dictionary,'flag');
+  assert.equal(saved.dictionaries.length,2);
+  assert(!read('src/scripts/generated/contacts.js').includes('listCities'));
 }));

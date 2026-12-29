@@ -579,8 +579,10 @@ fn select_pages(
     groups: &[Page],
     ws: Option<&Workspace>,
     report: &mut Report,
+    editing: impl Fn(&str) -> bool,
 ) -> Result<Vec<Page>> {
     let mut pages = vec![];
+    let endpoints = super::dictionary::endpoints(groups);
     for target in targets(source, origin, groups, ws)? {
         let mut page = groups[target.group].clone();
         let mut enabled = target.ids;
@@ -620,6 +622,11 @@ fn select_pages(
         }
         if let Some(base) = &source.base {
             page.base = base.clone();
+        }
+        // A design in progress can repair a missing related operation. Validate
+        // its final bindings after merging the draft in the batch editor.
+        if !editing(&page.slug) {
+            super::dictionary::refresh(&mut page, &endpoints, &mut changes)?;
         }
         report.pages.push(page_summary(&page, &enabled, &changes));
         if enabled.is_empty() {
@@ -708,6 +715,7 @@ impl Batch {
         dir: &Path,
         ws: Option<&Workspace>,
         report: &mut Report,
+        designs: &[Page],
         mut inspect: impl FnMut(&Origin, &contract::Contract, &str) -> Result<()>,
     ) -> Result<(Vec<Page>, Digests)> {
         if self.version != 1 || self.sources.is_empty() {
@@ -736,8 +744,10 @@ impl Batch {
             for msg in contract.warnings {
                 report.warn(format!("{} · {msg}", origin.id()));
             }
-            for page in select_pages(source, &origin, &contract.groups, ws, report)
-                .map_err(|e| format!("{} · {e}", origin.id()))?
+            for page in select_pages(source, &origin, &contract.groups, ws, report, |slug| {
+                designs.iter().any(|p| p.slug == slug)
+            })
+            .map_err(|e| format!("{} · {e}", origin.id()))?
             {
                 if ws.is_some() {
                     if !slugs.insert(page.slug.clone()) {
@@ -781,7 +791,8 @@ fn execute(args: Args, report: &mut Report) -> Result<()> {
         }
     };
     let (batch, dir) = batch(&args, &root)?;
-    let (pages, digests) = batch.collect(&root, &dir, ws.as_ref(), report, |_, _, _| Ok(()))?;
+    let (pages, digests) =
+        batch.collect(&root, &dir, ws.as_ref(), report, &[], |_, _, _| Ok(()))?;
     let Some(ws) = ws else {
         report.status = "listed";
         return Ok(());

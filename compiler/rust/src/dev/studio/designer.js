@@ -1,5 +1,6 @@
 // One editor for stored pages, imported operations and in-memory batch designs.
 import { action, check, choose, kinds, labelled, node } from './controls.js';
+import { dictionaryEditor } from './dictionaries.js';
 
 const sections = { columns:'表格列', queries:'查询条件', forms:'表单字段', operations:'操作按钮' };
 const variants = { '':'默认样式', primary:'主要', secondary:'次要', outline:'描边', ghost:'简洁', danger:'危险' };
@@ -49,7 +50,7 @@ function swap(list, a, b) {
   [list[i],list[j]]=[list[j],list[i]];
 }
 
-export function designPage(root, page, changed, selected) {
+export function designPage(root, page, changed, selected, endpoints=[]) {
   const batch=!selected;
   const id=name=>(batch?'design-':'')+name;
   function rename(model,value,key) {
@@ -75,6 +76,8 @@ export function designPage(root, page, changed, selected) {
   nav.setAttribute('aria-label','页面设计分区');
   const panels={};
   function show(name) {
+    if (name==='dictionaries') dictionaries.render();
+    else if (!panels.dictionaries.hidden) dictionaries.showFields();
     for (const [key,panel] of Object.entries(panels)) {
       panel.hidden=name!==key;
       panel.button.setAttribute('aria-pressed',String(name===key));
@@ -90,6 +93,13 @@ export function designPage(root, page, changed, selected) {
     button.disabled=(!list && ['columns','queries'].includes(key)) || (key==='forms' && !forms().length);
     nav.append(button);
   }
+  const dict=panels.dictionaries=node('section','design-pane dict-panel');
+  dict.id=id('dictionaries');
+  dict.hidden=true;
+  dict.button=action('数据字典'+(page.dictionaries?.length?' · '+page.dictionaries.length:''),()=>show('dictionaries'));
+  dict.button.setAttribute('aria-controls',dict.id);
+  heading.append(dict.button);
+  const dictionaries=dictionaryEditor(root,dict,page,endpoints,show,changed);
   root.replaceChildren(heading,nav,...Object.values(panels));
   show(list?'columns':forms().length?'forms':'operations');
 
@@ -161,12 +171,18 @@ export function designPage(root, page, changed, selected) {
               caption.lastChild.textContent=controlNames[v];
               changed();
             })));
+            settings.lastChild.dataset.textControl='';
           }
           if (f.kind!=='date' || f.options.length) setting(settings,f,'placeholder','占位提示',fieldName,null,120);
           setting(settings,f,'help','帮助文字',fieldName,null,240);
         }
+        if (!f.writeOnly && f.kind!=='password') {
+          const source=dictionaries.bind(f,fields,fieldName);
+          settings.append(source);
+          source.refresh();
+        }
         settings.append(action('恢复字段默认值',()=>{
-          for (const key of ['width','align','format','placeholder','help','customLabel']) delete f[key];
+          for (const key of ['width','align','format','placeholder','help','customLabel','dictionary','dependsOn']) delete f[key];
           f.visible=true;
           if (f.kind==='textarea') f.kind='string';
           f.label=page.originals?.[key] ?? f.name;
@@ -295,11 +311,11 @@ export function designPage(root, page, changed, selected) {
   error.hidden=true;
   root.oninput=()=>{error.hidden=true;};
   root.append(error);
-  return function validDesign() {
-    const invalid=root.querySelector('input:invalid');
+  return function validDesign(message) {
+    const invalid=root.querySelector('.design-item input:invalid,.dict-panel:not([hidden]) :invalid');
     if (invalid) {
       const pane=invalid.closest('.design-pane');
-      show(Object.keys(panels).find(key=>panels[key]===pane));
+      if (pane.hidden) show(Object.keys(panels).find(key=>panels[key]===pane));
       if (invalid.closest('.design-options')?.hidden) invalid.closest('.design-item').querySelector('.expand').click();
       invalid.reportValidity();
       return false;
@@ -307,7 +323,7 @@ export function designPage(root, page, changed, selected) {
     const missing=all.find(op=>!op.label.trim())?.id || [...page.columns,...all.flatMap(op=>op.fields)].find(f=>!f.label.trim())?.name;
     const problem=all.every(op=>op.hidden) ? '请至少保留一项可用操作' :
       list && !page.columns.some(f=>f.visible) ? '请至少显示一列表格字段' :
-      missing ? '请填写显示名称 · '+missing : '';
+      missing ? '请填写显示名称 · '+missing : message;
     if (problem) {
       error.textContent=problem;
       error.hidden=false;

@@ -3,7 +3,7 @@
 use super::super::{
     Result,
     contract::Contract,
-    document,
+    dictionary, document,
     generate::{self, Page},
     store::{self, Plan, Workspace, hash},
     sync,
@@ -101,13 +101,21 @@ pub(crate) fn design(ws: &Workspace, body: &[u8]) -> Result<Value> {
     let origin = Origin::resolve(&source.input, &ws.root, &ws.root)?;
     let (doc, _, _) = source.parse(&origin)?;
     let mut report = Report::default();
-    let mut page = super::select_pages(&source, &origin, &doc.groups, Some(ws), &mut report)?
+    let mut page =
+        super::select_pages(&source, &origin, &doc.groups, Some(ws), &mut report, |_| {
+            true
+        })?
         .pop()
         .ok_or("请选择页面操作")?;
+    let endpoints = dictionary::endpoints(&doc.groups);
     if let Some(edited) = design {
         apply_design(&mut page, edited, &mut report)?;
     }
-    Ok(json!({"page":page,"notes":report.diagnostics}))
+    let mut changes = vec![];
+    if let Err(problem) = dictionary::refresh(&mut page, &endpoints, &mut changes) {
+        report.warn(problem);
+    }
+    Ok(json!({"page":page,"notes":report.diagnostics,"endpoints":endpoints}))
 }
 
 // Selection, bindings, constraints and request definitions come from this
@@ -142,6 +150,7 @@ fn apply_design(page: &mut Page, mut edited: Page, report: &mut Report) -> Resul
     }
     page.columns = merged.columns;
     page.operations = merged.operations;
+    page.dictionaries = merged.dictionaries;
     page.validate().map_err(|e| format!("{} · {e}", page.slug))
 }
 
@@ -256,13 +265,18 @@ pub(crate) fn review(
     }
     let mut report = Report::default();
     let mut catalogs = vec![];
+    let mut endpoints = std::collections::HashMap::new();
     let (mut pages, digests) = batch.collect(
         &ws.root,
         &ws.root,
         Some(&ws),
         &mut report,
+        &draft.designs,
         |origin, doc, format| {
             catalogs.push(catalog(&ws, origin, doc, format)?);
+            if !draft.designs.is_empty() {
+                endpoints.insert(origin.id().to_owned(), dictionary::endpoints(&doc.groups));
+            }
             Ok(())
         },
     )?;
@@ -275,7 +289,15 @@ pub(crate) fn review(
             .iter_mut()
             .find(|p| p.slug == design.slug)
             .ok_or_else(|| format!("{} · 未找到设计对应的页面", design.slug))?;
+        let catalog = endpoints
+            .get(page.source_url.as_ref().unwrap_or(&page.source))
+            .ok_or("没有找到页面来源")?;
         apply_design(page, design, &mut report)?;
+        let mut changes = vec![];
+        dictionary::refresh(page, catalog, &mut changes)?;
+        for change in changes {
+            report.warn(change);
+        }
         if let Some(summary) = report
             .pages
             .iter_mut()
@@ -295,11 +317,12 @@ pub(crate) fn review(
                 .iter()
                 .filter(|op| op.kind != "list" && !op.hidden)
                 .count();
+            let dictionaries = page.dictionaries.len();
             summary["changes"]
                 .as_array_mut()
                 .unwrap()
                 .push(json!(format!(
-                    "页面设计 · {columns} 个显示列 · {buttons} 个操作按钮"
+                    "页面设计 · {columns} 个显示列 · {buttons} 个操作按钮 · {dictionaries} 个字典"
                 )));
         }
     }
