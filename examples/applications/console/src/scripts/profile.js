@@ -1,6 +1,7 @@
 import { data, save } from './store.js';
 import { editor, nameRule } from './editor.js';
-import { feedback, refreshHeader, signal } from './shell.js';
+import { feedback, signal } from './shell.js';
+import { refreshHeader } from './app.js';
 
 const form = document.getElementById('profile');
 editor(form, {

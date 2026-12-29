@@ -1,7 +1,8 @@
 import { confirm } from '@netba/ui/components/confirm';
 import { data, restore, save } from './store.js';
 import { editor, nameRule } from './editor.js';
-import { feedback, refreshHeader, signal } from './shell.js';
+import { feedback, signal } from './shell.js';
+import { refreshHeader } from './app.js';
 
 const form = document.getElementById('settings');
 const button = document.getElementById('restore');

@@ -28,6 +28,8 @@ pnpm exec netbaui watch
 
 Initialize only a new project. Commit the versioned archive or use a controlled artifact store, then commit the lockfile. Deploy just the application output. Use a new archive path for a changed candidate so dependency integrity is checked again.
 
+To start with the [nine-page admin App Shell](app-shell.md#create-an-admin-project), use `pnpm exec netbaui init --template admin` in place of the plain `init` step above. The template is built into the executable. Older private archives must be rebuilt to include it.
+
 ## Build a two-page site
 
 Start in a checkout with Node 24 and the pinned pnpm. The CLI is local and unpublished. The checkout provides the native assets in its own `dist/`. Use a separate directory for your project.
@@ -118,7 +120,7 @@ Invoke `node "$cli"` in the project or `pnpm netbaui` in the checkout. A success
 
 | Command | Behavior |
 | --- | --- |
-| `init` | Create JSON and a starter page in the current directory. Refuse existing `src` or config. |
+| `init [directory] [--template minimal\|admin]` | Create a configuration and editable sources. The default is a single page in the current directory. See [admin setup](app-shell.md#create-an-admin-project) for directory and conflict handling. |
 | `compile src/index.html -o dist/index.html` | Compile one document or fragment with its assets. Use a separate destination from a multi-page build. |
 | `build` | Discover HTML entries under `pages` recursively and publish a complete project. |
 | `check` | Validate the graph, generation and file ownership in memory. |

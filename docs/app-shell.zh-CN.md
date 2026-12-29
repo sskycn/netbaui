@@ -6,6 +6,29 @@
 
 示例组合了现有的 `.nb-app`、AppLayout、Menu 和原生链接。服务端模板、静态 HTML 和可选编译器都能输出同一种结构。普通跳转会加载新文档，浏览器保留后退、前进、复制链接和新标签页行为。无需新增 `createAppShell`、路由器或全局状态。
 
+## 创建后台项目
+
+在已安装 [NetbaUI CLI](compiler.md#install-from-a-private-archive) 的项目目录运行以下命令。使用项目本地安装的工具时，在命令前加 `pnpm exec`。使用[独立工具包](compiler-rust.zh-CN.md)时，将 `netbaui` 换成 `netbaui-rs`。
+
+```sh
+netbaui init --template admin
+netbaui check
+netbaui dev
+```
+
+打开[新项目](http://127.0.0.1:4177/)。修改 `src/pages/` 下的页面，构建成功后刷新浏览器。停止预览后运行 `netbaui build`，将完整的 `dist/` 目录部署到静态 HTTP 服务。
+
+也可以用 `netbaui init my-admin --template admin` 在已有父目录下创建子目录，再进入 `my-admin` 运行后续命令。在已构建的 NetbaUI 仓库根目录中可直接执行以下两条命令。
+
+```sh
+pnpm netbaui init my-admin --template admin
+pnpm netbaui dev --config my-admin/netbaui.config.json
+```
+
+不加参数或指定 `--template minimal` 时，仍会生成单页项目。两种模板遇到已有的 `src` 或 `netbaui.config.json` 都会停止，后台模板还会检查 `APP-SHELL.md`。仅在没有 `.gitignore` 时创建该文件。命令保留现有的包配置和依赖。模板内置于 CLI，初始化时无需下载或安装依赖。
+
+生成的项目与仓库示例共用同一份源码。按项目内的 [APP-SHELL.md](../examples/applications/console/APP-SHELL.md) 修改品牌、[菜单](../examples/applications/console/src/layouts/menu.html)和页面。接入业务时可保留 `shell.js` 的通用导航，替换 `app.js` 和 `store.js` 中的账户、告警和示例数据。
+
 ## 运行后台示例
 
 按[开发说明](development.md)准备环境，在仓库根目录执行以下命令。已有构建产物时可以直接运行最后一条。
@@ -22,7 +45,7 @@ pnpm dev:admin
 2. 将设备从在线改为离线，顶栏铃铛、侧栏角标和工作台会显示待处理告警。在「告警记录」确认后，待处理数量减少，设备仍为离线。删除设备时会同步删除它的告警。
 3. 在「团队成员」添加、编辑或移除虚构成员，点右上角头像修改「个人资料」。在「工作区设置」修改名称、主题和密度，或选择「恢复示例数据」重置本示例。
 
-[共享布局](../examples/applications/console/src/layouts/admin.html)定义导航和插槽。[页面目录](../examples/applications/console/src/pages)包含九个入口。[壳脚本](../examples/applications/console/src/scripts/shell.js)初始化导航、恢复偏好并在文档退出时释放资源。[表单帮助函数](../examples/applications/console/src/scripts/editor.js)处理未保存修改。禁用脚本后仍可使用普通导航和页面链接，读取和修改本地记录需要 JavaScript。
+[共享布局](../examples/applications/console/src/layouts/admin.html)定义导航和插槽。[页面目录](../examples/applications/console/src/pages)包含九个入口。[壳脚本](../examples/applications/console/src/scripts/shell.js)初始化导航并在文档退出时释放资源。[应用入口](../examples/applications/console/src/scripts/app.js)恢复显示偏好。[表单帮助函数](../examples/applications/console/src/scripts/editor.js)处理未保存修改。禁用脚本后仍可使用普通导航和页面链接，读取和修改本地记录需要 JavaScript。
 
 [示例数据](../examples/applications/console/src/scripts/store.js)仅保存在当前浏览器、当前来源的 `localStorage`，键名为 `netbaui.console.demo.v1`。其他标签页已更新数据时，请刷新后再保存。示例没有接入真实设备、登录、权限服务或后端，请只填写虚构数据。
 

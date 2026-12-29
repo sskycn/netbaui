@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-const root = '/examples/applications/console/site/';
+const root = process.env.NETBA_ADMIN_SITE || '/examples/applications/console/site/';
 const key = 'netbaui.console.demo.v1';
 const open = (page, path) => page.goto(root + path + '.html');
 const button = (page, name) => page.getByRole('button', { name, exact: true });

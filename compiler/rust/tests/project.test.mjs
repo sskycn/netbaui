@@ -319,6 +319,40 @@ test('init matches Node and refuses existing directories, files and dangling lin
   }
 });
 
+test('standalone admin init validates arguments and leaves occupied targets intact', () => {
+  const f = fixture({production:true});
+  for (const args of [
+    ['init','new','--template','unknown'], ['init','--template'], ['init','--template='],
+    ['init','--template=admin','--template=minimal'], ['build','--template=admin'],
+    ['init','first','second'], ['init','--template','admin','--out-dir','out']
+  ]) {
+    f.run(args,/NB5002/);
+    assert.deepEqual(readdirSync(f.cwd),[]);
+  }
+  for (const name of ['src','netbaui.config.json','APP-SHELL.md']) {
+    const occupied = fixture();
+    occupied.put(name,'keep');
+    occupied.run(['init','--template','admin'],/NB5001/);
+    assert.deepEqual(readdirSync(occupied.cwd),[name]);
+    assert.equal(occupied.read(name),'keep');
+  }
+  if (process.platform !== 'win32') {
+    const link = fixture();
+    symlinkSync('absent',link.path('src'));
+    link.run(['init','--template=admin'],/NB5001/);
+    assert.deepEqual(readdirSync(link.cwd),['src']);
+    symlinkSync(f.cwd,link.path('alias'));
+    link.run(['init','alias','--template=admin'],/NB5001/);
+    assert.deepEqual(readdirSync(f.cwd),[]);
+  }
+  f.run(['init','--template','admin','--ui-root','absent']);
+  assert.match(f.read('.gitignore'),/\.dist\.netbaui-state\.json/);
+  f.run(['init','--template','admin'],/NB5001/);
+  f.run(['build','--manifest']);
+  assert.equal(f.manifest().pages.length,9);
+  verify(f.path('dist'),f.manifest());
+});
+
 function start(t,f,...args) {
   const child = spawn(binary,args,{cwd:f.cwd,env:{...process.env,PATH:''},stdio:['ignore','pipe','pipe']});
   const closed = once(child,'close');

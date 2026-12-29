@@ -1,5 +1,6 @@
 import { data, save } from './store.js';
-import { feedback, node, refreshHeader, signal } from './shell.js';
+import { feedback, node, signal } from './shell.js';
+import { refreshHeader } from './app.js';
 import { deviceLink } from './records.js';
 
 const list = document.getElementById('alerts');

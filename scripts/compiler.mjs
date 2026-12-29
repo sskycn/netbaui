@@ -1,7 +1,7 @@
 // The release package carries the current platform's CLI. Consumers of CSS and
 // browser modules never import this build helper or launch a compiler.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { binary, executable, packaged, sync, root } from '../compiler/src/native.mjs';
 
@@ -14,7 +14,15 @@ export function prepare() {
   }
   if (compiler !== packaged) {
     mkdirSync(dirname(packaged), { recursive: true });
-    copyFileSync(compiler, packaged);
+    // Replacing an executable in place can leave macOS using its old code signature.
+    const stage = mkdtempSync(packaged + '-');
+    try {
+      const next = resolve(stage, executable);
+      copyFileSync(compiler, next);
+      renameSync(next, packaged);
+    } finally {
+      rmSync(stage, { recursive: true, force: true });
+    }
   }
 }
 

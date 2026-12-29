@@ -6,6 +6,24 @@ Use one shared layout and a real URL for each destination. A user can open a dev
 
 The shell combines existing components. Start with document navigation and ordinary links. Render the layout with plain HTML, server templates or the optional compiler. Each navigation loads a document. No new public API, router, page cache or shared application store is required.
 
+## Create an admin project
+
+With the [CLI installed](compiler.md#install-from-a-private-archive) in your application directory, run the following commands. For a local package, prefix each command with `pnpm exec`. The [standalone archive](compiler-rust.md#install-the-native-compiler) supplies the same commands as `netbaui-rs`.
+
+```sh
+netbaui init --template admin
+netbaui check
+netbaui dev
+```
+
+Open [the new project](http://127.0.0.1:4177/) and edit a page under `src/pages/`. Refresh after a successful rebuild. Stop the preview before running `netbaui build` and serve the contents of `dist/` over HTTP.
+
+To create a child directory, run `netbaui init my-admin --template admin` instead of the first command and enter `my-admin`. From a built NetbaUI checkout you can also run `pnpm netbaui init my-admin --template admin` followed by `pnpm netbaui dev --config my-admin/netbaui.config.json`. The destination's parent must exist.
+
+Bare `init` and `--template minimal` keep the single-page starter. Both templates refuse an existing `src` or `netbaui.config.json`. The admin template also protects its [APP-SHELL.md guide](../examples/applications/console/APP-SHELL.md) and creates `.gitignore` only when absent. It leaves package files and installed dependencies alone. All template files are embedded in the CLI at build time. No template download or installation step runs during initialization.
+
+The generated project shares the example sources below. Start with [the menu](../examples/applications/console/src/layouts/menu.html), [the layout](../examples/applications/console/src/layouts/admin.html) and the guide's Reports example. Keep `shell.js` for navigation when you replace the demo account, alerts and data in `app.js` and `store.js`.
+
 ## Run the console
 
 Follow the [development setup](development.md) and run these commands from the repository root. The first two prepare a fresh checkout.
@@ -18,11 +36,11 @@ pnpm dev:admin
 
 Open the [dashboard](http://127.0.0.1:4178/) or [offline devices](http://127.0.0.1:4178/devices.html?state=offline). The example has a Chinese interface. Open **北区网关**, choose **编辑**, change its area, save and return to the list. The list keeps the filter, search term, sort order and page in `state`, `q`, `sort` and `page`. Create a seventh device to see pagination. Switching a device to offline creates a pending alert. Acknowledging the alert updates the header and dashboard while preserving the connection state.
 
-The [shared layout](../examples/applications/console/src/layouts/admin.html) supplies the navigation, breadcrumb, header and one main landmark. Each [page](../examples/applications/console/src/pages) sets `title` and `section`, fills the content slot and can add `parents` and `actions`. List, detail, create and edit all use `devices`. The [shell module](../examples/applications/console/src/scripts/shell.js) initializes each controller once, restores display preferences and releases resources when a document is discarded. The [form helper](../examples/applications/console/src/scripts/editor.js) guards unsaved page edits. Native links and page headings remain available without scripts. Records and mutations require JavaScript.
+The [shared layout](../examples/applications/console/src/layouts/admin.html) supplies the navigation, breadcrumb, header and one main landmark. Each [page](../examples/applications/console/src/pages) sets `title` and `section`, fills the content slot and can add `parents` and `actions`. List, detail, create and edit all use `devices`. The [shell module](../examples/applications/console/src/scripts/shell.js) initializes each controller once and releases resources when a document is discarded. The [application entry](../examples/applications/console/src/scripts/app.js) restores display preferences. The [form helper](../examples/applications/console/src/scripts/editor.js) guards unsaved page edits. Native links and page headings remain available without scripts. Records and mutations require JavaScript.
 
 The [demo store](../examples/applications/console/src/scripts/store.js) keeps fictional records and preferences in `localStorage` under `netbaui.console.demo.v1` for this origin. Use the members and profile pages to edit demo identities. In **工作区设置**, change the workspace name, theme or density, or choose **恢复示例数据** to clear just this example. Changes from another tab require a refresh before saving. This local example has no server, sign-in, access enforcement, telemetry or real device connections. Use fictional names and identifiers only.
 
-Run `pnpm build:admin` to generate the deployable site. Serve the contents of `examples/applications/console/site/` over HTTP, preserving relative paths, including `_netba/`. The site needs no framework, Node server or CDN. With the 0.10.0 native compiler and the [example configuration](../examples/applications/console/netbaui.config.json), the nine documents, two stylesheets and 24 modules total 167,565 bytes uncompressed, 59,634 bytes with gzip or 49,495 bytes with Brotli. These totals cover all routes. Individual pages load only the modules they import.
+Run `pnpm build:admin` to generate the deployable site. Serve the contents of `examples/applications/console/site/` over HTTP, preserving relative paths, including `_netba/`. The site needs no framework, Node server or CDN. With the 0.10.0 native compiler and the [example configuration](../examples/applications/console/netbaui.config.json), the nine documents, two stylesheets and 23 modules total 167,009 bytes uncompressed, 59,501 bytes with gzip or 49,433 bytes with Brotli. These totals cover all routes. Individual pages load only the modules they import.
 
 Run `pnpm exec playwright test tests/admin.spec.mjs` after building to exercise the [console tests](../tests/admin.spec.mjs).
 

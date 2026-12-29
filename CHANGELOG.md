@@ -4,6 +4,7 @@ This is the release history for the private `@netba/ui` package. Each version li
 
 ## Unreleased
 
+- Create an editable [admin App Shell](docs/app-shell.md#create-an-admin-project) with `netbaui init --template admin` or `netbaui-rs init --template admin`. Both accept an optional project directory. Bare `init` still creates a single page. Rebuild existing CLI packages to include the template.
 - Production commands now default to maximum compression. Use `--no-max-compress` for the previous defaults or choose explicit [settings](docs/compiler.md#production-options). The Node API and development commands keep their original defaults.
 - The [native build](docs/compiler-rust.md#build-a-project-without-node) uses Rust, SWC and the NetbaUI asset packer. It supports TypeScript modules, static CSS pruning, shared native modules, image reuse and Gzip alongside Brotli, including in Cargo builds.
 - The optional Node wrapper uses a matching platform executable. Rebuild private archives on the target build host. No compiler peers are required. See the [paired benchmark](docs/compiler-benchmark.md) before choosing a stylesheet policy.

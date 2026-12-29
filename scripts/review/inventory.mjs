@@ -126,7 +126,7 @@ const { definitions } = await import(pathToFileURL(resolve(root, 'compiler/src/c
 const compiler = {
   definitions, examples: 'compiler/tests/mappings.json',
   commands: ['init','compile','build','check','analyze','watch','dev','dist'],
-  options: matches(read('compiler/rust/src/main.rs').split('fn init()')[0], /--([a-z-]+)/g).concat('output')
+  options: matches(read('compiler/rust/src/main.rs'), /--([a-z][a-z-]*)/g)
 };
 const data = { compiler, version: pkg.version, metrics, initialization, packageExports, components, classes, properties, tokens,
   attributes: [...attributes].sort(), exports, graph, listeners, utilities, development };

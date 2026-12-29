@@ -1,0 +1,12 @@
+<nb-menu label="主导航">
+  <a class="nb-menu-item" data-nb-id="home" href="../pages/index.html"><svg aria-hidden="true"><use href="#grid"/></svg>工作台</a>
+  <button class="nb-menu-item" type="button" aria-expanded="true" aria-controls="equipment" data-nb-id="equipment-group">
+    <svg aria-hidden="true"><use href="#box"/></svg>设备管理
+  </button>
+  <div class="nb-menu-group" id="equipment">
+    <a class="nb-menu-item" data-nb-id="devices" href="../pages/devices.html">设备列表</a>
+    <a class="nb-menu-item" data-nb-id="alerts" href="../pages/alerts.html">告警记录<span class="nb-badge nb-badge-warning" id="unread" hidden></span></a>
+  </div>
+  <a class="nb-menu-item" data-nb-id="members" href="../pages/members.html"><svg aria-hidden="true"><use href="#people"/></svg>团队成员</a>
+  <a class="nb-menu-item" data-nb-id="settings" href="../pages/settings.html"><svg aria-hidden="true"><use href="#tune"/></svg>工作区设置</a>
+</nb-menu>

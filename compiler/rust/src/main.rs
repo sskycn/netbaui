@@ -1,18 +1,16 @@
 mod dev;
 mod embed;
+mod init;
 mod media;
 
 use netbaui_compiler::{BuildReport, BuildRequest, Project, ProjectOptions, UI_VERSION};
 use serde_json::Value;
-use std::{
-    env, fs,
-    io::{self, Write},
-    process::ExitCode,
-};
+use std::{env, path::Path, process::ExitCode};
 
 const HELP: &str = "NetbaUI Rust HTML compiler
   netbaui-rs dist [--manifest]  (build the UI library, optionally print runtime file hashes)
-  netbaui-rs init
+  netbaui-rs init [directory] [--template minimal|admin]
+    minimal (default) creates a single page. admin creates the nine-page App Shell.
   netbaui-rs embed (Cargo build script, writes to OUT_DIR)
   netbaui-rs compile src/index.html -o dist/index.html
   netbaui-rs build | check | analyze | watch | dev
@@ -21,52 +19,6 @@ const HELP: &str = "NetbaUI Rust HTML compiler
   --optimize  --no-optimize  --max-compress  --no-max-compress  --precompress  --no-precompress
   --minify  --manual  --strict  --manifest  --host HOST  --port NUMBER  --help  --version
 Use --no-minify, --no-manifest, --no-manual or --no-strict to override JSON.";
-
-fn init() -> Result<(), String> {
-    const CONFIG: &str = "netbaui.config.json";
-    const PAGE: &str = "src/pages/index.html";
-    const SETTINGS: &str = r#"{
-  "src": "src",
-  "pages": "pages",
-  "outDir": "dist"
-}
-"#;
-    const INDEX: &str = r#"<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Welcome</title></head>
-<body><nb-card title="Welcome"><nb-button variant="primary">Start</nb-button></nb-card></body></html>
-"#;
-    // Check dangling links too. Create each file exclusively even after preflight.
-    for name in ["src", CONFIG] {
-        match fs::symlink_metadata(name) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-            _ => return Err(format!("NB5001 Refusing to replace {name}")),
-        }
-    }
-    fn write(name: &str, data: &str) -> io::Result<()> {
-        let mut file = fs::File::create_new(name)?;
-        if let Err(e) = file.write_all(data.as_bytes()) {
-            drop(file);
-            let _ = fs::remove_file(name);
-            return Err(e);
-        }
-        Ok(())
-    }
-    let failure = |e| format!("NB5001 Cannot initialize project: {e}");
-    fs::create_dir("src").map_err(failure)?;
-    if let Err(e) = fs::create_dir("src/pages")
-        .and_then(|_| write(PAGE, INDEX))
-        .and_then(|_| {
-            write(CONFIG, SETTINGS).inspect_err(|_| {
-                let _ = fs::remove_file(PAGE);
-            })
-        })
-    {
-        let _ = fs::remove_dir("src/pages");
-        let _ = fs::remove_dir("src");
-        return Err(failure(e));
-    }
-    Ok(())
-}
 
 fn report(result: &BuildReport) {
     for warning in &result.warnings {
@@ -86,6 +38,7 @@ fn run() -> Result<(), String> {
     let mut options = ProjectOptions::default();
     let mut args = env::args().skip(1).peekable();
     let mut positional = vec![];
+    let mut template = None;
     let mut insert = |name: &str, value: Value| {
         options.overrides.insert(name.into(), value);
     };
@@ -115,6 +68,12 @@ fn run() -> Result<(), String> {
             "-v" | "--version" => {
                 println!("{UI_VERSION}");
                 return Ok(());
+            }
+            "--template" => {
+                if template.is_some() {
+                    return Err("NB5002 Duplicate --template".into());
+                }
+                template = Some(value()?);
             }
             "--config" => options.config = Some(value()?.into()),
             "--ui-root" => options.ui_root = Some(value()?.into()),
@@ -161,6 +120,9 @@ fn run() -> Result<(), String> {
             }
         }
     }
+    if template.is_some() && positional.first().map(String::as_str) != Some("init") {
+        return Err("NB5002 --template is only valid with init".into());
+    }
     let Some(command) = positional.first().map(String::as_str) else {
         println!("{HELP}");
         return Ok(());
@@ -175,7 +137,15 @@ fn run() -> Result<(), String> {
             let manifest = options.overrides.get("manifest") == Some(&Value::Bool(true));
             return netbaui_compiler::build_distribution(manifest).map_err(|e| e.to_string());
         }
-        "init" if positional.len() == 1 && options.output.is_none() => return init(),
+        "init"
+            if positional.len() <= 2
+                && options.output.is_none()
+                && options.config.is_none()
+                && options.overrides.is_empty() =>
+        {
+            let dir = positional.get(1).map(String::as_str).unwrap_or(".");
+            return init::run(Path::new(dir), template.as_deref().unwrap_or("minimal"));
+        }
         "embed" if positional.len() == 1 && options.output.is_none() => return embed::run(options),
         "watch" | "dev" if positional.len() == 1 && options.output.is_none() => {
             let project = Project::open(options).map_err(|e| e.to_string())?;
