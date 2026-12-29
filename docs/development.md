@@ -6,6 +6,8 @@ Run `netbaui dev` to watch project sources, preview the published site and open 
 
 Use [`netbaui openapi`](openapi-cli.md) ([中文指南](openapi-cli.zh-CN.md)) for batch generation, menu integration and incremental sync. The [example batch](openapi-example/netbaui.openapi.json) combines [OpenAPI](openapi-example/projects.yaml) and [Swagger](openapi-example/teams.json). Check for pending changes in CI with `netbaui openapi --check --json`.
 
+The [`netbaui serve` proposal](serve-cli.md) ([中文方案](serve-cli.zh-CN.md)) describes a read-only server that renders selected routes on request. You can build the [example pages](serve-example/src/pages/) today. The command and server-side rendering are still in design.
+
 ## Native library build
 
 Use Rustup and the pinned Rust toolchain. These commands require no Node.js installation.

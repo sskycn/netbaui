@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "originEnv": "FARM_API_ORIGIN",
+  "routes": [
+    {
+      "path": "/farms/:id",
+      "page": "farm.html",
+      "get": "/farms/:id/detail.json",
+      "query": ["lang"]
+    }
+  ]
+}
