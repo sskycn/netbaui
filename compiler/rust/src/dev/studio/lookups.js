@@ -110,14 +110,8 @@ export function createLookups(dictionaries,base,request,can) {
       status.className='nb-secondary';
       status.setAttribute('role','status');
       status.tabIndex=-1;
-      const retry=document.createElement('button');
-      retry.type='button';
-      retry.className='nb-button nb-button-sm';
-      retry.textContent='重试';
-      retry.setAttribute('aria-label','重试 '+f.label);
-      wrapper.append(status,retry);
+      wrapper.append(status);
       c.status=status;
-      c.retry=retry;
       c.stop=noop;
       if (f.dependsOn) {
         c.parent=controls.find(p=>p.f.place===f.place && p.f.name===f.dependsOn);
@@ -127,7 +121,6 @@ export function createLookups(dictionaries,base,request,can) {
         }
       }
       node.disabled=true;
-      retry.hidden=true;
     }
     function reset(c,seen=new Set()) {
       if (seen.has(c)) return;
@@ -137,7 +130,8 @@ export function createLookups(dictionaries,base,request,can) {
       c.setChoices([]);
       c.node.disabled=true;
       c.node.removeAttribute('aria-busy');
-      c.retry.hidden=true;
+      c.retry?.remove();
+      c.retry=null;
       c.pending=false;
       c.status.hidden=false;
       c.status.textContent=c.clear.checked ? '' : '请先选择'+(c.parent?.f.label || '上级字段');
@@ -145,7 +139,7 @@ export function createLookups(dictionaries,base,request,can) {
     }
     function load(c,restore) {
       reset(c);
-      const {node,status,retry,f,clear}=c;
+      const {node,status,f,clear}=c;
       const parent=c.parent?.value(false);
       if (clear.checked || f.dependsOn && empty(parent)) return;
       status.textContent='正在加载选项…';
@@ -172,7 +166,12 @@ export function createLookups(dictionaries,base,request,can) {
         c.pending=false;
         node.removeAttribute('aria-busy');
         status.textContent='选项加载失败';
-        retry.hidden=false;
+        const retry=c.retry=document.createElement('button');
+        retry.type='button';
+        retry.className='nb-button nb-button-sm';
+        retry.textContent='重试';
+        retry.setAttribute('aria-label','重试 '+f.label);
+        c.wrapper.append(retry);
         retry.onclick=()=>{ load(c,restore); (node.disabled ? status : node).focus(); };
       });
     }
@@ -186,8 +185,8 @@ export function createLookups(dictionaries,base,request,can) {
     }
     signal.addEventListener('abort',()=>{for (const c of bound) c.stop();},{once:true});
     return ()=>{
-      const blocked=bound.find(c=>!c.clear.checked && (c.pending || c.node.disabled && (c.f.required || !c.retry.hidden)));
-      if (blocked) (blocked.retry.hidden ? blocked.status : blocked.retry).focus();
+      const blocked=bound.find(c=>!c.clear.checked && (c.pending || c.node.disabled && (c.f.required || c.retry)));
+      if (blocked) (blocked.retry || blocked.status).focus();
       return !blocked;
     };
   }

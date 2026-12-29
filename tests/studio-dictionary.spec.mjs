@@ -97,6 +97,7 @@ test('Dictionary bindings share a GET across table, filters, details and forms, 
     await expect(table).toContainText('苏州');
     await expect(table).toContainText('已启用');
     await expect(table).toContainText('missing');
+    await expect(page.getByRole('button',{name:/^重试/})).toHaveCount(0);
     expect(calls.filter(c=>c==='/api/regions')).toHaveLength(1);
     expect(calls.filter(c=>c==='/api/cities?regionId=0')).toHaveLength(1);
     const filters=page.locator('form.nb-toolbar');
@@ -221,6 +222,7 @@ test('Native selectors cascade typed values, retry, ignore late responses and ab
     await button(form,'确认');
     expect(await page.evaluate(()=>window.fixture.writes)).toEqual([]);
     await button(form,'重试 city');
+    await expect(form.getByRole('button',{name:/^重试/})).toHaveCount(0);
     await page.evaluate(()=>{
       const {reads}=window.fixture;
       reads[2].resolve({data:{rows:[{id:0,text:{name:'<b>当前</b>'}}]}});
