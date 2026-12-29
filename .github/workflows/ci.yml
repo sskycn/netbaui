@@ -130,6 +130,7 @@ jobs:
         run: |
           cargo fmt --all --manifest-path compiler/rust/Cargo.toml --check
           cargo fmt --manifest-path compiler/examples/cargo/Cargo.toml --check
+          rustfmt --edition 2024 --check compiler/examples/cargo/netbaserver.rs
           cargo clippy --workspace --locked --manifest-path compiler/rust/Cargo.toml --all-targets --all-features -- -D warnings
           cargo build --release --locked --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs
           mkdir -p compiler/bin/linux-x64
@@ -272,6 +273,7 @@ jobs:
           cmp docs/public-api.json test-results/review/public-api.json
           cmp docs/public-api.md test-results/review/public-api.md
           pnpm review:consumer
+          pnpm benchmark:workflow
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

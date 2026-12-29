@@ -72,6 +72,8 @@ The release comparison downloads both archives and their checksums into separate
 
 Keep the protocol identifier in `compiler/src/native.mjs` and `compiler/rust/src/main.rs` in sync when the JSON bridge changes. The UI version comes from `package.json`. On macOS, the internal Node watcher compares source metadata around the first build on each new source root. It queues a full refresh if files changed during startup or an editor reports only a retired temporary name.
 
+See the [0.12.0 upgrade checklist](workflow.md#upgrading-to-0120) for matching tools, renderer versions, Studio ownership and rollback. CI runs `pnpm benchmark:workflow` to check Chromium transfer and script-free delivery against native analysis. Timing samples are observations on that runner.
+
 When changing a public contract, update the component declaration next to its source, the relevant guide, the inventory catalog and the [consumer fixture](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/tests/types/consumer.mts). For a release, update the package version, README headings, API index, compiler archive example and [change history](../CHANGELOG.md). Include compatibility and any migration steps in the same version entry. Build, regenerate the inventory with `pnpm review:api`, review the diff and copy both generated `public-api.json` and `public-api.md` from `test-results/review/` to `docs/`. The Markdown size column and JSON projections both use the native linker with Node’s default gzip settings for this inventory.
 
 ## Source and distribution

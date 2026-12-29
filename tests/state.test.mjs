@@ -62,3 +62,21 @@ test('resources cancel stale work, share pending reads and cache one success onl
   fresh.destroy();
   assert.throws(()=>createResource(()=>null,{maxAge:-1}),TypeError);
 });
+
+test('nested updates cannot revive a stale notification even if the original value returns',()=>{
+  const state=createState(0);
+  const seen=[];
+  let nested=false;
+  state.subscribe(value=>{
+    if (!nested) {
+      nested=true;
+      state.set(2);
+      state.set(value);
+    }
+  });
+  state.subscribe(value=>seen.push(value));
+  state.set(1);
+  assert.deepEqual(seen,[2,1]);
+  assert.equal(state.get(),1);
+  state.destroy();
+});

@@ -37,3 +37,19 @@ cargo run --locked --offline -- index.html gzip > index.html.gz
 The example writes the response body to stdout and header information to stderr. It has no dependencies. Copy `build.rs` into a Rust application, keep the config and web source tree together, and include the generated module as shown in `src/main.rs`. Cargo watches the executable, existing config, UI distribution and source tree.
 
 `site::get("index.html")` accepts an exact decoded project-relative path with no leading slash. It returns a static asset with `path`, `content_type`, `bytes` and optional `brotli` and `gzip`. `site::ASSETS` lists all public originals. The application maps URLs, selects an encoding, and handles response headers and errors. Use the original MIME type, `Content-Encoding: br` for Brotli or `Content-Encoding: gzip` for Gzip, and `Vary: Accept-Encoding` on negotiated responses. A missing asset returns `None`. Never serve build state or the compiler installation.
+
+## Create and release a project
+
+Add the extracted tool directory to PATH. Run `netbaui-rs init site --template workshop`, enter site and use `netbaui-rs dev --reload` to edit the SSG schedule and client counter. Use `--template shell` for the Studio workbench or `--template admin` for a sample console. Stop dev with Ctrl+C before switching to a production build.
+
+```sh
+netbaui-rs check
+netbaui-rs test
+netbaui-rs analyze
+netbaui-rs release site-v1
+netbaui-rs preview --out-dir site-v1
+```
+
+Test includes static accessibility and obsolete element checks. Release builds and verifies a new directory relative to the configuration. Use a fresh name for each version. Keep the manifest for the read-only server and private SSR configuration outside the public site. Update the entire tool directory as a unit. Rebuild with the matching compiler before switching a site to a new server. Keep the previous release and tool together for rollback.
+
+For a NetbaServer 0.1 application, use the optional example/netbaserver.rs module in a host crate with bytes 1 and http 1. Register Website before planning and add an instance using the website module with an HTTP endpoint. Its root serves index.html. It maps exact ASCII paths to identity bytes. The ordinary Cargo example has no server dependency.

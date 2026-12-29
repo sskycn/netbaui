@@ -8,7 +8,7 @@
 
 按**运行编译器的机器**选择系统和 CPU 架构，交叉编译 Rust 应用时也按构建机选择。在 NetbaUI 仓库中安装锁定的开发工具、rustup 管理的 Rust 1.100.0 和 tar，运行 `pnpm pack:compiler`。产物为 `artifacts/netbaui-rs-<版本>-<系统>-<架构>.tar.gz` 及同名的 `.sha256` 文件。CI 将 macOS、Linux x64 和 Windows x64 工具包及各平台文件摘要清单保留七天。
 
-请配套使用 0.11.1 的 SWC 编译器、UI 资源和可选的 Node 包。Node 调用前会校验编译器版本与桥接协议。遇到 `NB5003` 时，请安装配套的工具，或清除过期的 `NETBAUI_RS` 设置后重启 Node。不同平台的私有 `.tgz` 包同名，请分目录存放。
+请配套使用 0.12.0 的 SWC 编译器、UI 资源和可选的 Node 包。Node 调用前会校验编译器版本与桥接协议。遇到 `NB5003` 时，请安装配套的工具，或清除过期的 `NETBAUI_RS` 设置后重启 Node。不同平台的私有 `.tgz` 包同名，请分目录存放。
 
 在 Windows x64 上，将工具包和校验文件放在同一目录，打开 PowerShell 并执行以下命令。
 

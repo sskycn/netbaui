@@ -19,7 +19,7 @@ pnpm pack --pack-destination ../
 Package the executable for the consumer's build OS and CPU. Install the matching private archive as a development dependency in a separate application. The wrapper uses the bundled binary or the path in `NETBAUI_RS`. Browser imports work across platforms.
 
 ```sh
-pnpm add -D --save-exact ../netba-ui-0.11.1.tgz
+pnpm add -D --save-exact ../netba-ui-0.12.0.tgz
 pnpm exec netbaui init
 pnpm exec netbaui check
 pnpm exec netbaui build

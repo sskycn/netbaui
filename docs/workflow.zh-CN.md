@@ -56,7 +56,7 @@ OpenAPI 每页生成受管的 `scripts/generated/<slug>.types.d.ts`。可通过 
 
 在 macOS arm64、Rust 1.100.0 上，`pnpm benchmark:compiler:rust` 的 200 页 SSG 单模型编辑中位数从 9.51 ms 降至 1.30 ms，5 次编辑后与全量构建的清单一致。只有依赖节点未变且最终打包哈希相同才复用结果。每代图额外保留的模板输出不超过 maxBytes，一次性构建不保留。
 
-运行 `pnpm build` 和 `pnpm benchmark:workflow`。Chromium 141 在本地回环地址上用 5 个新上下文测得日程页中位加载时间 3.5 ms、正文 768 字节、零脚本。计数页 4.4 ms、正文 7,690 字节，其中 JS 446 字节。合成点击 1,000 次的同步分发和文本更新耗时 1.6 ms，不含绘制。部署环境需要单独实测。
+运行 `pnpm build` 和 `pnpm benchmark:workflow`。Chromium 141 在本地回环地址上用 5 个新上下文测得日程页中位加载时间 3.9 ms、正文 768 字节、零脚本。计数页 5.3 ms、正文 7,687 字节，其中 JS 443 字节。合成点击 1,000 次的同步分发和文本更新耗时 1.6 ms，不含绘制。部署环境需要单独实测。
 
 ## 本地开发与交付
 
@@ -86,3 +86,29 @@ netbaui-rs preview --out-dir site-v1
 - Rust 宿主可复用 [Cargo embed](compiler-rust.zh-CN.md)。[NetbaServer 示例](../compiler/examples/cargo/netbaserver.rs) 使用编译生成的资源表。在使用 NetbaServer 0.1、bytes 1 和 http 1 的宿主中复用示例 build.rs、web/ 与配置，将文件复制为 src/website.rs 并声明 `mod website;`。规划前调用 `registry.register(website::Website)?;`，为 website 实例设置 HTTP 或 HTTPS 端点。示例在根路径按 ASCII 路径精确提供未压缩的 GET 与 HEAD 响应。宿主管理访问策略和接口。动态渲染也可将私有 SSR 上游指向应用提供的 HTTP 接口。
 
 同一台 macOS 主机清空 PATH，以绝对路径运行三页工作坊，预热一次、测量五次，含进程启动的中位数为 check 44.87 ms、test 45.01 ms、带清单的 build 44.88 ms、新目录 release 47.49 ms。
+
+## 升级到 0.12.0
+
+1. 保存源码、手写修改、旧产物和配套工具。当前为私有发行包。核对压缩包校验值后解压到新目录，保留可执行文件旁的 ui/。可选 Node 包与 CI 使用同一版。检查 `netbaui-rs --version` 以及 NETBAUI_RS 指向。
+2. 普通 HTML、已有 CSS 类、控制器导入和项目配置可以继续使用。新增状态与请求模块按需引入。模板仍默认 SSR。早期使用 data-nb-ssr 占位符的项目需[迁移到 .nbhtml](ssr-templates.zh-CN.md)，私有路由独立保存，SSR 使用显式 base 和清单重建。
+3. Rust 调用者用结构体字面量创建 PageRecord 时需补上 `render: None`。清单读取器需接受可选 render 字段。渲染计划保持 v2，私有路由保持 v1，Node 桥接协议保持 1 并校验包版本。工具、UI 或清单不匹配时请配套升级并重建，避免手改版本字段。
+4. 共享新编辑器元数据前先升级团队和 CI 工具。若有批量配置，运行 `netbaui-rs openapi --batch netbaui.openapi.json` 查看计划，检查新增声明和本地差异，确认后加 --write。遇到归属冲突时先保留手写代码，在源码项目中处理。手写适配器和页面独立维护，CI 使用 --check。
+5. 运行 check、test、analyze 后发布到新目录，预览并验证导航与接口。回滚时使用整套旧工具、源码和产物。公开入口以 [API 清单](public-api.md) 为准，入口调整需同步兼容测试、清单审阅和迁移说明。
+
+已用 NetbaServer 0.1 的 `4c4c414` 和锁定的 NetbaRuntime `7769724` 在回环地址验证可选宿主示例。GET / 和 HEAD /index.html 返回 200，未知路径返回 404，POST / 返回 405。未修改外部服务配置。
+
+## 0.12.0 验收记录
+
+本机为 macOS arm64、Rust 1.100.0，贡献者脚本使用 Node 24.22.3。其他平台的压缩包需在相应主机复核。
+
+| 阶段 | 验证结果 |
+| --- | --- |
+| 工程 | Rust 默认和项目功能集通过。701 个兼容样例在精确与最简比较下零差异。基线 11 页及编码变体逐字节一致，清单只变更版本号 |
+| 页面 | 混合站点验证共同前缀、动态数据、转义和错误状态。工作坊从零脚本日程跳转到单模块计数页 |
+| 数据 | 状态嵌套更新、取消、缓存、异常、清理和文件保护通过，生成类型与包声明经过 TypeScript 检查 |
+| Studio | Chromium 和 WebKit 验证拖放、键盘排序、响应式预览、源码编辑、历史与手改冲突 |
+| 优化 | 增量结果与干净构建一致，Chromium 实际编码字节与逐页分析相符 |
+| 交付 | 解压后清空 PATH 生成项目，工作坊通过测试、发布和预览校验。错误私有路由不会留下发布目录。Cargo 离线嵌入与可选宿主实测通过 |
+| 兼容 | 0.11.1 工作台可用 0.12.0 重建并验证，版本混用会被拒绝。NodeNext、Bundler 均通过。独立消费验证复现 181 个文件，覆盖 24 个独立入口和 38 个控制器 |
+
+命令见[开发指南](development.md)。本机 Firefox 在页面执行前启动超时，三浏览器 CI 单独验证。静态规则与浏览器自动化不涵盖真实读屏软件或全部硬件。

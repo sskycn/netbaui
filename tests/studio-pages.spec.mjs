@@ -14,7 +14,7 @@ test('compose, edit source and review a responsive static page without replacing
     const preview=page.locator('#page-preview');
     const button=name=>editor.getByRole('button',{name,exact:true});
     await page.locator('#edit-pages').click();
-    await page.locator('#page-slug').fill('about');
+    await page.getByLabel('静态页标识').fill('about');
     await page.locator('#page-title').fill('About this site');
     await page.locator('#page-text').fill('First & second');
     await button('+ 卡片').dragTo(preview.locator('p'));

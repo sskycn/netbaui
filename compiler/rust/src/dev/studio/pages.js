@@ -110,7 +110,7 @@ export function openPages(project, review) {
     $('slug').value=slug;
     $('title').value=title;
     $('layout').value=grid?'grid':'stack';
-    $('target').textContent=slug ? new URL(project.url).pathname+slug+'.html' : '输入页面标识，审阅后写入项目';
+    $('target').textContent=slug ? new URL(project.url).pathname+slug+'.html' : '输入静态页标识，审阅后写入项目';
     $('name').textContent=title;
     $('text').value=blocks[index].text;
     $('text').disabled=blocked;

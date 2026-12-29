@@ -39,7 +39,7 @@ try {
   for (const file of ['Cargo.toml', 'Cargo.lock', 'build.rs', 'netbaserver.rs', 'netbaui.config.json', 'src', 'web']) {
     cpSync(join(sample, file), join(staged, 'example', file), { recursive: true });
   }
-  copyFileSync(join(sample, 'README.md'), join(staged, 'README.md'));
+  for (const guide of ['README.md', 'README.zh-CN.md']) copyFileSync(join(sample, guide), join(staged, guide));
   const tar = (args) => execFileSync('tar', args, { cwd: work, env: { ...process.env, COPYFILE_DISABLE: '1' } });
   tar(['-czf', archive, name]);
 
@@ -55,11 +55,20 @@ try {
   const run = (...args) => execFileSync(join(install, exe), args,
     { cwd, encoding: 'utf8', env: { ...process.env, PATH: '' } });
   assert.equal(run('--version').trim(), version, 'Compiler and UI versions differ');
-  for (const [template, count, entry] of [['shell', 1, 'index.html'], ['admin', 9, 'devices.html']]) {
+  for (const [template, count, entry] of [['shell', 1, 'index.html'], ['admin', 9, 'devices.html'], ['workshop', 3, 'counter.html']]) {
     run('init', '../' + template, '--template', template);
     const config = '../' + template + '/netbaui.config.json';
     run('check', '--config', config);
+    const plan = JSON.parse(run('test', '--config', config, '--json'));
+    assert.deepEqual(plan.warnings, []);
     run('build', '--config', config, '--manifest');
+    if (template === 'workshop') {
+      run('release', 'v1', '--config', config);
+      run('preview', '--config', config, '--out-dir', 'v1', '--check');
+      const release = JSON.parse(readFileSync(join(install, template, 'v1/netbaui-manifest.json')));
+      assert.deepEqual(release, plan.manifest);
+      assert.equal(release.pages.filter(page => page.scriptFree).length, 2);
+    }
     const { pages } = JSON.parse(readFileSync(join(install, template, 'dist/netbaui-manifest.json')));
     assert.equal(pages.length, count);
     assert.ok(pages.some(page => page.html === entry && !page.scriptFree));

@@ -89,8 +89,8 @@ Run `pnpm build` and `pnpm benchmark:workflow` in the checkout. Chromium 141.0.7
 
 | Page | Requests | Body bytes | JS bytes | Load event end | 1,000 synthetic clicks |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Schedule | 2 | 768 | 0 | 3.5 ms | — |
-| Counter | 3 | 7,690 | 446 | 4.4 ms | 1.6 ms |
+| Schedule | 2 | 768 | 0 | 3.9 ms | — |
+| Counter | 3 | 7,687 | 443 | 5.3 ms | 1.6 ms |
 
 These observations depend on hardware, caching and network conditions. The click loop includes synchronous dispatch and text changes, excluding paint. Use deployment measurements for performance budgets.
 
@@ -122,3 +122,29 @@ Open the printed /workshop/ URL. The default dev response uses the built files u
 - For a Rust host, use [Cargo embed](compiler-rust.md#embed-a-site-in-a-rust-application). The [optional NetbaServer example](../compiler/examples/cargo/netbaserver.rs) implements a host module over the generated table. Use the example build.rs, web/ and configuration in a host crate with NetbaServer 0.1, bytes 1 and http 1. Copy the module to src/website.rs, declare `mod website;`, call `registry.register(website::Website)?;` before planning and set the instance module to website with an HTTP or HTTPS endpoint. The sample serves identity bytes at / with exact ASCII paths, GET and HEAD. The host owns policy and API routes. For dynamic rendering, point the private SSR origin at the application's HTTP endpoint.
 
 On the same macOS host with PATH empty and an explicit tool path, five warm executions of the three-page workshop after one warmup measured 44.87 ms median for check, 45.01 ms for test, 44.88 ms for build with a manifest and 47.49 ms for a new verified release. These times include process startup.
+
+## Upgrading to 0.12.0
+
+1. Keep the previous release, its matching compiler and a source snapshot. Save hand edits first. The UI package is private. Verify the archive checksum and extract it in a fresh directory. Keep the executable beside its ui/ folder. Use the same version for the optional Node package and CI. Check `netbaui-rs --version` and the NETBAUI_RS override before rebuilding.
+2. Keep native HTML, existing CSS classes, controller imports and project settings. The independent state and resource modules are opt-in. Standard templates still default to SSR. Projects using the earlier data-nb-ssr placeholders must [migrate to .nbhtml](ssr-templates.md). Keep route files private. Rebuild with an explicit base and manifest for SSR.
+3. Rust consumers constructing PageRecord literals must add `render: None`. Manifest readers should accept the optional render field. The render plan stays at v2, private routes at v1 and the Node bridge at protocol 1 with a matching package version. A mismatched tool, UI or release must be replaced or rebuilt. Do not edit version strings in the manifest.
+4. Upgrade all Studio and CI clients before sharing new editor metadata. Run `netbaui-rs openapi --batch netbaui.openapi.json` to review a configured batch. Check new generated declarations and existing local edits before adding --write. Resolve any ownership conflict in the source project. Keep hand-authored adapters and pages outside generated files. Use --check in CI after review.
+5. Run check, test and analyze. Release to a new path, preview it and exercise routes and API calls. Keep the old tool, source and output as a set for rollback. Inspect the [API inventory](public-api.md) before adopting internal wildcard paths or changing controller lifecycles. Changes to supported entry points require compatibility tests, inventory review and migration notes.
+
+The optional host example was checked on loopback with NetbaServer 0.1 at `4c4c414` and its pinned NetbaRuntime at `7769724`. GET / and HEAD /index.html returned 200, a missing path returned 404 and POST / returned 405. No external service configuration was changed.
+
+## 0.12.0 verification record
+
+The following checks used macOS arm64, Rust 1.100.0 and Node 24.22.3 for contributor scripts. Repeat the checks on each target host before distributing its archive.
+
+| Stage | Evidence |
+| --- | --- |
+| Engineering | Both Rust feature sets passed. 701 compatibility cases matched in exact and minimal modes. The 11-page baseline matched byte for byte, including encoded files. Only the manifest version changed. |
+| Pages | The mixed-mode fixture exercised a shared prefix, dynamic data, script-free HTML, escaping and HTTP errors. The workshop navigated from a zero-script page to one client entry. |
+| Data | State reentrancy, cancellation, caching, errors, teardown and ownership checks passed. Generated and packaged types were checked with TypeScript. |
+| Studio | Drag, keyboard reorder, responsive preview, source edits, history and managed-file conflicts were exercised in Chromium and WebKit. |
+| Optimization | The incremental fixture matched a clean build. Chromium encoded lengths matched the per-page report above. |
+| Delivery | An extracted archive with empty PATH generated all project variants. The packaged workshop passed test, release and preview verification. Invalid private routes left no release. Offline Cargo embedding and the optional host smoke test passed. |
+| Compatibility | The old 0.11.1 shell rebuilt and verified on 0.12.0. Version mismatches were rejected. NodeNext and Bundler consumers passed. The clean consumer reproduced 181 files, 24 standalone entries and 38 controller contracts. |
+
+See [development checks](development.md) for commands. The macOS Firefox launcher timed out before page execution. The three-engine CI job is an independent check. Static diagnostics and browser automation do not certify screen-reader or hardware compatibility.

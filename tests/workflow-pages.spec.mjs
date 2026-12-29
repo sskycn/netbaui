@@ -34,3 +34,29 @@ test('built schedule has no JavaScript and links to an independent client entry'
     rmSync(cwd,{recursive:true,force:true});
   }
 });
+
+test('published resource module shares reads and tears down subscribers in the browser',async ({page})=>{
+  await page.goto('/examples/minimal/');
+  const result=await page.evaluate(async ()=>{
+    const {createResource}=await import('/dist/resource.js');
+    const owner=new AbortController();
+    const seen=[];
+    let calls=0;
+    const data=createResource(async (id,{signal})=>{
+      calls++;
+      signal.throwIfAborted();
+      return 'record '+id;
+    },{maxAge:10000});
+    data.subscribe(s=>seen.push(s.status),{signal:owner.signal});
+    const first=data.read(7);
+    const shared=data.read(7)===first;
+    await first;
+    owner.abort();
+    const cached=await data.read(7);
+    data.clear();
+    const cancelled=data.read(8);
+    data.destroy();
+    return {seen,shared,cached,calls,reason:await cancelled.catch(error=>error.name)};
+  });
+  expect(result).toEqual({seen:['loading','ready'],shared:true,cached:'record 7',calls:1,reason:'AbortError'});
+});

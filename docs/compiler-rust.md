@@ -8,7 +8,7 @@ The [native CLI](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c1
 
 Use an archive for the OS and CPU of the **build host**, including when cross-compiling a Rust application. To produce one from a NetbaUI checkout, install the locked development tools, Rust 1.100.0 via rustup and tar. Run `pnpm pack:compiler`. This creates `artifacts/netbaui-rs-<version>-<platform>-<arch>.tar.gz` and a sibling `.sha256` file. CI retains macOS, Linux x64 and Windows x64 archives and per-host file manifests for seven days.
 
-Keep the 0.11.1 SWC compiler, UI assets and optional Node wrapper together. The wrapper checks the executable's release and bridge protocol before use. If it reports `NB5003`, install a matching build or remove a stale `NETBAUI_RS` override and restart Node. Store private `.tgz` packages in separate platform directories because their filenames match.
+Keep the 0.12.0 SWC compiler, UI assets and optional Node wrapper together. The wrapper checks the executable's release and bridge protocol before use. If it reports `NB5003`, install a matching build or remove a stale `NETBAUI_RS` override and restart Node. Store private `.tgz` packages in separate platform directories because their filenames match.
 
 On Windows x64, place one archive and checksum in a directory and run PowerShell from that directory.
 

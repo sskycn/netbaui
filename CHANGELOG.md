@@ -2,7 +2,13 @@
 
 This is the release history for the private `@netba/ui` package. Each version lists relevant changes and upgrade steps. The [API index](docs/public-api.md) describes current behavior. Earlier reviews and measurements describe their own snapshots.
 
-## Unreleased
+## 0.12.0
+
+- [Upgrade the native tool and UI together](docs/workflow.md#upgrading-to-0120). This private release adds the workshop starter, `test`, `preview`, `release DIRECTORY`, opt-in `dev --reload` and structured project reports. The Node adapter forwards these commands.
+- [Mix SSG, SSR and CSR](docs/workflow.md#per-page-rendering-and-navigation) with local build data, page descriptions and custom errors. For Rust struct literals add `render: None` to PageRecord. Incremental builds reuse verified template output. Analyze reports per-page transfer including lazy assets.
+- Import [state and asynchronous resources](docs/workflow.md#optional-state-and-requests) independently. OpenAPI sync adds owned type declarations alongside request modules. Existing handwritten files are protected.
+- [Compose static pages](docs/dev-studio.md#compose-a-static-page) in Studio with drag and keyboard controls, code view, undo and redo. Review the diff before applying. Keep manually maintained pages separate.
+
 
 - [Studio dictionaries](docs/dev-studio.md#dictionaries-and-related-apis) map enum labels, load related GET lists and link parent and child selects across generated pages' columns, filters, details and forms. Compatible bindings survive OpenAPI sync. The generated `_lookups.js` helper loads only on pages using dictionaries.
 - [Studio page design](docs/dev-studio.md#design-generated-pages) configures columns, filters, form fields and action buttons in single-page and batch previews. Sync keeps compatible settings and reports unsupported control or format changes. Upgrade the CLI locally and in CI before sharing new `.netbaui/studio.json` fields. Review the shared `resource.js` update on first sync.

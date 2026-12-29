@@ -1,6 +1,6 @@
 // One value per owner. Consumers decide when to render and what to update.
 export function createState(initial) {
-  let value = initial;
+  let value = initial, revision = 0;
   const events = new EventTarget();
   const lifetime = new AbortController();
   function get() {
@@ -12,7 +12,7 @@ export function createState(initial) {
     if (typeof callback !== 'function') throw new TypeError('Expected a subscriber');
     const notify = event => {
       // A previous listener can publish a newer value during this dispatch.
-      if (Object.is(event.detail.value, value)) callback(value);
+      if (event.detail === revision) callback(value);
     };
     const active = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
     events.addEventListener('change', notify, { signal:active });
@@ -21,7 +21,7 @@ export function createState(initial) {
   function set(next) {
     if (Object.is(get(), next)) return false;
     value = next;
-    events.dispatchEvent(new CustomEvent('change', { detail:{ value:next } }));
+    events.dispatchEvent(new CustomEvent('change', { detail:++revision }));
     return true;
   }
   function destroy() {

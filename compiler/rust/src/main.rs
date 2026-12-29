@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::{env, path::Path, process::ExitCode};
 
-const HELP: &str = "NetbaUI front-end toolkit · Rust and native Web
+const HELP: &str = "NetbaUI front-end toolkit · Rust compiler and native Web
   netbaui-rs dist [--manifest]  (build the UI library, optionally print runtime file hashes)
   netbaui-rs init [directory] [--template minimal|shell|admin|workshop]
     minimal (default) creates a single page. shell creates a blank App Shell.

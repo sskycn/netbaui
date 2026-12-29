@@ -1,10 +1,10 @@
-# NetbaUI 0.11.1
+# NetbaUI 0.12.0
 
 NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具，覆盖项目创建、页面设计、组件开发、数据对接、编译优化、调试预览和构建发布。原生 CLI 无需 Node.js，UI 组件库可独立使用。
 
 [开发流程与架构](docs/workflow.zh-CN.md) · [原生工具安装](docs/compiler-rust.zh-CN.md) · [版本变更与兼容性](CHANGELOG.md) · [TypeScript 使用指南](docs/typescript.md) · [持续集成](docs/development.md#continuous-integration)
 
-0.11.1 修复了懒加载树选择丢值、上传表单条件、跨页选择、键盘焦点和共享模块重复初始化等问题。表格内部单选按钮不随外层表单提交，需要提交行键时请显式映射。重复字段支持原生约束，可用 [RepeatField](docs/typescript.md#repeated-fields) 检查配置。请配套更新同一版本、同一构建平台的私有包和原生编译器。
+安装配套的原生工具后，运行 `netbaui-rs init site --template workshop`，进入 site 目录并执行 `netbaui-rs dev --reload`。已有项目请阅读 [0.12.0 升级指南](docs/workflow.zh-CN.md#升级到-0120)。
 
 私有包已为全部 38 个控制器、手动初始化和自动绑定入口提供类型声明。升级时保留现有 CSS 和 JavaScript 导入路径即可。TypeScript 项目可从组件子路径导入类型，例如 `import type { CursorTableOptions } from '@netba/ui/table'`。使用 NodeNext 或 Bundler 解析模块。若启用样式副作用导入检查，请同时开启 `allowArbitraryExtensions`。静态部署仍只需浏览器资源。
 
