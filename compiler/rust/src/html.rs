@@ -81,6 +81,9 @@ pub struct Node {
     pub attrs: Attributes,
     pub children: Vec<Node>,
     pub text: String,
+    // Exclusive source byte offset for parsed text, including encoded entities.
+    #[cfg(feature = "project")]
+    pub text_end: u32,
     pub foreign: bool,
     pub open: Option<String>,
     pub enhance: bool,
@@ -94,6 +97,8 @@ impl Node {
             attrs: vec![],
             children: vec![],
             text: String::new(),
+            #[cfg(feature = "project")]
+            text_end: 0,
             foreign: false,
             open: None,
             enhance: false,

@@ -67,6 +67,8 @@ Create a [blank App Shell](app-shell.md#start-with-a-blank-workbench) with `netb
 
 Run [`netbaui-rs openapi api.yaml --menu`](openapi-cli.md) to preview batch page generation without starting a server. Add `--write` to sync or `--check --json` to check for drift in CI. The native CLI handles local files and HTTP(S) URLs without Node.js.
 
+After `netbaui-rs build --manifest`, run [`netbaui-rs serve`](serve-cli.md) to serve the published files without a watcher or Studio. Add `--ssr netbaui.ssr.json` to render annotated pages on demand. The server can run from a deployment directory with the executable and release files alone. Keep the optional route file outside the web root.
+
 `watch` rebuilds without starting a server. Both commands follow source and configuration changes. After a build error, fix the input and save again. Press Ctrl+C to stop before writing to the same output directory from another process.
 
 ```sh

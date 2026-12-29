@@ -195,7 +195,13 @@ impl Tree {
             }
             let mut n = Node::new(at, tag);
             match child {
-                Child::Text(t) => n.text = t.data.to_string(),
+                Child::Text(t) => {
+                    n.text = t.data.to_string();
+                    #[cfg(feature = "project")]
+                    {
+                        n.text_end = end(span) as u32;
+                    }
+                }
                 Child::DocumentType(d) => n.text = d.name.unwrap_or_default().to_string(),
                 Child::Comment(c) => n.text = c.data.to_string(),
                 Child::Element(e) => {

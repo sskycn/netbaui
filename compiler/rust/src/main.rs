@@ -2,9 +2,11 @@ mod dev;
 mod embed;
 mod init;
 mod media;
+mod serve;
 
 use netbaui_compiler::{BuildReport, BuildRequest, Project, ProjectOptions, UI_VERSION};
 use serde_json::Value;
+use std::collections::HashSet;
 use std::{env, path::Path, process::ExitCode};
 
 const HELP: &str = "NetbaUI Rust HTML compiler
@@ -17,6 +19,8 @@ const HELP: &str = "NetbaUI Rust HTML compiler
   netbaui-rs embed (Cargo build script, writes to OUT_DIR)
   netbaui-rs compile src/index.html -o dist/index.html
   netbaui-rs build | check | analyze | watch | dev
+  netbaui-rs serve [--ssr FILE] [--check]
+    Run netbaui-rs serve --help for release and listener options.
   dev starts a local Studio for themes and OpenAPI pages. Use --no-studio for preview only.
   --ui-root DIR  --config FILE  --src DIR  --pages DIR  --out-dir DIR  --base /path/
   --asset-mode auto|full  --html-mode readable|compact|minimal  --css-mode full|shared|page  --js-mode modules|shared
@@ -56,6 +60,10 @@ fn run() -> Result<ExitCode, String> {
     let mut positional = vec![];
     let mut template = None;
     let mut no_studio = false;
+    let mut ssr = None;
+    let mut check = false;
+    let mut seen = HashSet::new();
+    let mut duplicate = None;
     let mut insert = |name: &str, value: Value| {
         options.overrides.insert(name.into(), value);
     };
@@ -65,7 +73,7 @@ fn run() -> Result<ExitCode, String> {
             break;
         }
         if arg == "openapi" && positional.is_empty() {
-            if no_studio || template.is_some() {
+            if no_studio || template.is_some() || check || ssr.is_some() {
                 return Err("NB5002 Invalid openapi options".into());
             }
             return Ok(dev::openapi::run(args.collect(), options));
@@ -77,6 +85,9 @@ fn run() -> Result<ExitCode, String> {
         let (key, inline) = arg
             .split_once('=')
             .map_or((arg.as_str(), None), |(key, v)| (key, Some(v.to_string())));
+        if !seen.insert(key.to_owned()) {
+            duplicate = Some(key.to_owned());
+        }
         let mut value = || {
             inline
                 .clone()
@@ -85,7 +96,11 @@ fn run() -> Result<ExitCode, String> {
         };
         match key {
             "-h" | "--help" => {
-                println!("{HELP}");
+                if positional.first().is_some_and(|s| s == "serve") {
+                    println!("{}", serve::HELP);
+                } else {
+                    println!("{HELP}");
+                }
                 return Ok(ExitCode::SUCCESS);
             }
             "-v" | "--version" => {
@@ -93,6 +108,8 @@ fn run() -> Result<ExitCode, String> {
                 return Ok(ExitCode::SUCCESS);
             }
             "--no-studio" if inline.is_none() && !no_studio => no_studio = true,
+            "--ssr" => ssr = Some(value()?.into()),
+            "--check" if inline.is_none() => check = true,
             "--template" => {
                 if template.is_some() {
                     return Err("NB5002 Duplicate --template".into());
@@ -147,6 +164,9 @@ fn run() -> Result<ExitCode, String> {
     if no_studio && positional.first().map(String::as_str) != Some("dev") {
         return Err("NB5002 --no-studio is only valid with dev".into());
     }
+    if (check || ssr.is_some()) && positional.first().map(String::as_str) != Some("serve") {
+        return Err("NB5002 Use --ssr and --check with serve".into());
+    }
     if template.is_some() && positional.first().map(String::as_str) != Some("init") {
         return Err("NB5002 --template is only valid with init".into());
     }
@@ -155,6 +175,19 @@ fn run() -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     };
     let request = match command {
+        "serve" if positional.len() == 1 && options.output.is_none() => {
+            if let Some(key) = duplicate {
+                return Err(format!("NB5002 Duplicate {key}"));
+            }
+            if !options
+                .overrides
+                .keys()
+                .all(|k| matches!(k.as_str(), "outDir" | "base" | "host" | "port"))
+            {
+                return Err("NB5002 serve accepts only published site and listener options".into());
+            }
+            return serve::run(options, ssr, check).map(|()| ExitCode::SUCCESS);
+        }
         "dist"
             if positional.len() == 1
                 && options.config.is_none()

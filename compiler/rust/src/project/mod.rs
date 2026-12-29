@@ -12,6 +12,8 @@ mod markup;
 mod output;
 mod pack;
 mod paths;
+mod ssr;
+pub use ssr::{SsrField, SsrManifest, ssr_fields};
 mod styles;
 mod transform;
 
@@ -62,6 +64,8 @@ pub struct Manifest {
     pub brotli: Vec<FileRecord>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub gzip: Vec<FileRecord>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ssr: Option<SsrManifest>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -77,7 +81,7 @@ pub struct PageRecord {
     pub script_free: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, serde::Deserialize)]
 pub struct FileRecord {
     pub path: String,
     pub bytes: usize,
@@ -229,6 +233,7 @@ fn unique(names: &mut Vec<String>) {
 
 struct BuiltPage {
     record: PageRecord,
+    ssr: Vec<String>,
     pending: Option<html::Node>,
     assets: assets::Generated,
     classes: Option<BTreeSet<String>>,
@@ -436,6 +441,11 @@ impl Project {
         let settings = cfg.html(entry);
         let mut deps = HashSet::new();
         let mut root = templates.compose(None, &settings, Some(&mut deps))?;
+        let ssr = if cfg.settings.manifest {
+            ssr::validate(&root)?
+        } else {
+            Vec::new()
+        };
         let mut names = vec![];
         let eligible = cfg.settings.max_compress
             && cfg.settings.minify
@@ -509,6 +519,7 @@ impl Project {
         page.assets.sort_by(|a, _, b, _| paths::order(a, b));
         Ok(BuiltPage {
             record: page,
+            ssr,
             pending,
             assets: generated,
             classes,
@@ -644,6 +655,11 @@ impl Project {
             }
         }
         pack::finish(cfg, &mut pages, &mut files, &self.graph, &mut next, retain)?;
+        let ssr = if cfg.settings.manifest {
+            ssr::index(&cfg.settings.base, &pages, &next, &files)?
+        } else {
+            None
+        };
         // A one-shot CLI build only needs the planned bytes and any encodings
         // already tried by the packer. Free the trees before peak encoder use.
         if !retain {
@@ -687,6 +703,7 @@ impl Project {
             totals,
             brotli,
             gzip,
+            ssr,
         };
         if cfg.settings.manifest {
             let data = if cfg.settings.max_compress {

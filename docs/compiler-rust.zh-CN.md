@@ -67,6 +67,8 @@ netbaui-rs dev --base /demo/
 
 运行 [`netbaui-rs openapi api.yaml --menu`](openapi-cli.zh-CN.md) 预览批量生成的页面、菜单和请求。加 `--write` 同步，或加 `--check --json` 在 CI 检查变更。原生 CLI 可直接处理本地文件和 HTTP(S) 地址，无需 Node.js 或开发服务器。
 
+执行 `netbaui-rs build --manifest` 后，用 [`netbaui-rs serve`](serve-cli.zh-CN.md) 提供静态服务，不监听源码变化，也不启动 Studio。加 `--ssr netbaui.ssr.json` 即可按请求渲染标记页。部署只需可执行文件和站点产物。可选的路由文件放在发布目录外。
+
 已有服务器时可以用 `watch` 监听并重新构建。两条命令都会跟踪源码和配置文件的变化。构建出错后，修复输入并重新保存即可。用其他进程写入同一个输出目录前，请按 Ctrl+C 停止监听。
 
 ```sh

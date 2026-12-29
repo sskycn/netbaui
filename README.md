@@ -18,6 +18,8 @@ Run `netbaui dev` and open the local [NetbaUI Studio](docs/dev-studio.md) addres
 
 Run [`netbaui openapi api.yaml --menu`](docs/openapi-cli.md) to preview pages, navigation and requests. Add `--write` to apply. Use a [batch file](docs/openapi-example/netbaui.openapi.json) to select multiple sources and run `netbaui openapi --check --json` in CI.
 
+Run `netbaui build --manifest` and [`netbaui serve`](docs/serve-cli.md) to serve a release on `127.0.0.1:4177`. For server-side rendering, build with an explicit `base`, mark text with `data-nb-ssr` and start `netbaui serve --ssr netbaui.ssr.json`. The native server returns complete HTML without a browser runtime or a Node.js process.
+
 The [native compiler](docs/compiler-rust.md) builds static sites without Node on the consuming machine. Run `pnpm pack:compiler` in the source checkout for a host-specific archive and a [Cargo integration example](docs/compiler-rust.md#embed-a-site-in-a-rust-application).
 
 Use [the compiler tutorial](docs/compiler.md) to generate static pages from [35 component mappings](docs/compiler-components.md), layouts, local fragments and slots. Run `pnpm build`, then `pnpm build:compiler` and `pnpm netbaui dev --config compiler/examples/netbaui.config.json`. Open the [compiled examples](http://127.0.0.1:4177/) or the [fictional Agri application](http://127.0.0.1:4177/agri/). Only the contents of `compiler/examples/site/` are needed on a static server. Direct HTML, CSS and ESM consumers can skip this tool entirely. See [measurements and trade-offs](docs/compiler-performance.md).

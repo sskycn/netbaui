@@ -6,7 +6,7 @@ Run `netbaui dev` to watch project sources, preview the published site and open 
 
 Use [`netbaui openapi`](openapi-cli.md) ([中文指南](openapi-cli.zh-CN.md)) for batch generation, menu integration and incremental sync. The [example batch](openapi-example/netbaui.openapi.json) combines [OpenAPI](openapi-example/projects.yaml) and [Swagger](openapi-example/teams.json). Check for pending changes in CI with `netbaui openapi --check --json`.
 
-The [`netbaui serve` proposal](serve-cli.md) ([中文方案](serve-cli.zh-CN.md)) describes a read-only server that renders selected routes on request. You can build the [example pages](serve-example/src/pages/) today. The command and server-side rendering are still in design.
+Use [`netbaui serve`](serve-cli.md) ([中文指南](serve-cli.zh-CN.md)) after `build --manifest` to serve a read-only release. The [example](serve-example/) includes two pages and a local JSON data source for testing SSR. Run `pnpm exec playwright test tests/serve.spec.mjs` after building to check native navigation and progressive enhancement.
 
 ## Native library build
 

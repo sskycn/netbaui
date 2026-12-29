@@ -2,7 +2,7 @@
 
 [简体中文](serve-cli.zh-CN.md) · [Native compiler](compiler-rust.md) · [Example project](serve-example/netbaui.config.json)
 
-**Design proposal.** The current CLI can build the example's two static pages. The `serve` command, SSR metadata and request-time rendering described here are proposed.
+`netbaui serve` and `netbaui-rs serve` serve an existing release. By default all published pages are static. Add `--ssr FILE` to render selected pages using fresh JSON from your application.
 
 One build can serve a static guide at `/guide/` and a different HTML document for each farm at `/guide/farms/:id`. The server fetches the selected record and fills the title, heading and details before sending the response. Changing a record takes effect on the next request. The browser can follow links with JavaScript disabled.
 
@@ -21,7 +21,7 @@ netbaui serve --ssr netbaui.ssr.json --check
 netbaui serve --ssr netbaui.ssr.json --port 8080
 ```
 
-| Option | Proposed behavior |
+| Option | Behavior |
 | --- | --- |
 | `--config FILE` | Read project settings from this file or the working directory's `netbaui.config.json` if present. An explicitly selected file must exist. |
 | `--out-dir DIR` | Use the published directory, relative to the config directory or the working directory without a config. Default `dist`. |
@@ -30,7 +30,7 @@ netbaui serve --ssr netbaui.ssr.json --port 8080
 | `--ssr FILE` | Enable only the routes in this private JSON file outside the published directory. Without it the server serves static files and never calls a data source. |
 | `--check` | Validate the release, routes and required environment settings, then exit without binding a socket or contacting the application. |
 
-Command-line settings override JSON. Resolve `--config` and `--ssr` from the working directory. Reject positional arguments, duplicate options and build or Studio flags. The Node wrapper forwards arguments and signals to `netbaui-rs` and returns its exit code. Accept the wrapper's `--ui-root` without reading UI files. The Rust server needs only its executable, the published directory and any private route configuration. Loading server settings must work without `src/`, `ui/`, Node or Cargo.
+Command-line settings override JSON. Resolve `--config` and `--ssr` from the working directory. Positional arguments, duplicate options and build or Studio flags are invalid. The Node wrapper forwards arguments and signals to `netbaui-rs` and returns its exit code. The server ignores the wrapper's `--ui-root`. Native deployments need only the executable, the published directory and any private route configuration. You can omit `src/`, `ui/`, Node and Cargo.
 
 `serve` opens one read-only release. It never builds, watches, starts Studio or injects a reload script. Use `dev` for editing. Missing `netbaui-manifest.json` is a startup error with a suggestion to run `build --manifest` or set `"manifest": true`. The compiler preserves unrelated files in the output directory, so the manifest defines the public file list. The adjacent build ownership file stays on the build machine.
 
@@ -71,7 +71,13 @@ The application supplies [netbaui.ssr.json](serve-example/netbaui.ssr.json).
 }
 ```
 
-To try the data source today, serve only the example's `api/` directory in a separate terminal with `python3 -m http.server 9090 --bind 127.0.0.1 --directory api`. The two JSON files stand in for an application API. They ignore the query string. The current compiler produces `dist/farm.html` with fallback text. The following checks require the proposed command running on port 8080.
+From the copy of the example, start the fixture API in a separate terminal. The two JSON files ignore the query string. Python is only used for this demo.
+
+```sh
+python3 -m http.server 9090 --bind 127.0.0.1 --directory api
+```
+
+Run the SSR commands above from the same directory. Open [the guide](http://127.0.0.1:8080/guide/) or inspect the responses from another terminal.
 
 ```sh
 curl -i 'http://127.0.0.1:8080/guide/farms/north?lang=en&campaign=summer'
@@ -89,13 +95,25 @@ curl -I http://127.0.0.1:8080/guide/farms/missing
 
 Change a record and repeat the request without rebuilding. The response must contain the new values and omit `revision`, the upstream URL and the JSON payload. The browser loads the document and its stylesheet only. With static serving alone, `/guide/farm.html` shows the fallback text and the two dynamic links return 404. Treat fallback text and field names as public.
 
-## Compile the text positions once
+### Run from the source checkout
 
-1. Keep layout composition, `{{nb:name}}` parameters, asset selection, URL rewriting and generation of interaction scripts at build time. For manifest builds, validate `data-nb-ssr` on native HTML elements containing one nonempty text node. Allow the document's `title`, `h1`–`h6`, `p`, `span`, `dd`, `th` and `td`. Reject nested markup, foreign or inert content and other contexts. Report the source location and field on failure. Apply the same checks in `check --manifest`.
-2. After final HTML serialization and minification, use parsed text spans to record UTF-8 byte ranges in the uncompressed output. Match the validated elements and fail if a range is ambiguous. Multiple positions may read the same field. Never search for fallback strings. For this example both description values initially say `Unknown`.
-3. Add an optional `ssr` object to `netbaui-manifest.json` only for annotated pages. It contains `version: 1`, the compiled `base` and `pages` keyed by output HTML path. Each value is a sorted list of `{field, start, end}` entries with an exclusive end. Use the existing `files` hash for the exact HTML bytes. Keep the top-level UI version and ordinary manifests unchanged. No API addresses or request data enter the build.
-4. Deploy a trusted build. Before listening, check the manifest version, file sizes and hashes, page references and disjoint ranges at UTF-8 boundaries. SSR needs an explicit build prefix such as `/` or `/guide/` so generated CSS, script and page URLs resolve at any route depth. Reject old or missing SSR metadata with a rebuild instruction. Keep the verified page bytes immutable for the process lifetime.
-5. For each request, look up dotted object keys such as `farm.name`. Accept strings, finite numbers and booleans, including zero and false. Missing or null values, arrays and objects at a leaf are data errors. Copy unchanged byte slices and escape `&`, `<` and `>` in each inserted text value. Finish the bounded response before sending headers. A value can never supply HTML, a URL, a class, an attribute or executable code.
+To try the example without installing the CLI, run `python3 -m http.server 9090 --bind 127.0.0.1 --directory docs/serve-example/api` from the repository root. In a second terminal at the same root, run the following commands. The build resolves `--out-dir` relative to the project file. The server runs without that file and reads `/guide/` from the manifest.
+
+```sh
+pnpm build
+pnpm netbaui build --config docs/serve-example/netbaui.config.json --out-dir ../../test-results/serve-site
+export FARM_API_ORIGIN=http://127.0.0.1:9090
+pnpm netbaui serve --out-dir test-results/serve-site --ssr docs/serve-example/netbaui.ssr.json --check
+pnpm netbaui serve --out-dir test-results/serve-site --ssr docs/serve-example/netbaui.ssr.json --port 8080
+```
+
+## Text bindings
+
+- Set an explicit `base` such as `/` or `/guide/` at build time so generated CSS, script and page URLs work at any route depth. Use `check --manifest` to validate source locations before publication.
+- Place `data-nb-ssr` on the document's `title`, `h1`–`h6`, `p`, `span`, `dd`, `th` or `td`. Supply one nonempty text node. Nested markup, foreign elements and inert templates are invalid. Use dotted JSON object keys consisting of letters, digits, underscores or hyphens. Values can be strings, finite numbers and booleans, including zero and false. Missing or null values, arrays and objects at a leaf cause a 502.
+- Layouts, `{{nb:name}}` parameters, URL rewrites and interaction scripts are resolved during compilation. After minification, the compiler records the exact UTF-8 text ranges. Two fields can share fallback text and several elements can display one field.
+- Only annotated builds with a manifest get an `ssr` object in `netbaui-manifest.json`. It contains `version: 1`, `base` and `pages` keyed by HTML output path. The sorted `{field, start, end}` ranges use uncompressed bytes and an exclusive end. Keep this metadata and the `files` hashes together. Before listening the server verifies the release. In SSR mode it checks the ranges against the published elements and retains those page bytes.
+- On each request the server copies unchanged slices and inserts text with `&`, `<` and `>` escaped. The size check completes before any headers are sent. Values cannot create HTML, URLs, classes, attributes or executable code.
 
 This keeps the request path free of HTML parsing, template compilation and JavaScript execution. Version 1 covers public detail pages with fixed structure. Lists, expressions, dynamic attributes, browser hydration and authenticated data are outside this version. Existing interactive pages can keep their compiled ES modules. Application code must avoid fetching and replacing the same first view on load.
 
@@ -105,17 +123,25 @@ This keeps the request path free of HTML parsing, template compilation and JavaS
 - Match exact paths after stripping the configured base. A trailing slash selects `index.html` for static files. Unknown paths return 404. Split raw path segments and decode each once as UTF-8. Reject malformed encodings, embedded separators, NUL, dot segments and empty interior segments. Use exact manifest keys and ordinary files under the release root. Reject symlinks, directory listings and direct access to metadata or compressed variants.
 - `:id` captures one segment of 1–128 ASCII letters, digits, underscores or hyphens. Placeholders must occupy whole segments and refer to named captures. Construct the upstream path from fixed segments and individually encoded values. Forward only listed query keys, once each. Omitted `query` forwards nothing. Reject duplicate allowed keys with 400. Ignore unlisted keys.
 - Read `originEnv` once at startup. Require an HTTPS origin or HTTP on loopback, with no user information, path beyond `/`, query or fragment. `get` must be a single absolute path on that origin. Reject schemes, authority overrides and traversal. Never derive the origin from a request, follow redirects, forward browser headers or relay upstream headers. The application owns data selection, formatting and access control.
-- Use one bounded GET per matched request, including HEAD, with no retry or shared response cache. Proposed initial limits are 3 seconds overall, 1 MiB of decoded JSON and 8 MiB of rendered HTML. Accept a 200 JSON object. Return 403 or 404 for the corresponding application response, 504 for timeout and 502 for other upstream failures or invalid data. Return a generic error page and log the route pattern, status and duration. Omit query values, headers and bodies.
+- Each matched request, including HEAD, makes one direct GET without forwarding proxy settings or sharing a response cache. The data request has a 3 second timeout. Return a 200 JSON object within 1 MiB. Rendered HTML is limited to 8 MiB. The server preserves upstream 403 and 404, returns 504 on timeout and 502 for other upstream failures or invalid data. Logs contain the route pattern, status and duration and omit query values, headers and bodies.
 
 ## HTTP and rollout
 
-| Case | Proposed contract |
+| Case | Behavior |
 | --- | --- |
 | Static files | Reuse MIME mapping and negotiate listed Brotli, gzip and identity representations. Send `Vary: Accept-Encoding` for alternatives, `Cache-Control: no-cache` and an ETag from the selected file hash. A matching `If-None-Match` yields 304. |
 | Rendered HTML | Send UTF-8 HTML, `Cache-Control: private, no-store` and identity encoding. Never reuse a template's compressed bytes, ETag or length. Disable caching on errors too. |
 | Request handling | HEAD follows GET status and headers with no body. Other methods return 405 with `Allow: GET, HEAD`. Return 406 if no representation is acceptable. Invalid paths return 400. |
-| Load and shutdown | Bound concurrent data requests and return 503 on saturation while continuing to serve static files. On SIGINT or SIGTERM stop accepting work, drain within a deadline, close connections and release the port. Exit 0 on clean shutdown or a successful check, 1 on invalid input, startup or fatal server errors. |
+| Load and shutdown | Eight workers render pages with room for another eight queued requests. Overflow returns 503. Four separate workers serve static files and dispatch requests. SIGINT or SIGTERM stops new work and allows up to four seconds to drain. A clean shutdown or successful check exits 0. Input, startup or fatal server errors exit 1. |
 
-Implement the command in the Rust CLI. Share the existing MIME and encoding helpers with `dev`, keeping its preview and Studio behavior separate. Reuse the project's HTML parser, JSON support, HTTP client and server. Keep the single preview request loop free of blocking SSR work. Deploy a complete release in a fresh directory and restart to switch versions. Terminate public TLS at the deployment proxy.
+Only deploy trusted releases. Static files are streamed from disk, so keep the published directory read-only for the process lifetime. Deploy to a fresh directory, validate with `serve --check` using the same options and restart to switch releases. Terminate public TLS at the deployment proxy.
 
-For acceptance, compare the native and Node entry points, including a native launch without project sources or UI files. Test mismatched hashes, stale or overlapping ranges, base mismatches, duplicate routes, missing data, timeouts, overload and port reuse. Use simultaneous north and south requests to check isolation. Vary HTML optimization and compression. Check non-ASCII text, repeated placeholders and markup-like inputs in the raw response and in Chromium, Firefox and WebKit with scripts disabled. Verify keyboard navigation and a separate enhanced page with a single initialization. Measure static throughput, SSR latency and memory separately from application response time.
+## Example measurements
+
+The two farm pages total 1,172 bytes of HTML and share 2,341 bytes of CSS before compression. They ship no JavaScript. On one macOS ARM64 run, the native release server used 8.3 MiB of resident memory after startup and 9.2 MiB after the requests. A Node 24 client made 50 warm-up requests and 1,000 sequential GETs per URL over loopback with keep-alive and identity encoding. The in-memory test API returned the north fixture. SSR timings include this local API call. Measure again with your application and network before sizing a deployment.
+
+| Request | Requests/s | Median | p95 |
+| --- | ---: | ---: | ---: |
+| JSON API only | 15,784 | 0.056 ms | 0.108 ms |
+| Static index | 12,679 | 0.077 ms | 0.094 ms |
+| Rendered north page | 8,771 | 0.114 ms | 0.151 ms |

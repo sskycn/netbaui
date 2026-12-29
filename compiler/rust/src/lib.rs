@@ -17,7 +17,8 @@ mod project;
 #[cfg(feature = "project")]
 pub use project::{
     BuildReport, BuildRequest, FileRecord, Manifest, PageRecord, Project, ProjectConfig,
-    ProjectOptions, Totals, UI_VERSION, build_distribution, run_bridge,
+    ProjectOptions, SsrField, SsrManifest, Totals, UI_VERSION, build_distribution, run_bridge,
+    ssr_fields,
 };
 
 use serde::{Serialize, Serializer};
