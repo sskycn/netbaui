@@ -81,7 +81,7 @@ Each table links to the component guide. The last column shows the measured stan
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
 | [`createPagination`](data.md) | Page controls | `./pagination` | getState, update, setPage, setPageSize, destroy | 2659 |
-| [`createTable`](data.md) | Local or remote DataTable | `./table` | getState, refresh, setData, setDataSource, setPage, setPageSize, setSearch, setFilter, clearFilters, setSort, clearSort, setColumnVisible, getSelectedKeys, getSelectedRows, clearSelection, reset, destroy | 12983 |
+| [`createTable`](data.md) | Local or remote DataTable | `./table` | getState, refresh, setData, setDataSource, setPage, setPageSize, setSearch, setFilter, clearFilters, setSort, clearSort, setColumnVisible, getSelectedKeys, getSelectedRows, clearSelection, reset, destroy | 12962 |
 
 ### Forms
 
@@ -126,7 +126,7 @@ Each table links to the component guide. The last column shows the measured stan
 
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
-| [`createListPage`](applications.md) | Table composition | `./list-page` | refresh, getState, destroy | 13517 |
+| [`createListPage`](applications.md) | Table composition | `./list-page` | refresh, getState, destroy | 13508 |
 | [`createDetailPage`](applications.md) | Read-only descriptions | `./detail-page` | setData, destroy | 1553 |
 | [`createFormPage`](applications.md) | Editing workflow | `./form-page` | load, reset, isDirty, getState, destroy | 7744 |
 | [`createDashboard`](applications.md) | Metrics and statistics | `./dashboard` | update, destroy | 1728 |

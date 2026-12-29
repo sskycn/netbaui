@@ -1,6 +1,11 @@
 import { create } from '../core/dom.js';
 import { popover } from '../components/popover.js';
-import { button } from './view.js';
+
+export function button(label, variant = 'secondary') {
+  const node = create('button', 'nb-button nb-button-sm nb-button-' + variant, label);
+  node.type = 'button';
+  return node;
+}
 
 export function toolbar(root, config, fields, labels, signal, commands) {
   const bar = create('div', 'nb-data-toolbar');

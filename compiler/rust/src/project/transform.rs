@@ -440,6 +440,19 @@ pub(super) fn stylesheet(
 
 mod closed_css;
 
+// Keep every public token for author styles and JS (including dynamically
+// inherited themes). Only selectors with impossible class tests can go.
+pub(super) fn controller_css(classes: &BTreeSet<String>, original: &[u8]) -> Option<Vec<u8>> {
+    let source = location("netbaui.css", &super::styles::all_sources());
+    let mut sheet = stylesheet(&source, None, None).ok()?;
+    reduce_rules(&mut sheet, None);
+    if print_css(&mut sheet, true).as_bytes() != original {
+        return None;
+    }
+    closed_css::selectors(&mut sheet, classes);
+    Some(emit_css(&sheet, true).into_bytes())
+}
+
 // Never merge across an intervening rule, an at-rule or an unknown selector.
 fn reduce_rules(sheet: &mut Stylesheet, classes: Option<&BTreeSet<String>>) {
     use swc_css_ast::{
@@ -476,12 +489,16 @@ fn reduce_rules(sheet: &mut Stylesheet, classes: Option<&BTreeSet<String>>) {
 }
 
 pub(super) fn print_css(sheet: &mut Stylesheet, minify: bool) -> String {
-    use swc_css_codegen::{CodeGenerator, CodegenConfig, Emit, writer::basic::BasicCssWriter};
     if minify {
         GLOBALS.set(&Globals::new(), || {
             swc_css_minifier::minify(sheet, Default::default())
         });
     }
+    emit_css(sheet, minify)
+}
+
+fn emit_css(sheet: &Stylesheet, minify: bool) -> String {
+    use swc_css_codegen::{CodeGenerator, CodegenConfig, Emit, writer::basic::BasicCssWriter};
     let mut code = String::new();
     let writer = BasicCssWriter::new(&mut code, None, Default::default());
     CodeGenerator::new(writer, CodegenConfig { minify })

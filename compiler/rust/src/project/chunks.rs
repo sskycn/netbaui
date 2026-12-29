@@ -20,6 +20,9 @@ use swc_ecma_visit::{Visit, VisitMut, VisitMutWith, VisitWith};
 #[derive(PartialEq)]
 struct Inputs {
     entries: Vec<String>,
+    // Entry sets that actually load together. A change in page composition can
+    // affect chunk placement without changing a single script.
+    pages: Vec<Vec<usize>>,
     modules: HashMap<String, String>,
     minify: bool,
 }
@@ -137,6 +140,13 @@ impl Visit for Writes {
             self.targets.insert(id.to_id());
         }
     }
+    // The receiver and computed key of a property write are reads. Still
+    // descend so a nested assignment or update can re-enter write mode.
+    fn visit_member_expr(&mut self, member: &MemberExpr) {
+        let prev = std::mem::take(&mut self.left);
+        member.visit_children_with(self);
+        self.left = prev;
+    }
     fn visit_assign_target(&mut self, t: &AssignTarget) {
         let prev = std::mem::replace(&mut self.left, true);
         t.visit_children_with(self);
@@ -184,6 +194,8 @@ fn coalesce(
     traces: &[Vec<usize>],
     deps: &[Vec<usize>],
     initial: Vec<Vec<usize>>,
+    visits: &[Vec<usize>],
+    roots: &IndexSet<usize>,
 ) -> Option<Vec<Vec<usize>>> {
     let mut users = vec![Vec::new(); files.len()];
     for (root, order) in traces.iter().enumerate() {
@@ -233,26 +245,54 @@ fn coalesce(
     for (i, g) in groups.iter().enumerate() {
         buckets.entry(&users[g[0]]).or_default().push(i);
     }
-    let mut combine = |parts: &[usize]| {
+    let mut position = vec![0; files.len()];
+    for (j, &m) in groups.iter().flatten().enumerate() {
+        position[m] = j;
+    }
+    let mut combine = |groups: &mut Vec<Vec<usize>>, parts: &[usize]| {
         let mut candidate = groups.clone();
         for &j in &parts[1..] {
             let members = std::mem::take(&mut candidate[j]);
             candidate[parts[0]].extend(members);
         }
+        candidate[parts[0]].sort_unstable_by_key(|&m| position[m]);
         if let Some(next) = check(&candidate) {
-            groups = candidate;
+            *groups = candidate;
             order = next;
             return true;
         }
         false
     };
     for parts in buckets.values().filter(|parts| parts.len() > 1) {
-        if !combine(parts) && parts.len() > 2 {
+        if !combine(&mut groups, parts) && parts.len() > 2 {
             // A single ordering barrier need not strand every other small
             // shared dependency. Work backwards to extend a legal suffix.
             for pair in parts.windows(2).rev() {
-                combine(pair);
+                combine(&mut groups, pair);
             }
+        }
+    }
+    // Different roots on the same pages can use the same private helpers.
+    // Keep public namespaces separate and recheck every root's side effects.
+    if !visits.is_empty() {
+        let mut coverage = vec![vec![]; files.len()];
+        for (page, entries) in visits.iter().enumerate() {
+            for &root in entries {
+                for &m in &traces[root] {
+                    if coverage[m].last() != Some(&page) {
+                        coverage[m].push(page);
+                    }
+                }
+            }
+        }
+        let mut by_page = IndexMap::<&[usize], Vec<usize>>::new();
+        for (j, members) in groups.iter().enumerate() {
+            if !members.is_empty() && members.iter().all(|&i| !roots.contains(&i) && !visible[i]) {
+                by_page.entry(&coverage[members[0]]).or_default().push(j);
+            }
+        }
+        for parts in by_page.values().filter(|parts| parts.len() > 1) {
+            combine(&mut groups, parts);
         }
     }
     Some(
@@ -265,7 +305,7 @@ fn coalesce(
 }
 
 impl Plan {
-    fn new(files: &Files, entries: &[String]) -> Option<Self> {
+    fn new(files: &Files, entries: &[String], pages: &[Vec<usize>]) -> Option<Self> {
         let mut units = vec![];
         let mut roots = IndexSet::new();
         for path in entries {
@@ -361,7 +401,17 @@ impl Plan {
                 }
                 groups.last_mut().unwrap().push(i);
             }
-            coalesce(files, &traces, &deps, groups)?
+            let mut visits = pages.to_vec();
+            if !pages.is_empty() {
+                // Lazy boundaries are independent visits, including those
+                // that happen to be public entries on some other page.
+                let lazy: IndexSet<_> = units.iter().flat_map(|u| u.lazy.values()).collect();
+                visits.extend(
+                    lazy.into_iter()
+                        .map(|i| vec![roots.get_index_of(i).unwrap()]),
+                );
+            }
+            coalesce(files, &traces, &deps, groups, &visits, &roots)?
         };
         let mut chunks = Vec::<Chunk>::new();
         let mut owner = vec![0; files.len()];
@@ -842,7 +892,26 @@ pub(super) fn split(
         .filter(|(_, f)| f.module.is_some())
         .map(|(name, file)| (name.clone(), file.clone()))
         .collect();
+    let mut page_roots = vec![];
+    if minify {
+        let index: HashMap<_, _> = entries
+            .iter()
+            .enumerate()
+            .map(|(i, name)| (name, i))
+            .collect();
+        for page in scripts.iter().filter(|p| !p.is_empty()) {
+            let mut set: Vec<_> = page.iter().map(|name| index[name]).collect();
+            set.sort_unstable();
+            page_roots.push(set);
+        }
+        page_roots.sort_unstable();
+        page_roots.dedup();
+        if page_roots.iter().all(|p| p.len() == 1) {
+            page_roots.clear();
+        }
+    }
     let inputs = Inputs {
+        pages: page_roots,
         entries,
         modules: sources
             .iter()
@@ -853,7 +922,7 @@ pub(super) fn split(
     let bundle = match previous {
         Some(last) if last.inputs == inputs => last.clone(),
         _ => {
-            let Some(mut plan) = Plan::new(&sources, &inputs.entries) else {
+            let Some(mut plan) = Plan::new(&sources, &inputs.entries, &inputs.pages) else {
                 return Ok(None);
             };
             let bundle = GLOBALS.set(&Globals::new(), || {
@@ -969,7 +1038,7 @@ pub(super) fn distribution_entry(
         }
         files.insert(name, file);
     }
-    let mut plan = Plan::new(&files, &[entry]).ok_or("Expected standalone NetbaUI modules")?;
+    let mut plan = Plan::new(&files, &[entry], &[]).ok_or("Expected standalone NetbaUI modules")?;
     let inputs = files
         .keys()
         .filter(|p| *p != virtual_name)

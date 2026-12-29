@@ -8,6 +8,7 @@ fn main() {
         let version = package["version"].as_str().expect("missing UI version");
         println!("cargo::rustc-env=NETBA_UI_VERSION={version}");
         embed_styles();
+        controller_inputs();
     }
 }
 
@@ -57,4 +58,38 @@ fn embed_styles() {
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     fs::write(out.join("styles.rs"), format!("&{groups:?}")).unwrap();
+}
+
+// Only these controllers have reviewed class construction rules. A different
+// UI distribution, including a locally edited copy, must take the full sheet.
+#[cfg(feature = "project")]
+fn controller_inputs() {
+    use sha2::{Digest, Sha256};
+    use std::{env, fs, path::PathBuf};
+    let mut inputs = vec![];
+    for (folder, names) in [
+        ("core", "dom floating handle overlay position"),
+        ("advanced", "choices control panel select-shell"),
+        ("layouts", "link page"),
+        ("data", "controls local query view"),
+        ("form", "errors fields render validation"),
+        (
+            "components",
+            "accordion app-layout dashboard data-form detail-page dialog drawer dropdown form form-page list-page loading menu pagination popover select table tabs tooltip",
+        ),
+    ] {
+        for name in names.split_whitespace() {
+            let relative = format!("{folder}/{name}.js");
+            let path = format!("../../src/{relative}");
+            println!("cargo::rerun-if-changed={path}");
+            let bytes = fs::read(path).expect("missing UI controller");
+            let hash: String = Sha256::digest(bytes)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            inputs.push((format!("_netba/{relative}"), hash));
+        }
+    }
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    fs::write(out.join("controllers.rs"), format!("&{inputs:?}")).unwrap();
 }

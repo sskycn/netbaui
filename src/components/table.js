@@ -1,10 +1,10 @@
 import { handle } from '../core/handle.js';
 import { delay, emit } from '../core/dom.js';
+import { tableView } from '../data/view.js';
+import { toolbar } from '../data/controls.js';
 import { createPagination } from './pagination.js';
 import { checkRows, columnsFor, cursorToken, filterValue, integer, pageOptions, pages, snapshot } from '../data/query.js';
 import { localPage, localProcessor } from '../data/local.js';
-import { tableView } from '../data/view.js';
-import { toolbar } from '../data/controls.js';
 
 const defaults = {
   table: 'Records', records: 'records', number: '#', search: 'Search', clear: 'Clear filters', refresh: 'Refresh',

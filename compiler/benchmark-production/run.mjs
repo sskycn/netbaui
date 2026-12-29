@@ -22,19 +22,24 @@ const sha = data => createHash('sha256').update(data).digest('hex');
 const median = values => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
 const settings = { maxCompress: true, manifest: true, precompress: true, outDir: 'site' };
 
+const agri = ['agri/index.html', 'agri/farms.html', 'agri/devices.html', 'agri/farm.html', 'agri/settings.html'];
 const workloads = {
   examples: {
     edit: ['pages/agri/farms.html', '登记农场', '更新农场'],
     visits: [
       ['index.html'], ['native.html'], ['interactive.html'], ['select.html'],
       ['static/index.html', 'static/about.html'],
-      ['agri/index.html', 'agri/farms.html', 'agri/devices.html', 'agri/farm.html', 'agri/settings.html', 'agri/index.html']
+      [...agri, ...agri],
+      ...agri.slice(1).map(route => [route]),
+      ['static/about.html'],
+      ['index.html', 'agri/index.html', 'interactive.html', 'select.html', 'static/index.html', 'index.html'],
+      ['interactive.html', 'index.html', 'native.html', 'interactive.html']
     ]
   },
   static: { edit: ['pages/0.html', 'Field 0', 'Plot 0'], visits: [['0.html', '1.html', '0.html']] },
   mixed: {
     edit: ['pages/1.html', 'Field 1', 'Plot 1'],
-    visits: [['1.html', '2.html', '0.html', '1.html'], ['0.html']]
+    visits: [['1.html', '2.html', '0.html', '1.html'], ['0.html', '1.html', '0.html']]
   }
 };
 
@@ -222,6 +227,11 @@ async function measureLoads(browser, files, name, visits) {
       }
       await page.close();
       journeys.push(steps);
+      if (name === 'examples' && pages.length === 2 * agri.length) {
+        for (const step of steps.slice(agri.length)) {
+          assert.deepEqual(step.responses.map(r => r.path), ['/' + step.route], 'Agri cache hit');
+        }
+      }
     }
     assert.deepEqual(errors, []);
     return journeys;
@@ -266,7 +276,21 @@ try {
   try {
     report.system.chromium = browser.version();
     for (const [name, { visits }] of Object.entries(workloads)) {
-      report.workloads[name].journeys = await measureLoads(browser, bundles[name], name, visits);
+      const journeys = await measureLoads(browser, bundles[name], name, visits);
+      report.workloads[name].journeys = journeys;
+      if (name === 'examples') {
+        const summarize = steps => Object.fromEntries(['raw', 'bytes', 'gzip', 'requests'].map(key =>
+          [key, steps.reduce((total, step) => total + step[key], 0)]));
+        const tour = journeys.find(steps => steps.length === 2 * agri.length);
+        const cold = new Map(journeys.map(([first]) => [first.route, first]));
+        assert.equal(cold.size, 11, 'A fresh browser context for every example');
+        report.workloads[name].transfers = {
+          cold: summarize([...cold.values()]),
+          agri: summarize(tour.slice(0, agri.length)),
+          repeat: summarize(tour.slice(agri.length)),
+          fromStatic: summarize(journeys.at(-2)), fromInteractive: summarize(journeys.at(-1))
+        };
+      }
     }
   } finally {
     await browser.close();

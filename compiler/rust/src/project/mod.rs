@@ -5,6 +5,7 @@ pub use bridge::run_bridge;
 mod chunks;
 mod compression;
 mod config;
+mod controllers;
 mod distribution;
 pub use distribution::build_distribution;
 mod markup;
@@ -206,6 +207,7 @@ struct BuiltPage {
     pending: Option<html::Node>,
     assets: assets::Generated,
     classes: Option<BTreeSet<String>>,
+    controller_classes: Option<BTreeSet<String>>,
     warnings: Vec<Diagnostic>,
 }
 
@@ -217,6 +219,7 @@ struct Graph {
     resources: HashMap<String, Rc<assets::Resource>>,
     styles: HashMap<(styles::Selection, bool, Option<BTreeSet<String>>), File>,
     bundle: Option<Rc<chunks::Bundle>>,
+    controller_sheet: Option<controllers::Sheet>,
     compressed: compression::Cache,
     rendered: HashMap<String, (pack::Rewrites, File)>,
     verified: output::Verified,
@@ -403,25 +406,30 @@ impl Project {
         let mut deps = HashSet::new();
         let mut root = templates.compose(None, &settings, Some(&mut deps))?;
         let mut names = vec![];
-        let static_page = cfg.settings.max_compress
+        let eligible = cfg.settings.max_compress
             && cfg.settings.minify
             && cfg.settings.styles.is_empty()
             && cfg.settings.modules.is_empty()
             && cfg.settings.extra.is_empty()
-            && !cfg.settings.manual
-            && styles::closed(&root);
+            && !cfg.settings.manual;
+        let static_page = eligible && styles::closed(&root);
+        let bounded = eligible
+            && cfg.auto_css
+            && cfg.single.is_none()
+            && cfg.settings.js_mode == "shared"
+            && (static_page || styles::bounded(&root, true));
         let short_ids = static_page
             && markup::closed(&root)
             && entries.len() == 1
             && settings.html_mode == crate::HtmlMode::Minimal;
         let compiled =
             components::expand_with_ids(&mut root, &settings, Some(&mut names), short_ids)?;
-        let classes = if static_page
+        let closed = static_page
             && cfg.single.is_none()
             && compiled.actions.is_empty()
             && compiled.options.is_empty()
-            && cfg.settings.css_mode != "full"
-        {
+            && cfg.settings.css_mode != "full";
+        let class_set = if closed || bounded {
             let mut names = BTreeSet::new();
             root.visit(&mut |n| {
                 if let Some(c) = n.attr("class") {
@@ -432,6 +440,11 @@ impl Project {
             Some(names)
         } else {
             None
+        };
+        let (classes, controller_classes) = if closed {
+            (class_set, None)
+        } else {
+            (None, class_set)
         };
         let mut page = PageRecord {
             entry: entry.to_owned(),
@@ -468,6 +481,7 @@ impl Project {
             pending,
             assets: generated,
             classes,
+            controller_classes,
             warnings: compiled.warnings,
         })
     }

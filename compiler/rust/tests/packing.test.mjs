@@ -1,7 +1,7 @@
 // Exercise production decisions through the standalone CLI with no tools on PATH.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -245,4 +245,205 @@ test('writes to read-only imports throw while exporter updates stay live',async 
   assert.throws(()=>entry.overwrite(),TypeError);
   assert.throws(()=>entry.update(),TypeError);
   assert.equal(entry.count,1);
+});
+
+test('example site stays within the measured transfer budgets with no JS on static pages',t=>{
+  const f=fixture(t);
+  cpSync(join(root,'compiler/examples/src'),join(f.cwd,'src'),{recursive:true});
+  const manifest=f.build();
+  const wire=new Map(manifest.files.map(file=>[file.path,file.bytes]));
+  for (const file of manifest.brotli) wire.set(file.path.slice(0,-3),file.bytes);
+  const sum=paths=>[...paths].reduce((n,path)=>n+wire.get(path),0);
+  const visit=route=>{
+    const page=manifest.pages.find(p=>p.html===route);
+    return [page.html,...Object.keys(page.assets)];
+  };
+  // All example imports are eager. The Chromium benchmark also checks this
+  // budget with an HTTP cache and verifies the second traversal.
+  const agri=new Set(['index','farms','devices','farm','settings'].flatMap(name=>visit('agri/'+name+'.html')));
+  assert.ok(sum(wire.keys())<=46674,'whole site: '+sum(wire.keys()));
+  assert.ok(sum(agri)<=38314,'Agri: '+sum(agri));
+  assert.ok(agri.size<32);
+  assert.ok(sum(visit('index.html'))<=2597);
+  assert.ok(sum(visit('static/index.html'))<=2688);
+  for (const name of ['index','native','static/index','static/about']) {
+    const files=visit(name+'.html');
+    assert.equal(files.length,2);
+    assert.ok(files[1].endsWith('.css'));
+  }
+});
+
+test('reviewed controllers keep runtime classes, public tokens and author styles',t=>{
+  const f=fixture(t);
+  const markup='<select class="nb-select" id="choice"></select><script type="module" src="../main.js"></script>';
+  const script='import {createSelect as setup} from "@netba/ui/select";setup("#choice",{searchable:true});';
+  f.src('pages/one.html','<link rel="stylesheet" href="../theme.css">'+markup);
+  f.src('theme.css','.custom{font-family:var(--nb-font-mono)}');
+  f.src('main.js',script);
+  const sheet=()=>f.read('_netba/styles-shared.min.css');
+  const full=readFileSync(join(root,'dist/netbaui.min.css'),'utf8');
+  f.build('--no-precompress');
+  const pruned=sheet();
+  for (const token of ['.nb-select','.nb-choice-panel','.nb-combobox','.nb-option','--nb-font-mono:',':focus-visible']) {
+    assert.ok(pruned.includes(token),token);
+  }
+  assert.doesNotMatch(pruned,/\.nb-calendar-nav/);
+  // A complex :is() alternative can affect specificity even when it never matches.
+  assert.match(pruned,/\.nb-calendar-days button\)\[aria-disabled/);
+  assert.match(f.read('theme.css'),/\.custom/);
+  f.build('--css-mode','shared','--no-precompress');
+  assert.equal(sheet(),full);
+  for (const unknown of [
+    'document.querySelector("body").className=location.hash;',
+    'document.querySelector("body").classList.add("nb-calendar");',
+    'const a=document.createElement("a"); a.className="nb-"+location.hash;',
+    'const elem=document.querySelector("main"); elem["innerHTML"]="";',
+    'const f=setup; f("#other");',
+    'setup("#other",{actions:[{variant:location.search}]});'
+  ]) {
+    f.src('main.js',script+unknown);
+    f.build('--no-precompress');
+    assert.equal(sheet(),full,unknown);
+  }
+  f.src('main.js',script);
+  for (const extra of ['<template></template>','<script src="https://example.org/other.js"></script>',
+    '<button onclick="change()">Run</button>','<script type="module">document.title="x"</script>']) {
+    f.src('pages/one.html',markup+extra);
+    f.build('--no-precompress');
+    assert.equal(sheet(),full,extra);
+  }
+  f.src('pages/one.html',markup);
+  const ui=join(f.cwd,'ui');
+  cpSync(join(root,'dist'),join(ui,'dist'),{recursive:true});
+  cpSync(join(root,'package.json'),join(ui,'package.json'));
+  const select=join(ui,'dist/components/select.js');
+  writeFileSync(select,readFileSync(select,'utf8')+'\n// Local UI edit');
+  const result=spawnSync(binary,['build','--no-precompress','--ui-root',ui],{cwd:f.cwd,encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(sheet(),full);
+});
+
+test('the dynamic CSS cache follows script edits and ignores isolated static classes',async t=>{
+  const f=fixture(t);
+  f.src('pages/s.html','<nb-divider></nb-divider>');
+  f.src('pages/t.html','<nb-divider></nb-divider>');
+  f.src('pages/list.html','<div id="list"></div><script type="module" src="../list.js"></script>');
+  const code='import {createTable} from "@netba/ui/table";createTable("#list",{columns:[],data:[]});';
+  f.src('list.js',code);
+  const app=project({cwd:f.cwd,maxCompress:true,manifest:true,precompress:false});
+  t.after(()=>app.dispose());
+  const sheet=()=>f.read('_netba/styles-shared.min.css');
+  const first=(await app.build()).manifest;
+  assert.equal(first.files.filter(f=>f.path.endsWith('.css')).length,2);
+  const dynamic=sheet();
+  assert.doesNotMatch(dynamic,/\.nb-divider/);
+  for (const name of ['.nb-loading','.nb-datatable','.nb-popover','.nb-dropdown','.nb-pagination']) {
+    assert.ok(dynamic.includes(name),name);
+  }
+  f.src('pages/s.html','<nb-card>Text</nb-card>');
+  const edit=await app.build({changes:['pages/s.html']});
+  assert.deepEqual(edit.rebuilt,['pages/s.html']);
+  assert.equal(sheet(),dynamic);
+  for (const suffix of ['document.body.className=location.hash;','']) {
+    f.src('list.js',code+suffix);
+    const {manifest}=await app.build({changes:['list.js']});
+    assert.equal(sheet()===dynamic,!suffix);
+    f.run(['build','--no-precompress','--manifest','--out-dir','clean']);
+    assert.deepEqual(manifest,JSON.parse(readFileSync(join(f.cwd,'clean/netbaui-manifest.json'),'utf8')));
+  }
+});
+
+test('private helpers follow co-loaded roots, separate visits and lazy boundaries',async t=>{
+  const f=fixture(t);
+  const tag=name=>'<script type="module" src="../'+name+'.js"></script>';
+  f.src('pages/all.html',['left','both','right'].map(tag).join(''));
+  f.src('pages/extra.html','<p>Extra</p>');
+  f.src('x.js','export function x(){return "x"}');
+  f.src('y.js','export function y(){return "y"}');
+  f.src('left.js','import {x} from "./x.js";export const left=x();');
+  f.src('right.js','import {y} from "./y.js";export const right=y();');
+  f.src('both.js','import {x} from "./x.js";import {y} from "./y.js";export const both=x()+y();');
+  const app=project({cwd:f.cwd,maxCompress:true,manifest:true,precompress:false});
+  t.after(()=>app.dispose());
+  const chunks=m=>m.files.filter(file=>file.path.startsWith('_netba/c/'));
+  const first=(await app.build()).manifest;
+  assert.equal(chunks(first).length,1);
+  for (const name of ['left','right','both']) {
+    const mod=await import(pathToFileURL(f.path(name+'.js')));
+    assert.deepEqual(Object.keys(mod),[name]);
+    assert.equal(mod[name],{left:'x',right:'y',both:'xy'}[name]);
+  }
+  for (const other of [tag('left'),'<p>Extra</p>']) {
+    f.src('pages/extra.html',other);
+    const {manifest,rebuilt}=await app.build({changes:['pages/extra.html']});
+    assert.deepEqual(rebuilt,['pages/extra.html']);
+    assert.equal(chunks(manifest).length,other.startsWith('<script') ? 2 : 1);
+    f.run(['build','--no-precompress','--manifest','--out-dir','clean']);
+    assert.deepEqual(manifest,JSON.parse(readFileSync(join(f.cwd,'clean/netbaui-manifest.json'),'utf8')));
+  }
+  f.src('right.js','import {y} from "./y.js";export const right=y();export const later=()=>import("./lazy.js");');
+  f.src('lazy.js','export {x} from "./x.js";');
+  const {manifest}=await app.build({changes:['right.js','lazy.js']});
+  assert.equal(chunks(manifest).length,3);
+});
+
+test('similar static and enhanced pages share a compact union when a second sheet costs more',async t=>{
+  const f=fixture(t);
+  const base='<nb-card><nb-input label="Name" name="name"></nb-input><nb-button>Save</nb-button></nb-card>';
+  f.src('pages/plain.html',base+'<nb-divider></nb-divider>');
+  f.src('pages/enhanced.html',base+'<select id="crop"></select><script type="module" src="../main.js"></script>');
+  f.src('main.js','import {createSelect} from "@netba/ui/select"; createSelect("#crop");');
+  const app=project({cwd:f.cwd,maxCompress:true,manifest:true});
+  t.after(()=>app.dispose());
+  const shared=()=>{
+    const css=f.read('_netba/styles-shared.min.css');
+    assert.match(css,/\.nb-combobox/);
+    assert.doesNotMatch(css,/\.nb-calendar-nav/);
+    return css;
+  };
+  const first=(await app.build()).manifest;
+  assert.equal(first.files.filter(f=>f.path.endsWith('.css')).length,1);
+  assert.match(shared(),/\.nb-divider/);
+  f.src('pages/plain.html',base);
+  const second=(await app.build({changes:['pages/plain.html']})).manifest;
+  assert.equal(second.files.filter(f=>f.path.endsWith('.css')).length,1);
+  assert.doesNotMatch(shared(),/\.nb-divider/);
+  f.run(['build','--manifest','--out-dir','clean']);
+  assert.deepEqual(second,JSON.parse(readFileSync(join(f.cwd,'clean/netbaui-manifest.json'),'utf8')));
+});
+
+test('member writes keep imported helpers shareable, including in updates and loop targets',async t=>{
+  const f=fixture(t);
+  for (const name of ['a','b']) f.src('pages/'+name+'.html','<script type="module" src="../'+name+'.js"></script>');
+  f.src('dom.js','const node={};export const lookup=()=>node, key="count";');
+  f.src('a.js',`
+    import {lookup,key} from './dom.js';
+    lookup().textContent='Ready';
+    lookup()[key]=0;
+    lookup()[key]++;
+    for (lookup().last of ['one','two']) {}
+  `);
+  f.src('b.js','import {lookup} from "./dom.js"; export const node=lookup();');
+  const m=f.build('--no-precompress');
+  const chunks=m.files.filter(f=>f.path.startsWith('_netba/c/'));
+  assert.equal(chunks.length,1);
+  assert.ok(m.pages.every(p=>Object.hasOwn(p.assets,chunks[0].path)));
+  assert.ok(!existsSync(f.path('dom.js')));
+  await import(pathToFileURL(f.path('a.js')));
+  const {node}=await import(pathToFileURL(f.path('b.js')));
+  assert.deepEqual(node,{textContent:'Ready',count:1,last:'two'});
+});
+
+test('a write nested in a property receiver or key still protects read-only imports',async t=>{
+  for (const write of ['obj[count++]=1','(count={}).x=1','[obj.x,count]=[2,3]','for (count of [0]) {}']) {
+    const f=fixture(t);
+    f.src('pages/test.html','<script type="module" src="../main.js"></script>');
+    f.src('counter.js','export let count=1; export const obj={};');
+    f.src('main.js',`import {count,obj} from './counter.js'; export {count};
+      export function run(){${write}}`);
+    f.build('--no-precompress');
+    const mod=await import(pathToFileURL(f.path('main.js')));
+    assert.throws(()=>mod.run(),TypeError,write);
+    assert.equal(mod.count,1);
+  }
 });

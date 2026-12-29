@@ -1,12 +1,9 @@
 import { addClass, create, focus, identify, remember } from '../core/dom.js';
 import { dropdown } from '../components/dropdown.js';
+import { button } from './controls.js';
 import { loading } from '../components/loading.js';
 
-export function button(label, variant = 'secondary') {
-  const node = create('button', 'nb-button nb-button-sm nb-button-' + variant, label);
-  node.type = 'button';
-  return node;
-}
+export { button };
 
 function check(label, single = false) {
   const node = create('input', single ? 'nb-radio' : 'nb-checkbox');

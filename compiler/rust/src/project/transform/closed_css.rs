@@ -129,7 +129,7 @@ impl Visit for Tokens {
     }
 }
 
-pub(super) fn prune(sheet: &mut Stylesheet, classes: &BTreeSet<String>) {
+pub(super) fn selectors(sheet: &mut Stylesheet, classes: &BTreeSet<String>) {
     retain_rules(sheet, |rule| {
         if let SelectorList(list) = &mut rule.prelude
             // A nested rule's specificity can depend on *all* parent selectors.
@@ -140,6 +140,10 @@ pub(super) fn prune(sheet: &mut Stylesheet, classes: &BTreeSet<String>) {
         }
         true
     });
+}
+
+pub(super) fn prune(sheet: &mut Stylesheet, classes: &BTreeSet<String>) {
+    selectors(sheet, classes);
     let mut tokens = Tokens::default();
     sheet.visit_with(&mut tokens);
     // The layout compiler can emit --nb-gap:var(--nb-space-N) inline.

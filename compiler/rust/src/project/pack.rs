@@ -1,5 +1,7 @@
 //! Final choices that depend on all surviving pages, including cached ones.
-use super::{Config, File, Files, Graph, PageRecord, compression, markup, paths, styles};
+use super::{
+    Config, File, Files, Graph, PageRecord, compression, controllers, markup, paths, styles,
+};
 use crate::{
     CompileResult, HtmlMode,
     html::{self, Location, Node},
@@ -25,22 +27,22 @@ pub(super) fn html_file(cfg: &Config, page: &PageRecord, root: &Node) -> Compile
     Ok(File::new(format!("page:{}", page.entry), text.into_bytes()))
 }
 
-// A dynamic page can force the union to include the entire library. Compare
-// one cold visit per static page plus a warm tour (one extra cached sheet).
-fn static_sheet(
+// Model one cold load per page plus a tour that pays once for every
+// distinct asset. A shared sheet is the tie-breaker for a warm visitor.
+fn sheets(
     cfg: &Config,
-    pages: &[PageRecord],
+    pages: &mut [PageRecord],
     files: &mut Files,
     old: &Graph,
     next: &mut Graph,
 ) -> CompileResult<Option<(String, String)>> {
-    if !cfg.auto_css {
+    if !cfg.auto_css || cfg.single.is_some() || pages.is_empty() {
         return Ok(None);
     }
     let mut selection = styles::Selection::default();
     let mut classes = BTreeSet::new();
     let mut count = 0;
-    for page in pages {
+    for page in pages.iter() {
         let built = &next.pages[&page.entry];
         if let Some(names) = &built.classes {
             classes.extend(names.iter().cloned());
@@ -48,29 +50,59 @@ fn static_sheet(
             count += 1;
         }
     }
-    if count == 0 || count == pages.len() {
+    if count == pages.len() || selection == styles::Selection::ALL {
         return Ok(None);
     }
-    let shared = selection.path(cfg);
-    let key = (selection, true, Some(classes));
-    let sheet = selection.render(cfg, key.2.as_ref(), old.styles.get(&key))?;
-    next.styles.insert(key, sheet.clone());
-    let mut cost = |file| {
-        compression::cost(
-            file,
-            &old.compressed,
-            &mut next.compressed,
-            cfg.settings.precompress,
-        )
-    };
-    if (count + 1) * cost(&sheet)? >= count * cost(&files[&shared])? {
-        return Ok(None);
+    let path = selection.path(cfg);
+    let full = files[&path].clone();
+    let mut dynamic = controllers::extract(&full, old, next).unwrap_or_else(|| full.clone());
+    let mut split = None;
+    if count > 0 {
+        let key = (selection, true, Some(classes));
+        let small = selection.render(cfg, key.2.as_ref(), old.styles.get(&key))?;
+        let cost = |file: &File, graph: &mut Graph| {
+            compression::cost(
+                file,
+                &old.compressed,
+                &mut graph.compressed,
+                cfg.settings.precompress,
+            )
+        };
+        let extra = (count + 1) * cost(&small, next)?;
+        let interactive = cost(&dynamic, next)?;
+        let mut separate = extra < count * interactive;
+        if !separate
+            && let Some(union) = controllers::union(&full, key.2.as_ref().unwrap(), old, next)
+        {
+            separate = extra + (pages.len() - count + 1) * interactive
+                < (pages.len() + 1) * cost(&union, next)?;
+            if !separate {
+                dynamic = union;
+            }
+        } else if !separate {
+            dynamic = full;
+        }
+        next.styles.insert(key, small.clone());
+        if separate {
+            let name = format!("_netba/{}.css", &small.hash[..12]);
+            if files.insert(name.clone(), small).is_some() {
+                return Err(Location::project().error("NB5001", format!("CSS collision {name}")));
+            }
+            split = Some((path.clone(), name));
+        }
     }
-    let name = format!("_netba/{}.css", &sheet.hash[..12]);
-    if files.insert(name.clone(), sheet).is_some() {
-        return Err(Location::project().error("NB5001", format!("CSS collision {name}")));
+    if dynamic.owner == "css:controllers" {
+        files.insert(path.clone(), dynamic);
+        for page in pages {
+            if split.is_none() || next.pages[&page.entry].classes.is_none() {
+                page.assets.insert(
+                    path.clone(),
+                    "CSS for markup and verified UI controllers".into(),
+                );
+            }
+        }
     }
-    Ok(Some((shared, name)))
+    Ok(split)
 }
 
 fn mime(name: &str) -> Option<&'static str> {
@@ -149,10 +181,10 @@ pub(super) fn finish(
     old: &Graph,
     next: &mut Graph,
 ) -> CompileResult<()> {
-    if !next.pages.values().any(|page| page.pending.is_some()) {
+    let sheet = sheets(cfg, pages, files, old, next)?;
+    if !next.pages.values().any(|p| p.pending.is_some()) {
         return Ok(());
     }
-    let sheet = static_sheet(cfg, pages, files, old, next)?;
     let mut images_by_hash = HashMap::<_, Vec<String>>::new();
     let mut occurrences = HashMap::<&str, usize>::new();
     for page in pages.iter() {

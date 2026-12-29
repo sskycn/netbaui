@@ -61,23 +61,33 @@ pub fn known(group: &str) -> bool {
 // Class membership can be known even when public fragment links, label IDs or
 // form names make ID shortening unsafe. Check author markup before expansion.
 pub(super) fn closed(node: &Node) -> bool {
+    bounded(node, false)
+}
+
+pub(super) fn bounded(node: &Node, controllers: bool) -> bool {
     let literal = |s: &str| !s.contains("{{") && !s.contains("{%");
-    !node.foreign
-        && !matches!(
-            node.tag.as_str(),
-            "script"
-                | "style"
-                | "link"
-                | "template"
-                | "noscript"
-                | "iframe"
-                | "frame"
-                | "object"
-                | "embed"
-        )
+    let local = |key| {
+        node.attr(key)
+            .is_some_and(|s| !s.is_empty() && !paths::external(s) && !s.contains(['#', '?', ':']))
+    };
+    let supported = match node.tag.as_str() {
+        "script" => {
+            controllers
+                && node.attr("type") == Some("module")
+                && local("src")
+                && !node.has("integrity")
+        }
+        "link" => controllers && node.attr("rel") == Some("stylesheet") && local("href"),
+        "style" | "template" | "noscript" | "iframe" | "frame" | "object" | "embed" | "base" => {
+            false
+        }
+        _ if node.foreign => controllers && matches!(node.tag.as_str(), "svg" | "path" | "#text"),
+        _ => true,
+    };
+    supported
         && literal(&node.text)
         && node.attrs.iter().all(|(name, value)| {
-            if name.starts_with("on") || !literal(value) {
+            if name.get(..2).is_some_and(|s| s.eq_ignore_ascii_case("on")) || !literal(value) {
                 return false;
             }
             match name.as_str() {
@@ -95,7 +105,10 @@ pub(super) fn closed(node: &Node) -> bool {
                 _ => true,
             }
         })
-        && node.children.iter().all(closed)
+        && node
+            .children
+            .iter()
+            .all(|child| bounded(child, controllers))
 }
 
 fn bit(group: &str) -> u32 {
@@ -118,7 +131,7 @@ fn base36(mut bits: u32) -> String {
 pub struct Selection(u32);
 
 impl Selection {
-    const ALL: Self = Self(u32::MAX);
+    pub(super) const ALL: Self = Self(u32::MAX);
 
     pub fn merge(&mut self, other: Self) {
         self.0 |= other.0;

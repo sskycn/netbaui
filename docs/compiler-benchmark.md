@@ -2,9 +2,65 @@
 
 See the [0.10.0 release comparison](swc-validation.md) for the two-host measurements, package checks and application regressions.
 
+## Cache and transfer follow-up
+
+**The example site now ships 46,501 Brotli bytes.** The five-page Agri tour transfers 35,938 bytes in 27 requests. Both figures are below the pre-SWC measurements. The lookup still costs 2,597 bytes and makes two requests with zero JS.
+
+All columns use the same 11 example inputs. The first column uses the recorded pre-SWC run below. The next three were measured consecutively on the same Mac with the [expanded harness](../compiler/benchmark-production/run.mjs). The app layout changed in `63140ae`. The `e2f1b9e` control uses that updated UI distribution with the unchanged `82551ee` compiler. Compare the last two columns to isolate this change.
+
+| Measure | Pre-SWC `7d95e3b` | SWC `82551ee` | Updated layout `e2f1b9e` | Current |
+| --- | ---: | ---: | ---: | ---: |
+| Example files | 41 | 43 | 43 | 37 |
+| Raw bytes | 144,377 | 154,027 | 154,122 | 143,797 |
+| Brotli bytes | 46,674 | 49,568 | 49,598 | 46,501 |
+| Common Gzip level 9 bytes | 53,903 | 57,172 | 57,210 | 53,608 |
+| Native Gzip bytes | — | 57,233 | 57,273 | 53,709 |
+| Lookup cold | 7,292 | 2,597 | 2,597 | 2,597 |
+| Agri first five pages | 38,314 | 38,772 | 38,802 | 35,938 |
+| Agri requests | 32 | 32 | 32 | 27 |
+
+The 3,097-byte reduction from the updated control comprises 1,484 bytes of CSS and 1,613 bytes of JS. HTML and the SVG are unchanged. The [controller analysis](../compiler/rust/src/project/controllers.rs) reduced the dynamic UI sheet from 7,026 to 5,542 Brotli bytes. The static sheet stayed at 2,356 bytes. The table entry imports related popup dependencies before table-local initialization. This lets the linker keep the table in one shared chunk. The drawer re-exports the dialog binding. Private helpers can now share a chunk across multiple entries with identical page coverage. A write to a property of an imported helper's result no longer forces modular output. The [regression suite](../compiler/rust/tests/packing.test.mjs) covers nested writes and the transfer budgets.
+
+### Browser visits with the updated layout
+
+Response bodies are counted once per actual HTTP response with Brotli or identity fallback. Both builds matched on 41 initial screenshots, 41 accessibility snapshots and three additional dark compact screenshots. Each of the 11 example routes was also opened as the first visit in a new browser context.
+
+| Visit | Bytes before → after | Requests before → after |
+| --- | ---: | ---: |
+| All 11 cold starts summed | 146,712 → 132,211 | 116 → 95 |
+| Static lookup | 2,597 → 2,597 | 2 → 2 |
+| Static guide then About | 2,948 → 2,948 | 3 → 3 |
+| Dialogs and tabs cold | 14,609 → 12,576 | 11 → 7 |
+| Searchable select cold | 14,861 → 13,231 | 8 → 7 |
+| Farms cold | 27,253 → 24,339 | 22 → 17 |
+| Agri dashboard | 15,781 → 14,105 | 15 → 13 |
+| Farms after dashboard | 13,876 → 12,652 | 10 → 7 |
+| Devices next | 906 → 918 | 2 → 2 |
+| Farm detail next | 1,226 → 1,233 | 2 → 2 |
+| Settings next | 7,013 → 7,030 | 3 → 3 |
+| Entire Agri tour with a warm cache | 3,428 → 3,428 | 5 → 5 |
+| Lookup → dashboard → dialogs → select → guide → lookup | 28,842 → 26,845 | 29 → 25 |
+| Dialogs → lookup → native → dialogs | 18,205 → 16,172 | 15 → 11 |
+
+The last three Agri steps add 36 bytes in total. The first two save 2,900 bytes. The second traversal fetched only HTML. After an interactive visit, the first static lookup still downloads its own sheet. The mixed workload also retains its separate static sheet, costing 1,553 bytes on the first static visit and 185 bytes on its repeat. The mixed lazy click transfers 50 bytes once and zero on subsequent visits. The 32-page static site remains at 7,364 Brotli bytes with zero JS. Mixed remains at 21,348 Brotli bytes.
+
+### Build costs with the updated layout
+
+The stripped CLI grew from 15,983,376 to 16,051,520 bytes. Timings and peak RSS below are five-run medians. Small differences can vary with machine load.
+
+| Site | Clean ms | Without precompression ms | One edit ms | Peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Examples | 301.49 → 280.00 | 44.25 → 46.62 | 6.79 → 6.92 | 57.59 → 57.84 |
+| Static | 75.29 → 74.69 | 13.60 → 13.57 | 3.32 → 3.65 | 44.83 → 45.02 |
+| Mixed | 185.91 → 184.08 | 21.43 → 21.49 | 4.32 → 4.12 | 51.70 → 51.88 |
+
+For the updated comparison, use `e2f1b9e` in the [reproduction steps](#reproduce). Use `82551ee` for the first SWC build. The JSON includes the two Agri traversals, cold visits and mixed journeys in `workloads.examples.transfers`. The older measurements below are retained for the original migration.
+
+## Original migration benchmark
+
 This benchmark compares the Rust project compiler at `7d95e3b` (NetbaUI 0.9.1) and the SWC compiler with NetbaUI 0.10.0 on the same machine. Each revision supplies its matching UI distribution. The new binary includes the Cargo embedding command. The measurements cover static site builds with identical sources and `maxCompress`, `manifest` and `precompress` enabled.
 
-## Release results
+### Release results at 82551ee
 
 Measured on an Apple M4 with macOS 27.3.1 arm64, Rust 1.100.0, Node 24.22.3 and Chromium 141.0.7390.37. Each pair gives the baseline followed by the SWC build. The stripped native CLI changed from 28,746,112 to 15,983,376 bytes (44.4% smaller). The CLI size excludes the UI distribution.
 
@@ -14,7 +70,7 @@ Measured on an Apple M4 with macOS 27.3.1 arm64, Rust 1.100.0, Node 24.22.3 and 
 | Static | 33 → 33 | 32,822 → 20,391 | 9,566 → 7,364 | 12,689 → 9,993 | 10,058 |
 | Mixed | 86 → 63 | 77,330 → 76,903 | 23,482 → 21,348 | 29,541 → 25,793 | 25,877 |
 
-### Chromium transfers
+### Chromium transfers at 82551ee
 
 | Visit | Response bytes | Requests |
 | --- | ---: | ---: |
@@ -61,7 +117,7 @@ The static site emitted zero JavaScript in both builds. Its CSS shrank from 17,7
 
 ## Reproduce
 
-Use two separate release directories. Run these commands from the new checkout on macOS or Linux with Rustup, Node 24, pnpm and `/usr/bin/time` installed. Linux needs the GNU version of `time`. The JavaScript harness starts Chromium, collects measurements and verifies compressed files. The measured project builds run the native CLI or Rust API with an empty `PATH`.
+Use two separate release directories. Substitute the control revision above for `7d95e3b` when reproducing the cache and transfer follow-up. Run these commands from the new checkout on macOS or Linux with Rustup, Node 24, pnpm and `/usr/bin/time` installed. Linux needs the GNU version of `time`. The JavaScript harness starts Chromium, collects measurements and verifies compressed files. The measured project builds run the native CLI or Rust API with an empty `PATH`.
 
 ```sh
 pnpm install --frozen-lockfile
