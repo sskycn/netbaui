@@ -1,0 +1,36 @@
+<nb-layout src="../layouts/admin.html" title="设备列表" section="devices">
+  <nb-slot name="parents"><li>设备管理</li></nb-slot>
+  <nb-slot name="actions">
+    <a class="nb-button nb-button-primary" id="new" href="create.html"><svg aria-hidden="true"><use href="#plus"/></svg>新建设备</a>
+  </nb-slot>
+  <section class="nb-card directory" aria-label="设备目录">
+    <div class="filters">
+      <nav aria-label="连接状态">
+        <a href="devices.html" data-state="">全部 <span></span></a>
+        <a href="devices.html?state=online" data-state="online">在线 <span></span></a>
+        <a href="devices.html?state=offline" data-state="offline">离线 <span></span></a>
+      </nav>
+      <form action="devices.html" role="search" hidden>
+        <input type="hidden" name="state" disabled>
+        <input type="hidden" name="sort" disabled>
+        <input class="nb-input nb-input-sm" type="search" name="q" placeholder="名称、编号或区域" aria-label="搜索设备" maxlength="64">
+        <button class="nb-button nb-button-icon nb-button-ghost" aria-label="搜索"><svg aria-hidden="true"><use href="#search"/></svg></button>
+      </form>
+    </div>
+    <div class="nb-table-scroll">
+      <table class="nb-table" aria-label="设备">
+        <thead><tr>
+          <th scope="col"><a id="sort" href="devices.html?sort=asc">设备名称</a></th>
+          <th scope="col">所在区域</th><th scope="col">状态</th><th scope="col">最后上报</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div id="empty" class="empty" hidden>
+      <p>没有符合条件的设备</p>
+      <a href="devices.html" class="nb-link">清除筛选</a>
+    </div>
+    <nav aria-label="设备分页" id="pages" hidden></nav>
+  </section>
+  <script type="module" src="../scripts/devices.js"></script>
+</nb-layout>

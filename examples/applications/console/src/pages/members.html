@@ -1,0 +1,19 @@
+<nb-layout src="../layouts/admin.html" title="团队成员" section="members">
+  <nb-slot name="actions"><button id="add" type="button" class="nb-button nb-button-primary" hidden><svg aria-hidden="true"><use href="#plus"/></svg>添加成员</button></nb-slot>
+  <section class="nb-card">
+    <header class="nb-card-header"><h2 class="nb-heading nb-heading-sm" data-workspace>云栖产业园</h2><span class="nb-secondary nb-small">仅演示角色分配，不授予实际权限。</span></header>
+    <ul id="members" class="nb-status-list"></ul>
+  </section>
+  <dialog class="nb-dialog nb-dialog-sm" aria-labelledby="member-title" id="member">
+    <form class="nb-form">
+      <h2 class="nb-heading" id="member-title">添加成员</h2>
+      <nb-input label="成员名称" name="name" required maxlength="20" help="请使用虚构名称。"></nb-input>
+      <nb-select name="role" label="角色"><option>运维工程师</option><option>观察员</option></nb-select>
+      <footer class="nb-actions">
+        <button class="nb-button" type="button" data-nb-close>取消</button>
+        <button class="nb-button nb-button-primary" type="submit">保存</button>
+      </footer>
+    </form>
+  </dialog>
+  <script type="module" src="../scripts/members.js"></script>
+</nb-layout>

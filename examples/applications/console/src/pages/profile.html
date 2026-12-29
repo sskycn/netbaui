@@ -1,0 +1,12 @@
+<nb-layout src="../layouts/admin.html" title="个人资料" section="profile">
+  <nb-slot name="actions"><a href="members.html" class="nb-button">团队成员</a></nb-slot>
+  <form class="nb-form nb-card nb-card-body editor" id="profile" hidden>
+    <nb-input label="显示名称" name="name" required maxlength="20" help="仅用于本地演示，请填写虚构名称。"></nb-input>
+    <nb-input label="角色" value="管理员" readonly></nb-input>
+    <footer class="nb-form-footer nb-actions">
+      <button class="nb-button" type="reset">取消修改</button>
+      <button class="nb-button nb-button-primary" type="submit">保存资料</button>
+    </footer>
+  </form>
+  <script type="module" src="../scripts/profile.js"></script>
+</nb-layout>

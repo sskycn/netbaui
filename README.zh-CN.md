@@ -156,6 +156,7 @@ const shell = createAppLayout('#app', { mobileDrawer: true });
 ```
 
 - [静态管理页与列表编辑教程](docs/applications.md) · [分发和性能](docs/layout-performance.md) · `pnpm benchmark:layout`
+- [App Shell 与九页后台示例](docs/app-shell.zh-CN.md#运行后台示例) · 首次构建完成后，运行 `pnpm dev:admin` 并打开[设备列表](http://127.0.0.1:4178/devices.html)。
 - [原生布局](examples/applications/index.html) · [响应式示例](examples/applications/patterns.html) · [Agri 农业管理](examples/applications/agri/index.html) · [Atlas 管理后台](examples/applications/admin/index.html)
 
 ## 开发和验证

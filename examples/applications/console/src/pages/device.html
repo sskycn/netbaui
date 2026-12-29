@@ -1,0 +1,13 @@
+<nb-layout src="../layouts/admin.html" title="设备详情" section="devices">
+  <nb-slot name="parents"><li><a class="nb-link" href="devices.html">设备列表</a></li></nb-slot>
+  <nb-slot name="actions">
+    <a class="nb-button" data-list href="devices.html">返回列表</a>
+    <a id="edit" href="edit.html" class="nb-button nb-button-primary" hidden><svg aria-hidden="true"><use href="#pen"/></svg>编辑</a>
+  </nb-slot>
+  <div id="record"></div>
+  <div class="nb-card nb-card-body danger-zone" hidden>
+    <div><h2 class="nb-heading nb-heading-sm">删除设备</h2><p class="nb-secondary">同时移除此设备的本地告警记录。</p></div>
+    <button class="nb-button nb-button-danger" id="remove">删除设备</button>
+  </div>
+  <script type="module" src="../scripts/device.js"></script>
+</nb-layout>

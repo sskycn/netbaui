@@ -1,10 +1,32 @@
-# 后台应用的 App Shell 设计方案
+# 后台应用的 App Shell
 
 [English and runnable example](app-shell.md) · [原生布局](layout.md) · [组件接入](applications.md)
 
 **建议一个后台共用一份布局，每个可独立访问的页面都有自己的 URL。** 例如，用户从筛选后的设备列表打开一台网关，刷新详情页仍能看到这台设备，编辑完成后可以回到刚才的列表。侧栏始终标明所属模块，面包屑指向具体记录。
 
-这是一份面向应用作者的组合方案。第一版沿用 `.nb-app`、AppLayout、Menu 和原生链接。服务端模板、静态 HTML 和可选编译器都能输出同一种结构。普通跳转会加载新文档，浏览器保留后退、前进、复制链接和新标签页行为。无需新增 `createAppShell`、路由器或全局状态。
+示例组合了现有的 `.nb-app`、AppLayout、Menu 和原生链接。服务端模板、静态 HTML 和可选编译器都能输出同一种结构。普通跳转会加载新文档，浏览器保留后退、前进、复制链接和新标签页行为。无需新增 `createAppShell`、路由器或全局状态。
+
+## 运行后台示例
+
+按[开发说明](development.md)准备环境，在仓库根目录执行以下命令。已有构建产物时可以直接运行最后一条。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm dev:admin
+```
+
+打开[工作台](http://127.0.0.1:4178/)或[离线设备列表](http://127.0.0.1:4178/devices.html?state=offline)，按下面三条路径试用。
+
+1. 在离线列表搜索 `GW`，打开「北区网关」，点「编辑」修改所在区域，保存后返回列表。筛选、搜索、排序和页码通过 `state`、`q`、`sort`、`page` 随链接传递。新建第七台设备后可试用分页。离开有修改的表单时，可选择继续编辑或放弃修改。
+2. 将设备从在线改为离线，顶栏铃铛、侧栏角标和工作台会显示待处理告警。在「告警记录」确认后，待处理数量减少，设备仍为离线。删除设备时会同步删除它的告警。
+3. 在「团队成员」添加、编辑或移除虚构成员，点右上角头像修改「个人资料」。在「工作区设置」修改名称、主题和密度，或选择「恢复示例数据」重置本示例。
+
+[共享布局](../examples/applications/console/src/layouts/admin.html)定义导航和插槽。[页面目录](../examples/applications/console/src/pages)包含九个入口。[壳脚本](../examples/applications/console/src/scripts/shell.js)初始化导航、恢复偏好并在文档退出时释放资源。[表单帮助函数](../examples/applications/console/src/scripts/editor.js)处理未保存修改。禁用脚本后仍可使用普通导航和页面链接，读取和修改本地记录需要 JavaScript。
+
+[示例数据](../examples/applications/console/src/scripts/store.js)仅保存在当前浏览器、当前来源的 `localStorage`，键名为 `netbaui.console.demo.v1`。其他标签页已更新数据时，请刷新后再保存。示例没有接入真实设备、登录、权限服务或后端，请只填写虚构数据。
+
+运行 `pnpm build:admin` 生成静态站点。将 `examples/applications/console/site/` 的内容完整放到静态 HTTP 服务中，保留 `_netba/` 等目录。可部署在子目录，无需 Node 服务或 CDN。运行 `pnpm exec playwright test tests/admin.spec.mjs` 验证[后台流程](../tests/admin.spec.mjs)。
 
 ## 默认布局
 

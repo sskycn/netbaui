@@ -2,7 +2,7 @@
 
 Build ordinary HTML pages with native links and optional ES modules. Applications supply navigation policy, authorized items, records, validation rules and persistence. The library does not read history, intercept links by default, store preferences or fetch page content.
 
-For a shared administration layout, navigation rules and a three-page example, see the [App Shell proposal](app-shell.md) ([简体中文](app-shell.zh-CN.md)).
+See the [App Shell guide](app-shell.md) ([简体中文](app-shell.zh-CN.md)) for a runnable administration console, shared layout, navigation rules and a minimal three-page example.
 
 ## Start a management application
 

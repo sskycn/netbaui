@@ -1635,11 +1635,11 @@
       "dependencies": ["components/dialog.js","components/drawer.js","core/dom.js","core/overlay.js"],
       "destroy": true,
       "init": "createAppLayout",
-      "transitiveBytes": 15162,
-      "minBundle": 7605,
-      "brotliBundle": 2797,
-      "directBytes": 4971,
-      "gzipBundle": 3129,
+      "transitiveBytes": 15452,
+      "minBundle": 7700,
+      "brotliBundle": 2825,
+      "directBytes": 5261,
+      "gzipBundle": 3168,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {

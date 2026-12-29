@@ -1,0 +1,17 @@
+<nb-layout src="../layouts/admin.html" title="工作区设置" section="settings">
+  <form class="nb-form nb-card nb-card-body editor" id="settings" hidden>
+    <nb-input label="工作区名称" name="workspace" required maxlength="32"></nb-input>
+    <nb-select label="界面主题" name="theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></nb-select>
+    <nb-select label="显示密度" name="density"><option value="normal">标准</option><option value="compact">紧凑</option><option value="comfortable">宽松</option></nb-select>
+    <footer class="nb-form-footer nb-actions">
+      <button class="nb-button" type="reset">取消修改</button>
+      <button class="nb-button nb-button-primary" type="submit">保存设置</button>
+    </footer>
+  </form>
+  <section class="nb-card nb-card-body danger-zone">
+    <div><h2 class="nb-heading nb-heading-sm">本地示例数据</h2>
+      <p class="nb-secondary">仅在此浏览器中保存虚构设备、成员和偏好。恢复后将清除本示例的所有修改。</p></div>
+    <button class="nb-button" type="button" id="restore" hidden>恢复示例数据</button>
+  </section>
+  <script type="module" src="../scripts/settings.js"></script>
+</nb-layout>

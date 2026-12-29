@@ -28,7 +28,9 @@ For tests, packaging and the optional Node API, use Node.js 22 or 24 and the pnp
 | `pnpm build` | Generate four CSS files, twenty-four standalone ESM files, modular ESM and their declarations, then report runtime sizes |
 | `pnpm pack:compiler` | Build and test a [native host archive](compiler-rust.md#install-the-native-compiler) with Rust 1.100.0 and tar |
 | `pnpm test:compiler:project` | Test the Rust project builder, standalone CLI, preview server and offline Cargo embedding |
-| `pnpm dev` | Build once and serve the examples on loopback port 4173. Set PORT to change it |
+| `pnpm dev` | Build the UI and console once and serve all examples on loopback port 4173. Set PORT to change it |
+| `pnpm dev:admin` | After the UI build, preview the [administration console](app-shell.md#run-the-console) on port 4178 |
+| `pnpm build:admin` | Compile the nine-page console to `examples/applications/console/site/` |
 | `pnpm lint` | Parse source CSS, check naming and prohibited resources and resolve imports |
 | `pnpm test` | Build both distributions, run compiler and UI Node checks and start Playwright with temporary servers on ports 4186 and 4187 |
 | `pnpm review:api` | Inventory modules and contracts after building |
@@ -38,7 +40,7 @@ For tests, packaging and the optional Node API, use Node.js 22 or 24 and the pnp
 | `pnpm typecheck` | After building, pack the private archive, verify links in both READMEs, the changelog and the TypeScript guide, and check strict consumers in a temporary directory |
 | `pnpm check` | Run lint, the complete test pipeline and the packed type checks |
 
-Run `pnpm build` after changing source CSS or JavaScript. The preview server has no watcher. Run `pnpm build:compiler` before browser tests for the [optional compiler](compiler.md). Port 4187 serves only its generated site. Run `pnpm exec playwright test --project=firefox` to isolate one engine after building. Other project names are `chromium` and `webkit`. Browser binaries need compatible host libraries. An engine startup failure leaves its tests unverified.
+Run `pnpm build` after changing library CSS or JavaScript. The showcase server has no watcher. Before running Playwright directly, run `pnpm build:compiler` for the [optional compiler](compiler.md) and `pnpm build:admin` for the console. Port 4187 serves the compiler examples. Port 4186 serves the console and other UI examples. Run `pnpm exec playwright test --project=firefox` to isolate one engine after building. Other project names are `chromium` and `webkit`. Browser binaries need compatible host libraries. An engine startup failure leaves its tests unverified.
 
 Use `pnpm benchmark` for the Chromium [data benchmark](data-performance.md). It starts its own loopback server on port 4198 and closes it on exit.
 

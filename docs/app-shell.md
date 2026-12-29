@@ -1,10 +1,30 @@
-# App Shell proposal for administration sites
+# App Shell for administration sites
 
 [简体中文](app-shell.zh-CN.md) · [Native markup](layout.md#application-shells) · [Controller reference](applications.md)
 
 Use one shared layout and a real URL for each destination. A user can open a device in another tab, refresh the detail page, edit the device and return to the filtered list. The sidebar identifies the section throughout that journey. The breadcrumb identifies the current record and task.
 
-This proposal combines existing components. Start with document navigation and ordinary links. Render the layout with plain HTML, server templates or the optional compiler. Each navigation loads a document. No new public API, router, page cache or shared application store is required.
+The shell combines existing components. Start with document navigation and ordinary links. Render the layout with plain HTML, server templates or the optional compiler. Each navigation loads a document. No new public API, router, page cache or shared application store is required.
+
+## Run the console
+
+Follow the [development setup](development.md) and run these commands from the repository root. The first two prepare a fresh checkout.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm dev:admin
+```
+
+Open the [dashboard](http://127.0.0.1:4178/) or [offline devices](http://127.0.0.1:4178/devices.html?state=offline). The example has a Chinese interface. Open **北区网关**, choose **编辑**, change its area, save and return to the list. The list keeps the filter, search term, sort order and page in `state`, `q`, `sort` and `page`. Create a seventh device to see pagination. Switching a device to offline creates a pending alert. Acknowledging the alert updates the header and dashboard while preserving the connection state.
+
+The [shared layout](../examples/applications/console/src/layouts/admin.html) supplies the navigation, breadcrumb, header and one main landmark. Each [page](../examples/applications/console/src/pages) sets `title` and `section`, fills the content slot and can add `parents` and `actions`. List, detail, create and edit all use `devices`. The [shell module](../examples/applications/console/src/scripts/shell.js) initializes each controller once, restores display preferences and releases resources when a document is discarded. The [form helper](../examples/applications/console/src/scripts/editor.js) guards unsaved page edits. Native links and page headings remain available without scripts. Records and mutations require JavaScript.
+
+The [demo store](../examples/applications/console/src/scripts/store.js) keeps fictional records and preferences in `localStorage` under `netbaui.console.demo.v1` for this origin. Use the members and profile pages to edit demo identities. In **工作区设置**, change the workspace name, theme or density, or choose **恢复示例数据** to clear just this example. Changes from another tab require a refresh before saving. This local example has no server, sign-in, access enforcement, telemetry or real device connections. Use fictional names and identifiers only.
+
+Run `pnpm build:admin` to generate the deployable site. Serve the contents of `examples/applications/console/site/` over HTTP, preserving relative paths, including `_netba/`. The site needs no framework, Node server or CDN. With the 0.10.0 native compiler and the [example configuration](../examples/applications/console/netbaui.config.json), the nine documents, two stylesheets and 24 modules total 167,565 bytes uncompressed, 59,634 bytes with gzip or 49,495 bytes with Brotli. These totals cover all routes. Individual pages load only the modules they import.
+
+Run `pnpm exec playwright test tests/admin.spec.mjs` after building to exercise the [console tests](../tests/admin.spec.mjs).
 
 ## Where controls belong
 

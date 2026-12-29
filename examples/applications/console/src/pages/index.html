@@ -1,0 +1,20 @@
+<nb-layout src="../layouts/admin.html" title="工作台" section="home">
+  <nb-slot name="actions"><a href="devices.html" class="nb-button nb-button-primary">查看设备</a></nb-slot>
+  <div id="metrics"></div>
+  <div class="nb-dashboard-grid" data-nb-panels>
+    <section class="nb-card nb-panel-wide">
+      <header class="nb-card-header"><h2 class="nb-heading nb-heading-sm">待处理告警</h2><a class="nb-link" href="alerts.html">全部告警</a></header>
+      <ul class="nb-status-list" id="pending"></ul>
+    </section>
+    <nav class="nb-card" aria-label="常用操作">
+      <h2 class="nb-card-header nb-heading nb-heading-sm">常用操作</h2>
+      <div class="nb-card-body nb-stack">
+        <a href="create.html" class="nb-link">新建设备</a>
+        <a href="devices.html?state=offline" class="nb-link">查看离线设备</a>
+        <a href="members.html" class="nb-link">管理团队成员</a>
+        <a href="settings.html" class="nb-link">工作区设置</a>
+      </div>
+    </nav>
+  </div>
+  <script type="module" src="../scripts/home.js"></script>
+</nb-layout>

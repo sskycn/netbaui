@@ -1,0 +1,9 @@
+<nb-layout src="../layouts/admin.html" title="告警记录" section="alerts">
+  <nb-slot name="parents"><li>设备管理</li></nb-slot>
+  <nb-slot name="actions"><a class="nb-button" href="devices.html?state=offline">离线设备</a></nb-slot>
+  <section class="nb-card">
+    <header class="nb-card-header"><h2 class="nb-heading nb-heading-sm">离线告警</h2><span class="nb-secondary nb-small">确认告警后，设备仍保留离线状态。</span></header>
+    <ul id="alerts" class="nb-status-list"></ul>
+  </section>
+  <script type="module" src="../scripts/alerts.js"></script>
+</nb-layout>

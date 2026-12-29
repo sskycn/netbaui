@@ -68,8 +68,7 @@ export const createAppLayout = registry('.nb-app', (host, config, signal) => {
   function toggle(trigger) {
     return mobile ? panel.open ? modal.close() : open(trigger) : change(!collapsed);
   }
-  function resize(width) {
-    const narrow = width < 1024;
+  function resize(narrow) {
     if (signal.aborted || narrow === mobile) return;
     const active = document.activeElement;
     const inSide = side.contains(active);
@@ -96,15 +95,23 @@ export const createAppLayout = registry('.nb-app', (host, config, signal) => {
   for (const button of buttons) button.addEventListener('click', () => toggle(button), { signal });
   host.toggleAttribute('data-nb-ready', true);
   collapsed &&= collapsible;
-  resize(host.clientWidth);
+  const breakpoint = 1024;
+  resize(host.clientWidth < breakpoint);
   sync();
-  const observer = new ResizeObserver(([entry]) => resize(entry.contentRect.width));
+  // Moving the sidebar can change the observed height. Do it outside the delivery cycle.
+  let frame;
+  const observer = new ResizeObserver(([entry]) => {
+    cancelAnimationFrame(frame);
+    const narrow = entry.contentRect.width < breakpoint;
+    if (narrow !== mobile) frame = requestAnimationFrame(() => resize(narrow));
+  });
   observer.observe(host);
   return {
     collapse: () => change(true), expand: () => change(false), toggle: () => toggle(buttons[0]),
     openMobileMenu: open, closeMobileMenu: () => modal?.close() ?? false, getState,
     destroy() {
       observer.disconnect();
+      cancelAnimationFrame(frame);
       modal?.destroy();
       modal = null;
       if (side.parentNode !== host) marker.replaceWith(side);

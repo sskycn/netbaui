@@ -112,7 +112,7 @@ Each table links to the component guide. The last column shows the measured stan
 
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
-| [`createAppLayout`](applications.md) | Responsive shell | `./app-layout` | collapse, expand, toggle, openMobileMenu, closeMobileMenu, getState, destroy | 3129 |
+| [`createAppLayout`](applications.md) | Responsive shell | `./app-layout` | collapse, expand, toggle, openMobileMenu, closeMobileMenu, getState, destroy | 3168 |
 | [`createMenu`](applications.md) | Navigation and disclosure | `./menu` | setItems, setActive, clearActive, getActive, getPath, expand, collapse, destroy | 2388 |
 | [`createBreadcrumb`](applications.md) | Ordered path | `./breadcrumb` | setItems, destroy | 914 |
 | [`createMasterDetail`](applications.md) | Selected record presentation | `./master-detail` | select, back, getSelected, setLoading, destroy | 754 |

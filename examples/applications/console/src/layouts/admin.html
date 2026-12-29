@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN" data-nb-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{nb:title}} · Netba Console</title>
+  <link rel="stylesheet" href="../assets/console.css">
+  <script type="module" src="../scripts/shell.js"></script>
+</head>
+<body class="nb-body console">
+  <a class="nb-skip" href="#main">跳至正文</a>
+  <nb-include src="icons.html"></nb-include>
+  <nb-app data-nb-layout="sidebar" data-section="{{nb:section}}">
+    <nb-header sticky>
+      <button type="button" class="nb-button nb-button-icon nb-button-ghost" data-nb-sidebar-toggle aria-label="切换导航">
+        <svg aria-hidden="true"><use href="#panel"/></svg>
+      </button>
+      <nb-breadcrumb label="当前位置">
+        <ol><nb-slot name="parents"></nb-slot><li aria-current="page">{{nb:title}}</li></ol>
+      </nb-breadcrumb>
+      <div class="nb-actions">
+        <button type="button" class="nb-button nb-button-icon nb-button-ghost" id="theme" hidden aria-label="切换主题">
+          <svg aria-hidden="true"><use href="#moon"/></svg>
+        </button>
+        <a class="nb-button nb-button-icon nb-button-ghost" id="bell" href="../pages/alerts.html" aria-label="查看告警">
+          <svg aria-hidden="true"><use href="#bell-icon"/></svg>
+        </a>
+        <a class="account" href="../pages/profile.html" aria-label="个人资料">
+          <span class="avatar" aria-hidden="true">林</span><span data-person>林沐</span>
+        </a>
+      </div>
+    </nb-header>
+    <nb-sidebar>
+      <a class="nb-brand" href="../pages/index.html">
+        <svg class="mark" viewBox="0 0 30 30" aria-hidden="true"><path d="M2 27V3h6l14 15V3h6v24h-6L8 12v15z"/></svg>
+        <span>Netba <b>Console</b></span>
+      </a>
+      <div class="workspace"><svg aria-hidden="true"><use href="#building"/></svg><span data-workspace>云栖产业园</span></div>
+      <nb-menu label="主导航">
+        <a class="nb-menu-item" data-nb-id="home" href="../pages/index.html"><svg aria-hidden="true"><use href="#grid"/></svg>工作台</a>
+        <button class="nb-menu-item" type="button" aria-expanded="true" aria-controls="equipment" data-nb-id="equipment-group">
+          <svg aria-hidden="true"><use href="#box"/></svg>设备管理
+        </button>
+        <div class="nb-menu-group" id="equipment">
+          <a class="nb-menu-item" data-nb-id="devices" href="../pages/devices.html">设备列表</a>
+          <a class="nb-menu-item" data-nb-id="alerts" href="../pages/alerts.html">告警记录<span class="nb-badge nb-badge-warning" id="unread" hidden></span></a>
+        </div>
+        <a class="nb-menu-item" data-nb-id="members" href="../pages/members.html"><svg aria-hidden="true"><use href="#people"/></svg>团队成员</a>
+        <a class="nb-menu-item" data-nb-id="settings" href="../pages/settings.html"><svg aria-hidden="true"><use href="#tune"/></svg>工作区设置</a>
+      </nb-menu>
+    </nb-sidebar>
+    <nb-main id="main" class="nb-page" tabindex="-1">
+      <nb-page-header title="{{nb:title}}"><nb-slot name="actions"></nb-slot></nb-page-header>
+      <div id="problem" class="nb-alert nb-alert-danger" role="alert" hidden></div>
+      <output id="feedback" class="nb-alert nb-alert-success" hidden></output>
+      <noscript>主导航和页面链接可直接使用。查看和修改本地示例数据需要启用 JavaScript。</noscript>
+      <nb-slot></nb-slot>
+    </nb-main>
+  </nb-app>
+</body>
+</html>
