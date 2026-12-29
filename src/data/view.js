@@ -173,7 +173,8 @@ export function tableView(table, config, fields, selection, labels, signal, onSo
         const cell = tr.insertCell();
         const available = actions.filter(action => !action.visible || action.visible(record));
         if (available.length) {
-          const trigger = button('•••');
+          // A single midline ellipsis cannot wrap between dots in a narrow column.
+          const trigger = button('⋯');
           trigger.setAttribute('aria-label', labels.actions + ' ' + (key ?? first + index));
           const target = create('div', 'nb-dropdown');
           target.hidden = true;

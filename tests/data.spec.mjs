@@ -177,7 +177,10 @@ test('text stays inert, custom nodes clean up, current action and focus recovery
   await expect(page.locator('tbody img')).toHaveCount(0);
   await expect(page.locator('tbody strong').first()).toHaveText('3');
   await expect(page.locator('tbody')).toContainText('<img');
-  await page.getByLabel('Actions 3').click();
+  const trigger = page.getByLabel('Actions 3');
+  await expect(trigger).toHaveText('⋯');
+  expect(await trigger.evaluate(el=>el.offsetHeight<=Math.ceil(parseFloat(getComputedStyle(el).minHeight)))).toBe(true);
+  await trigger.click();
   await expect(page.getByRole('menuitem', { name: 'Disabled' })).toBeDisabled();
   await expect(page.getByRole('menuitem', { name: 'Hidden' })).toHaveCount(0);
   await page.keyboard.press('Enter');

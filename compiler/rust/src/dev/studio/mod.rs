@@ -8,7 +8,7 @@ mod store;
 mod sync;
 
 use super::{Message, Preview};
-use netbaui_compiler::{BuildRequest, Project, ProjectOptions};
+use netbaui_compiler::{BuildRequest, Manifest, Project, ProjectOptions};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -102,6 +102,7 @@ pub(super) struct Studio {
     server: Arc<Server>,
     options: ProjectOptions,
     pub diagnostic: Option<String>,
+    routes: Vec<Value>,
 }
 
 fn nonce() -> Result<String> {
@@ -287,13 +288,33 @@ impl Studio {
             server,
             options,
             diagnostic: None,
+            routes: vec![],
         })
+    }
+
+    // Keep only public page metadata from the last successful publication.
+    // Reuse the build's page discovery without reading user source or SSR data.
+    pub fn published(&mut self, manifest: &Manifest) {
+        self.routes = manifest
+            .pages
+            .iter()
+            .map(|page| {
+                json!({
+                    "entry":page.entry, "html":page.html, "render":page.render,
+                    "scriptFree":page.script_free
+                })
+            })
+            .collect();
+        self.diagnostic = None;
     }
 
     pub fn handle(&mut self, call: Call, project: &mut Project, preview: &Preview) {
         let result = store::Workspace::open(&self.options).and_then(|workspace| {
             let Some(review) = call.review else {
-                return Ok(workspace.describe(self.diagnostic.as_deref()));
+                let mut state = workspace.describe(self.diagnostic.as_deref());
+                state["routes"] = json!(self.routes);
+                state["src"] = json!(workspace.src);
+                return Ok(state);
             };
             if let Some(batch) = &review.batch {
                 batch.check(&workspace.root)?;
@@ -307,10 +328,10 @@ impl Studio {
                     .build(BuildRequest::Full)
                     .map_err(|e| e.to_string())?;
                 preview.published(&project.config(), &report.manifest);
+                self.published(&report.manifest);
                 crate::report(&report);
                 Ok(())
             })?;
-            self.diagnostic = None;
             Ok(json!({"ok":true}))
         });
         let _ = call.reply.send(result);

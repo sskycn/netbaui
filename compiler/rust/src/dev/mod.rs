@@ -143,7 +143,10 @@ pub fn run(
             // Only this thread builds. Native events continue to queue during publication.
             let result = project.build(pending.take());
             if let Some(studio) = &mut studio {
-                studio.diagnostic = result.as_ref().err().map(ToString::to_string);
+                match &result {
+                    Ok(report) => studio.published(&report.manifest),
+                    Err(e) => studio.diagnostic = Some(e.to_string()),
+                }
             }
             let config = project.config();
             if root != config.src {

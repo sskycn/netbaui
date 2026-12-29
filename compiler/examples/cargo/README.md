@@ -53,3 +53,7 @@ netbaui-rs preview --out-dir site-v1
 Test includes static accessibility and obsolete element checks. Release builds and verifies a new directory relative to the configuration. Use a fresh name for each version. Keep the manifest for the read-only server and private SSR configuration outside the public site. Update the entire tool directory as a unit. Rebuild with the matching compiler before switching a site to a new server. Keep the previous release and tool together for rollback.
 
 For a NetbaServer 0.1 application, use the optional example/netbaserver.rs module in a host crate with bytes 1 and http 1. Register Website before planning and add an instance using the website module with an HTTP endpoint. Its root serves index.html. It maps exact ASCII paths to identity bytes. The ordinary Cargo example has no server dependency.
+
+## Fleetdesk operations console
+
+Copy the included `fleetdesk/` directory into a workspace. From the copy, run `netbaui-rs openapi --check` and `netbaui-rs dev --reload` with this kit on PATH. The `fleetdesk/README.md` guide describes the six pages, fictional data, HTTP adapter and optional SSR. No installation of Node or Cargo is needed.

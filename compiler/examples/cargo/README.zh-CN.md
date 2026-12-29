@@ -25,3 +25,7 @@ test 增加静态可访问性和过时标签检查。release 在配置文件旁�
 进入解压后的 example 目录，运行 `cargo run --locked --offline -- index.html`。可分别追加 br 或 gzip 选择编码。标准输出为正文，标准错误流显示响应头信息。自有项目可复用 build.rs、配置、web/ 和 src/main.rs 中的 include!。资源表仅按解码后的相对路径精确查找，HTTP 路由、访问策略和编码协商由宿主管理。
 
 NetbaServer 0.1 宿主可选用 example/netbaserver.rs。宿主依赖 bytes 1 和 http 1，规划前注册 Website，为 website 实例设置 HTTP 端点。示例在根路径提供首页，按 ASCII 路径返回未压缩资源。普通 Cargo 示例独立运行。
+
+## 澄川运维后台
+
+将同包的 `fleetdesk/` 目录复制到工作区。把原生工具目录加入 PATH 后，在副本中运行 `netbaui-rs openapi --check` 和 `netbaui-rs dev --reload`。`fleetdesk/README.zh-CN.md` 项目指南说明六个页面、虚构数据、HTTP 接入和可选 SSR。无需安装 Node 或 Cargo。

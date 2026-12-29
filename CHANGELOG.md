@@ -2,6 +2,13 @@
 
 This is the release history for the private `@netba/ui` package. Each version lists relevant changes and upgrade steps. The [API index](docs/public-api.md) describes current behavior. Earlier reviews and measurements describe their own snapshots.
 
+## 0.13.0
+
+- The private native kit includes Fleetdesk, a six-page operations project first built with the original 0.12.0 archive. Its source, fictional data and HTTP adapter stay out of unrelated builds.
+- Front Matter accepts `section` for App Shell navigation. Local stylesheet links now allow script-free pages to use smaller UI stylesheets. Table action buttons keep the menu icon on one line.
+- OpenAPI generates standalone `<slug>.requests.js` modules with TypeScript declarations. Review the first sync with the new compiler, including new files and the shared filter reset control. Studio lists compiled pages without replacing editor drafts.
+- `test` checks unnamed controls and links. Verifying a private SSR release now rejects links to previews that will disappear. Existing serving behavior is unchanged. Rebuild using a matched compiler and UI. See the [audit and migration notes](docs/audit-0.12.0.md).
+
 ## 0.12.0
 
 - [Upgrade the native tool and UI together](docs/workflow.md#upgrading-to-0120). This private release adds the workshop starter, `test`, `preview`, `release DIRECTORY`, opt-in `dev --reload` and structured project reports. The Node adapter forwards these commands.

@@ -27,6 +27,8 @@ struct Page {
     entry: String,
     render: Option<String>,
     html: String,
+    #[serde(default)]
+    links: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -197,13 +199,17 @@ impl Release {
 }
 
 impl Site {
-    pub fn load(options: ProjectOptions, routes: Option<PathBuf>) -> Result<Self, String> {
+    pub fn load(
+        options: ProjectOptions,
+        routes: Option<PathBuf>,
+        check_links: bool,
+    ) -> Result<Self, String> {
         let (settings, root) = Settings::load(options)?;
         let release = Release::load(&root)?;
         let base = release.base(settings.base, routes.is_some())?;
         let mut pages = HashSet::new();
         let mut marked = release.ssr.map(|s| s.templates).unwrap_or_default();
-        for page in release.pages {
+        for page in &release.pages {
             let template = page
                 .entry
                 .rsplit_once('.')
@@ -219,7 +225,7 @@ impl Site {
                     page.html
                 ));
             }
-            if !pages.insert(page.html) {
+            if !pages.insert(page.html.as_str()) {
                 return Err("Duplicate page in manifest".into());
             }
         }
@@ -228,7 +234,7 @@ impl Site {
         for file in release.files {
             // Retain only verified HTML that will be rendered. Other assets are
             // hashed in chunks, including the precompressed copies.
-            let inspect = pages.remove(&file.path) && marked.contains_key(&file.path);
+            let inspect = pages.remove(file.path.as_str()) && marked.contains_key(&file.path);
             let mut bytes = Vec::new();
             let original = Variant::verify(&root, &file, inspect.then_some(&mut bytes))?;
             if inspect {
@@ -287,7 +293,30 @@ impl Site {
             for name in templates.keys() {
                 files.remove(name);
             }
-            Some(Renderer::new(&read(&path)?, templates, &files)?)
+            let renderer = Renderer::new(&read(&path)?, templates, &files)?;
+            if check_links {
+                // Links are source-relative entry names. The compiler emits
+                // each target's exact public HTML path, including index.html.
+                let hidden: HashMap<_, _> = release
+                    .pages
+                    .iter()
+                    .filter(|page| {
+                        !files.contains_key(&page.html) && renderer.find(&page.html).is_none()
+                    })
+                    .map(|page| (&page.entry, &page.html))
+                    .collect();
+                for page in &release.pages {
+                    for link in &page.links {
+                        if let Some(target) = hidden.get(link) {
+                            return Err(format!(
+                                "NB7008 {} links to hidden SSR preview {base}{target}. Add a route for /{target} or link to a public route.",
+                                page.entry
+                            ));
+                        }
+                    }
+                }
+            }
+            Some(renderer)
         } else {
             None
         };

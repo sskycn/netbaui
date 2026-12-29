@@ -107,6 +107,13 @@ test('Dictionary bindings share a GET across table, filters, details and forms, 
     await button(filters,'查询');
     await expect.poll(()=>calls).toContain('/api/contacts?status=enabled&regionId=0&cityId=12');
     await expect(page.locator('table')).not.toHaveAttribute('aria-busy','true');
+    const unfiltered=page.waitForRequest(r=>r.url().endsWith('/api/contacts'));
+    await button(filters,'清空筛选');
+    await unfiltered;
+    await expect(select(filters,'地区')).toHaveValue('');
+    await expect(select(filters,'城市')).toBeDisabled();
+    await expect(select(filters,'城市').locator('option')).toHaveCount(1);
+    await expect(page.locator('table')).not.toHaveAttribute('aria-busy','true');
     const dialog=page.locator('dialog[open]');
     await table.locator('button').first().click();
     await table.getByRole('menuitem',{name:'详情'}).first().click();

@@ -16,6 +16,12 @@ netbaui dev
 
 批量生成和 CI 检查可使用 [`netbaui openapi`](openapi-cli.zh-CN.md)。命令行与编辑器共用 `.netbaui/studio.json`。在命令行写入后，请刷新 Studio 以读取新配置。
 
+## 浏览编译结果
+
+点击“项目页面”可查找最近一次成功构建的页面，包括手写页、接口页、受管静态页和错误页。按名称、路径、渲染方式或“零 JS”检索，在新标签中打开预览。SSR 显示静态预览。构建失败时会保留旧清单并显示诊断。重新打开可刷新，关闭时恢复焦点并保留未提交的设计。目录只读。
+
+查询工具栏的“清空筛选”恢复第一页、清除关联选项。存在必填条件时先撤销旧查询，补齐条件后再请求。字段错误同时显示为文本及原生校验反馈。
+
 ## 编排静态页面
 
 打开「静态页面」，选择已有页面，或填写小写标识与标题。选择纵向排列或自适应网格。点击或拖入小标题、正文、卡片、提示和徽标。用 Enter 或空格选择内容块，修改文本，用上移、下移和删除按钮调整布局。手机宽度按钮在默认字号下将预览限制为 376 CSS 像素。
@@ -146,7 +152,8 @@ Studio 优先用唯一的 `operationId` 匹配，再按请求方法和路径匹�
 | `.netbaui/studio.json` | 版本、主题、选中操作、字段和默认映射、文档来源和摘要、生成文件摘要。无查询参数的 URL 会保留用于同步。提交前确认地址可共享，发布不需要此文件 |
 | `src/assets/generated/theme.css`、`src/assets/generated/members.theme.css` | 项目或页面的 CSS 变量覆盖 |
 | `src/pages/members/index.html` | 首次创建后由项目维护，改名时同步调整入口标题和已有导航 |
-| `src/layouts/generated/members.html`、`src/scripts/generated/members.js` | 生成的内容片段、字段和各操作请求函数 |
+| `src/layouts/generated/members.html`、`src/scripts/generated/members.js` | 生成的内容片段、字段和操作配置 |
+| `src/scripts/generated/members.requests.js`、`members.requests.d.ts`、`members.types.d.ts` | [可独立导入的请求和类型](openapi-cli.zh-CN.md#独立请求模块) |
 | `src/scripts/generated/resource.js` | 项目内共享的原生表单和表格交互，销毁时清理请求和控件 |
 | `src/scripts/generated/_lookups.js` | 仅绑定字典的页面导入，负责值映射、联动和选项读取 |
 | `src/scripts/api.js`、`src/scripts/members.js` | 仅在缺失时创建。项目接入鉴权、错误转换及可见性规则 |

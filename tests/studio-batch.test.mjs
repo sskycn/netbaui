@@ -61,7 +61,7 @@ test('Studio batches create only the reviewed manifest, then sync with CLI parit
   write(filename,compact);
   const loaded=await call('batch');
   const plan=await call('batch/plan',loaded);
-  assert.equal(plan.changes.length,14);
+  assert.equal(plan.changes.length,18);
   assert.equal(plan.pages.filter(p=>p.selected).length,2);
   assert(!existsSync(file(projects)));
   await call('apply',{id:plan.id});
@@ -99,13 +99,13 @@ test('Studio blocks stale documents, concurrent edits, invalid selectors and unc
   const sync=await call('batch');
   plan=await call('batch/plan',sync);
   assert(plan.requiresConfirmation);
-  assert.deepEqual(plan.changes.map(c=>c.file).sort(),['.netbaui/studio.json',projects,'src/scripts/generated/projects.types.d.ts']);
+  assert.deepEqual(plan.changes.map(c=>c.file).sort(),['.netbaui/studio.json',projects,'src/scripts/generated/projects.requests.js','src/scripts/generated/projects.types.d.ts']);
   await call('apply',{id:plan.id},409);
-  assert.match(read(projects),/method: "PATCH"/);
+  assert.match(read("src/scripts/generated/projects.requests.js"),/method: "PATCH"/);
   const reviewed=await call('batch/plan',sync);
   await call('apply',{id:reviewed.id,confirmed:true});
   assert.equal(check().status,'clean');
-  assert.match(read(projects),/method: "PUT"/);
+  assert.match(read("src/scripts/generated/projects.requests.js"),/method: "PUT"/);
   const conflict=await call('batch');
   conflict.batch.sources[0].base='/different';
   appendFileSync(file(projects),'\n// Handwritten\n');

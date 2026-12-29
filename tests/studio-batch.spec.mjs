@@ -76,7 +76,7 @@ test('Studio configures multiple documents, selects groups and previews the menu
     await page.keyboard.press('Escape');
     await expect(page.locator('#batch-save')).toBeFocused();
     await review(page);
-    await expect(page.locator('#summary')).toContainText('15 个文件有变更');
+    await expect(page.locator('#summary')).toContainText('19 个文件有变更');
     await expect(page.locator('#changes')).toContainText('menu.html');
     await page.locator('#changes summary').filter({hasText:'menu.html'}).click();
     await expect(page.locator('#changes .added')).toContainText('项目列表');
@@ -130,8 +130,9 @@ test('Studio opens an existing manifest on mobile, preserves selectors and synch
     await expect(changes).toContainText('ownerEmail');
     await expect(changes).toContainText('/v2/projects');
     await expect(changes).toContainText('projects.js');
+    await expect(changes).toContainText('projects.requests.js');
     await expect(changes).not.toContainText('teams.js');
-    await expect(page.locator('#summary')).toContainText('3 个文件有变更');
+    await expect(page.locator('#summary')).toContainText('4 个文件有变更');
     await expect(page.locator('#changes')).toContainText('projects.types.d.ts');
     await apply(page);
     expect(statSync(file,{bigint:true}).mtimeNs).toBe(modified);

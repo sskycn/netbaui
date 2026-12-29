@@ -1462,3 +1462,63 @@ test('page test diagnostics keep include locations and leave compatibility check
   assert.deepEqual(warnings.map(w=>w.code).sort(),['NB7001','NB7002','NB7003','NB7004','NB7005','NB7101']);
   assert.equal(existsSync(f.path('dist')),false);
 });
+
+test('Front Matter selects an App Shell menu item in a CSR page',()=>{
+  const f=fixture({production:true});
+  f.run(['init','--template=shell']);
+  const board='---\nlayout: ../layouts/shell.html\ntitle: Board\nrender: csr\nsection: home\n---\n<h1>Board</h1>';
+  f.src('pages/board.nbhtml',board);
+  f.run(['build','--manifest']);
+  assert.match(f.read('dist/board.html'),/data-section=["']?home\b/);
+  assert.equal(f.manifest().pages.find(p=>p.html==='board.html').render,'csr');
+  for (const extra of ['section: other','section: true','section: ""','sections: other']) {
+    f.src('pages/board.nbhtml',board.replace('section: home','section: home\n'+extra));
+    f.run(['check'],/NB6001/);
+  }
+});
+
+test('test recognizes label associations across components and reports unnamed controls and links',()=>{
+  const f=fixture();
+  f.src('pages/index.html','<!doctype html><html lang="en"><head><title>Test</title>'+
+    '<meta name="viewport" content="width=device-width"></head><body>'+
+    '<input id="name"><nb-include src="../part.html"></nb-include></body></html>');
+  const valid='<label for="name"><span>Device</span></label><label>Zone<select></select></label>'+
+    '<input type="HIDDEN"><input type="submit"><input type="reset"><input type="button" value="Save">'+
+    '<input type="image" alt="Save"><textarea aria-label="Notes"></textarea><input title="Code">'+
+    '<span id="target">Team</span><select aria-labelledby="target"></select>'+
+    '<template><input></template><div hidden><input></div><a id="start"></a><a href="#start"><img alt="Home"></a>';
+  f.src('part.html',valid);
+  f.run(['test']);
+  f.src('part.html',valid+'\n<input placeholder="Name"><label><select><option>Region</option></select></label>'+
+    '<textarea>init</textarea><input type="button"><a href="#start"><span aria-hidden="true">!</span></a>');
+  f.run(['check']);
+  f.run(['test'],/part.html:2:1 warning NB7006/);
+  const {status,stdout}=spawnSync(binary,['test','--json'],{cwd:f.cwd,encoding:'utf8',env:{...process.env,PATH:''}});
+  assert.equal(status,1);
+  assert.deepEqual(JSON.parse(stdout).warnings.map(w=>w.code).sort(),[...Array(4).fill('NB7006'),'NB7007']);
+});
+
+test('a local stylesheet permits static UI splitting without rewriting IDs or author selectors',()=>{
+  const f=fixture({production:true});
+  const link='<link rel="stylesheet" href="../theme.css">';
+  const body='<nb-input label="Name"></nb-input><nb-button variant="primary">Save</nb-button>';
+  f.src('theme.css','#nb-1 { color: green } .unused { display:none }');
+  f.src('pages/guide.html',link+body);
+  const build=()=>JSON.parse(f.run(['build','--json'])).manifest;
+  build();
+  assert.match(f.read('dist/guide.html'),/for=nb-1\b/);
+  assert.match(f.read('dist/theme.css'),/#nb-1/);
+  assert.match(f.read('dist/theme.css'),/\.unused/);
+  f.src('pages/app.html','<script type="module" src="../app.js"></script>');
+  f.src('app.js','document.body.className=location.hash;');
+  const manifest=build();
+  const page=manifest.pages.find(p=>p.html==='guide.html');
+  const small=Object.keys(page.assets).find(k=>k.endsWith('.css') && k.startsWith('_netba/'));
+  assert.ok(page.scriptFree);
+  assert.ok(small && !small.includes('shared'),JSON.stringify(page));
+  assert.match(f.read('dist/'+small),/\.nb-button-primary/);
+  assert.doesNotMatch(f.read('dist/'+small),/\.nb-button-danger/);
+  assert.match(f.read('dist/_netba/styles-shared.min.css'),/\.nb-button-danger/);
+  f.src('pages/guide.html',link.replace('<link','<link onload="change()"')+body);
+  assert.ok(build().pages.find(p=>p.html==='guide.html').assets['_netba/styles-shared.min.css']);
+});

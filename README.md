@@ -1,10 +1,12 @@
-# NetbaUI 0.12.0
+# NetbaUI 0.13.0
 
 NetbaUI is an all-in-one front-end toolkit built with Rust, HTML, CSS and native JavaScript. Create a project, design pages and components, connect APIs, debug locally and publish optimized static or server-rendered pages. The native CLI runs without Node.js. The UI library works independently.
 
 [Workflow and architecture](docs/workflow.md) · [Native installation](docs/compiler-rust.md#install-the-native-compiler) · [Changes and compatibility](CHANGELOG.md) · [TypeScript guide](docs/typescript.md) · [Continuous integration](docs/development.md#continuous-integration)
 
-With the native tool installed, run `netbaui-rs init site --template workshop`, enter the site directory and run `netbaui-rs dev --reload`. For existing projects, see [upgrading to 0.12.0](docs/workflow.md#upgrading-to-0120).
+With the native tool installed, run `netbaui-rs init site --template workshop`, enter the site directory and run `netbaui-rs dev --reload`. For existing projects, see [upgrading from 0.12.0](docs/audit-0.12.0.md#upgrading-from-0120).
+
+For a complete admin project, copy `fleetdesk/` from the native archive. Run `netbaui-rs dev --reload` in the copy. The [operations console](examples/applications/fleetdesk/README.md) combines a TypeScript dashboard, generated equipment and work order pages, a static handbook and an optional SSR handover. See the [seven-stage review](docs/audit-0.12.0.md) for measured results and remaining limits.
 
 The private package includes declarations for all 38 controllers and both initialization modes. Import types from the same subpath as the JavaScript API. Existing CSS and JavaScript imports continue to work.
 

@@ -202,7 +202,7 @@ pub fn publish(
         .and_then(|project| project.build_once(BuildRequest::Full))
         .map_err(|e| e.to_string())?;
     super::report(&report);
-    let verified = Site::load(options, routes)?;
+    let verified = Site::load(options, routes, true)?;
     drop(verified);
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
@@ -217,7 +217,7 @@ pub fn publish(
 }
 
 pub fn run(options: ProjectOptions, routes: Option<PathBuf>, check: bool) -> Result<(), String> {
-    let site = Arc::new(Site::load(options, routes)?);
+    let site = Arc::new(Site::load(options, routes, check)?);
     if check {
         println!("Verified release at {}", site.base);
         return Ok(());

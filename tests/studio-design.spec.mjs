@@ -251,3 +251,39 @@ test('Manifest-only saves keep the design draft separate and a newer single-page
     expect(openapi(cwd,'--check').status).toBe('clean');
   });
 });
+
+test('clearing a required query cancels the old table and waits for valid filters',async ({page})=>{
+  await workspace(async studio=>{
+    await page.goto(studio);
+    await page.evaluate(async ()=>{
+      const {createTable}=await import('./netbaui-data.min.js');
+      const {mountResource}=await import('./resource.js');
+      const root=document.createElement('section');
+      root.id='required-query';
+      document.body.prepend(root);
+      window.queries=[];
+      mountResource(root,createTable,{columns:[{name:'q',label:'设备'}]},[{
+        id:'list',kind:'list',label:'查询',fields:[{name:'q',label:'编号',kind:'string',place:'query',required:true,options:[]}],
+        run:async ({query,signal})=>{
+          window.queries.push({query,signal});
+          return [query];
+        }
+      }],()=>true);
+    });
+    const root=page.locator('#required-query');
+    const input=root.getByLabel('编号');
+    for (const value of ['first','second']) {
+      await expect(root).toContainText('请填写查询条件');
+      await expect(root.locator('table')).toHaveCount(0);
+      await input.fill(value);
+      await input.press('Enter');
+      await expect(root.locator('tbody')).toContainText(value);
+      await expect(root.getByText('请填写查询条件')).not.toBeVisible();
+      await root.getByRole('button',{name:'清空筛选'}).press('Enter');
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue('');
+      await expect(root.locator('.nb-datatable, table')).toHaveCount(0);
+    }
+    expect(await page.evaluate(()=>window.queries.map(item=>item.query.q))).toEqual(['first','second']);
+  });
+});

@@ -552,3 +552,19 @@ test('release validates private SSR settings before installing any files',t=>{
   assert.ok(!existsSync(f.path('dist')));
   assert.doesNotMatch(f.read('v1/netbaui-manifest.json'),/FARM_API_ORIGIN|detail\.json/);
 });
+
+test('explicit SSR verification detects static links to hidden previews before installation',t=>{
+  const f=fixture(t);
+  f.put('src/pages/index.html','<a href="./farm.nbhtml?lang=en#zone">Today</a>');
+  f.cli(['build']);
+  f.cli(['preview','--check']);
+  f.cli(check,/NB7008 pages\/index\.html links to hidden SSR preview \/guide\/farm\.html/);
+  f.cli(['release','broken',...ssr],/NB7008/);
+  assert(!existsSync(f.path('broken')));
+  const config=f.json('netbaui.ssr.json');
+  config.routes.push({path:'/farm.html',page:'farm.html',get:'/farms/current'});
+  f.put('netbaui.ssr.json',config);
+  f.cli(['preview',...ssr,'--check']);
+  f.cli(['release','ok',...ssr]);
+  assert(existsSync(f.path('ok/farm.html')));
+});

@@ -8,7 +8,7 @@ The [native CLI](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c1
 
 Use an archive for the OS and CPU of the **build host**, including when cross-compiling a Rust application. To produce one from a NetbaUI checkout, install the locked development tools, Rust 1.100.0 via rustup and tar. Run `pnpm pack:compiler`. This creates `artifacts/netbaui-rs-<version>-<platform>-<arch>.tar.gz` and a sibling `.sha256` file. CI retains macOS, Linux x64 and Windows x64 archives and per-host file manifests for seven days.
 
-Keep the 0.12.0 SWC compiler, UI assets and optional Node wrapper together. The wrapper checks the executable's release and bridge protocol before use. If it reports `NB5003`, install a matching build or remove a stale `NETBAUI_RS` override and restart Node. Store private `.tgz` packages in separate platform directories because their filenames match.
+Keep the 0.13.0 SWC compiler, UI assets and optional Node wrapper together. The wrapper checks the executable's release and bridge protocol before use. If it reports `NB5003`, install a matching build or remove a stale `NETBAUI_RS` override and restart Node. Store private `.tgz` packages in separate platform directories because their filenames match.
 
 On Windows x64, place one archive and checksum in a directory and run PowerShell from that directory.
 
@@ -103,6 +103,8 @@ netbaui-rs dev --max-compress
 - Pages without interactions, scripts, option modules or explicitly requested JS can ship **zero JS**. When automatic bindings are enabled, pages with the same interaction plan can share one initializer. `manual: true` leaves initialization to the application.
 
 ### Choose a stylesheet strategy
+
+In 0.13.0 static pages with local stylesheets qualify for automatic CSS grouping. IDs observable from linked styles stay intact. Scripts and event attributes still require conservative analysis. See [cold visit measurements](audit-0.12.0.md#measured-cold-visits).
 
 `--css-mode full` uses the distribution stylesheet. `page` selects modules by class family and component actions, sharing a file for identical selections. `shared` combines selections across pages. A single-file build limits the selection to its entry.
 

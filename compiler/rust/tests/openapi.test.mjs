@@ -57,11 +57,11 @@ test('OpenAPI discovers local resources with no project and diagnoses invalid fl
   assert(!existsSync(path(state)));
 });
 
-test('A reviewed batch writes fourteen files once, syncs only the affected module and types and detects stale plans',t=>{
+test('A reviewed batch writes eighteen files once, syncs only the affected module and types and detects stale plans',t=>{
   const {path,read,write,call,run} = fixture(t);
   const preview = call();
   assert.equal(preview.status,'pending');
-  assert.equal(preview.files.length,14);
+  assert.equal(preview.files.length,18);
   assert.deepEqual(preview.pages.map(p=>p.operations.filter(o=>o.selected).length),[5,1]);
   assert.equal(preview.files.filter(c=>c.kind==='patch').length,1);
   assert(!existsSync(path(state)));
@@ -84,12 +84,12 @@ test('A reviewed batch writes fourteen files once, syncs only the affected modul
   const original = read(state);
   write('projects.yaml',read('projects.yaml').replaceAll('/projects','/v2/projects').replace('required: [name]', 'required: [name, ownerEmail]'));
   const drift = call(['--check'],2);
-  assert.deepEqual(drift.files.map(f=>f.file),[state,projects,'src/scripts/generated/projects.types.d.ts']);
+  assert.deepEqual(drift.files.map(f=>f.file),[state,projects,'src/scripts/generated/projects.requests.js','src/scripts/generated/projects.types.d.ts']);
   assert(drift.pages[0].changes.some(change=>change.includes('ownerEmail')));
   assert.match(call(['--write','--expect',preview.planHash],1).diagnostics.at(-1).message,/Stale/);
   assert.equal(read(state),original);
   call(['--write','--expect='+drift.planHash],0,true);
-  assert.match(read(projects),/\/v2\/projects/);
+  assert.match(read('src/scripts/generated/projects.requests.js'),/\/v2\/projects/);
   assert.match(read(menu),/Project space/);
   assert.match(read('src/scripts/api.js'),/Edited by the application/);
   assert.equal(call(['--check']).status,'clean');
@@ -211,7 +211,7 @@ test('Explicit selections require a fresh plan hash to confirm a changed request
   assert.equal(call(['--write'],1).planHash,plan.planHash);
   assert.equal(read(projects),before);
   call(['--write','--expect',plan.planHash]);
-  assert.match(read(projects),/method: "PUT"/);
+  assert.match(read('src/scripts/generated/projects.requests.js'),/method: "PUT"/);
   assert.equal(call(['--check']).status,'clean');
   const batch=JSON.parse(read(file));
   batch.sources[0].pages[0].operations.pop();
@@ -247,6 +247,27 @@ test('Batch-relative files and defaults beside --config work outside the project
   assert.equal(call(['--check']).status,'clean');
 });
 
+test('standalone requests accept an application adapter without importing the UI',async t=>{
+  const {call,read,write}=fixture(t);
+  call(['--write']);
+  const file='src/scripts/generated/projects.requests.js';
+  const module=await import('data:text/javascript;base64,'+Buffer.from(read(file)).toString('base64'));
+  const calls=[];
+  const api=module.createRequests(async args=>{calls.push(args); return {items:[]};});
+  assert.equal(api.deleteProject,undefined);
+  const {signal}=new AbortController();
+  assert.deepEqual(await api.getProject({id:'a/b',signal}),{items:[]});
+  assert.deepEqual(calls[0],{operation:'getProject',method:'GET',path:'/api/projects/a%2Fb',query:{},body:undefined,signal});
+  for (const id of [undefined,'','.', '..',{},NaN]) assert.throws(()=>api.getProject({id}),TypeError);
+  assert.equal(calls.length,1);
+  await api.createProject({body:{name:'Demo'}});
+  assert.deepEqual(calls[1].body,{name:'Demo'});
+  assert.equal(calls[1].method,'POST');
+  write(file,'// owned by the user');
+  assert.equal(call(['--write'],1).status,'blocked');
+  assert.equal(read(file),'// owned by the user');
+});
+
 test('generated operation and row types compile strictly and stay out of the release',t=>{
   const {call,path,read,run,write,cwd}=fixture(t);
   call(['--write']);
@@ -255,6 +276,17 @@ test('generated operation and row types compile strictly and stay out of the rel
   assert.doesNotMatch(generated,/deleteProject/);
   write('use.ts',`
     import type { Row, Operations } from './src/scripts/generated/projects.types.js';
+    import { createRequests } from './src/scripts/generated/projects.requests.js';
+    const requests=createRequests(async ({path})=>path);
+    requests.listProjects({query:{limit:2}});
+    requests.getProject({id:7,signal:new AbortController().signal});
+    requests.createProject({body:{name:'Test'}});
+    // @ts-expect-error A row operation must have an ID.
+    requests.getProject({});
+    // @ts-expect-error The request body must match the selected operation.
+    requests.createProject({body:{}});
+    // @ts-expect-error Unselected operations are not exported.
+    requests.deleteProject({id:1});
     const body: Operations['createProject']['body'] = { name:'Demo' };
     const row: Row = { name:body.name, id:'1' };
     const list: Operations['listProjects']['result'] = [row];

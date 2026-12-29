@@ -85,7 +85,9 @@ pub(super) fn bounded(node: &Node, controllers: bool) -> bool {
                 && local("src")
                 && !node.has("integrity")
         }
-        "link" => controllers && node.attr("rel") == Some("stylesheet") && local("href"),
+        // Local CSS can observe IDs but cannot add classes to a script-free
+        // document. markup::closed still disallows ID shortening with a link.
+        "link" => node.attr("rel") == Some("stylesheet") && local("href"),
         "style" | "template" | "noscript" | "iframe" | "frame" | "object" | "embed" | "base" => {
             false
         }

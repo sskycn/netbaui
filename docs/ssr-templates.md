@@ -75,6 +75,7 @@ This guide covers the default SSR mode. For `render: ssg` with a local JSON `mod
 | Field | Contract |
 | --- | --- |
 | `layout` | Optional local path relative to the page. Supply a fragment when present and a full HTML document otherwise. Retain the existing `src` boundary and checks for symlinks and cycles |
+| `section`, `description` | Optional nonempty strings. Set `section: home` to select the App Shell menu item. Read `{{nb:section}}` and `{{nb:description}}` in the layout. The `@section` directive still supplies a slot |
 | `title`, `lang` | Optional nonempty strings. The page and layout can read `@Page.title` and `@Page.lang`. The layout also receives them as existing `{{nb:title}}` and `{{nb:lang}}` parameters. Reject references to absent values at build time |
 
 These values appear only where referenced. The layout controls the `<title>` and `lang` markup. For example, `title: "@Model.farm.name"` supplies literal text. The compiler never reparses substituted values.

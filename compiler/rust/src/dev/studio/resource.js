@@ -120,7 +120,7 @@ export function mountResource(root, createTable, mapping, operations, can, looku
   notice.setAttribute('role', 'status');
   notice.tabIndex = -1;
   const dialog = element('dialog','nb-dialog nb-dialog-sm');
-  let active, table, filters = {}, destroyed = false;
+  let active, table, target, filters = {}, destroyed = false;
   root.replaceChildren(notice, card, dialog);
   card.append(toolbar);
 
@@ -201,11 +201,15 @@ export function mountResource(root, createTable, mapping, operations, can, looku
         }
       } catch (err) {
         if (!signal.aborted && dialog.open) {
-          error.textContent = err.message || '操作失败，请重试';
+          const messages = new Set();
           for (const { f, node } of controls) {
-            const message = err.fields?.[f.name];
-            if (typeof message === 'string') node.setCustomValidity(message);
+            const message = err?.fields?.[f.name];
+            if (typeof message === 'string' && message) {
+              node.setCustomValidity(message);
+              messages.add(f.label+' · '+message);
+            }
           }
+          error.textContent = [...messages].join(' · ') || err?.message || '操作失败，请重试';
           form.reportValidity();
         }
       } finally {
@@ -218,7 +222,7 @@ export function mountResource(root, createTable, mapping, operations, can, looku
   }
 
   function attachTable() {
-    const target = element('table','nb-table');
+    target = element('table','nb-table');
     card.append(target);
     const actions = operations.filter(op => op.row).map(op => ({
       label: op.label, variant: op.variant || (op.kind === 'delete' ? 'danger' : 'ghost'),
@@ -248,14 +252,39 @@ export function mountResource(root, createTable, mapping, operations, can, looku
       const form = element('form','nb-toolbar');
       for (const c of inputs) form.append(c.wrapper);
       const ready = lookups?.bind(inputs,lifetime.signal);
-      form.append(button(list.label, list.variant ? 'nb-button-'+list.variant : '', 'submit'));
+      const reset = button('清空筛选','nb-button-ghost');
+      const required = inputs.some(c => c.f.required);
+      reset.onclick = () => {
+        form.reset();
+        for (const {node} of inputs) {
+          node.setCustomValidity('');
+          // Invalidate dependent choices, including pending remote reads.
+          node.dispatchEvent(new Event('change'));
+        }
+        filters = {};
+        if (required) {
+          table?.destroy();
+          table = null;
+          target?.remove();
+          target = null;
+          notify('请填写查询条件');
+          inputs.find(c=>c.f.required && !c.node.disabled)?.node.focus();
+        } else {
+          refresh();
+        }
+      };
+      function refresh() {
+        notice.hidden = true;
+        if (!table) attachTable();
+        else if (table.getState().page !== 1) table.setPage(1);
+        else table.refresh();
+      }
+      form.append(button(list.label, list.variant ? 'nb-button-'+list.variant : '', 'submit'), reset);
       form.onsubmit = event => {
         event.preventDefault();
         if (ready && !ready()) return;
         filters = payload(inputs).query;
-        if (!table) attachTable();
-        else if (table.getState().page !== 1) table.setPage(1);
-        else table.refresh();
+        refresh();
       };
       toolbar.append(form);
     }

@@ -75,9 +75,10 @@ lang: en
 | 字段 | 约定 |
 | --- | --- |
 | `layout` | 可选。相对页面文件的本地布局路径。指定后正文为片段，省略时正文为完整 HTML 文档。沿用 `src` 边界、禁止符号链接和循环依赖的规则 |
+| `section`、`description` | 非空静态字符串。使用 `section: home` 匹配工作台菜单标识，布局中分别用 `{{nb:section}}`、`{{nb:description}}` 引用。`@section` 仍表示页面插槽 |
 | `title`、`lang` | 可选的非空字符串。页面与布局用 `@Page.title`、`@Page.lang` 读取，布局还可通过已有的 `{{nb:title}}`、`{{nb:lang}}` 接收静态参数。引用未声明的值会导致构建失败 |
 
-这两个参数只在引用处输出。布局负责写出 `<title>` 和 `lang`。例如 `title: "@Model.farm.name"` 的值是字面文本，不会再次解析。
+静态参数只在引用处输出。布局负责写出 `<title>` 和 `lang`。例如 `title: "@Model.farm.name"` 的值是字面文本，不会再次解析。
 
 ## 表达式和控制流
 

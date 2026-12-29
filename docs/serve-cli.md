@@ -8,6 +8,8 @@ Write [SSR templates](ssr-templates.md) in `.nbhtml` with YAML Front Matter and 
 
 One build can serve a static guide at `/guide/` and a different HTML document for each farm at `/guide/farms/:id`. The server fetches the selected record and fills the title, heading and details before sending the response. Changing a record takes effect on the next request. The browser can follow links with JavaScript disabled.
 
+With `--ssr FILE`, `release`, `preview --check` and `serve --check` cross-check local page links recorded in the manifest. NB7008 identifies a link to a hidden template preview with no matching route. Add an explicit route for its .html path or link to the public route instead. Verify absolute and script-generated URLs separately. Normal server startup for existing sites is unchanged.
+
 ## Command
 
 ```sh

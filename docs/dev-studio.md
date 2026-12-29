@@ -16,6 +16,12 @@ Open the **NetbaUI Studio** URL printed in the terminal. Each session gets a sep
 
 For batch generation and CI checks, use [`netbaui openapi`](openapi-cli.md). The editor and CLI share `.netbaui/studio.json`. Reload Studio after writing changes from the command line.
 
+## Browse compiled pages
+
+Choose **项目页面** to search the last successful build by title, source, path or rendering mode. The list includes handwritten and generated pages, error documents and static previews of SSR templates. Search for **零 JS** to filter script-free results. Links open a new tab. Reopen to refresh the read-only list. Failed builds keep the last successful output with a diagnostic. Closing restores focus without replacing drafts.
+
+The **清空筛选** button resets filters, dependent options and paging. Required filters clear the table until the next valid search. Field errors use visible text and native validity feedback.
+
 ## Compose a static page
 
 In **静态页面**, choose a saved page or create one with a lowercase slug and title. Pick a vertical stack or responsive grid. Click a heading, paragraph, card, note or badge to append it, or drop it at a position. Select a block with Enter or Space to edit its text. Use **上移**, **下移** or **删除** without dragging. **手机宽度** constrains the preview to 376 CSS pixels at the default font size.
@@ -146,7 +152,8 @@ A project theme links into a recognized layout or a complete standalone home doc
 | `.netbaui/studio.json` | Version, theme, selected operations, fields, mapping defaults, document source and digests. URLs without query strings are saved for sync. Check whether the source can be shared before committing. Production builds work without this file |
 | `src/assets/generated/theme.css`, `src/assets/generated/members.theme.css` | Project and page CSS variable overrides |
 | `src/pages/members/index.html` | Project-owned after creation. Rename the entry title and existing navigation manually |
-| `src/layouts/generated/members.html`, `src/scripts/generated/members.js` | Managed content, field definitions and explicit operation functions |
+| `src/layouts/generated/members.html`, `src/scripts/generated/members.js` | Managed content, field definitions and operation settings |
+| `src/scripts/generated/members.requests.js`, `members.requests.d.ts`, `members.types.d.ts` | [Standalone requests and types](openapi-cli.md#standalone-requests) |
 | `src/scripts/generated/resource.js` | Shared project helper for native controls, table interaction, cancellation and cleanup |
 | `src/scripts/generated/_lookups.js` | Optional helper for value labels, cascading controls and option reads. Only pages with active bindings import it |
 | `src/scripts/api.js`, `src/scripts/members.js` | Created only if absent. Extend the adapter and the page here |

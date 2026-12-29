@@ -66,6 +66,22 @@ The first write generates **two pages, six operations and two menu links**. The 
 
 The project supplies `request({ operation, method, path, query, body, signal })`. The page’s `can(operation, row)` controls visibility. Servers enforce authorization. Opening a generated list may send a real request. The example files provide no backend.
 
+## Standalone requests
+
+Starting in 0.13.0, CLI and Studio write standalone ESM and declarations for selected operations. A handwritten module under `src/scripts/` can reuse the same bindings as generated views without a table or DOM.
+
+```js
+import { request } from './api.js';
+import { createRequests } from './generated/projects.requests.js';
+
+const api = createRequests(request);
+const controller = new AbortController();
+const result = await api.listProjects({ query: { page: 1, limit: 10 }, signal: controller.signal });
+console.log(result);
+```
+
+Keys are selected operation IDs or method/path strings such as `api['GET /teams']`. Supply `id` for a row. Path segments are encoded. Pass `body`, `query` and `signal` as needed and call `controller.abort()` on teardown. The adapter returns a raw envelope typed as `unknown`. The result in `Operations` describes the page projection. Validate the envelope, handle failures and enforce access on the server. Direct calls do not run the page's can callback.
+
 ## Incremental sync
 
 In `projects.yaml`, change the prefix of all three paths from `/projects` to `/v2/projects`. Keep the operation IDs and change the `required` array on `Project` from `[name]` to `[name, ownerEmail]`. Run `netbaui openapi` again. The preview shows five selected routes changing and the new requirement on the create and edit forms. The file summary reads as follows.
@@ -73,8 +89,9 @@ In `projects.yaml`, change the prefix of all three paths from `/projects` to `/v
 ```text
 settings  .netbaui/studio.json
 update  src/scripts/generated/projects.js
+update  src/scripts/generated/projects.requests.js
 update  src/scripts/generated/projects.types.d.ts
-pending · 2 pages · 3 files
+pending · 2 pages · 4 files
 ```
 
 At this point `--check` exits with 2. After `--write`, the page URL, menu, project adapter and team page remain intact. Generated JavaScript describes the fields, so the HTML stays unchanged. An identical rerun produces an empty diff, leaves modification times untouched and exits with 0 under `--check`.
@@ -97,11 +114,11 @@ Identify sources by normalized project-relative file path or a persistable full 
 | Default path | Ownership and conflict handling |
 | --- | --- |
 | `src/pages/<slug>/index.html`, `src/scripts/<slug>.js`, shared `src/scripts/api.js` | Create only when absent. The project maintains these files. Reject unrelated existing entries for new pages |
-| `src/layouts/generated/<slug>.html`, `src/scripts/generated/<slug>.js`, `src/scripts/generated/<slug>.types.d.ts`, shared `src/scripts/generated/resource.js` and optional `src/scripts/generated/_lookups.js` | Write changed content only. If replacement would overwrite a manual edit, block the batch and list the paths |
+| `src/layouts/generated/<slug>.html`, `src/scripts/generated/<slug>.js`, `<slug>.requests.js`, `<slug>.requests.d.ts`, `src/scripts/generated/<slug>.types.d.ts`, shared `src/scripts/generated/resource.js` and optional `src/scripts/generated/_lookups.js` | Write changed content only. If replacement would overwrite a manual edit, block the batch and list the paths |
 | `src/layouts/menu.html` | Merge missing links in one patch when enabled. Append in manifest order or stable slug order for discovery. Match both `data-nb-id` and resolved target. Keep existing labels, icons and groups. Reject conflicting identities. List manual links for unknown layouts |
 | `.netbaui/studio.json` | Merge version 1 pages, sources, original defaults and file digests once. Preserve unrelated pages. Commit with the sources for reproducible checks. Publication does not require this file |
 
-The blank Shell example touches 14 distinct files, including five starter files, seven managed files, one menu and one settings file.
+The blank Shell example touches 18 distinct files, including five starter files, eleven managed files, one menu and one settings file.
 
 ## CI checks
 

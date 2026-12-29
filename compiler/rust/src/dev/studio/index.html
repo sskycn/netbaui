@@ -22,10 +22,21 @@
     <div class="identity"><svg aria-hidden="true"><use href="#logo"/></svg><strong>NetbaUI</strong> Studio</div>
     <span id="project"></span><span id="build">DEV</span>
     <a id="app" class="nb-link" target="_blank" rel="noopener">打开应用 ↗</a>
+    <button type="button" class="nb-button nb-button-sm" id="browse-pages" aria-haspopup="dialog">项目页面</button>
     <button type="button" class="nb-button nb-button-outline nb-button-sm" id="edit-pages" disabled>静态页面</button>
     <button type="button" class="nb-button nb-button-primary" id="review" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"/></svg>查看变更</button>
   </header>
   <div id="status" role="status" hidden></div>
+  <dialog id="catalog" aria-labelledby="catalog-title">
+    <header class="line">
+      <h2 id="catalog-title">项目页面</h2>
+      <button type="button" id="close-catalog" class="nb-button nb-button-sm">关闭</button>
+    </header>
+    <label>查找页面<input type="text" class="nb-input" id="catalog-query" placeholder="标题、文件、渲染模式或路径" autofocus></label>
+    <p id="catalog-error" class="problem" hidden></p>
+    <p id="catalog-total" role="status"></p>
+    <ul id="catalog-results"></ul>
+  </dialog>
   <main>
     <aside aria-label="生成设置">
       <nav aria-label="配置">
@@ -202,7 +213,7 @@
     </header>
     <div id="pages-body">
       <section class="block" aria-label="页面属性">
-        <label>静态页标识<input class="nb-input" id="page-slug" maxlength="48" pattern="[a-z][a-z0-9-]*" required placeholder="about"></label>
+        <label>静态页标识<input class="nb-input" id="page-slug" maxlength="48" pattern="[a-z][a-z0-9\-]*" required placeholder="about"></label>
         <label>标题<input class="nb-input" id="page-title" maxlength="80" required></label>
         <label>排列方式<select class="nb-select" id="page-layout"><option value="stack">纵向排列</option><option value="grid">自适应网格</option></select></label>
         <h2>组件</h2>

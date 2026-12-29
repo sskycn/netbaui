@@ -40,6 +40,22 @@ try {
     cpSync(join(sample, file), join(staged, 'example', file), { recursive: true });
   }
   for (const guide of ['README.md', 'README.zh-CN.md']) copyFileSync(join(sample, guide), join(staged, guide));
+  // Only include the example's audited inputs. Generate in staging, never
+  // package a developer's local output, Studio state or unrelated files.
+  const fleet = join(staged,'fleetdesk');
+  for (const file of [
+    'README.md','README.zh-CN.md','.gitignore','operations.yaml',
+    'netbaui.config.json','netbaui.openapi.json','netbaui.ssr.json',
+    'src/assets/shell.css','src/components/metric.html','src/data/handbook.json',
+    'src/layouts/menu.html','src/layouts/sheet.nbhtml','src/layouts/shell.html',
+    'src/pages/brief.nbhtml','src/pages/errors/404.html','src/pages/guide.nbhtml','src/pages/index.html',
+    'src/scripts/api.js','src/scripts/http.js','src/scripts/overview.ts','src/scripts/sample.js','src/scripts/shell.js'
+  ]) {
+    const dest = join(fleet,file);
+    mkdirSync(dirname(dest), { recursive:true });
+    copyFileSync(join('examples/applications/fleetdesk',file),dest);
+  }
+  execFileSync(join(staged,exe),['openapi','--write'],{cwd:fleet,env:{...process.env,PATH:''}});
   const tar = (args) => execFileSync('tar', args, { cwd: work, env: { ...process.env, COPYFILE_DISABLE: '1' } });
   tar(['-czf', archive, name]);
 
@@ -51,6 +67,15 @@ try {
   for (const [file, digest] of Object.entries(runtime)) {
     assert.equal(hash(join(install, 'ui', 'dist', file)), digest, file);
   }
+  const fleetCLI = (...args)=>execFileSync(join(install,exe),args,{
+    cwd:join(install,'fleetdesk'),encoding:'utf8',env:{...process.env,PATH:'',FLEETDESK_ORIGIN:'http://127.0.0.1:9090'}
+  });
+  fleetCLI('openapi','--check');
+  const fleetReport = JSON.parse(fleetCLI('test','--json'));
+  assert.equal(fleetReport.manifest.pages.length,6);
+  assert.equal(fleetReport.manifest.pages.filter(page=>page.scriptFree).length,3);
+  fleetCLI('release','verified','--ssr','netbaui.ssr.json');
+  fleetCLI('preview','--out-dir','verified','--check');
   const cwd = join(install, 'example');
   const run = (...args) => execFileSync(join(install, exe), args,
     { cwd, encoding: 'utf8', env: { ...process.env, PATH: '' } });

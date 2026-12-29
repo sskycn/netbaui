@@ -4,7 +4,9 @@
 
 NetbaUI is a Rust and native Web toolkit for creating, designing, integrating, optimizing, testing and shipping front ends. A project can use just CSS, add individual browser modules, or use the native toolchain. The application supplies its API, access policy and business logic.
 
-## Baseline and acceptance checklist
+Read the [0.12.0 review and 0.13.0 verification](audit-0.12.0.md) for the current checklist, measured costs and open work.
+
+## Historical baseline and acceptance checklist
 
 This inventory describes main at `afda3e2`. The last column lists work to verify in order. A feature in that column is a target until linked to a verified result.
 
@@ -50,7 +52,7 @@ Copy [the workshop](workflow-example/) into an empty directory. Run `netbaui-rs 
 | `render: csr` | Supply a static shell with a module script and src. Use static Page fields in the shell. The caller's JS or TS module owns browser data and DOM updates. No automatic hydration |
 | .html or .htm | Retain existing HTML and component behavior |
 
-Use `title`, `lang` and `description` with `@Page.title` in text and `{{nb:description}}` in a layout attribute. Existing slots, local components, native navigation and [expression limits](ssr-templates.md) apply. Link to a static template using its source name or output .html path. For a dynamic route link to its public URL under the mount point, as in the [farm guide](serve-example/src/pages/index.html). Routes and upstream URLs stay outside Front Matter.
+Use `title`, `lang`, `section` and `description` with `@Page.title` in text and `{{nb:description}}` in a layout attribute. Existing slots, local components, native navigation and [expression limits](ssr-templates.md) apply. Link to a static template using its source name or output .html path. For a dynamic route link to its public URL under the mount point, as in the [farm guide](serve-example/src/pages/index.html). Routes and upstream URLs stay outside Front Matter.
 
 For custom errors set a nonempty base such as `/` so asset links work at any depth. Add static pages under `pages/errors/` named `404.html`, `403.html`, `502.html`, `503.html` or `504.html`. Dev displays the 404 for missing files. Serve uses the corresponding published file for missing paths and upstream errors, preserving status and no-store. Configure equivalent mappings on third-party static hosts. Keep output outside source control.
 
@@ -113,7 +115,7 @@ netbaui-rs preview --out-dir site-v1
 
 Open the printed /workshop/ URL. The default dev response uses the built files unchanged. With `--reload`, the development server adds an external module only to HTML responses. Visible pages check the last successful build every 750 ms. A CSS-only change refreshes same-origin linked styles in place. Other changes reload the document. Invalid builds keep the last good revision. The script stops on page hide. Reserve `_netbaui/reload.js` and `_netbaui/revision` under the base while using this option. A restrictive project CSP may block the script or its requests. Restart when changing the listener and open the new URL after changing the base.
 
-`test` performs the production check without publishing. It examines expanded HTML, including layouts and components, for missing language, title, mobile viewport, image alternatives, likely unnamed buttons and obsolete elements. In JSON mode read `warnings` even on exit 1. NB7001–NB7005 and NB7101 make this command fail. Ordinary `check` stays compatible. These heuristics cannot validate JavaScript-generated markup, resolve every accessible name, assess contrast or guarantee browser support. Exercise keyboard paths, screen readers and real target engines.
+`test` performs the production check without publishing. It examines expanded HTML, including layouts and components, for missing language, title, mobile viewport, image alternatives, likely unnamed buttons, fields and links, and obsolete elements. In JSON mode read `warnings` even on exit 1. NB7001–NB7007 and NB7101 make this command fail. Ordinary `check` stays compatible. These heuristics cannot validate JavaScript-generated markup, resolve every accessible name, assess contrast or guarantee browser support. Exercise keyboard paths, screen readers and real target engines.
 
 `preview` is an alias for the read-only [serve command](serve-cli.md). `release DIRECTORY` builds from source with a manifest into temporary storage under an existing parent, verifies it with the same loader, then installs it at a **new** path relative to the configuration. It leaves dist and earlier releases alone. Do not pass --out-dir, --no-manifest or listener flags to release. It performs no upload. Run test first in CI and select a new directory for each version.
 

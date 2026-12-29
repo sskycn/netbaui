@@ -90,3 +90,38 @@ test('the native generator rejects unsupported blocks and occupied paths',async(
     expect((await page.request.get(app+'pages.js')).status()).toBe(404);
   });
 });
+
+test('project pages list live outputs under the configured base without replacing the current draft',async({page})=>{
+  await workspace(async (studio,app,cwd)=>{
+    const entry=join(cwd,'src/pages/guide.nbhtml');
+    writeFileSync(entry,'---\nrender: ssg\n---\n<!doctype html><html lang="en"><head><title>Guide</title></head><body>Help</body></html>');
+    await expect.poll(()=>existsSync(join(cwd,'dist/guide.html'))).toBe(true);
+    await page.goto(studio);
+    const field=page.locator('#columns').getByLabel('name 显示名称');
+    await expect(page.locator('#preview')).toContainText('林沐');
+    await field.fill('/draft');
+    const browse=page.locator('#browse-pages');
+    await browse.click();
+    const catalog=page.getByRole('dialog',{name:'项目页面'});
+    const filter=catalog.getByLabel('查找页面');
+    await expect(filter).toBeFocused();
+    await expect(catalog.getByRole('link')).toHaveCount(2);
+    await expect(catalog).toContainText('src/pages/index.html');
+    await filter.fill('ssg');
+    await expect(catalog.locator('li')).toHaveCount(1);
+    await expect(catalog).toContainText('SSG · 零 JS');
+    await expect(catalog.getByRole('link')).toHaveAttribute('href',app+'guide.html');
+    await page.keyboard.press('Escape');
+    await expect(browse).toBeFocused();
+    await expect(field).toHaveValue('/draft');
+    writeFileSync(entry,'---\nrender: broken\n---\n');
+    await expect(async()=>{
+      await browse.click();
+      await expect(page.locator('#catalog-total')).toContainText('2 / 2');
+      const error=await page.locator('#catalog-error').textContent();
+      await page.keyboard.press('Escape');
+      expect(error).toContain('NB6001');
+    }).toPass({timeout:5000});
+    await expect(field).toHaveValue('/draft');
+  });
+});

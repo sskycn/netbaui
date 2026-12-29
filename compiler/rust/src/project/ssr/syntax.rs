@@ -122,7 +122,13 @@ impl Source {
                     } else {
                         if !matches!(
                             text.as_ref(),
-                            "layout" | "title" | "lang" | "description" | "render" | "model"
+                            "layout"
+                                | "title"
+                                | "lang"
+                                | "description"
+                                | "section"
+                                | "render"
+                                | "model"
                         ) {
                             return Err(
                                 loc.error("NB6001", format!("Unknown Front Matter key {text}"))

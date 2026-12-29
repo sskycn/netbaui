@@ -66,6 +66,22 @@ pnpm netbaui build --config my-admin/netbaui.config.json
 
 应用通过 `request({ operation, method, path, query, body, signal })` 对接后端。页面的 `can(operation, row)` 控制操作可见性。服务端负责最终授权。生成的列表页打开后可能发送真实请求，示例文档本身不提供后端。
 
+## 独立请求模块
+
+从 0.13.0 开始，CLI 与 Studio 同时生成独立 ESM 和类型声明。可在 `src/scripts/` 的自有模块中复用已选择的操作，不引入表格或 DOM。生成页面使用相同的请求模块。
+
+```js
+import { request } from './api.js';
+import { createRequests } from './generated/projects.requests.js';
+
+const api = createRequests(request);
+const controller = new AbortController();
+const result = await api.listProjects({ query: { page: 1, limit: 10 }, signal: controller.signal });
+console.log(result);
+```
+
+操作名使用 operationId 或方法和路径，如 `api['GET /teams']`。行操作传入 `id`，请求模块负责路径编码。可传 `body`、`query` 和 `signal`，卸载时调用 `controller.abort()`。请求返回适配器的原始响应，类型为 `unknown`。`Operations` 中的 result 描述页面投影。调用方负责校验外层数据、错误处理及操作授权，不会自动执行页面的 can 回调。
+
 ## 增量同步
 
 把示例 `projects.yaml` 中三条路径的前缀从 `/projects` 改为 `/v2/projects`，保留操作 ID，并把 `Project.required` 从 `[name]` 改成 `[name, ownerEmail]`。再次运行 `netbaui openapi` 可看到 5 个已选操作的路径变更，以及新增、编辑表单的必填约束变化。文件差异如下。
@@ -73,8 +89,9 @@ pnpm netbaui build --config my-admin/netbaui.config.json
 ```text
 settings  .netbaui/studio.json
 update  src/scripts/generated/projects.js
+update  src/scripts/generated/projects.requests.js
 update  src/scripts/generated/projects.types.d.ts
-pending · 2 pages · 3 files
+pending · 2 pages · 4 files
 ```
 
 此时 `--check` 返回 2。执行 `--write` 后，原页面地址、菜单、项目适配器和团队页面保持不变。表单字段由生成的 JS 描述，因此这次不需要改 HTML。重复运行时没有差异，`--check` 返回 0，文件时间戳不变。
@@ -97,11 +114,11 @@ pending · 2 pages · 3 files
 | 默认路径 | 归属与冲突处理 |
 | --- | --- |
 | `src/pages/<slug>/index.html`、`src/scripts/<slug>.js`、共享 `src/scripts/api.js` | 仅缺失时创建，后续由项目维护。新页面遇到已有手写入口时终止 |
-| `src/layouts/generated/<slug>.html`、`src/scripts/generated/<slug>.js`, `src/scripts/generated/<slug>.types.d.ts`、共享 `src/scripts/generated/resource.js`、可选的 `src/scripts/generated/_lookups.js` | 只写内容变化的文件。手改受管文件且将被替换时阻止整个批次，列出冲突路径 |
+| `src/layouts/generated/<slug>.html`、`src/scripts/generated/<slug>.js`, `<slug>.requests.js`, `<slug>.requests.d.ts`, `src/scripts/generated/<slug>.types.d.ts`、共享 `src/scripts/generated/resource.js`、可选的 `src/scripts/generated/_lookups.js` | 只写内容变化的文件。手改受管文件且将被替换时阻止整个批次，列出冲突路径 |
 | `src/layouts/menu.html` | 启用菜单后一次合并全部缺失链接。按清单顺序追加，自动发现使用稳定的标识顺序。用 `data-nb-id` 和解析后的目标路径核对身份，保留已有标题、图标和分组。标识与目标冲突时报错。未知布局列出待手工接入的链接 |
 | `.netbaui/studio.json` | 合并一次，复用版本 1 的页面、来源、原始默认值和文件摘要，保留其他页面。应与源码一起提交以便 CI 复现。发布不需要此文件 |
 
-示例在空白 Shell 中写入 14 个不同文件，包括 5 个首次创建的文件、7 个受管文件、1 份菜单和 1 份状态。
+示例在空白 Shell 中写入 18 个不同文件，包括 5 个首次创建的文件、11 个受管文件、1 份菜单和 1 份状态。
 
 ## CI 检查
 

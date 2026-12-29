@@ -159,7 +159,7 @@ test('The CLI and Studio share field overrides, source identity, menu links and 
       '--ui-root',root,'openapi','--json',...args
     ],{cwd,encoding:'utf8'}));
     cpSync(join(root,'docs/openapi-example'),cwd,{recursive:true});
-    expect(cli('--write').files).toHaveLength(14);
+    expect(cli('--write').files).toHaveLength(18);
     await page.goto(studio);
     await expect(page.locator('#source')).toHaveText('./projects.yaml');
     await page.locator('#columns').getByLabel('name 显示名称').fill('Project name');
@@ -169,7 +169,7 @@ test('The CLI and Studio share field overrides, source identity, menu links and 
     writeFileSync(yaml,readFileSync(yaml,'utf8').replaceAll('/projects','/v2/projects')
       .replace('required: [name]','required: [name, ownerEmail]'));
     const result = cli('--write');
-    expect(result.files.map(f=>f.file)).toEqual(['.netbaui/studio.json','src/scripts/generated/projects.js','src/scripts/generated/projects.types.d.ts']);
+    expect(result.files.map(f=>f.file)).toEqual(['.netbaui/studio.json','src/scripts/generated/projects.js','src/scripts/generated/projects.requests.js','src/scripts/generated/projects.types.d.ts']);
     await page.reload();
     await expect(page.locator('#preview')).toContainText('Project name');
     const choose=page.waitForEvent('filechooser');
@@ -338,12 +338,12 @@ test('Studio imports URL YAML, syncs two saved pages from JSON and runs the new 
       await page.screenshot({path:info.outputPath('sync.png')});
       await page.locator('#review').click();
       await expect(page.locator('#changes')).toContainText('generated/contacts.js');
-      await expect(page.locator('#changes')).toContainText('generated/notify.js');
+      await expect(page.locator('#changes')).toContainText('generated/notify.requests.js');
       await page.keyboard.press('Escape');
       expect(readFileSync(meta,'utf8')).toBe(original);
       await applyDraft(page);
       expect(readFileSync(api,'utf8')).toContain('App-owned adapter');
-      expect(readFileSync(join(cwd,'src/scripts/generated/notify.js'),'utf8')).toContain('/v2/notify');
+      expect(readFileSync(join(cwd,'src/scripts/generated/notify.requests.js'),'utf8')).toContain('/v2/notify');
       expect(readFileSync(join(cwd,'src/scripts/generated/contacts.js'),'utf8')).not.toContain(host);
       const saved=JSON.parse(readFileSync(meta,'utf8')).pages;
       expect(saved.contacts.digest).toBe(saved.notify.digest);

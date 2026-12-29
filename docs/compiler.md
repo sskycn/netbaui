@@ -19,7 +19,7 @@ pnpm pack --pack-destination ../
 Package the executable for the consumer's build OS and CPU. Install the matching private archive as a development dependency in a separate application. The wrapper uses the bundled binary or the path in `NETBAUI_RS`. Browser imports work across platforms.
 
 ```sh
-pnpm add -D --save-exact ../netba-ui-0.12.0.tgz
+pnpm add -D --save-exact ../netba-ui-0.13.0.tgz
 pnpm exec netbaui init
 pnpm exec netbaui check
 pnpm exec netbaui build
@@ -192,6 +192,9 @@ Source diagnostics include a relative location, severity, code, excerpt and expa
 | NB4001–NB4003 | Supply missing parameters, correct slot ownership or move values out of executable contexts. |
 | NB5001–NB5002 | Resolve ownership conflicts, path overlap or invalid configuration. |
 | NB7001–NB7005 | Check the document language, title, viewport, image alternatives and button names in that order. |
+| NB7006 | Provide an explicit or wrapping label, aria label, labelledby reference or title for the control. Placeholder and option text do not count. |
+| NB7007 | Give a link with an href visible text or an accessible name. |
+| NB7008 | During SSR release verification, add a public route for the linked template preview or change the link to a public URL. |
 | NB7101 | Replace obsolete elements with standard HTML and CSS. |
 | NB5003 | Install the Node package and compiler from the same build. Check or unset `NETBAUI_RS`, then restart the Node process. |
 
