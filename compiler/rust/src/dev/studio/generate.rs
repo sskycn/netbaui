@@ -534,16 +534,16 @@ pub fn page(ws: &mut Workspace, plan: &mut Plan, page: &Page, attach: bool) -> R
 
 // Parse the fragment for identity and byte offsets, then splice only the new
 // links into the original. Keep comments, grouping and hand-edited markup.
-pub(super) fn menu(ws: &Workspace, plan: &mut Plan, pages: &[Page]) -> Result<()> {
+pub(super) fn menu(ws: &Workspace, plan: &mut Plan, pages: &[(String, String)]) -> Result<()> {
     use swc_html_ast::{Child, DocumentMode, Element, Namespace};
     use swc_html_parser::{parse_file_as_document_fragment, parser::ParserConfig};
     use url::Url;
 
     let name = format!("{}/menu.html", ws.layouts);
     let manual = |plan: &mut Plan| {
-        for page in pages {
+        for (slug, _) in pages {
             plan.notes
-                .push(format!("请手动添加导航链接 {}/index.html", page.slug));
+                .push(format!("请手动添加导航链接 {slug}/index.html"));
         }
     };
     let Some(original) = ws
@@ -633,8 +633,7 @@ pub(super) fn menu(ws: &Workspace, plan: &mut Plan, pages: &[Page]) -> Result<()
         }
     }
     let mut additions = String::new();
-    for page in pages {
-        let slug = &page.slug;
+    for (slug, title) in pages {
         let entry = format!("{}/{slug}/index.html", ws.pages);
         let href = relative(&name, &entry);
         let target = base.join(&href).map_err(|_| "无效菜单链接")?;
@@ -656,7 +655,7 @@ pub(super) fn menu(ws: &Workspace, plan: &mut Plan, pages: &[Page]) -> Result<()
             additions.push_str(&format!(
                 "  <a class=\"nb-menu-item\" data-nb-id=\"{slug}\" href=\"{}\">{}</a>\n",
                 escape(&href),
-                escape(&page.title)
+                escape(title)
             ));
         }
     }

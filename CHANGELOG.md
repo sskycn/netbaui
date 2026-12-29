@@ -4,6 +4,7 @@ This is the release history for the private `@netba/ui` package. Each version li
 
 ## Unreleased
 
+- [Studio's batch editor](docs/dev-studio.md#edit-a-batch-visually) opens and creates `netbaui.openapi.json`. Review the manifest alone or sync it with generated pages, requests and missing menu links. Upgrade local and CI tools before using the new optional page fields `menu` and `menuTitle`.
 - [`netbaui serve`](docs/serve-cli.md) and `netbaui-rs serve` serve manifest-listed files and optionally render selected pages with `--ssr FILE`. Manifest builds now reserve `data-nb-ssr` for text bindings. Rename any unrelated uses of that attribute before rebuilding. Ordinary manifests and browser assets keep their existing format.
 - [`netbaui openapi`](docs/openapi-cli.md) and `netbaui-rs openapi` generate and sync pages, menus and request modules from multiple local or remote JSON and YAML documents. Preview by default, apply with `--write` and check for drift with `--check --json`. Studio and the CLI share the saved mappings.
 - [NetbaUI Studio](docs/dev-studio.md) imports OpenAPI 3.0, 3.1 and Swagger 2.0 from HTTP(S) URLs and local JSON or YAML files. Sync a saved page and optionally other pages from the same URL. Review field, route and request changes before applying them together. Existing file mappings can switch to a URL without recreating the page.

@@ -44,13 +44,13 @@ pub struct Workspace {
     pub assets: String,
     pub layout: Option<String>,
     state: State,
-    revision: String,
+    pub(super) revision: String,
     url: String,
 }
 
 // All targets are relative names chosen by the generator. Check ancestors even
 // for a missing leaf, including on the second pass immediately before writing.
-fn target(root: &Path, file: &str) -> Result<PathBuf> {
+pub(super) fn target(root: &Path, file: &str) -> Result<PathBuf> {
     let mut path = root.to_owned();
     for part in Path::new(file).components() {
         let Component::Normal(name) = part else {
@@ -67,7 +67,7 @@ fn target(root: &Path, file: &str) -> Result<PathBuf> {
     }
     Ok(path)
 }
-fn read(root: &Path, file: &str) -> Result<Option<String>> {
+pub(super) fn read(root: &Path, file: &str) -> Result<Option<String>> {
     let path = target(root, file)?;
     match fs::metadata(&path) {
         Ok(meta) if meta.is_file() && meta.len() <= LIMIT => fs::read_to_string(path)
@@ -222,41 +222,44 @@ impl Workspace {
                 return Err("只能同步同一文档下的已生成页面".into());
             }
         }
+        let links = draft
+            .page
+            .iter()
+            .filter(|_| draft.menu)
+            .map(|p| (p.slug.clone(), p.title.clone()))
+            .collect();
         let pages = draft.page.into_iter().chain(draft.linked).collect();
-        self.stage(
-            pages,
-            usize::from(draft.menu),
-            draft.theme,
-            draft.attach,
-            options,
-        )
+        self.stage(pages, links, draft.theme, draft.attach, options)
+    }
+
+    pub(super) fn empty_plan(&self) -> Result<Plan> {
+        Ok(Plan {
+            id: nonce()?,
+            revision: self.revision.clone(),
+            changes: Vec::new(),
+            preserved: Vec::new(),
+            notes: Vec::new(),
+        })
     }
 
     pub(super) fn batch(
         self,
         pages: Vec<Page>,
-        menu: bool,
+        links: Vec<(String, String)>,
         options: &ProjectOptions,
     ) -> Result<Plan> {
-        let links = if menu { pages.len() } else { 0 };
         self.stage(pages, links, None, false, options)
     }
 
     fn stage(
         mut self,
         pages: Vec<Page>,
-        links: usize,
+        links: Vec<(String, String)>,
         theme: Option<Theme>,
         attach: bool,
         options: &ProjectOptions,
     ) -> Result<Plan> {
-        let mut plan = Plan {
-            id: nonce()?,
-            revision: self.revision.clone(),
-            changes: Vec::new(),
-            preserved: Vec::new(),
-            notes: Vec::new(),
-        };
+        let mut plan = self.empty_plan()?;
         if let Some(theme) = theme {
             generate::theme(&mut self, &mut plan, &theme, attach)?;
             self.state.theme = Some(theme);
@@ -269,8 +272,8 @@ impl Workspace {
             generate::page(&mut self, &mut plan, page, attach)
                 .map_err(|e| format!("{} · {e}", page.slug))?;
         }
-        if links > 0 && !pages.is_empty() {
-            generate::menu(&self, &mut plan, &pages[..links])?;
+        if !links.is_empty() {
+            generate::menu(&self, &mut plan, &links)?;
         }
         for page in pages {
             self.state.pages.insert(page.slug.clone(), page);
@@ -353,7 +356,7 @@ pub struct Plan {
 }
 
 impl Plan {
-    fn record(
+    pub(super) fn record(
         &mut self,
         file: String,
         before: Option<String>,
@@ -547,7 +550,13 @@ mod tests {
             preserved: Vec::new(),
             notes: Vec::new(),
         };
-        for file in ["before", "nested/new", "concurrent", META] {
+        for file in [
+            "before",
+            "nested/new",
+            "concurrent",
+            META,
+            "netbaui.openapi.json",
+        ] {
             plan.record(
                 file.into(),
                 read(&root, file).unwrap(),
@@ -571,6 +580,7 @@ mod tests {
         assert_eq!(read(&root, "before").unwrap().as_deref(), Some("original"));
         assert!(!root.join("nested").exists());
         assert!(!root.join(".netbaui").exists());
+        assert!(!root.join("netbaui.openapi.json").exists());
     }
 
     #[cfg(unix)]

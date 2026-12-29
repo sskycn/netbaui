@@ -52,6 +52,8 @@ pnpm netbaui build --config my-admin/netbaui.config.json
 
 A version 1 batch has a global `menu` boolean and a nonempty `sources` array. Each source has an `input`, optional request prefix `base` and optional `pages` array. Omitting `base` preserves the existing page’s prefix. New pages default to the current origin root. The static site’s `base` is independent. Each explicit page requires a unique `slug` and nonempty `operations`. It may override `title`, `rowKey`, `rows`, `total`, `pageKey` and `sizeKey`. The CLI rejects unknown fields, empty lists, duplicate selections, combinations across resources and invalid mappings. Each page has at most one list. Row actions require a readable row key. Server paging requires two distinct query parameters and valid collection and count paths. For example, set `"rows": "payload.entries"` for an array of objects and `"total": "meta.found"` for a numeric count. Use an empty collection path and local pagination for a root array.
 
+[Edit the default manifest in Studio](dev-studio.md#edit-a-batch-visually). With global `menu` enabled, an explicit page may use `"menu": false` to skip its link or `"menuTitle": "Project list"` to label a new link. The default label is the page title. Labels can have up to 80 characters. Existing links remain intact. Both fields are optional version 1 extensions. Upgrade local and CI tools before using them because older CLIs reject unknown keys.
+
 The first write generates **two pages, six operations and two menu links**. The project page selects five operations by ID. The team page selects one by method and path. The batch excludes `deleteProject`.
 
 | Request | Generated UI and behavior |
@@ -119,7 +121,7 @@ When `requiresConfirmation` is true, review the change and supply that `planHash
 
 ## Safeguards and limits
 
-- The CLI and Studio share native Rust code for parsing, mapping, reconciliation and generation. Studio saves presentation edits in the project. Only the CLI reads the batch file. Sync custom response envelopes that require explicit paths with the same batch.
+- The CLI and Studio share native Rust code for parsing, mapping, reconciliation and generation. Studio saves presentation edits in the project. The CLI and Studio batch editor read the same manifest. Single-page editing works independently.
 - The CLI reads each document once, deduplicates shared files and checks proposed changes together in a staging directory. It rechecks settings and targets before writing, rejecting paths outside the project, symlinks and stale plans. If a write or the final check fails, rollback restores only files that still match the attempted writes, preserving concurrent edits.
 - [Studio limits](dev-studio.md#limits-and-safeguards) apply. Allow up to 4 MiB and 500 parsed operations per document, 64 operations per page and 4 MiB of saved settings. Local references and flat JSON forms are supported. External references, complex unions and uploads require manual integration. Unsupported operations produce warnings. Selecting one explicitly is an error.
 - HTTP(S) requests use Studio timeouts, proxies and direct loopback reads. The CLI ignores server declarations and refuses redirects or URLs containing user information, queries or fragments. Use local copies of protected documents. Keep secrets out of paths, fields and enums.

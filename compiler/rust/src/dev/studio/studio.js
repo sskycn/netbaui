@@ -1,70 +1,26 @@
+import { action, check, choose, kinds, labelled, node, post } from './controls.js';
+import { createBatch } from './batch.js';
 import { selection } from './contract.js';
 import { defaults, themeEditor } from './theme.js';
 import { preview, destroyPreview } from './preview.js';
 
 const $ = id => document.getElementById(id);
-const token = document.querySelector('[name="studio-token"]').content;
-const kinds = { list:'列表', detail:'详情', edit:'编辑', delete:'删除', create:'新增', action:'自定义操作' };
+const batch = createBatch(()=>project,()=>review(true));
+const batching = () => !$('batch-stage').hidden;
 let project, page, theme, sample, selected, plan, untouched;
 let loading = 0, importing, sourceLink, editingSlug, updates = [], linked = [];
+let stalePage = false;
 
-async function post(path, payload = {}, signal) {
-  const file = payload instanceof Blob;
-  const response = await fetch('/' + path, {
-    method:'POST', signal, headers:{ 'Content-Type':file ? 'application/octet-stream' : 'application/json', 'X-Netba-Studio':token },
-    body:file ? payload : JSON.stringify(payload)
-  });
-  if (!response.headers.get('Content-Type')?.includes('application/json')) {
-    throw new Error(response.status === 413 ? file ? '接口文档不能超过 4 MiB' : '配置超过 1 MiB，请减少操作或列' : 'Studio 会话已结束，请重新打开开发地址');
-  }
-  const value = await response.json();
-  if (!response.ok) throw new Error(value.error);
-  return value;
-}
 function message(text, problem = false) {
   $('status').hidden = !text;
   $('status').textContent = text;
   $('status').classList.toggle('problem',problem);
-}
-function node(tag, classes, text) {
-  const el = document.createElement(tag);
-  el.className = classes;
-  if (text != null) el.textContent = text;
-  return el;
-}
-function action(label, run) {
-  const el = node('button','text',label);
-  el.onclick = run;
-  return el;
-}
-function choose(label, options, value, update) {
-  const el = node('select','nb-select nb-select-sm');
-  el.setAttribute('aria-label',label);
-  for (const [v, text] of Object.entries(options)) el.add(new Option(text,v));
-  el.value = value;
-  el.onchange = () => update(el.value);
-  return el;
 }
 function textField(model, key, label, change = edited) {
   const el = node('input','nb-input nb-input-sm');
   el.setAttribute('aria-label',label);
   el.value = model[key];
   el.oninput = () => { model[key] = el.value; change(); };
-  return el;
-}
-function check(label, value, change) {
-  const el = node('label','check');
-  const input = document.createElement('input');
-  input.type = 'checkbox';
-  input.checked = value;
-  input.setAttribute('aria-label',label);
-  input.onchange = () => change(input.checked);
-  el.append(input);
-  return el;
-}
-function labelled(name, input) {
-  const el = node('label','',name);
-  el.append(input);
   return el;
 }
 function selectedPage() {
@@ -81,6 +37,7 @@ function edited() {
   ready();
 }
 function ready() {
+  if (batching()) return batch.ready();
   const local = $('scope').value === 'page';
   $('attach').parentElement.hidden = local;
   $('local-note').hidden = !local;
@@ -160,6 +117,7 @@ function operation(op) {
 }
 
 function display(model, enabled, chosen) {
+  stalePage = false;
   page = model;
   selected = chosen;
   $('source').title = $('source').textContent = page.source;
@@ -369,15 +327,58 @@ function showChange({ file, kind, before, after }) {
   };
   return block;
 }
-async function review() {
+function showBatchChanges(result) {
+  const pages=result.pages.filter(p=>p.selected);
+  const notes=pages.map(p=>{
+    const count=p.operations.filter(o=>o.selected).length;
+    return [p.title+' · /'+p.slug+'/ · '+count+' 项操作',...p.changes.map(s=>'  '+s)].join('\n');
+  });
+  const warnings=result.diagnostics.map(item=>item.message);
+  const heading=node('details','batch-notes');
+  heading.open=pages.some(p=>p.changes.length) || warnings.length>0;
+  heading.append(node('summary','','页面与接口 · '+pages.length+' 个页面'+(warnings.length?' · '+warnings.length+' 条提示':'')),
+    node('div','',[...notes,...warnings].join('\n')));
+  $('changes').append(heading);
+}
+function allowApply() {
+  $('apply').disabled = !plan || !plan.changes.length || plan.changes.some(c=>c.kind==='conflict') ||
+    (plan.requiresConfirmation && !$('confirm-batch').checked);
+}
+async function review(configOnly = false) {
   const ticket = ++loading;
+  plan=null;
+  $('heading').textContent = batching() ? configOnly ? '保存清单' : '批量同步预览' : '查看变更';
+  $('apply').textContent = batching() ? configOnly ? '保存清单' : '应用并同步' : '应用到项目';
+  $('confirm-behavior').hidden=true;
+  $('confirm-batch').checked=false;
   $('changes').replaceChildren();
   $('summary').textContent = '正在检查候选项目…';
   $('apply').disabled = true;
+  $(configOnly ? 'batch-save' : 'review').focus({preventScroll:true});
   $('diff').showModal();
   try {
+    if (batching()) {
+      const result=await batch.review(configOnly);
+      if (ticket!==loading || !$('diff').open) return;
+      plan=result;
+      batch.updateCatalogs(result);
+      $('summary').textContent=[
+        result.configOnly ? '仅保存 netbaui.openapi.json，不更改页面或菜单。' : '将清单、页面、菜单和请求逻辑一起同步。',
+        plan.changes.length ? plan.changes.length+' 个文件有变更' : '项目已是最新，没有文件变更',
+        plan.changes.some(c=>c.kind==='conflict') ? '检测到手工修改，请先手动合并。此次不会写入。' : '',
+        ...plan.notes
+      ].filter(Boolean).join('\n');
+      showBatchChanges(plan);
+      $('changes').append(...plan.changes.map(showChange));
+      $('confirm-behavior').hidden=!plan.requiresConfirmation;
+      allowApply();
+      return;
+    }
     const local = $('scope').value === 'page';
     const draft = $('include-page').checked ? selectedPage() : null;
+    if (draft && stalePage && draft.slug===editingSlug) {
+      throw new Error('批量同步已更新此页面，单页草稿已保留。请重新选择项目页面或同步当前草稿后再查看变更。');
+    }
     if (draft && draft.slug !== editingSlug && Object.hasOwn(project.pages,draft.slug)) {
       throw new Error('页面标识已被占用，请更改标识或在项目页面中同步。');
     }
@@ -396,18 +397,36 @@ async function review() {
     ].filter(Boolean).join('\n');
     $('changes').replaceChildren(...plan.changes.map(showChange));
     $('apply').disabled = conflict || !plan.changes.length;
-  } catch (err) { $('summary').textContent = err.message; }
+  } catch (err) { if (ticket === loading) $('summary').textContent = err.message; }
 }
 async function apply() {
   $('apply').disabled = true;
-  $('summary').textContent = '正在写入并构建项目…';
+  $('summary').textContent = plan.pages ? '正在复核接口文档与项目文件…' : '正在写入并构建项目…';
+  $('confirm-batch').disabled=true;
   $('diff').oncancel = event => event.preventDefault();
   for (const b of document.querySelectorAll('.close')) b.disabled = true;
   try {
-    await post('apply',{ id:plan.id });
+    const previous = project.pages[editingSlug];
+    const cleanPage = previous && JSON.stringify(previous) === JSON.stringify(selectedPage());
+    await post('apply',{ id:plan.id, confirmed:$('confirm-batch').checked });
     const updated = await post('state');
     project = updated;
     loadPages();
+    if (plan.pages) {
+      await batch.applied();
+      if (!plan.configOnly && (untouched || cleanPage)) {
+        if (editingSlug) $('saved').value=editingSlug;
+        else $('saved').selectedIndex=1;
+        saved();
+      } else if (previous && JSON.stringify(previous)!==JSON.stringify(project.pages[editingSlug])) {
+        stalePage = true;
+      }
+      $('diff').close();
+      if (plan.configOnly) $('review').focus({preventScroll:true});
+      message(plan.configOnly ? '已保存 netbaui.openapi.json。' : '已同步到项目，构建成功。');
+      return;
+    }
+    batch.projectChanged();
     $('diff').close();
     message('已写入项目，构建成功。');
     if ($('include-page').checked) {
@@ -420,9 +439,14 @@ async function apply() {
       link.href = project.url + page.slug + '/index.html';
       $('status').append(link);
     }
-  } catch (err) { $('summary').textContent = err.message; }
+  } catch (err) {
+    plan=null;
+    $('confirm-behavior').hidden=true;
+    $('summary').textContent = err.message;
+  }
   finally {
     $('diff').oncancel = null;
+    $('confirm-batch').disabled=false;
     for (const b of document.querySelectorAll('.close')) b.disabled = false;
   }
 }
@@ -442,12 +466,28 @@ async function start() {
     $('include-theme').checked = true;
     ready();
   };
-  for (const name of ['theme','api']) $(name + '-tab').onclick = () => {
-    for (const tab of ['theme','api']) {
+  const tabs = ['theme','api','batch'];
+  for (const name of tabs) $(name + '-tab').onclick = () => {
+    for (const tab of tabs) {
       $(tab).hidden = tab !== name;
       $(tab + '-tab').setAttribute('aria-pressed',String(tab === name));
     }
     document.querySelector('.scroll').scrollTop = 0;
+    $('batch-stage').hidden = name!=='batch';
+    $('single-stage').hidden = name==='batch';
+    if (batching()) {
+      if (importing && page) {
+        ++loading;
+        importing.abort();
+        importing=null;
+        busy(false);
+        $('import-status').textContent='';
+      }
+      batch.enter();
+      return;
+    }
+    batch.stop();
+    ready();
     document.querySelector('.specimen').hidden = name !== 'theme';
     if (untouched && sample) {
       $('include-page').checked = name === 'api' && !$('include-theme').checked;
@@ -485,12 +525,14 @@ async function start() {
   $('include-theme').onchange = ready;
   $('empty').onchange = redraw;
   $('restart').onclick = () => { $('empty').checked = $('fail').checked = false; redraw(); };
-  $('review').onclick = review;
+  $('review').onclick = ()=>review();
+  $('confirm-batch').onchange=allowApply;
   $('apply').onclick = apply;
   for (const b of document.querySelectorAll('.close')) b.onclick = () => $('diff').close();
   if (Object.keys(project.pages).length) { $('saved').selectedIndex = 1; saved(); }
   else await readDocument({example:true,initial:true});
   if (project.error) message(project.error,true);
+  if (location.hash==='#batch') $('batch-tab').click();
 }
-window.addEventListener('pagehide',event => { if (!event.persisted) { importing?.abort(); destroyPreview(); } });
+window.addEventListener('pagehide',event => { if (!event.persisted) { importing?.abort(); batch.stop(); destroyPreview(); } });
 start().catch(e => message(e.message,true));

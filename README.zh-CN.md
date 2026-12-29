@@ -18,7 +18,7 @@
 
 运行 `netbaui dev`，打开终端中的 [NetbaUI Studio](docs/dev-studio.zh-CN.md) 地址，即可调整主题、从文件或 URL 导入 OpenAPI 或 Swagger 文档（JSON、YAML），用模拟数据试用操作页面。接口变更后可同步页面和请求逻辑，审阅差异后写入项目。仅需应用预览时使用 `netbaui dev --no-studio`。
 
-运行 [`netbaui openapi api.yaml --menu`](docs/openapi-cli.zh-CN.md) 预览后台页面、菜单和请求逻辑，加 `--write` 写入。可用[批次清单](docs/openapi-example/netbaui.openapi.json)指定多个来源，在 CI 中运行 `netbaui openapi --check --json` 检查是否需要同步。
+在 [Studio 的批量生成面板](docs/dev-studio.zh-CN.md#可视化编辑批次清单)编辑 `netbaui.openapi.json`，按资源勾选接口、设置页面和菜单，预览并增量同步。也可运行 [`netbaui openapi api.yaml --menu`](docs/openapi-cli.zh-CN.md) 预览后台页面、菜单和请求逻辑，加 `--write` 写入。可用[批次清单](docs/openapi-example/netbaui.openapi.json)指定多个来源，在 CI 中运行 `netbaui openapi --check --json` 检查是否需要同步。
 
 执行 `netbaui build --manifest` 和 [`netbaui serve`](docs/serve-cli.zh-CN.md)，即可在 `127.0.0.1:4177` 访问发布产物。需要服务端渲染时，构建前显式设置 `base`，用 `data-nb-ssr` 标记动态文本，再运行 `netbaui serve --ssr netbaui.ssr.json`。原生服务直接返回完整 HTML，无需客户端水合或 Node.js 服务。
 

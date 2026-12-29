@@ -7,6 +7,7 @@
   <title>NetbaUI Studio</title>
   <link rel="stylesheet" href="./netbaui.css">
   <link rel="stylesheet" href="./studio.css">
+  <link rel="stylesheet" href="./batch.css">
   <script type="module" src="./studio.js"></script>
 </head>
 <body class="nb-body">
@@ -14,6 +15,7 @@
     <symbol id="logo" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 1 23 7 12 13 1 7zM1 12l3-1.6 8 4.4 8-4.4 3 1.6-11 6zM1 17l3-1.6 8 4.4 8-4.4 3 1.6-11 6z"/></symbol>
     <symbol id="branch" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M5 16v-4h14v4M12 8v4"/></symbol>
     <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h4m6 0h8M3 17h9m6 0h3"/><circle cx="10" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></symbol>
+    <symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol>
   </svg>
   <header class="top">
     <div class="identity"><svg aria-hidden="true"><use href="#logo"/></svg><strong>NetbaUI</strong> Studio</div>
@@ -26,6 +28,7 @@
     <aside aria-label="生成设置">
       <nav aria-label="配置">
         <button aria-pressed="true" aria-controls="api" id="api-tab"><svg aria-hidden="true"><use href="#branch"/></svg>接口与操作</button>
+        <button aria-pressed="false" aria-controls="batch batch-stage" id="batch-tab"><svg aria-hidden="true"><use href="#layers"/></svg>批量生成</button>
         <button aria-pressed="false" aria-controls="theme" id="theme-tab"><svg aria-hidden="true"><use href="#sliders"/></svg>样式与主题</button>
       </nav>
       <div class="scroll">
@@ -63,6 +66,27 @@
             <span id="layout" class="muted"></span>
           </div>
         </section>
+        <section id="batch" hidden>
+          <div class="block">
+            <div class="line"><code>netbaui.openapi.json</code><button class="text" id="batch-reload">重新载入</button></div>
+            <div class="line"><h2>接口来源</h2><button id="batch-add" class="text">＋ 添加来源</button></div>
+            <div id="batch-sources" aria-label="来源列表" role="group"></div>
+            <form id="batch-source" hidden>
+              <label>文档路径或 URL<input class="nb-input nb-input-sm" id="batch-input" required placeholder="api/projects.yaml 或 https://…" spellcheck="false" autocomplete="off"></label>
+              <label>请求前缀<input class="nb-input nb-input-sm" id="batch-base" placeholder="如 /api，留空沿用项目设置" spellcheck="false" autocomplete="off"></label>
+              <div class="line">
+                <button type="button" id="batch-remove" class="text">移除来源</button>
+                <button type="submit" id="batch-read" class="nb-button nb-button-sm nb-button-outline">读取接口</button>
+              </div>
+            </form>
+          </div>
+          <div class="block">
+            <div class="line"><h2>侧栏菜单</h2><label class="check"><input id="batch-menu" type="checkbox">补充菜单入口</label></div>
+            <div id="batch-nav" aria-label="菜单预览" role="group"></div>
+            <span class="muted" id="batch-menu-hint"></span>
+          </div>
+          <div class="block"><details id="batch-json"><summary>查看清单 JSON</summary><pre tabindex="0"></pre></details></div>
+        </section>
         <section id="theme" hidden>
           <div class="block">
             <div class="line"><h2>外观设置</h2><button id="reset" class="text">全部重置</button></div>
@@ -83,7 +107,34 @@
         </section>
       </div>
     </aside>
-    <section class="stage" aria-label="实时预览">
+    <section id="batch-stage" class="stage" aria-label="批量生成" hidden>
+      <header class="tools">
+        <h2>批量生成</h2><span id="batch-count" class="muted"></span>
+        <span id="batch-state" class="tag"></span>
+        <button id="batch-all" class="text">读取全部</button>
+        <button id="batch-save" class="nb-button nb-button-sm">仅保存清单</button>
+      </header>
+      <div id="batch-status" role="status" hidden></div>
+      <div class="batch-grid">
+        <section class="batch-catalog" aria-label="接口列表">
+          <div class="line"><h2>接口列表</h2><span id="batch-format" class="muted"></span></div>
+          <div class="batch-filter">
+            <label><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+              <input id="batch-search" type="search" class="nb-input nb-input-sm" aria-label="搜索接口" placeholder="搜索名称、路径或操作 ID">
+            </label>
+            <button id="batch-suggest" class="text">选择推荐项</button>
+          </div>
+          <details id="batch-warnings" hidden><summary></summary><ul></ul></details>
+          <div id="batch-groups"></div>
+        </section>
+        <section class="batch-inspector" aria-label="页面配置">
+          <div class="line"><h2>页面配置</h2><button id="batch-new" class="text">＋ 新建页面</button></div>
+          <label class="batch-label">生成方式<select id="batch-mode" class="nb-select nb-select-sm"><option value="manual">指定页面与接口</option><option value="auto">自动发现列表资源</option></select></label>
+          <div id="batch-page"></div>
+        </section>
+      </div>
+    </section>
+    <section id="single-stage" class="stage" aria-label="实时预览">
       <header class="tools">
         <h2>页面预览</h2><span class="tag" id="mode">示例数据</span>
         <select id="scheme" aria-label="预览主题"><option value="">项目默认</option><option value="light">浅色预览</option><option value="dark">深色预览</option></select>
@@ -125,6 +176,7 @@
   <dialog id="diff" aria-labelledby="heading">
     <header class="tools"><h2 id="heading">查看变更</h2><button class="text close">关闭</button></header>
     <div id="summary" role="status"></div>
+    <label id="confirm-behavior" class="check" hidden><input type="checkbox" id="confirm-batch">我已核对请求方法、操作类型或位置变化</label>
     <div id="changes"></div>
     <footer class="tools"><button class="nb-button close">取消</button><button class="nb-button nb-button-primary" id="apply" disabled>应用到项目</button></footer>
   </dialog>

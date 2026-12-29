@@ -1,4 +1,6 @@
 //! Standalone batch generation. Only the final, reviewed plan may write files.
+pub(super) mod editor;
+
 use super::{
     Result, contract, document,
     generate::{self, Page},
@@ -142,6 +144,10 @@ struct Selection {
     total: Option<String>,
     page_key: Option<String>,
     size_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    menu: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    menu_title: Option<String>,
 }
 
 fn read(path: &Path) -> Result<Vec<u8>> {
@@ -191,9 +197,6 @@ fn batch(args: &Args, root: &Path) -> Result<(Batch, PathBuf)> {
     let body = read(&path)?;
     let batch: Batch = serde_json::from_slice(body.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&body))
         .map_err(|e| format!("Invalid batch {} · {e}", path.display()))?;
-    if batch.version != 1 || batch.sources.is_empty() {
-        return Err("Expected version 1 and non-empty sources in openapi batch".into());
-    }
     Ok((batch, path.parent().unwrap_or(root).to_owned()))
 }
 
@@ -430,6 +433,11 @@ impl Selection {
     }
 
     fn apply(&self, page: &mut Page, schema: &Page, enabled: &[String]) -> Result<()> {
+        if self.menu_title.as_ref().is_some_and(|s| {
+            s.trim().is_empty() || s.chars().count() > 80 || s.chars().any(char::is_control)
+        }) {
+            return Err("Invalid menuTitle".into());
+        }
         page.slug = self.slug.clone();
         if let Some(v) = &self.title {
             page.title = v.clone();
@@ -464,6 +472,17 @@ struct Target<'a> {
     selection: Option<&'a Selection>,
     previous: Option<&'a Page>,
     ids: Vec<String>,
+}
+
+fn suggested(page: &Page) -> Vec<String> {
+    if !page.operations.iter().any(|op| op.kind == "list") {
+        return vec![];
+    }
+    page.operations
+        .iter()
+        .filter(|op| matches!(op.kind.as_str(), "list" | "detail" | "edit" | "create"))
+        .map(|op| op.id.clone())
+        .collect()
 }
 
 fn targets<'a>(
@@ -541,15 +560,7 @@ fn targets<'a>(
                     page.slug
                 ));
             }
-            let ids = if page.operations.iter().any(|op| op.kind == "list") {
-                page.operations
-                    .iter()
-                    .filter(|op| matches!(op.kind.as_str(), "list" | "detail" | "edit" | "create"))
-                    .map(|op| op.id.clone())
-                    .collect()
-            } else {
-                vec![]
-            };
+            let ids = suggested(page);
             targets.push(Target {
                 group,
                 selection: None,
@@ -631,6 +642,126 @@ fn select_pages(
     Ok(pages)
 }
 
+impl Source {
+    fn parse(&self, origin: &Origin) -> Result<(contract::Contract, String, String)> {
+        let input = origin
+            .load()
+            .map_err(|e| format!("{} · {e}", origin.id()))?;
+        let mut paths = HashMap::new();
+        for page in self.pages.iter().flatten() {
+            let mapping = contract::ListPaths {
+                rows: page.rows.as_deref(),
+                total: page.total.as_deref(),
+            };
+            for selector in &page.operations {
+                paths.insert(selector.as_str(), mapping);
+            }
+        }
+        let mut contract = contract::parse(&input["document"], &paths)
+            .map_err(|e| format!("{} · {e}", origin.id()))?;
+        let digest = input["digest"].as_str().unwrap().to_string();
+        let format = input["format"].as_str().unwrap().to_owned();
+        drop(input);
+        for page in &mut contract.groups {
+            page.source = origin.name.clone();
+            page.source_url = origin.url.clone();
+            page.digest = digest.clone();
+        }
+        Ok((contract, digest, format))
+    }
+}
+
+type Digests = Vec<(String, String)>;
+
+impl Batch {
+    fn links(&self, pages: &[Page]) -> Vec<(String, String)> {
+        if !self.menu {
+            return vec![];
+        }
+        let overrides: HashMap<_, _> = self
+            .sources
+            .iter()
+            .filter_map(|s| s.pages.as_ref())
+            .flatten()
+            .map(|p| (&p.slug, p))
+            .collect();
+        pages
+            .iter()
+            .filter_map(|page| {
+                let choice = overrides.get(&page.slug);
+                if choice.and_then(|p| p.menu) == Some(false) {
+                    return None;
+                }
+                let title = choice
+                    .and_then(|p| p.menu_title.as_ref())
+                    .unwrap_or(&page.title);
+                Some((page.slug.clone(), title.clone()))
+            })
+            .collect()
+    }
+
+    // The CLI and editor read each contract once and use the same selection,
+    // ownership and reconciliation rules, including the no-project list mode.
+    fn collect(
+        &self,
+        root: &Path,
+        dir: &Path,
+        ws: Option<&Workspace>,
+        report: &mut Report,
+        mut inspect: impl FnMut(&Origin, &contract::Contract, &str) -> Result<()>,
+    ) -> Result<(Vec<Page>, Digests)> {
+        if self.version != 1 || self.sources.is_empty() {
+            return Err("Expected version 1 and non-empty sources in openapi batch".into());
+        }
+        let mut seen = HashSet::new();
+        let mut digests = vec![];
+        let mut pages = vec![];
+        let mut slugs = HashSet::new();
+        let mut remaining = 4 * 1024 * 1024usize;
+        for source in &self.sources {
+            let origin = Origin::resolve(&source.input, dir, root)?;
+            if !seen.insert(origin.id().to_string()) {
+                return Err(format!("Duplicate source {}", origin.id()));
+            }
+            if source
+                .base
+                .as_ref()
+                .is_some_and(|base| !generate::valid_base(base))
+            {
+                return Err(format!("Invalid API base for {}", origin.id()));
+            }
+            let (contract, digest, format) = source.parse(&origin)?;
+            inspect(&origin, &contract, &format)?;
+            digests.push((origin.id().to_owned(), digest));
+            for msg in contract.warnings {
+                report.warn(format!("{} · {msg}", origin.id()));
+            }
+            for page in select_pages(source, &origin, &contract.groups, ws, report)
+                .map_err(|e| format!("{} · {e}", origin.id()))?
+            {
+                if ws.is_some() {
+                    if !slugs.insert(page.slug.clone()) {
+                        return Err(format!(
+                            "Duplicate slug {}. Assign distinct slugs in --batch",
+                            page.slug
+                        ));
+                    }
+                    remaining = remaining
+                        .checked_sub(serde_json::to_vec(&page).unwrap().len())
+                        .ok_or("Batch exceeds 4 MiB of settings")?;
+                    pages.push(page);
+                }
+            }
+        }
+        if ws.is_some() && pages.is_empty() {
+            return Err(
+                "No pages to generate. Use --list and select operations with --batch".into(),
+            );
+        }
+        Ok((pages, digests))
+    }
+}
+
 fn execute(args: Args, report: &mut Report) -> Result<()> {
     let ws = if args.mode == Mode::List {
         None
@@ -650,74 +781,13 @@ fn execute(args: Args, report: &mut Report) -> Result<()> {
         }
     };
     let (batch, dir) = batch(&args, &root)?;
-    let mut seen = HashSet::new();
-    let mut digests = vec![];
-    let mut pages = vec![];
-    let mut slugs = HashSet::new();
-    let mut remaining = 4 * 1024 * 1024usize;
-    for source in &batch.sources {
-        let origin = Origin::resolve(&source.input, &dir, &root)?;
-        if !seen.insert(origin.id().to_string()) {
-            return Err(format!("Duplicate source {}", origin.id()));
-        }
-        if source
-            .base
-            .as_ref()
-            .is_some_and(|base| !generate::valid_base(base))
-        {
-            return Err(format!("Invalid API base for {}", origin.id()));
-        }
-        let input = origin
-            .load()
-            .map_err(|e| format!("{} · {e}", origin.id()))?;
-        let mut paths = HashMap::new();
-        for page in source.pages.iter().flatten() {
-            let mapping = contract::ListPaths {
-                rows: page.rows.as_deref(),
-                total: page.total.as_deref(),
-            };
-            for selector in &page.operations {
-                paths.insert(selector.as_str(), mapping);
-            }
-        }
-        let mut contract = contract::parse(&input["document"], &paths)
-            .map_err(|e| format!("{} · {e}", origin.id()))?;
-        let digest = input["digest"].as_str().unwrap().to_string();
-        drop(input);
-        digests.push(json!([origin.id(), digest]));
-        for msg in contract.warnings {
-            report.warn(format!("{} · {msg}", origin.id()));
-        }
-        for page in &mut contract.groups {
-            page.source = origin.name.clone();
-            page.source_url = origin.url.clone();
-            page.digest = digest.clone();
-        }
-        for page in select_pages(source, &origin, &contract.groups, ws.as_ref(), report)
-            .map_err(|e| format!("{} · {e}", origin.id()))?
-        {
-            if args.mode != Mode::List {
-                if !slugs.insert(page.slug.clone()) {
-                    return Err(format!(
-                        "Duplicate slug {}. Assign distinct slugs in --batch",
-                        page.slug
-                    ));
-                }
-                remaining = remaining
-                    .checked_sub(serde_json::to_vec(&page).unwrap().len())
-                    .ok_or("Batch exceeds 4 MiB of settings")?;
-                pages.push(page);
-            }
-        }
-    }
+    let (pages, digests) = batch.collect(&root, &dir, ws.as_ref(), report, |_, _, _| Ok(()))?;
     let Some(ws) = ws else {
         report.status = "listed";
         return Ok(());
     };
-    if pages.is_empty() {
-        return Err("No pages to generate. Use --list and select operations with --batch".into());
-    }
-    let plan = ws.batch(pages, batch.menu, &args.options)?;
+    let links = batch.links(&pages);
+    let plan = ws.batch(pages, links, &args.options)?;
     for note in &plan.notes {
         report.warn(note.clone());
     }

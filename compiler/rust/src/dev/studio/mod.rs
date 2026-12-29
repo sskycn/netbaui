@@ -23,16 +23,76 @@ use tiny_http::{Header, Method, Request, Response, Server};
 const MAX_BODY: usize = 1024 * 1024;
 type Result<T> = std::result::Result<T, String>;
 
+struct Review {
+    plan: store::Plan,
+    batch: Option<openapi::editor::Guard>,
+}
+
 pub(super) struct Call {
-    path: String,
-    body: Vec<u8>,
+    review: Option<Box<Review>>,
     reply: Sender<Result<Value>>,
+}
+
+fn dispatch(tx: &Sender<Message>, review: Option<Review>) -> Result<Value> {
+    let (reply, rx) = mpsc::channel();
+    tx.send(Message::Studio(Call {
+        review: review.map(Box::new),
+        reply,
+    }))
+    .map_err(|_| "请重新启动开发服务")?;
+    rx.recv().map_err(|_| "请重新启动开发服务")?
+}
+
+// A single worker owns the latest review for all editor modes. Document
+// fetches and staging never block the HTTP listener or the build worker.
+fn edit(
+    options: &ProjectOptions,
+    tx: &Sender<Message>,
+    pending: &mut Option<Review>,
+    path: &str,
+    body: &[u8],
+) -> Result<Value> {
+    use openapi::editor;
+    if matches!(path, "/plan" | "/batch/plan") {
+        *pending = None;
+    }
+    let workspace = store::Workspace::open(options)?;
+    match path {
+        "/batch" => editor::load(&workspace),
+        "/batch/source" => editor::discover(&workspace, body),
+        "/batch/plan" => {
+            let (plan, guard, result) = editor::review(workspace, options, body)?;
+            *pending = Some(Review {
+                plan,
+                batch: Some(guard),
+            });
+            Ok(result)
+        }
+        "/plan" => {
+            let draft = serde_json::from_slice(body).map_err(|e| format!("配置格式错误 · {e}"))?;
+            let plan = workspace.plan(draft, options)?;
+            let result = plan.describe();
+            *pending = Some(Review { plan, batch: None });
+            Ok(result)
+        }
+        "/apply" => {
+            let request: Value = serde_json::from_slice(body).map_err(|e| e.to_string())?;
+            let review = pending
+                .take()
+                .filter(|p| request["id"].as_str() == Some(&p.plan.id))
+                .ok_or("变更预览已过期，请重新检查")?;
+            if let Some(batch) = &review.batch {
+                batch.verify(&workspace, request["confirmed"] == true)?;
+            }
+            dispatch(tx, Some(review))
+        }
+        _ => Err("Unsupported request".into()),
+    }
 }
 
 pub(super) struct Studio {
     server: Arc<Server>,
     options: ProjectOptions,
-    plan: Option<store::Plan>,
     pub diagnostic: Option<String>,
 }
 
@@ -54,18 +114,24 @@ impl Studio {
         // Keep slow network reads off the editor listener and the build worker.
         // At most one active import and one pending request per dev session.
         let (imports, jobs) = mpsc::sync_channel::<(Request, Vec<u8>, bool)>(1);
+        let worker_options = options.clone();
+        let worker_tx = tx.clone();
         thread::Builder::new()
             .name("netbaui-import".into())
             .spawn(move || {
+                let mut pending = None;
                 for (request, body, remote) in jobs {
-                    let mapped = if request.url() == "/reconcile" {
-                        sync::compare(&body)
-                    } else {
-                        document::editor(body, remote)
+                    let (error_status, result) = match request.url() {
+                        "/document" => (422, document::editor(body, remote)),
+                        "/reconcile" => (422, sync::compare(&body)),
+                        path => (
+                            409,
+                            edit(&worker_options, &worker_tx, &mut pending, path, &body),
+                        ),
                     };
-                    let (status, result) = match mapped {
+                    let (status, result) = match result {
                         Ok(doc) => (200, doc),
-                        Err(error) => (422, json!({"error":error})),
+                        Err(error) => (error_status, json!({"error":error})),
                     };
                     respond(
                         request,
@@ -96,6 +162,9 @@ impl Studio {
                             "/" => ("text/html", index.as_bytes()),
                             "/studio.css" => ("text/css", include_bytes!("studio.css")),
                             "/studio.js" => ("text/javascript", include_bytes!("studio.js")),
+                            "/batch.js" => ("text/javascript", include_bytes!("batch.js")),
+                            "/controls.js" => ("text/javascript", include_bytes!("controls.js")),
+                            "/batch.css" => ("text/css", include_bytes!("batch.css")),
                             "/preview.js" => ("text/javascript", include_bytes!("preview.js")),
                             "/theme.js" => ("text/javascript", include_bytes!("theme.js")),
                             "/contract.js" => ("text/javascript", include_bytes!("contract.js")),
@@ -129,7 +198,14 @@ impl Studio {
                     } else if req.method() != &Method::Post
                         || !matches!(
                             path.as_str(),
-                            "/state" | "/plan" | "/apply" | "/document" | "/reconcile"
+                            "/state"
+                                | "/plan"
+                                | "/apply"
+                                | "/document"
+                                | "/reconcile"
+                                | "/batch"
+                                | "/batch/source"
+                                | "/batch/plan"
                         )
                     {
                         respond(req, 405, "text/plain", b"Unsupported request");
@@ -140,7 +216,7 @@ impl Studio {
                         respond(req, 403, "text/plain", b"Forbidden");
                     } else {
                         let mut body = Vec::new();
-                        let limit = if file {
+                        let limit = if file || path.starts_with("/batch/") {
                             document::LIMIT
                         } else if path == "/reconcile" {
                             16 * MAX_BODY
@@ -158,7 +234,7 @@ impl Studio {
                             respond(req, 413, "text/plain", b"Request too large");
                             continue;
                         }
-                        if matches!(path.as_str(), "/document" | "/reconcile") {
+                        if path != "/state" {
                             match imports.try_send((req, body, !file)) {
                                 Ok(()) => {}
                                 Err(mpsc::TrySendError::Full((request, _, _))) => respond(
@@ -176,17 +252,9 @@ impl Studio {
                             }
                             continue;
                         }
-                        let (reply, rx) = mpsc::channel();
-                        if tx
-                            .send(Message::Studio(Call { path, body, reply }))
-                            .is_err()
-                        {
-                            break;
-                        }
-                        let (code, response) = match rx.recv() {
-                            Ok(Ok(value)) => (200, value),
-                            Ok(Err(error)) => (409, json!({"error":error})),
-                            Err(_) => break,
+                        let (code, response) = match dispatch(&tx, None) {
+                            Ok(value) => (200, value),
+                            Err(error) => (409, json!({"error":error})),
                         };
                         respond(
                             req,
@@ -201,55 +269,34 @@ impl Studio {
         Ok(Self {
             server,
             options,
-            plan: None,
             diagnostic: None,
         })
     }
 
     pub fn handle(&mut self, call: Call, project: &mut Project, preview: &Preview) {
-        let _ = call
-            .reply
-            .send(self.execute(&call.path, &call.body, project, preview));
-    }
-
-    fn execute(
-        &mut self,
-        path: &str,
-        body: &[u8],
-        project: &mut Project,
-        preview: &Preview,
-    ) -> Result<Value> {
-        let workspace = store::Workspace::open(&self.options)?;
-        match path {
-            "/state" => Ok(workspace.describe(self.diagnostic.as_deref())),
-            "/plan" => {
-                self.plan = None;
-                let draft =
-                    serde_json::from_slice(body).map_err(|e| format!("配置格式错误 · {e}"))?;
-                let plan = workspace.plan(draft, &self.options)?;
-                let result = plan.describe();
-                self.plan = Some(plan);
-                Ok(result)
+        let result = store::Workspace::open(&self.options).and_then(|workspace| {
+            let Some(review) = call.review else {
+                return Ok(workspace.describe(self.diagnostic.as_deref()));
+            };
+            if let Some(batch) = &review.batch {
+                batch.check(&workspace.root)?;
+                if batch.config_only {
+                    review.plan.apply(&workspace, || Ok(()))?;
+                    return Ok(json!({"ok":true}));
+                }
             }
-            _ => {
-                let request: Value = serde_json::from_slice(body).map_err(|e| e.to_string())?;
-                let plan = self
-                    .plan
-                    .take()
-                    .filter(|p| request["id"].as_str() == Some(&p.id))
-                    .ok_or("变更预览已过期，请重新检查")?;
-                plan.apply(&workspace, || {
-                    let report = project
-                        .build(BuildRequest::Full)
-                        .map_err(|e| e.to_string())?;
-                    preview.published(&project.config(), &report.manifest);
-                    crate::report(&report);
-                    Ok(())
-                })?;
-                self.diagnostic = None;
-                Ok(json!({"ok":true}))
-            }
-        }
+            review.plan.apply(&workspace, || {
+                let report = project
+                    .build(BuildRequest::Full)
+                    .map_err(|e| e.to_string())?;
+                preview.published(&project.config(), &report.manifest);
+                crate::report(&report);
+                Ok(())
+            })?;
+            self.diagnostic = None;
+            Ok(json!({"ok":true}))
+        });
+        let _ = call.reply.send(result);
     }
 }
 

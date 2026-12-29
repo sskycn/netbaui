@@ -24,6 +24,29 @@ For batch generation and CI checks, use [`netbaui openapi`](openapi-cli.md). The
 4. Under **样式与主题**, edit light and dark color pairs, review contrast warnings, and set density, typography, radius, page padding and sidebar width. Switch preview width and appearance independently. Clear **生成当前操作页面** if you only want a theme.
 5. Choose **查看变更**. Expand each path to inspect the before and after text. Cancel or press Escape to keep editing. Only **应用到项目** writes the reviewed files and builds the application. The link to the generated page opens a real application. A list may immediately issue a GET via the project's adapter. The example contract supplies simulated preview data only. Provide a backend for integration.
 
+## Edit a batch visually
+
+Choose **批量生成** or append `#batch` to the Studio URL. Studio loads `netbaui.openapi.json` beside the project configuration, starting a draft if the file is missing. Opening the editor, selecting a source or reloading the manifest never contacts document servers.
+
+Try two local contracts from the NetbaUI checkout after installing its dependencies.
+
+```sh
+pnpm build
+pnpm netbaui init my-console --template shell
+cp docs/openapi-example/* my-console/
+pnpm netbaui dev --config my-console/netbaui.config.json
+```
+
+1. Pick a source under **接口来源**. Select **读取接口** for one document or **读取全部** for all. Add, remove or reorder sources. Enter project-relative paths or direct HTTP(S) URLs. Set the request prefix per source. Use a local project copy of protected documents. Batch URLs cannot contain credentials, queries or fragments.
+2. Search **接口列表** by name, route, method or operation ID. A resource checkbox toggles all visible operations in its group, including deletion. **选择推荐项** adds list, detail, create and edit operations only. **自动发现列表资源** omits `pages` and follows CLI discovery rules. Choose **指定页面与接口** to select individual operations.
+3. Selecting operations creates pages by resource. Alternatively, use **新建页面** before assigning operations. Pick **当前页面** to edit the title, slug, row key, collection and paging paths. Studio preserves existing `operationId` and `GET /path` selectors. Review entries marked **未匹配** after a contract change, remove stale selectors and select replacements.
+4. Enable **补充菜单入口** and use the arrow buttons to order sources and pages. Disable **新增菜单入口** per page or override **菜单名称**. The sidebar shows candidate links. Generation only appends missing links. The project keeps control of existing labels, icons, grouping and order. Removing a configuration entry leaves existing files, links and saved mappings intact.
+5. Expand **查看清单 JSON** to inspect the draft. **仅保存清单** validates documents and selections and previews a manifest-only write. **查看变更** rereads all sources, checks the candidate project and shows page, operation and file differences. **应用并同步** rechecks document digests, applies the manifest and generated files together and builds the application. Changes to the method, operation kind or row placement need a separate confirmation. Canceling the review leaves files untouched.
+
+Repeat **查看变更** when the API changes. Only changed files are written. Manual conflicts and stale previews block the batch. Preview again if just a document changed. For external edits to project settings or the manifest, check your draft before choosing **重新载入**. Drafts survive tab switches within Studio. Refreshing the browser discards unsaved edits.
+
+Studio manages the default manifest and regular files inside the project. It rejects absolute paths, parent traversal, top-level hidden directories and symlinks. Use [`netbaui openapi --batch`](openapi-cli.md) for other manifests or external files. Run `netbaui openapi --check --json` in CI. The example contracts have no backend. Generated pages can send requests to configured services when opened.
+
 ## Contract mapping
 
 | Example | Initial behavior |
@@ -70,13 +93,13 @@ The adapter exports `request({ operation, method, path, query, body, signal })`.
 
 ## Limits and safeguards
 
-- Import one UTF-8 JSON or YAML document up to 4 MiB. Use ordinary maps, sequences and scalars in YAML. Expand anchors, aliases and merge keys and remove explicit tags. Remote reads time out after 15 seconds. Handle external references, ambiguous unions, uploads, nested request forms and cursor pagination in project code.
+- Each UTF-8 JSON or YAML document can be up to 4 MiB. Use ordinary maps, sequences and scalars in YAML. Expand anchors, aliases and merge keys and remove explicit tags. Remote reads time out after 15 seconds. Handle external references, ambiguous unions, uploads, nested request forms and cursor pagination in project code.
 - Studio binds to `127.0.0.1` and checks the host, origin and session header. The application port has no editing endpoints. Keep credentials out of API bases, fields, enums and project settings. Studio assets, mock records, real responses and the original contract are excluded from generated pages.
-- Sources must be inside the project and separate from the output and `.netbaui`. Review checks a temporary candidate project. Symlinks and special files are refused. Ordinary sources are limited to 128 MiB together, a draft request to 1 MiB and each managed text file to 4 MiB.
+- Sources must be inside the project and separate from the output and `.netbaui`. Review checks a temporary candidate project. Symlinks and special files are refused. Ordinary sources are limited to 128 MiB together, a single-page draft request to 1 MiB, a batch request to 4 MiB and each managed text file to 4 MiB.
 - Only the latest review is active in a session. Changed generated files, stale settings and concurrent target edits block replacement. Merge manually or use another slug. Failed builds roll back still-owned changes while preserving the last successful publication. Deselecting operations never deletes project files.
 
 ## Build dependencies
 
 The native CLI's optional `project` feature uses `ureq` with Rustls for bounded HTTPS requests and `saphyr-parser` for streaming YAML events. Both direct dependencies offer MIT and Apache-2.0 licensing. The importer limits nesting and event count before constructing the JSON data model. These crates stay out of the browser and the standalone HTML expansion library.
 
-On macOS arm64 with Rust 1.100.0, the stripped CLI grew from 11,796,208 to 12,011,616 bytes with the OpenAPI command and shared native mapping logic. Generated applications use a browser helper without a YAML parser or a background sync client.
+On macOS arm64 with Rust 1.100.0, the stripped CLI grew from 12,194,096 to 12,343,040 bytes with the Studio batch editor. Generated applications use a browser helper without a YAML parser or a background sync client.
