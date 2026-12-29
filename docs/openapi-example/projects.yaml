@@ -1,0 +1,80 @@
+openapi: 3.1.0
+info: {title: Projects, version: '1.0'}
+paths:
+  /projects:
+    get:
+      operationId: listProjects
+      tags: [Projects]
+      parameters:
+        - {name: q, in: query, schema: {type: string}}
+        - {name: page, in: query, schema: {type: integer, minimum: 1}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1}}
+      responses:
+        '200':
+          description: Project results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Project'}}
+                  total: {type: integer}
+    post:
+      operationId: createProject
+      requestBody: {$ref: '#/components/requestBodies/Project'}
+      responses:
+        '201': {description: Created}
+  /projects/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/ProjectId'}
+    get:
+      operationId: getProject
+      responses:
+        '200':
+          description: Project details
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Project'}
+    patch:
+      operationId: updateProject
+      requestBody: {$ref: '#/components/requestBodies/Project'}
+      responses:
+        '204': {description: Updated}
+    delete:
+      operationId: deleteProject
+      responses:
+        '204': {description: Deleted}
+  /projects/{id}/archive:
+    parameters:
+      - {$ref: '#/components/parameters/ProjectId'}
+    post:
+      operationId: archiveProject
+      summary: Archive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1}
+      responses:
+        '204': {description: Archived}
+components:
+  parameters:
+    ProjectId: {name: id, in: path, required: true, schema: {type: string}}
+  requestBodies:
+    Project:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Project'}
+  schemas:
+    Project:
+      type: object
+      required: [name]
+      properties:
+        id: {type: string, readOnly: true}
+        name: {type: string, title: Name}
+        ownerEmail: {type: string, format: email, title: Owner email}

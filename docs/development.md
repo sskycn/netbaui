@@ -4,6 +4,8 @@ Run commands from the repository root. Rust builds the library and compiles site
 
 Run `netbaui dev` to watch project sources, preview the published site and open [NetbaUI Studio](dev-studio.md) ([中文指南](dev-studio.zh-CN.md)) for theme editing and OpenAPI page generation. Use `--no-studio` to skip the local editor.
 
+The [OpenAPI CLI design](openapi-cli.md) ([中文方案](openapi-cli.zh-CN.md)) proposes batch generation, menu integration and incremental sync. The command is not implemented yet. Try its [OpenAPI](openapi-example/projects.yaml) and [Swagger](openapi-example/teams.json) examples individually in Studio.
+
 ## Native library build
 
 Use Rustup and the pinned Rust toolchain. These commands require no Node.js installation.

@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "menu": true,
+  "sources": [
+    {
+      "input": "projects.yaml",
+      "base": "/api",
+      "pages": [
+        {
+          "slug": "projects",
+          "title": "Projects",
+          "operations": ["listProjects", "getProject", "createProject", "updateProject", "archiveProject"],
+          "rowKey": "id",
+          "rows": "items",
+          "total": "total",
+          "pageKey": "page",
+          "sizeKey": "limit"
+        }
+      ]
+    },
+    {
+      "input": "teams.json",
+      "pages": [
+        { "slug": "teams", "title": "Teams", "operations": ["GET /teams"] }
+      ]
+    }
+  ]
+}

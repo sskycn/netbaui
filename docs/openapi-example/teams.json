@@ -1,0 +1,27 @@
+{
+  "swagger": "2.0",
+  "info": { "title": "Teams", "version": "1.0" },
+  "produces": ["application/json"],
+  "paths": {
+    "/teams": {
+      "get": {
+        "tags": ["Teams"],
+        "responses": {
+          "200": {
+            "description": "All teams",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "integer" },
+                  "name": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
