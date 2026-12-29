@@ -156,6 +156,7 @@ const shell = createAppLayout('#app', { mobileDrawer: true });
 ```
 
 - [静态管理页与列表编辑教程](docs/applications.md) · [分发和性能](docs/layout-performance.md) · `pnpm benchmark:layout`
+- 用 `netbaui init my-app --template shell` 创建[精简版 App Shell](docs/app-shell.zh-CN.md#从空白工作台开始)，仅包含响应式布局、导航、主题和一个空白工作台。首次构建后可运行 `pnpm dev:shell` 预览。
 - 在新目录运行 `netbaui init --template admin`，即可[创建 App Shell 后台项目](docs/app-shell.zh-CN.md#创建后台项目)。要预览仓库里的九页示例，首次构建后运行 `pnpm dev:admin` 并打开[设备列表](http://127.0.0.1:4178/devices.html)。
 - [原生布局](examples/applications/index.html) · [响应式示例](examples/applications/patterns.html) · [Agri 农业管理](examples/applications/agri/index.html) · [Atlas 管理后台](examples/applications/admin/index.html)
 

@@ -55,13 +55,15 @@ try {
   const run = (...args) => execFileSync(join(install, exe), args,
     { cwd, encoding: 'utf8', env: { ...process.env, PATH: '' } });
   assert.equal(run('--version').trim(), version, 'Compiler and UI versions differ');
-  run('init', '../admin', '--template', 'admin');
-  const config = '../admin/netbaui.config.json';
-  run('check', '--config', config);
-  run('build', '--config', config, '--manifest');
-  const admin = JSON.parse(readFileSync(join(install, 'admin/dist/netbaui-manifest.json')));
-  assert.equal(admin.pages.length, 9);
-  assert.ok(admin.pages.some(page => page.html === 'devices.html' && !page.scriptFree));
+  for (const [template, count, entry] of [['shell', 1, 'index.html'], ['admin', 9, 'devices.html']]) {
+    run('init', '../' + template, '--template', template);
+    const config = '../' + template + '/netbaui.config.json';
+    run('check', '--config', config);
+    run('build', '--config', config, '--manifest');
+    const { pages } = JSON.parse(readFileSync(join(install, template, 'dist/netbaui-manifest.json')));
+    assert.equal(pages.length, count);
+    assert.ok(pages.some(page => page.html === entry && !page.scriptFree));
+  }
   run('check');
   run('build', '--manifest', '--max-compress');
   const manifest = JSON.parse(readFileSync(join(cwd, 'dist', 'netbaui-manifest.json')));

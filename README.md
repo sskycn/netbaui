@@ -154,6 +154,7 @@ const shell = createAppLayout('#app', { mobileDrawer: true });
 ```
 
 - [Static administration page and list-to-form tutorial](docs/applications.md) · [Distribution and benchmarks](docs/layout-performance.md) · `pnpm benchmark:layout`
+- [Start with a blank App Shell](docs/app-shell.md#start-with-a-blank-workbench) using `netbaui init my-app --template shell`. It includes responsive navigation, a theme picker and one empty workbench. Preview it in a built checkout with `pnpm dev:shell`.
 - [Create an admin project](docs/app-shell.md#create-an-admin-project) with `netbaui init --template admin` in a new directory. To preview the nine-page example in this checkout after `pnpm build`, run `pnpm dev:admin` and open the [device list](http://127.0.0.1:4178/devices.html).
 - [Native shell](examples/applications/index.html) · [Responsive patterns](examples/applications/patterns.html) · [Agri](examples/applications/agri/index.html) · [Atlas administration](examples/applications/admin/index.html)
 

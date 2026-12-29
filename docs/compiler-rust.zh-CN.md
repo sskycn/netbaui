@@ -47,7 +47,7 @@ netbaui-rs dev --base /demo/
 
 `init` 会创建 `netbaui.config.json` 和 `src/pages/index.html`，已有配置文件或 `src` 时会拒绝覆盖。打开[本地预览](http://127.0.0.1:4177/demo/)，编辑页面，构建成功后刷新浏览器。`dev` 只提供输出目录中的普通文件，禁用缓存且不注入刷新脚本，仅适合本地开发。更改 `--host` 或 `--port` 后需要重启。
 
-要创建独立的[九页后台项目](app-shell.zh-CN.md#创建后台项目)，运行 `netbaui-rs init my-admin --template admin`，进入 `my-admin` 后运行 `netbaui-rs dev`。省略目录参数时会在当前目录创建。可执行文件内置了模板源码和接入指南 `APP-SHELL.md`。检查、预览和构建需要配套的 UI 发行包。
+使用 `netbaui-rs init my-app --template shell` 创建[空白工作台](app-shell.zh-CN.md#从空白工作台开始)，进入 `my-app` 后运行 `netbaui-rs dev`。需要[九页后台示例](app-shell.zh-CN.md#创建后台项目)时，使用 `netbaui-rs init my-admin --template admin`。省略目录参数时会在当前目录创建。可执行文件内置了两套模板的源码和各自的接入指南 `APP-SHELL.md`。检查、预览和构建需要配套的 UI 发行包。
 
 已有服务器时可以用 `watch` 监听并重新构建。两条命令都会跟踪源码和配置文件的变化。构建出错后，修复输入并重新保存即可。用其他进程写入同一个输出目录前，请按 Ctrl+C 停止监听。
 

@@ -54,6 +54,12 @@ test('shipped files support the CLI outside a checkout without build peers', () 
     run('init');
     run('build');
     assert.match(readFileSync(join(cwd,'dist/index.html'),'utf8'), /nb-button-primary/);
+    run('init', 'my shell', '--template', 'shell');
+    run('build', '--config', 'my shell/netbaui.config.json', '--base', '/portal/');
+    const workbench = readFileSync(join(cwd, 'my shell/dist/index.html'), 'utf8');
+    assert.match(workbench, /\/portal\/scripts\/shell\.js/);
+    assert.match(workbench, /\/portal\/index\.html/);
+    assert.match(workbench, /工作台/);
     run('init', 'my admin', '--template', 'admin');
     const admin = join(cwd, 'my admin');
     run('check', '--config', 'my admin/netbaui.config.json');

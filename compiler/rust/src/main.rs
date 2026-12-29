@@ -9,8 +9,9 @@ use std::{env, path::Path, process::ExitCode};
 
 const HELP: &str = "NetbaUI Rust HTML compiler
   netbaui-rs dist [--manifest]  (build the UI library, optionally print runtime file hashes)
-  netbaui-rs init [directory] [--template minimal|admin]
-    minimal (default) creates a single page. admin creates the nine-page App Shell.
+  netbaui-rs init [directory] [--template minimal|shell|admin]
+    minimal (default) creates a single page. shell creates a blank App Shell.
+    admin creates the nine-page App Shell with sample data.
   netbaui-rs embed (Cargo build script, writes to OUT_DIR)
   netbaui-rs compile src/index.html -o dist/index.html
   netbaui-rs build | check | analyze | watch | dev
