@@ -1,4 +1,5 @@
 mod preview;
+mod studio;
 
 use netbaui_compiler::{BuildRequest, Project};
 use notify::{Config, Event, RecommendedWatcher, RecursiveMode, Watcher};
@@ -16,6 +17,7 @@ const CONFIG_POLL: Duration = Duration::from_millis(100);
 
 enum Message {
     Source(notify::Result<Event>),
+    Studio(studio::Call),
     Stop,
 }
 
@@ -91,7 +93,11 @@ impl Pending {
     }
 }
 
-pub fn run(mut project: Project, serve: bool) -> Result<(), String> {
+pub fn run(
+    mut project: Project,
+    serve: bool,
+    editor: Option<netbaui_compiler::ProjectOptions>,
+) -> Result<(), String> {
     let (tx, rx) = mpsc::channel();
     let stop = tx.clone();
     ctrlc::set_handler(move || {
@@ -100,6 +106,9 @@ pub fn run(mut project: Project, serve: bool) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     let config = project.config();
     let preview = serve.then(|| Preview::start(&config)).transpose()?;
+    let mut studio = editor
+        .map(|options| studio::Studio::start(options, &project, tx.clone()))
+        .transpose()?;
     let file = config.file.to_owned();
     let mut settings = fs::read(&file).ok();
     let mut root = config.src.to_owned();
@@ -131,6 +140,9 @@ pub fn run(mut project: Project, serve: bool) -> Result<(), String> {
         if pending.deadline.is_some_and(|deadline| now >= deadline) {
             // Only this thread builds. Native events continue to queue during publication.
             let result = project.build(pending.take());
+            if let Some(studio) = &mut studio {
+                studio.diagnostic = result.as_ref().err().map(ToString::to_string);
+            }
             let config = project.config();
             if root != config.src {
                 root = config.src.to_owned();
@@ -157,6 +169,11 @@ pub fn run(mut project: Project, serve: bool) -> Result<(), String> {
             Ok(Message::Source(Err(error))) => {
                 eprintln!("Source watcher: {error}");
                 pending.schedule(true);
+            }
+            Ok(Message::Studio(call)) => {
+                if let (Some(studio), Some(preview)) = (&mut studio, &preview) {
+                    studio.handle(call, &mut project, preview);
+                }
             }
         }
     }

@@ -126,7 +126,7 @@ Invoke `node "$cli"` in the project or `pnpm netbaui` in the checkout. A success
 | `check` | Validate the graph, generation and file ownership in memory. |
 | `analyze` | Perform the same checks and print expansion counts, shared types, per-page dependencies, asset reasons, script-free pages and bytes. |
 | `watch` | Build, then watch the source tree. |
-| `dev` | Watch and serve only the output tree. No scripts are injected for preview. |
+| `dev` | Watch and serve the output tree without injecting scripts. [Studio](dev-studio.md) runs separately on a loopback port. Use `dev --no-studio` to disable it. |
 | `--help`, `--version` | Display usage or the checkout version. |
 
 Production commands use [maximum compression](#production-options) automatically. The development defaults below can be overridden by `netbaui.config.json` or a file selected with `--config FILE`. CLI flags take precedence. Project and CLI paths resolve from the JSON directory, or the working directory without a config. For an unconfigured single file outside `src`, its parent becomes the source root. Choose disjoint input and output trees.

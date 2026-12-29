@@ -15,6 +15,7 @@ const HELP: &str = "NetbaUI Rust HTML compiler
   netbaui-rs embed (Cargo build script, writes to OUT_DIR)
   netbaui-rs compile src/index.html -o dist/index.html
   netbaui-rs build | check | analyze | watch | dev
+  dev starts a local Studio for themes and OpenAPI pages. Use --no-studio for preview only.
   --ui-root DIR  --config FILE  --src DIR  --pages DIR  --out-dir DIR  --base /path/
   --asset-mode auto|full  --html-mode readable|compact|minimal  --css-mode full|shared|page  --js-mode modules|shared
   --optimize  --no-optimize  --max-compress  --no-max-compress  --precompress  --no-precompress
@@ -52,6 +53,7 @@ fn run() -> Result<(), String> {
     let mut options = ProjectOptions::default();
     let mut positional = vec![];
     let mut template = None;
+    let mut no_studio = false;
     let mut insert = |name: &str, value: Value| {
         options.overrides.insert(name.into(), value);
     };
@@ -82,6 +84,7 @@ fn run() -> Result<(), String> {
                 println!("{UI_VERSION}");
                 return Ok(());
             }
+            "--no-studio" if inline.is_none() && !no_studio => no_studio = true,
             "--template" => {
                 if template.is_some() {
                     return Err("NB5002 Duplicate --template".into());
@@ -133,6 +136,9 @@ fn run() -> Result<(), String> {
             }
         }
     }
+    if no_studio && positional.first().map(String::as_str) != Some("dev") {
+        return Err("NB5002 --no-studio is only valid with dev".into());
+    }
     if template.is_some() && positional.first().map(String::as_str) != Some("init") {
         return Err("NB5002 --template is only valid with init".into());
     }
@@ -161,8 +167,12 @@ fn run() -> Result<(), String> {
         }
         "embed" if positional.len() == 1 && options.output.is_none() => return embed::run(options),
         "watch" | "dev" if positional.len() == 1 && options.output.is_none() => {
-            let project = Project::open(options).map_err(|e| e.to_string())?;
-            return dev::run(project, command == "dev");
+            let project = Project::open(options.clone()).map_err(|e| e.to_string())?;
+            return dev::run(
+                project,
+                command == "dev",
+                (!no_studio && command == "dev").then_some(options),
+            );
         }
         "compile" if positional.len() == 2 => {
             options.input = Some((&positional[1]).into());

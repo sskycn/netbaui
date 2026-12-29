@@ -845,6 +845,7 @@ dependencies = [
  "brotli",
  "ctrlc",
  "flate2",
+ "getrandom",
  "indexmap",
  "notify",
  "percent-encoding",

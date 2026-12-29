@@ -1,128 +1,61 @@
-# NetbaUI Studio design proposal
+# NetbaUI Studio
 
-[简体中文](dev-studio.zh-CN.md) · [Blank App Shell](app-shell.md#start-with-a-blank-workbench) · [Development guide](development.md)
+[简体中文](dev-studio.zh-CN.md) · [Blank App Shell](app-shell.md#start-with-a-blank-workbench) · [Native compiler](compiler-rust.md)
 
-**Proposed behavior.** Today, `netbaui dev` watches sources and serves the published site. Studio, its options, its settings and the generators below are design proposals.
+Studio is a local editor included with `netbaui dev` and `netbaui-rs dev`. Use it to adjust project styles or turn selected operations from a local JSON document into editable browser code.
 
-## Starting a project
-
-Start with `netbaui init my-app --template shell`. From the project directory, `netbaui dev` would print two addresses.
-
-| Entry | Responsibility |
-| --- | --- |
-| Application preview, normally `http://127.0.0.1:4177/` | Serve built files under the configured host, port and base. Preserve navigation, reloads and deployment prefixes. |
-| Studio at `http://127.0.0.1:<assigned-port>/` | Local editor for themes, API operations, simulated interactions and file review. Show the project and its build status. |
-
-Enable the entry by default in development and allow `--no-studio` to opt out. Opening the editor should leave project sources untouched. Preserve the behavior of `watch`, `check`, `build` and Cargo embedding. Theme editing can work on its own. Projects with unfamiliar layouts get a standalone page and integration snippets for review.
-
-## The developer's workflow
-
-1. Adjust the light and dark brand colors, radius, spacing and density. Inspect buttons, focus, tables, forms and validation at desktop and phone widths. Restore individual defaults.
-2. Choose a local OpenAPI or Swagger document. Browse by tag or path. Select list, create, edit and disable operations for a single Members page. Importing a document makes no business requests.
-3. Confirm the row key, request parameters, response shape, labels, field order and controls. Add Disable as a row action. Bind its path parameter to the selected member, collect a reason, require confirmation and refresh on success.
-4. Try empty, success, validation and failure states on temporary data. Inspect the simulated method, path and outcome. Keep the application and editor previews separate.
-5. Review additions, edits, conflicts and preserved files. Apply explicitly, then open the application to test the project's request adapter.
-
-Place settings on the left and the live example or file changes on the right. Stack settings, preview and review at small widths. Provide keyboard controls for every setting including field movement, associate errors with their fields or document locations and restore focus after closing an action.
-
-## Themes and styles
-
-- Use the existing [semantic tokens](design-tokens.md) for light and dark surfaces, borders, brand, hover, active, foreground, focus and status colors. Check rendered text and background pairs. Identify low-contrast states.
-- Bound the supported fonts, units and values for properties such as `--nb-radius-md`, `--nb-page-padding` and `--nb-sidebar-width`. Allow project or generated page scope.
-- Use [theme and density attributes](theming.md) for system, light and dark modes and compact, normal and comfortable spacing. Changing the preview viewport or color scheme alone leaves project defaults intact.
-
-Store overrides only. Load library styles first, generated overrides next and hand-authored project styles last. A user's saved choice takes precedence over project defaults. The current [shell script](../examples/applications/shell/src/scripts/shell.js) falls back to `system`. A custom default requires a one-time, reviewed edit to read the layout default when there is no preference.
-
-## From contract to page
-
-Start with a common subset of single-file JSON documents using OpenAPI 3.0, OpenAPI 3.1 or Swagger 2.0. Reuse the compiler's JSON support. Defer YAML and explicitly configured document URLs. Evaluate the maintenance, license, size and resource limits of any future development-only YAML parser.
-
-Read version-specific parameters, bodies, success responses and local references. Follow [OpenAPI 3.1 operations](https://spec.openapis.org/oas/v3.1.1.html#operation-object), [OpenAPI 3.0 schemas](https://spec.openapis.org/oas/v3.0.4.html#schema-object) and [Swagger 2.0 parameters](https://spec.openapis.org/oas/v2.0.html#parameter-object). Merge path and operation parameters by location and name.
-
-- Identify operations within a source by unique `operationId`, falling back to method and full path when missing. Flag duplicates, renames, changed paths and ambiguous success models for review. Tags group operations. Methods suggest possible controls.
-- Support scalar path and query parameters, JSON objects, ordinary fields, enumerations and arrays of rows. Handle request and response models separately. Omit read-only fields from writes and write-only fields from displays. Derive create and edit requirements separately. Preserve the distinction between an unchanged value, a cleared value and explicit null on PATCH. Keep native validation and surface server-side field errors.
-- Report the source location for unsupported recursive or external references, unresolved unions, special serialization, uploads and unfamiliar pagination. Allow skipping the operation or using a project adapter. Block generation of affected pages with unresolved required inputs.
-
-For a JSON body, read the schema from `requestBody.content["application/json"].schema` in OpenAPI 3 or the `schema` of an `in: body` parameter in Swagger 2. Normalize both into the same field list before suggesting controls. Allow overrides for each suggestion.
-
-| Contract clue | Initial control or binding | Developer decision |
-| --- | --- | --- |
-| Path parameter `{id}` | Selected row or detail record | Map row key to parameter |
-| Query field or enum | Search input or select | Choose filters and when to omit empty inputs |
-| Required string or number | Text or number input with native length or range limits | Label, units and decimal step |
-| Boolean or nullable field | Checkbox or three-way selection for a nullable boolean | Distinguish null, omission and false |
-| Date or time | Date input or explicit conversion function | Time zone and wire format |
-| Unclassified POST | Pending action | Choose header, row or detail placement, prerequisites, confirmation and success behavior |
-
-### Operation examples
-
-| Example operation | Confirmed UI | Generated behavior |
-| --- | --- | --- |
-| `GET /members` | Table, filters and pagination | Map queries and responses, forward cancellation, display loading, empty, error and retry states |
-| `GET /members/{id}` | Optional detail page | Encode the identifier, render readable fields and handle missing records |
-| `POST /members` | New member in the page header | Validate allowed inputs, prevent duplicate submission and refresh |
-| `PATCH /members/{id}` | Edit on each row | Verify initial values, submit only allowed changes and preserve drafts on failure |
-| `POST /members/{id}/disable` | Disable with a reason and confirmation | Bind the row ID and reason, handle a 204 without decoding a body, refresh the current query and restore focus |
-| `DELETE /members/{id}` | Opt-in destructive action | Name the target, confirm, keep rows on failure and correct an empty last page |
-
-An illustrative mapping excerpt follows. Field paths permit property lookup only. Validate operations, parameter locations and response types against the selected document.
-
-```json
-{
-  "page": "members",
-  "title": "团队成员",
-  "list": {
-    "operation": "listMembers",
-    "rowKey": "id",
-    "query": { "page": "page", "pageSize": "limit" },
-    "rows": "data.items",
-    "total": "data.total"
-  },
-  "actions": [
-    {
-      "operation": "disableMember",
-      "label": "停用",
-      "placement": "row",
-      "path": { "id": "row.id" },
-      "body": { "reason": "form.reason" },
-      "confirm": "停用该成员？",
-      "onSuccess": "refresh"
-    }
-  ]
-}
+```sh
+netbaui init my-app --template shell
+cd my-app
+netbaui dev
 ```
 
-Here `data.items` and `data.total` belong to the sample contract. The generated adapter returns `{ rows, total }` to the [table data source](data.md#remote-source). Distinguish a failed write from a successful write followed by a failed reload. Retry only the query in the latter case. The application owns authentication, tenants, permissions, business conditions and error formats. The server authorizes every operation. Keep approval workflows and policy decisions explicit.
+For an existing project run just the last command. From a source checkout, run `pnpm build`, `pnpm netbaui init my-app --template shell` and `pnpm netbaui dev --config my-app/netbaui.config.json`.
 
-For Disable, the project can supply `canDisable(row)` to control visibility. Capture the selected ID and recheck eligibility on confirmation. Prevent duplicate submissions. Cancel without a request. On failure preserve input and associate errors with their fields. On success close the dialog and refresh the current filters and page. If the trigger becomes unavailable, focus an available action on that row or the table heading.
+Open the **NetbaUI Studio** URL printed in the terminal. Each session gets a separate loopback port. The other URL serves the application using the configured host, port and base. Studio leaves the preview HTML untouched. Run `netbaui dev --no-studio` for application preview alone, or `netbaui watch` to rebuild without either server. Stop with Ctrl+C.
 
-## File ownership
+## Try the workflow
 
-Use configured source and output roots. These paths illustrate the default layout. Commit ordinary sources so `check` and `build` can run offline without Studio or the original document.
+1. Under **接口与操作**, try the bundled members example or import a local OpenAPI 3.0, 3.1 or Swagger 2.0 JSON file. The browser parses it locally and ignores server URLs.
+2. Expand the page summary. Check the title, slug, API base, row key, pagination and response paths. The example reads rows from `data.items` and the count from `data.total`. The API base defaults to the current origin. Set a prefix such as `/api` separately from the static deployment path.
+3. Select operations. Delete starts unchecked. Expand an operation to change its text, confirmation prompt, fields and success behavior. Use the up and down buttons to reorder fields. Open a row menu in the preview, select **停用**, enter a reason and confirm. The footer shows the simulated request and refresh. Try empty results, a failed submission and reset. Preview requests stay in memory.
+4. Under **样式与主题**, edit light and dark color pairs, review contrast warnings, and set density, typography, radius, page padding and sidebar width. Switch preview width and appearance independently. Clear **生成当前操作页面** if you only want a theme.
+5. Choose **查看变更**. Expand each path to inspect the before and after text. Cancel or press Escape to keep editing. Only **应用到项目** writes the reviewed files and builds the application. The link to the generated page opens a real application. A list may immediately issue a GET via the project's adapter. The example contract supplies simulated preview data only. Provide a backend for integration.
 
-| Path | Update rule |
+## Contract mapping
+
+| Example | Initial behavior |
 | --- | --- |
-| `.netbaui/studio.json` | Versioned overrides, contract identifier and digest, operation selections, mappings and output digests. Keep outside source and published trees. Supply the matching document again for regeneration. |
-| `src/assets/generated/theme.css` | Selected CSS overrides. Review the initial link in the shared layout. |
-| `src/pages/members/index.html` | Create once, then leave to the project. Reference the layout, generated fragment and page script. |
-| `src/layouts/generated/members.html`, `src/scripts/generated/members.js` | Managed content, field definitions and operation functions. Replace only unchanged generated files. |
-| `src/layouts/menu.html`, `src/layouts/shell.html` | Offer separate, one-time patches for a menu link and theme integration. Show manual snippets for unfamiliar layouts. |
-| `src/scripts/api.js`, `src/scripts/members.js` | Project request adapter and page extensions. Offer starter files if absent. Preserve existing files. |
+| `GET /members` | Query controls, [table](data.md), empty and retry states. Read a root array or a nested collection. Page locally when server paging is unset |
+| `GET /members/{id}` | Show readable detail fields in a native dialog |
+| `POST /members` | Open a create form with the operation's required fields |
+| `PATCH /members/{id}`, `PUT /members/{id}` | Seed available initial values from the row. PATCH sends required fields and changed optional fields. Nullable body controls support an explicit null |
+| `POST /members/{id}/disable` | Encode the row key, collect a reason, ask for confirmation, accept a 204 and optionally refresh |
+| `DELETE /members/{id}` | Confirm the target. The table corrects an invalid last page on refresh |
 
-Use semantic HTML and import [Table](data.md), [Form](forms.md), [DetailPage](applications.md#detail-dashboard-and-masterdetail) and dialogs as needed. The layout owns the only `main` and `h1`. Initialize each controller once, cancel pending requests and remove listeners on teardown. Pass the project's request function to generated modules explicitly. Keep contract interpretation, application state and transport policies outside the UI core.
+Paths group resources. Tags suggest titles. A page can have one list. Studio supports a single path parameter occupying an entire segment, scalar query parameters, flat JSON objects, enums, booleans, numeric fields, dates, email, read-only and write-only properties, local references and simple object composition with `allOf`. Request and response controls use separate schemas. Native validation complements server validation. The table cancels stale queries. Forms prevent duplicate submissions and keep drafts on errors. Closing a dialog cancels the client's wait. The server may already have received the operation.
 
-## Preview, review and publication
+Choose a saved mapping under **项目页面** to resume editing. Reimport matches the page slug, operation ID, method, route and field location to retain compatible titles and ordering. Review additions, removals and changed constraints, then check the paging and key mappings again. Missing or repeated operation IDs fall back to method and path. Warnings identify unsupported operations and skipped response fields. Missing row keys for row actions and incomplete paging mappings block generation.
 
-- Start an optional editor service alongside the [Rust development loop](../compiler/rust/src/dev/mod.rs). Keep [application preview](../compiler/rust/src/dev/preview.rs) limited to GET and HEAD. Bundle the editor independently. Render temporary examples with controlled components and local data, leaving application scripts untouched.
-- Keep drafts in memory. Produce deterministic candidate files and expected digests for review. Check the staged project in isolation. Applying a plan requires the current session's plan ID. Recheck settings, paths and input digests, rejecting stale plans, symlink traversal and paths outside approved roots.
-- Serialize application through the existing build worker. Stage and back up affected sources, publish one build and retain concurrent external edits. On failure roll back only still-matching writes from this operation and keep the last good preview. Record generated digests on success. Repeating the same plan must produce an empty diff.
-- Preserve confirmed field labels, order and action placement across contract updates. List additions, removals, changed types and required fields. Confirm any removal. On manual edits to managed output, stop replacement and offer to keep, save separately or merge manually. Ordinary builds never regenerate sources.
-- Bind the editor to loopback even if the preview is shared. Authorize each development session separately, validate Host and exact Origin and require a session-bound anti-forgery token for mutations. Deny cross-origin writes. Follow [OWASP origin verification guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html#verifying-the-origin-with-standard-headers). Avoid general file writers, remote proxies and command endpoints.
-- Bound document size, depth and reference expansion. Treat descriptions as plain text, escape HTML and JS literals and constrain filenames, CSS properties and values. Never evaluate extensions or contact declared servers automatically. Keep credentials and real responses out of project state. Exclude Studio, contracts, mock data and development session information from production.
+## Project ownership
 
-## Delivery and acceptance
+A project theme links into a recognized layout or a complete standalone home document. Existing personal preferences take priority over template defaults. Load handwritten overrides after the generated stylesheet. For **当前生成页面**, color and size overrides apply to that page and the mode and density apply to the operation area. Unknown layouts get a standalone entry. Add its navigation link manually.
 
-1. **Themes and review.** Check three modes, three densities, keyboard focus, narrow screens and contrast feedback in the blank shell. Cancel without edits, apply and reload, then build independently with Studio disabled.
-2. **API operations.** Use equivalent OpenAPI 3.0, 3.1 and Swagger 2.0 fixtures for Members. Verify parameters, pagination, edits, disabling, cancellation, 204, validation and network failures. Preview must make zero business requests.
-3. **Regeneration.** Test empty repeat diffs, contract changes, protected custom files, collisions and rollback. Exercise custom paths, base prefixes, concurrent saves and shutdown. Verify Chromium, Firefox, WebKit and standalone packaging.
-4. **Further coverage.** Evaluate YAML, remote documents, bulk actions, nested inputs, cursors and an optional CI consistency check against actual projects.
+| Default path | Maintenance |
+| --- | --- |
+| `.netbaui/studio.json` | Version, theme, selected operations and fields, document filename, mapping and file digests. Commit with the sources if desired. Production builds work without it |
+| `src/assets/generated/theme.css`, `src/assets/generated/members.theme.css` | Project and page CSS variable overrides |
+| `src/pages/members/index.html` | Project-owned after creation. Rename the entry title and existing navigation manually |
+| `src/layouts/generated/members.html`, `src/scripts/generated/members.js` | Managed content, field definitions and explicit operation functions |
+| `src/scripts/generated/resource.js` | Shared project helper for native controls, table interaction, cancellation and cleanup |
+| `src/scripts/api.js`, `src/scripts/members.js` | Created only if absent. Extend the adapter and the page here |
+| `src/layouts/menu.html`, shared layout, preference script | Review optional menu and theme integration patches |
+
+The adapter exports `request({ operation, method, path, query, body, signal })`. Return the parsed response or null for no content. Thrown errors may include an `error.fields` map of field names to validation messages. The entry's `can(operation, row)` controls visibility and is checked again on submission. Enforce authorization on the server. Generated interactions use ordinary ES modules and require JavaScript. Stop the development server before running `netbaui check` and `netbaui build`.
+
+## Limits and safeguards
+
+- Import a single JSON document up to 4 MiB. YAML, remote import, external references, ambiguous unions, uploads, nested request forms, cursor pagination and automatic authentication are outside this subset. Handle specialized protocols in project code. The preview simulates common cases.
+- Studio binds to `127.0.0.1` and checks the host, origin and session header. The application port has no editing endpoints. Keep credentials out of API bases, fields, enums and project settings. Studio assets, mock records, real responses and the original contract are excluded from generated pages.
+- Sources must be inside the project and separate from the output and `.netbaui`. Review checks a temporary candidate project. Symlinks and special files are refused. Ordinary sources are limited to 128 MiB together, a draft request to 1 MiB and each managed text file to 4 MiB.
+- Only the latest review is active in a session. Changed generated files, stale settings and concurrent target edits block replacement. Merge manually or use another slug. Failed builds roll back still-owned changes while preserving the last successful publication. Deselecting operations never deletes project files.

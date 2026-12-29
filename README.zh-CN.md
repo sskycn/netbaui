@@ -14,6 +14,8 @@
 
 ## 可选 HTML 编译器
 
+运行 `netbaui dev`，打开终端中的 [NetbaUI Studio](docs/dev-studio.zh-CN.md) 地址，即可调整主题、导入 OpenAPI 或 Swagger JSON，用模拟数据试用操作页面，审阅差异后写入项目。仅需应用预览时使用 `netbaui dev --no-studio`。
+
 [原生编译器](docs/compiler-rust.zh-CN.md)可以在没有 Node 的使用端构建静态站点。在源码仓库运行 `pnpm pack:compiler` 即可生成适用于当前构建机器的工具包，包含配套的 UI 文件和 [Cargo 嵌入示例](docs/compiler-rust.zh-CN.md#将站点嵌入-rust-应用)。
 
 [编译器教程](docs/compiler.md)介绍了如何用 [35 个组件映射](docs/compiler-components.md)、布局、本地片段和插槽生成静态页面。依次执行 `pnpm build`、`pnpm build:compiler` 和 `pnpm netbaui dev --config compiler/examples/netbaui.config.json`，即可打开[编译示例](http://127.0.0.1:4177/)和[虚构的青禾农场应用](http://127.0.0.1:4177/agri/)。部署只需复制 `compiler/examples/site/` 内的文件。直接使用 HTML、CSS 和 ES 模块的项目可以跳过编译器。详见[性能和产物体积](docs/compiler-performance.md)。

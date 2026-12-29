@@ -63,6 +63,8 @@ netbaui-rs dev --base /demo/
 
 使用 `netbaui-rs init my-app --template shell` 创建[空白工作台](app-shell.zh-CN.md#从空白工作台开始)，进入 `my-app` 后运行 `netbaui-rs dev`。需要[九页后台示例](app-shell.zh-CN.md#创建后台项目)时，使用 `netbaui-rs init my-admin --template admin`。省略目录参数时会在当前目录创建。可执行文件内置了两套模板的源码和各自的接入指南 `APP-SHELL.md`。检查、预览和构建需要配套的 UI 发行包。
 
+终端还会打印 [NetbaUI Studio](dev-studio.zh-CN.md) 的本机地址。只需预览应用时可运行 `netbaui-rs dev --no-studio`。
+
 已有服务器时可以用 `watch` 监听并重新构建。两条命令都会跟踪源码和配置文件的变化。构建出错后，修复输入并重新保存即可。用其他进程写入同一个输出目录前，请按 Ctrl+C 停止监听。
 
 ```sh

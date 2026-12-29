@@ -2,7 +2,7 @@
 
 Run commands from the repository root. Rust builds the library and compiles sites. The browser loads plain CSS, JavaScript and static assets.
 
-The [Studio design proposal](dev-studio.md) ([中文方案](dev-studio.zh-CN.md)) describes a possible development editor for themes and API-driven pages. The current CLI provides static preview and source watching.
+Run `netbaui dev` to watch project sources, preview the published site and open [NetbaUI Studio](dev-studio.md) ([中文指南](dev-studio.zh-CN.md)) for theme editing and OpenAPI page generation. Use `--no-studio` to skip the local editor.
 
 ## Native library build
 

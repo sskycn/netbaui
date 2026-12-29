@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN" data-nb-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="studio-token" content="SESSION_TOKEN">
+  <title>NetbaUI Studio</title>
+  <link rel="stylesheet" href="./netbaui.css">
+  <link rel="stylesheet" href="./studio.css">
+  <script type="module" src="./studio.js"></script>
+</head>
+<body class="nb-body">
+  <svg hidden aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="logo" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 1 23 7 12 13 1 7zM1 12l3-1.6 8 4.4 8-4.4 3 1.6-11 6zM1 17l3-1.6 8 4.4 8-4.4 3 1.6-11 6z"/></symbol>
+    <symbol id="branch" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M5 16v-4h14v4M12 8v4"/></symbol>
+    <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h4m6 0h8M3 17h9m6 0h3"/><circle cx="10" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></symbol>
+  </svg>
+  <header class="top">
+    <div class="identity"><svg aria-hidden="true"><use href="#logo"/></svg><strong>NetbaUI</strong> Studio</div>
+    <span id="project"></span><span id="build">DEV</span>
+    <a id="app" class="nb-link" target="_blank" rel="noopener">打开应用 ↗</a>
+    <button type="button" class="nb-button nb-button-primary" id="review" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"/></svg>查看变更</button>
+  </header>
+  <div id="status" role="status" hidden></div>
+  <main>
+    <aside aria-label="生成设置">
+      <nav aria-label="配置">
+        <button aria-pressed="true" aria-controls="api" id="api-tab"><svg aria-hidden="true"><use href="#branch"/></svg>接口与操作</button>
+        <button aria-pressed="false" aria-controls="theme" id="theme-tab"><svg aria-hidden="true"><use href="#sliders"/></svg>样式与主题</button>
+      </nav>
+      <div class="scroll">
+        <section id="api">
+          <div class="block">
+            <div class="line"><h2>接口文档</h2><button class="text" id="sample">载入示例</button></div>
+            <div class="line">
+              <button id="import" class="nb-button nb-button-outline nb-button-sm"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg>导入 JSON</button>
+              <input type="file" accept=".json,application/json" hidden id="file">
+              <span class="muted" id="source">OpenAPI / Swagger</span>
+            </div>
+            <label id="group-label" hidden>资源<select class="nb-select nb-select-sm" id="group"></select></label>
+            <label id="saved-label" hidden>项目页面<select class="nb-select nb-select-sm" id="saved"></select></label>
+            <div id="warnings" role="alert"></div>
+            <div id="mapping"></div>
+          </div>
+          <div class="block"><div class="line"><h2>页面操作</h2><span id="count" class="muted"></span></div><div id="operations"></div></div>
+          <div class="block" id="columns"></div>
+          <div class="block">
+            <label class="check"><input type="checkbox" id="include-page">生成当前操作页面</label>
+            <label class="check"><input type="checkbox" id="menu">将页面添加到侧边栏</label>
+            <span id="layout" class="muted"></span>
+          </div>
+        </section>
+        <section id="theme" hidden>
+          <div class="block">
+            <div class="line"><h2>外观设置</h2><button id="reset" class="text">全部重置</button></div>
+            <label>作用范围<select id="scope" class="nb-select nb-select-sm"><option value="project">项目默认</option><option value="page">当前生成页面</option></select></label>
+            <div id="appearance" class="grid"></div>
+            <label class="check"><input id="include-theme" type="checkbox">生成主题</label>
+            <label class="check"><input id="attach" type="checkbox" checked>在布局或首页中引用主题</label>
+            <span class="muted" hidden id="local-note">颜色和尺寸仅适用于本页，明暗与密度作用于操作区。应用时将同时生成页面。</span>
+          </div>
+          <div class="block">
+            <h2>品牌与语义色</h2>
+            <div class="line" id="palette"></div>
+            <div class="pair muted"><span>颜色变量</span><span>浅色</span><span>深色</span></div>
+            <div id="colors"></div>
+            <div class="warning" id="contrast" role="status"></div>
+          </div>
+          <div class="block"><h2>排版与布局</h2><div id="metrics"></div></div>
+        </section>
+      </div>
+    </aside>
+    <section class="stage" aria-label="实时预览">
+      <header class="tools">
+        <h2>页面预览</h2><span class="tag" id="mode">示例数据</span>
+        <select id="scheme" aria-label="预览主题"><option value="">项目默认</option><option value="light">浅色预览</option><option value="dark">深色预览</option></select>
+        <div class="segment">
+          <button id="wide" aria-pressed="true" aria-label="桌面预览" title="桌面预览"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></button>
+          <button id="narrow" aria-pressed="false" aria-label="手机预览" title="手机预览"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg></button>
+        </div>
+      </header>
+      <div class="canvas">
+        <div id="screen" class="nb-body">
+          <div id="rail" aria-hidden="true"><strong>管理后台</strong><span class="nb-secondary">工作台</span><b id="active-page"></b></div>
+          <header><svg aria-hidden="true"><use href="#logo"/></svg>管理后台<span>/</span><span id="crumb"></span></header>
+          <div class="page">
+            <h1 id="title" class="nb-heading"></h1>
+            <div id="preview" class="nb-stack"></div>
+            <section class="specimen nb-card nb-card-body nb-stack" hidden>
+              <h2>组件预览</h2>
+              <div class="nb-actions">
+                <button class="nb-button nb-button-primary" type="button">保存</button>
+                <button class="nb-button" type="button">取消</button>
+                <button class="nb-button" type="button" disabled>已禁用</button>
+                <span class="nb-badge nb-badge-success">正常</span>
+                <span class="nb-badge nb-badge-warning">警告</span>
+              </div>
+              <label class="nb-field"><span class="nb-label">名称</span><input class="nb-input" placeholder="请输入名称" aria-invalid="true" aria-describedby="validation"></label>
+              <span class="nb-error" id="validation">名称不能为空</span>
+            </section>
+          </div>
+        </div>
+      </div>
+      <footer class="tools">
+        <strong>模拟请求</strong><code id="trace" role="status">等待操作</code>
+        <label class="check"><input id="empty" type="checkbox">空列表</label>
+        <label class="check"><input id="fail" type="checkbox">模拟失败</label>
+        <button type="button" class="text" id="restart">重置</button>
+      </footer>
+    </section>
+  </main>
+  <dialog id="diff" aria-labelledby="heading">
+    <header class="tools"><h2 id="heading">查看变更</h2><button class="text close">关闭</button></header>
+    <div id="summary" role="status"></div>
+    <div id="changes"></div>
+    <footer class="tools"><button class="nb-button close">取消</button><button class="nb-button nb-button-primary" id="apply" disabled>应用到项目</button></footer>
+  </dialog>
+</body>
+</html>

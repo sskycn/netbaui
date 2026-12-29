@@ -1,0 +1,515 @@
+//! Review a bounded set of generated files before publishing on the dev thread.
+use super::{
+    Result,
+    generate::{self, Draft, Page, Theme},
+    nonce,
+};
+use netbaui_compiler::{BuildRequest, Project, ProjectOptions};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{ErrorKind, Write},
+    path::{Component, Path, PathBuf},
+};
+use tempfile::{NamedTempFile, tempdir};
+
+const META: &str = ".netbaui/studio.json";
+const STALE: &str = "项目文件已变化，请重新查看差异";
+const LIMIT: u64 = 4 * 1024 * 1024;
+
+fn hash(text: &str) -> String {
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct State {
+    version: u8,
+    theme: Option<Theme>,
+    pages: BTreeMap<String, Page>,
+    hashes: BTreeMap<String, String>,
+}
+
+pub struct Workspace {
+    root: PathBuf,
+    pub src: String,
+    pub pages: String,
+    pub layouts: String,
+    pub assets: String,
+    pub layout: Option<String>,
+    state: State,
+    revision: String,
+    url: String,
+}
+
+// All targets are relative names chosen by the generator. Check ancestors even
+// for a missing leaf, including on the second pass immediately before writing.
+fn target(root: &Path, file: &str) -> Result<PathBuf> {
+    let mut path = root.to_owned();
+    for part in Path::new(file).components() {
+        let Component::Normal(name) = part else {
+            return Err(format!("非法路径 {file}"));
+        };
+        path.push(name);
+        match fs::symlink_metadata(&path) {
+            Ok(m) if m.is_symlink() || fs::canonicalize(&path).ok().as_ref() != Some(&path) => {
+                return Err(format!("拒绝链接路径 {file}"));
+            }
+            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.to_string()),
+            _ => {}
+        }
+    }
+    Ok(path)
+}
+fn read(root: &Path, file: &str) -> Result<Option<String>> {
+    let path = target(root, file)?;
+    match fs::metadata(&path) {
+        Ok(meta) if meta.is_file() && meta.len() <= LIMIT => fs::read_to_string(path)
+            .map(Some)
+            .map_err(|e| e.to_string()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        _ => Err(format!(
+            "无法编辑 {file}，目标必须是小于 4 MiB 的普通文本文件"
+        )),
+    }
+}
+impl Workspace {
+    pub fn previous(&self, slug: &str) -> Option<&Page> {
+        self.state.pages.get(slug)
+    }
+    pub fn project_theme(&self) -> Option<&Theme> {
+        self.state.theme.as_ref()
+    }
+    pub fn open(options: &ProjectOptions) -> Result<Self> {
+        let project = Project::open(options.clone()).map_err(|e| e.to_string())?;
+        let config = project.config();
+        let root = fs::canonicalize(config.file.parent().ok_or("缺少项目根目录")?)
+            .map_err(|e| e.to_string())?;
+        let src = config
+            .src
+            .strip_prefix(&root)
+            .map_err(|_| "Studio 只允许修改项目目录内的源码")?
+            .to_string_lossy()
+            .replace('\\', "/");
+        let meta = root.join(".netbaui");
+        if src.is_empty()
+            || config.src.starts_with(&meta)
+            || meta.starts_with(config.src)
+            || config.out_dir.starts_with(&meta)
+            || meta.starts_with(config.out_dir)
+        {
+            return Err("请将源码、发布目录和 .netbaui 放在互不重叠的目录中".into());
+        }
+        let raw = match fs::read_to_string(config.file) {
+            Ok(text) => text,
+            Err(e) if e.kind() == ErrorKind::NotFound => "{}".into(),
+            Err(e) => return Err(e.to_string()),
+        };
+        let settings: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+        let dir = |name: &str| -> Result<String> {
+            let configured = options
+                .overrides
+                .get(name)
+                .unwrap_or(&settings[name])
+                .as_str()
+                .unwrap_or(name);
+            let mut parts = Vec::new();
+            for part in Path::new(configured).components() {
+                match part {
+                    Component::Normal(v) => parts.push(v.to_string_lossy()),
+                    Component::CurDir => (),
+                    _ => return Err(format!("Studio 需要相对目录 {name}")),
+                }
+            }
+            if parts.is_empty()
+                || configured.contains(['"', '\'', '<', '>', '#', '?', '{', '}', ':', '\n', '\r'])
+            {
+                return Err(format!("无法安全引用目录 {name}"));
+            }
+            Ok(parts.join("/"))
+        };
+        let pages = dir("pages")?;
+        let layouts = dir("layouts")?;
+        let assets = dir("assets")?;
+        let mut layout = None;
+        for filename in ["shell.html", "admin.html"] {
+            let file = format!("{layouts}/{filename}");
+            if let Some(text) = read(&root, &format!("{src}/{file}"))?
+                && text.contains("<nb-app")
+                && text.contains("{{nb:section}}")
+                && text.contains("<nb-slot>")
+            {
+                layout = Some(file);
+                break;
+            }
+        }
+        let meta = read(&root, META)?;
+        let state = match &meta {
+            Some(text) => {
+                serde_json::from_str::<State>(text).map_err(|e| format!("{META} · {e}"))?
+            }
+            None => State {
+                version: 1,
+                theme: None,
+                pages: BTreeMap::new(),
+                hashes: BTreeMap::new(),
+            },
+        };
+        if state.version != 1 {
+            return Err("不支持的 Studio 配置版本".into());
+        }
+        let revision = hash(&format!("{raw}\0{src}\0{meta:?}"));
+        let host = match config.host {
+            "0.0.0.0" | "::" => "127.0.0.1",
+            other => other,
+        };
+        let host = if host.contains(':') {
+            format!("[{host}]")
+        } else {
+            host.to_owned()
+        };
+        let url = format!(
+            "http://{host}:{}{}/",
+            config.port,
+            config.base.trim_end_matches('/')
+        );
+        Ok(Self {
+            root,
+            src,
+            pages,
+            layouts,
+            assets,
+            layout,
+            state,
+            revision,
+            url,
+        })
+    }
+    pub fn describe(&self, diagnostic: Option<&str>) -> Value {
+        json!({"name":self.root.file_name().unwrap_or_default().to_string_lossy(),"url":self.url,
+            "layout":self.layout,"theme":self.state.theme,"pages":self.state.pages,
+            "revision":self.revision,"error":diagnostic})
+    }
+    pub fn source(&self, file: &str) -> Result<Option<String>> {
+        read(&self.root, &format!("{}/{file}", self.src))
+    }
+
+    pub fn plan(mut self, draft: Draft, options: &ProjectOptions) -> Result<Plan> {
+        if draft.revision != self.revision {
+            return Err(STALE.into());
+        }
+        let mut plan = Plan {
+            id: nonce()?,
+            revision: self.revision.clone(),
+            changes: Vec::new(),
+            preserved: Vec::new(),
+            notes: Vec::new(),
+        };
+        if draft.theme.is_none() && draft.page.is_none() {
+            return Err("请选择主题或页面".into());
+        }
+        if let Some(theme) = draft.theme {
+            generate::theme(&mut self, &mut plan, &theme, draft.attach)?;
+            self.state.theme = Some(theme);
+        }
+        if let Some(page) = draft.page {
+            generate::page(&mut self, &mut plan, &page, draft.menu, draft.attach)?;
+            self.state.pages.insert(page.slug.clone(), page);
+        }
+        let meta = serde_json::to_string_pretty(&self.state).map_err(|e| e.to_string())? + "\n";
+        if meta.len() > LIMIT as usize {
+            return Err("Studio 配置过大".into());
+        }
+        plan.record(META.to_string(), read(&self.root, META)?, meta, "settings")?;
+        if !plan.changes.is_empty() && !plan.conflicts() {
+            let stage = tempdir().map_err(|e| e.to_string())?;
+            let stage_root = fs::canonicalize(stage.path()).map_err(|e| e.to_string())?;
+            let src = stage_root.join("src");
+            copy_sources(&self.root.join(&self.src), &src, &mut (128 * 1024 * 1024))
+                .map_err(|e| format!("暂存失败 · {e}"))?;
+            for change in &plan.changes {
+                if change.file == META {
+                    continue;
+                }
+                let path = src.join(
+                    Path::new(&change.file)
+                        .strip_prefix(&self.src)
+                        .map_err(|_| STALE)?,
+                );
+                fs::create_dir_all(path.parent().unwrap())
+                    .and_then(|()| fs::write(path, &change.after))
+                    .map_err(|e| e.to_string())?;
+            }
+            let mut candidate = options.clone();
+            candidate.overrides.insert("src".into(), json!(src));
+            candidate
+                .overrides
+                .insert("outDir".into(), json!(stage_root.join("dist")));
+            Project::open(candidate)
+                .and_then(|mut p| p.build(BuildRequest::Check))
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(plan)
+    }
+}
+
+fn copy_sources(from: &Path, to: &Path, budget: &mut u64) -> std::io::Result<()> {
+    fs::create_dir(to)?;
+    for item in fs::read_dir(from)? {
+        let item = item?;
+        let dest = to.join(item.file_name());
+        let kind = item.file_type()?;
+        if kind.is_dir() {
+            copy_sources(&item.path(), &dest, budget)?;
+        } else if kind.is_file() {
+            *budget = budget
+                .checked_sub(item.metadata()?.len())
+                .ok_or_else(|| std::io::Error::other("源码超过 128 MiB"))?;
+            fs::copy(item.path(), dest)?;
+        } else {
+            return Err(std::io::Error::other(format!(
+                "不支持符号链接或特殊文件 {}",
+                item.path().display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct Change {
+    file: String,
+    before: Option<String>,
+    after: String,
+    kind: &'static str,
+}
+#[derive(Serialize)]
+pub struct Plan {
+    pub id: String,
+    #[serde(skip)]
+    revision: String,
+    changes: Vec<Change>,
+    preserved: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+impl Plan {
+    fn record(
+        &mut self,
+        file: String,
+        before: Option<String>,
+        after: String,
+        kind: &'static str,
+    ) -> Result<()> {
+        if before.as_ref() == Some(&after) {
+            return Ok(());
+        }
+        if after.len() > LIMIT as usize
+            || self
+                .changes
+                .iter()
+                .any(|c| c.file.eq_ignore_ascii_case(&file))
+        {
+            return Err(format!("文件过大或重复 {file}"));
+        }
+        self.changes.push(Change {
+            file,
+            before,
+            after,
+            kind,
+        });
+        Ok(())
+    }
+    pub fn managed(&mut self, ws: &mut Workspace, name: &str, text: String) -> Result<()> {
+        let before = ws.source(name)?;
+        let kind = if let Some(original) = &before {
+            if original != &text && ws.state.hashes.get(name) != Some(&hash(original)) {
+                "conflict"
+            } else {
+                "update"
+            }
+        } else {
+            "create"
+        };
+        ws.state.hashes.insert(name.to_owned(), hash(&text));
+        self.record(format!("{}/{name}", ws.src), before, text, kind)
+    }
+    pub fn once(&mut self, ws: &Workspace, name: &str, text: String) -> Result<()> {
+        let file = format!("{}/{name}", ws.src);
+        if ws.source(name)?.is_some() {
+            self.preserved.push(file);
+            Ok(())
+        } else {
+            self.record(file, None, text, "starter")
+        }
+    }
+    pub fn patch(
+        &mut self,
+        ws: &Workspace,
+        name: &str,
+        before: String,
+        after: String,
+    ) -> Result<()> {
+        self.record(format!("{}/{name}", ws.src), Some(before), after, "patch")
+    }
+    fn conflicts(&self) -> bool {
+        self.changes.iter().any(|c| c.kind == "conflict")
+    }
+    pub fn describe(&self) -> Value {
+        json!(self)
+    }
+    pub fn apply(self, ws: &Workspace, build: impl FnOnce() -> Result<()>) -> Result<()> {
+        if ws.revision != self.revision || self.conflicts() || self.changes.is_empty() {
+            return Err(STALE.into());
+        }
+        for change in &self.changes {
+            if read(&ws.root, &change.file)? != change.before {
+                return Err(STALE.into());
+            }
+        }
+        let mut completed = 0;
+        let mut dirs = Vec::new();
+        let result = (|| {
+            for change in &self.changes {
+                let path = target(&ws.root, &change.file)?;
+                let mut parent = path.parent().unwrap();
+                let mut create = Vec::new();
+                while !parent.exists() {
+                    create.push(parent.to_owned());
+                    parent = parent.parent().unwrap();
+                }
+                for dir in create.into_iter().rev() {
+                    fs::create_dir(&dir).map_err(|e| e.to_string())?;
+                    dirs.push(dir);
+                }
+                replace(&ws.root, &change.file, &change.before, &change.after)?;
+                completed += 1;
+            }
+            build()
+        })();
+        if result.is_err() {
+            let mut conflicts = Vec::new();
+            for change in self.changes[..completed].iter().rev() {
+                let rollback = (|| {
+                    if let Some(old) = &change.before {
+                        replace(&ws.root, &change.file, &Some(change.after.clone()), old)
+                    } else if read(&ws.root, &change.file)?.as_ref() == Some(&change.after) {
+                        fs::remove_file(target(&ws.root, &change.file)?).map_err(|e| e.to_string())
+                    } else {
+                        Err(STALE.into())
+                    }
+                })();
+                if rollback.is_err() {
+                    conflicts.push(change.file.clone());
+                }
+            }
+            for dir in dirs.iter().rev() {
+                let _ = fs::remove_dir(dir);
+            }
+            if !conflicts.is_empty() {
+                return Err(format!("回滚发生冲突，请检查 {}", conflicts.join(", ")));
+            }
+        }
+        result
+    }
+}
+fn replace(root: &Path, file: &str, before: &Option<String>, after: &str) -> Result<()> {
+    let path = target(root, file)?;
+    let mut stage = NamedTempFile::new_in(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    stage
+        .write_all(after.as_bytes())
+        .map_err(|e| e.to_string())?;
+    if read(root, file)? != *before {
+        return Err(STALE.into());
+    }
+    if before.is_some() {
+        stage
+            .as_file()
+            .set_permissions(
+                fs::metadata(&path)
+                    .map_err(|e| e.to_string())?
+                    .permissions(),
+            )
+            .map_err(|e| e.to_string())?;
+        stage.persist(path)
+    } else {
+        stage.persist_noclobber(path)
+    }
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_publication_restores_owned_files_and_keeps_concurrent_edits() {
+        let dir = tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        fs::write(root.join("before"), "original").unwrap();
+        let ws = Workspace {
+            root: root.clone(),
+            revision: "v1".into(),
+            src: "src".into(),
+            pages: "pages".into(),
+            layouts: "layouts".into(),
+            assets: "assets".into(),
+            layout: None,
+            state: State {
+                version: 1,
+                theme: None,
+                pages: BTreeMap::new(),
+                hashes: BTreeMap::new(),
+            },
+            url: String::new(),
+        };
+        let mut plan = Plan {
+            id: "plan".into(),
+            revision: ws.revision.clone(),
+            changes: Vec::new(),
+            preserved: Vec::new(),
+            notes: Vec::new(),
+        };
+        for file in ["before", "nested/new", "concurrent", META] {
+            plan.record(
+                file.into(),
+                read(&root, file).unwrap(),
+                "staged".into(),
+                "create",
+            )
+            .unwrap();
+        }
+        let error = plan
+            .apply(&ws, || {
+                assert_eq!(read(&root, "before").unwrap().as_deref(), Some("staged"));
+                fs::write(root.join("concurrent"), "manual").unwrap();
+                Err("failed".into())
+            })
+            .unwrap_err();
+        assert!(error.contains("concurrent"));
+        assert_eq!(
+            read(&root, "concurrent").unwrap().as_deref(),
+            Some("manual")
+        );
+        assert_eq!(read(&root, "before").unwrap().as_deref(), Some("original"));
+        assert!(!root.join("nested").exists());
+        assert!(!root.join(".netbaui").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reject_symlinks_including_missing_leaves() {
+        let dir = tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        std::os::unix::fs::symlink(&root, root.join("linked")).unwrap();
+        assert!(target(&root, "linked/new.css").is_err());
+        assert!(target(&root, "../new.css").is_err());
+    }
+}

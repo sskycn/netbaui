@@ -1,0 +1,242 @@
+// Native controls shared by the local preview and generated pages.
+function element(tag, classes, text) {
+  const node = document.createElement(tag);
+  if (classes) node.className = classes;
+  if (text != null) node.textContent = text;
+  return node;
+}
+function button(label, variant = '', type = 'button') {
+  const node = element('button', 'nb-button ' + variant, label);
+  node.type = type;
+  return node;
+}
+function read(value, path) {
+  if (!path) return value;
+  for (const key of path.split('.')) {
+    if (value == null || !Object.hasOwn(value, key)) throw new Error('请检查响应字段 ' + path);
+    value = value[key];
+  }
+  return value;
+}
+
+function control(f, initial) {
+  const choices = f.options.length ? f.options : f.kind === 'boolean' ? [true,false] : [];
+  const tag = choices.length ? 'select' : f.kind === 'textarea' ? 'textarea' : 'input';
+  const node = element(tag, 'nb-' + tag);
+  const label = element('label', 'nb-field');
+  label.append(element('span', 'nb-label', f.label + (f.required ? ' *' : '')), node);
+  if (choices.length) {
+    node.add(new Option('请选择', ''));
+    choices.forEach((item, i) => node.add(new Option(typeof item === 'boolean' ? item ? '是' : '否' : String(item), String(i))));
+  } else if (tag === 'input') {
+    node.type = ({ integer:'number', string:'text' })[f.kind] || f.kind;
+    if (node.type === 'number') node.step = f.kind === 'integer' ? '1' : 'any';
+  }
+  for (const key of ['min','max','minLength','maxLength']) if (f[key] != null) node[key] = f[key];
+  node.required = f.required;
+  if (f.writeOnly) node.autocomplete = 'new-password';
+  else if (initial != null) node.value = choices.length ? String(choices.indexOf(initial)) : String(initial);
+  const wrapper = element('div', 'nb-field');
+  wrapper.append(label);
+  const clear = element('input','nb-checkbox');
+  clear.type = 'checkbox';
+  if (f.nullable && f.place === 'body') {
+    const reset = element('label', 'nb-actions');
+    reset.append(clear, '设为空值 (null)');
+    clear.checked = initial === null;
+    node.disabled = clear.checked;
+    clear.onchange = () => { node.disabled = clear.checked; node.setCustomValidity(''); };
+    wrapper.append(reset);
+  }
+  node.oninput = () => node.setCustomValidity('');
+  const start = node.value;
+  const wasNull = clear.checked;
+  function value(patch) {
+    if (patch && !f.required && node.value === start && wasNull === clear.checked) return;
+    if (clear.checked) return null;
+    if (node.value === '') {
+      if (!patch || node.type === 'number' || choices.length) return;
+      return '';
+    }
+    if (choices.length) return choices[Number(node.value)];
+    return node.type === 'number' ? node.valueAsNumber : node.value;
+  }
+  return { f, wrapper, node, value };
+}
+
+function payload(controls, patch = false) {
+  const query = Object.create(null);
+  const body = Object.create(null);
+  for (const { f, value } of controls) {
+    const v = value(patch && f.place === 'body');
+    if (v !== undefined) (f.place === 'body' ? body : query)[f.name] = v;
+  }
+  return { query, body:controls.some(c => c.f.place === 'body') ? body : undefined };
+}
+
+const mounted = new WeakMap();
+export function mountResource(root, createTable, mapping, operations, can) {
+  mounted.get(root)?.destroy();
+  const { rowKey, pageKey, sizeKey, rows, total, columns } = mapping;
+  const list = operations.find(op => op.kind === 'list');
+  const card = element('div', 'nb-card nb-card-body nb-stack');
+  const toolbar = element('div', 'nb-toolbar');
+  const notice = element('div', 'nb-secondary');
+  notice.hidden = true;
+  function notify(message) {
+    notice.hidden = false;
+    notice.textContent = message;
+  }
+  notice.setAttribute('role', 'status');
+  notice.tabIndex = -1;
+  const dialog = element('dialog','nb-dialog nb-dialog-sm');
+  let active, table, filters = {}, destroyed = false;
+  root.replaceChildren(notice, card, dialog);
+  card.append(toolbar);
+
+  function open(op, row) {
+    if (active || destroyed || !can(op.id, row)) return;
+    const id = row?.[rowKey];
+    if (op.row && ((!Number.isSafeInteger(id) && typeof id !== 'string') || ['', '.', '..'].includes(String(id)))) {
+      notify('缺少有效的行键');
+      return;
+    }
+    const controller = new AbortController();
+    active = controller;
+    const { signal } = controller;
+    const form = element('form','nb-form');
+    const error = element('div','nb-error');
+    error.setAttribute('role','alert');
+    const title = op.label + (op.row ? ' · ' + String(id) : '');
+    dialog.setAttribute('aria-label', title);
+    form.append(element('h2','nb-heading',title));
+    if (op.confirm) form.append(element('p','nb-secondary',op.confirm));
+    const controls = op.fields.filter(f => f.place !== 'output').map(f =>
+      control(f, op.kind === 'edit' && f.place === 'body' && !f.writeOnly ? row[f.name] : undefined));
+    for (const c of controls) form.append(c.wrapper);
+    const cancel = button('取消');
+    cancel.onclick = () => dialog.close();
+    const submit = button(op.kind === 'delete' ? '确认删除' : op.kind === 'detail' ? '查询' : '确认',
+      op.kind === 'delete' ? 'nb-button-danger' : 'nb-button-primary', 'submit');
+    const footer = element('footer', 'nb-actions');
+    footer.append(cancel,submit);
+    form.append(error,footer);
+    dialog.replaceChildren(form);
+    dialog.onclose = () => {
+      controller.abort();
+      active = null;
+      dialog.replaceChildren();
+    };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (submit.disabled || signal.aborted || !dialog.open) return;
+      if (!can(op.id, row)) { error.textContent = '当前操作不可用'; return; }
+      const data = payload(controls, op.method === 'PATCH');
+      if (op.method === 'PATCH' && data.body && !Object.keys(data.body).length) {
+        error.textContent = '请先修改字段';
+        return;
+      }
+      error.textContent = '';
+      submit.disabled = true;
+      form.setAttribute('aria-busy','true');
+      try {
+        const response = await op.run({ ...data, id, signal });
+        if (!dialog.open || signal.aborted) return;
+        if (op.kind === 'detail') {
+          const item = read(response, op.result);
+          const result = element('dl','nb-stack');
+          for (const f of op.fields.filter(f => f.place === 'output')) {
+            result.append(element('dt','nb-secondary',f.label),element('dd','',String(item?.[f.name] ?? '—')));
+          }
+          cancel.textContent = '关闭';
+          form.replaceChildren(form.firstElementChild, result, cancel);
+          cancel.focus();
+          return;
+        }
+        dialog.close();
+        notify(op.label + '成功');
+        if (op.after === 'refresh' && table) {
+          notice.focus();
+          table.refresh();
+        }
+      } catch (err) {
+        if (!signal.aborted && dialog.open) {
+          error.textContent = err.message || '操作失败，请重试';
+          for (const { f, node } of controls) {
+            const message = err.fields?.[f.name];
+            if (typeof message === 'string') node.setCustomValidity(message);
+          }
+          form.reportValidity();
+        }
+      } finally {
+        submit.disabled = false;
+        form.removeAttribute('aria-busy');
+      }
+    };
+    dialog.showModal();
+    if (op.kind === 'detail' && !controls.length && !op.confirm) form.requestSubmit();
+  }
+
+  function attachTable() {
+    const target = element('table','nb-table');
+    card.append(target);
+    const actions = operations.filter(op => op.row).map(op => ({
+      label: op.label, variant: op.kind === 'delete' ? 'danger' : 'ghost',
+      visible: row => can(op.id, row), onClick: row => open(op, row)
+    }));
+    table = createTable(target, {
+      caption: root.getAttribute('aria-label') || '数据列表',
+      columns: columns.map(c => ({ field:c.name, title:c.label, minWidth:'6rem' })),
+      rowKey:rowKey || undefined, actions, pagination:{ pageSize:10 },
+      labels:{ actions:'操作', pageSize:'每页条数', loading:'正在查询…', refreshing:'正在刷新…', empty:'暂无数据', retry:'重试',
+        error:'列表加载失败，请检查请求与响应映射', previous:'上一页', next:'下一页', page:'第', total:'共', records:'条记录' },
+      async dataSource({ page, pageSize }, { signal }) {
+        if (!can(list.id)) throw new Error('列表不可用');
+        const query = { ...filters };
+        if (pageKey) Object.assign(query, { [pageKey]:page, [sizeKey]:pageSize });
+        const result = await list.run({ query, signal });
+        const values = read(result, rows);
+        if (!Array.isArray(values)) throw new Error('列表路径无效');
+        if (pageKey) return { rows:values, total:read(result,total) };
+        return { rows:values.slice((page-1)*pageSize, page*pageSize), total:values.length };
+      }
+    });
+  }
+  if (list && can(list.id)) {
+    const inputs = list.fields.filter(f => f.name !== pageKey && f.name !== sizeKey).map(f => control(f));
+    if (inputs.length) {
+      const form = element('form','nb-toolbar');
+      for (const c of inputs) form.append(c.wrapper);
+      form.append(button(list.label, '', 'submit'));
+      form.onsubmit = event => {
+        event.preventDefault();
+        filters = payload(inputs).query;
+        if (!table) attachTable();
+        else if (table.getState().page !== 1) table.setPage(1);
+        else table.refresh();
+      };
+      toolbar.append(form);
+    }
+    if (inputs.some(c => c.f.required)) notify('请填写查询条件');
+    else attachTable();
+  }
+  for (const op of operations.filter(o => o !== list && !o.row && can(o.id))) {
+    const trigger = button(op.label,'nb-button-primary');
+    trigger.onclick = () => open(op);
+    toolbar.append(trigger);
+  }
+  toolbar.hidden = !toolbar.childElementCount;
+  const view = {
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      active?.abort();
+      if (dialog.open) dialog.close();
+      table?.destroy();
+      root.replaceChildren();
+      mounted.delete(root);
+    }
+  };
+  mounted.set(root,view);
+  return view;
+}

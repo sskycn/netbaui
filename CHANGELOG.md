@@ -4,6 +4,8 @@ This is the release history for the private `@netba/ui` package. Each version li
 
 ## 0.11.0
 
+- `netbaui dev` and `netbaui-rs dev` now open a separate loopback listener for [NetbaUI Studio](docs/dev-studio.md). Preview themes and operations from a local OpenAPI or Swagger JSON file and review the generated source before applying. Pass `--no-studio` to serve only the application.
+
 - The Node wrapper checks the native compiler's version and bridge protocol before running commands, creating builders or staging a binary. A mismatched pair reports `NB5003`. Rebuild both packages from the same revision and update or clear `NETBAUI_RS`. The private package and native archives have a new version to distinguish them from 0.10.0.
 - The Node source watcher on macOS now reconciles atomic saves during its first build and handles rename events that name only the temporary file.
 - The Windows x64 CI job builds the native executable and private package, checks the extracted distribution, runs an offline installation and embeds the example with Cargo.

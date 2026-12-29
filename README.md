@@ -14,6 +14,8 @@ Standard table filters accept `filter: 'boolean'`, `'text'`, `'number'` or `'dat
 
 ## Optional HTML compiler
 
+Run `netbaui dev` and open the local [NetbaUI Studio](docs/dev-studio.md) address printed in the terminal. Adjust the theme, try API operations with simulated data, then review and apply the generated source. Use `netbaui dev --no-studio` for the application preview alone.
+
 The [native compiler](docs/compiler-rust.md) builds static sites without Node on the consuming machine. Run `pnpm pack:compiler` in the source checkout for a host-specific archive and a [Cargo integration example](docs/compiler-rust.md#embed-a-site-in-a-rust-application).
 
 Use [the compiler tutorial](docs/compiler.md) to generate static pages from [35 component mappings](docs/compiler-components.md), layouts, local fragments and slots. Run `pnpm build`, then `pnpm build:compiler` and `pnpm netbaui dev --config compiler/examples/netbaui.config.json`. Open the [compiled examples](http://127.0.0.1:4177/) or the [fictional Agri application](http://127.0.0.1:4177/agri/). Only the contents of `compiler/examples/site/` are needed on a static server. Direct HTML, CSS and ESM consumers can skip this tool entirely. See [measurements and trade-offs](docs/compiler-performance.md).
