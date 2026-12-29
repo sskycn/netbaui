@@ -1,33 +1,27 @@
-// Differential tests only. Neither compiler invokes the other in production.
+// The golden digests were recorded from the independent Node implementation at 7d95e3b.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse, parseFragment, serialize } from 'parse5';
-import { compileHTML, definitions, version } from '../../src/index.mjs';
+import { createHash } from 'node:crypto';
+import { batch, unwrap } from '../../src/native.mjs';
+import { definitions, version } from '../../src/index.mjs';
 
 const here = fileURLToPath(new URL('../', import.meta.url));
 const fixtures = JSON.parse(readFileSync(join(here, '../tests/mappings.json')));
 const examples = realpathSync(join(here, '../examples/src'));
 const cases = [];
-const diagnostic = ({code, severity, file, line, column, message}) => ({code, severity, file, line, column, message});
-
-function add(source, settings = {}) {
-  settings = { cwd:process.cwd(), ...settings };
-  let expected;
-  try {
-    expected = compileHTML(source, settings);
-    expected.warnings = expected.warnings.map(diagnostic);
-  } catch (error) {
-    assert.match(error.code, /^NB\d{4}$/);
-    expected = diagnostic(error);
-  }
-  // Normalize the optional undefined target on manual bindings to its JSON representation.
-  cases.push({input:{source,...settings}, expected:JSON.parse(JSON.stringify(expected))});
+function digest(value) {
+  const canonical = JSON.stringify(value,(_,v)=>v && typeof v==='object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(key=>[key,v[key]])) : v);
+  return createHash('sha256').update(canonical).digest('base64');
 }
 
+function add(source,settings={}) {
+  cases.push({input:{source,cwd:process.cwd(),...settings}});
+}
 assert.deepEqual(Object.keys(fixtures), Object.keys(definitions));
 const attributeValues = {
   size:'lg', variant:'danger', columns:'4', gap:'5', orientation:'vertical',
@@ -51,7 +45,7 @@ for (const [name,{source}] of Object.entries(fixtures)) {
     if (key === 'placement') value = name === 'drawer' ? 'end' : 'bottom';
     const target = key === 'open' && name === 'button' ? '<dialog id="editor"></dialog>' : '';
     add(attr(value)+target);
-    assert.ok(cases.at(-1).expected.html, name+' '+key);
+    cases.at(-1).label=name+' '+key;
     add(attr('false'));
   }
 }
@@ -74,7 +68,7 @@ for (const path of pages) {
   for (const htmlMode of ['readable','compact']) {
     const options = {cwd:examples,filename,htmlMode};
     add(source,options);
-    assert.ok(cases.at(-1).expected.html,filename);
+    cases.at(-1).label=filename;
   }
 }
 
@@ -168,12 +162,26 @@ add('<div>'.repeat(201));
 
 function compare() {
   const inputs=cases.map(({input})=>input);
+  const goldens=readFileSync(join(here,'tests/node-golden.txt'),'utf8').trim().split('\n');
+  assert.equal(goldens.length,cases.length);
+  const reference=batch(inputs.map(({source,...settings})=>({op:'html',source,settings})));
+  for (const [i,response] of reference.entries()) {
+    const value=response.Ok ?? response.Err;
+    if (cases[i].label) assert.ok(value.html,cases[i].label);
+    assert.equal(digest(value),goldens[i],'Node compatibility case '+i+' '+inputs[i].source.slice(0,80));
+    cases[i].expected=value;
+  }
   const data=[...inputs,...inputs.map(input=>({...input,htmlMode:'minimal'}))].map(input=>JSON.stringify(input)).join('\n')+'\n';
   const lines=execFileSync('cargo',['run','--quiet','--locked','--example','compile_html'],{
     cwd:here, input:data, encoding:'utf8', maxBuffer:16*1024*1024
   }).trimEnd().split('\n');
   assert.equal(lines.length,cases.length*2);
-  let errors=0, warnings=0, failures=0;
+  const trees=batch(cases.flatMap(({expected},i)=>{
+    if (expected.code) return [];
+    const document=/<(!doctype|html|head|body)\b/i.test(expected.html);
+    return [expected.html,JSON.parse(lines[i+cases.length]).html].map(source=>({op:'parse',source,document}));
+  }));
+  let cursor=0,errors=0,warnings=0,failures=0;
   for (const [i,{input,expected}] of cases.entries()) {
     const actual=JSON.parse(lines[i]);
     if (expected.code) errors++;
@@ -186,17 +194,16 @@ function compare() {
       const minimal=JSON.parse(lines[i+cases.length]);
       if (expected.code) assert.deepEqual(minimal,expected);
       else {
-        const parser=/<(!doctype|html|head|body)\b/i.test(expected.html) ? parse : parseFragment;
+        const original=trees[cursor++],optimized=trees[cursor++];
         assert.ok(Buffer.byteLength(minimal.html)<=Buffer.byteLength(expected.html));
-        assert.deepEqual({...minimal,html:serialize(parser(minimal.html))},
-          {...expected,html:serialize(parser(expected.html))});
+        assert.deepEqual({...minimal,html:unwrap(optimized)},{...expected,html:unwrap(original)});
       }
     } catch (error) {
       failures++;
       console.error(input.filename ?? input.source.slice(0,110),input.htmlMode ?? 'readable',error.message.slice(0,1200));
     }
   }
-  console.log('Node',version,'vs Rust |',cases.length,'cases in both exact and minimal comparisons,',errors,'errors expected,',warnings,'warnings expected,',failures,'differences');
+  console.log('Node golden outputs',version,'vs Rust |',cases.length,'cases in both exact and minimal comparisons,',errors,'errors expected,',warnings,'warnings expected,',failures,'differences');
   assert.equal(failures,0);
 }
 

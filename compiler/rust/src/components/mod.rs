@@ -19,6 +19,7 @@ struct Page<'a> {
     components: Option<&'a mut Vec<String>>,
     ids: HashSet<String>,
     serial: usize,
+    short_ids: bool,
     targets: HashMap<String, Target>,
     exports: HashSet<String>,
     result: CompiledHtml,
@@ -29,7 +30,17 @@ pub fn expand(
     settings: &HtmlOptions,
     components: Option<&mut Vec<String>>,
 ) -> CompileResult<CompiledHtml> {
+    expand_with_ids(root, settings, components, false)
+}
+
+pub fn expand_with_ids(
+    root: &mut Node,
+    settings: &HtmlOptions,
+    components: Option<&mut Vec<String>>,
+    short_ids: bool,
+) -> CompileResult<CompiledHtml> {
     let mut page = Page {
+        short_ids,
         settings,
         components,
         ids: HashSet::new(),
@@ -76,7 +87,19 @@ impl Page<'_> {
         }
         loop {
             self.serial += 1;
-            let id = format!("nb-{}", self.serial);
+            // Allocate before constructing labels, ARIA references and bindings so
+            // every consumer receives the same collision-checked name.
+            let id = if self.short_ids {
+                let i = self.serial - 1;
+                let c = (b'a' + (i % 26) as u8) as char;
+                if i < 26 {
+                    c.to_string()
+                } else {
+                    format!("{c}{}", i / 26)
+                }
+            } else {
+                format!("nb-{}", self.serial)
+            };
             if self.ids.insert(id.clone()) {
                 n.set("id", &id);
                 return id;

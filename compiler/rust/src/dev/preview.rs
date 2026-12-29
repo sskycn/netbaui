@@ -1,4 +1,4 @@
-use netbaui_compiler::{FileRecord, ProjectConfig};
+use netbaui_compiler::{Manifest, ProjectConfig};
 use percent_encoding::percent_decode_str;
 use std::{
     collections::HashSet,
@@ -13,6 +13,7 @@ struct Site {
     root: PathBuf,
     base: String,
     brotli: HashSet<PathBuf>,
+    gzip: HashSet<PathBuf>,
 }
 
 impl Site {
@@ -44,16 +45,17 @@ impl Site {
             return None;
         }
         let content_type = mime(&path);
-        let varies = self.brotli.contains(&path);
-        let Some(encoded) = prefer_brotli(request, varies) else {
+        let br = self.brotli.contains(&path);
+        let gzip = self.gzip.contains(&path);
+        let Some(encoding) = negotiate(request, br, gzip) else {
             return Some(
                 Response::empty(406)
                     .with_header(Header::from_bytes("Vary", "Accept-Encoding").unwrap())
                     .boxed(),
             );
         };
-        if encoded {
-            path.add_extension("br");
+        if encoding != "identity" {
+            path.add_extension(if encoding == "br" { "br" } else { "gz" });
             if fs::canonicalize(&path).ok()? != path || !path.is_file() {
                 return None;
             }
@@ -61,11 +63,11 @@ impl Site {
         let mut response = Response::from_file(File::open(path).ok()?)
             .with_header(Header::from_bytes("Content-Type", content_type).unwrap())
             .with_header(Header::from_bytes("Cache-Control", "no-store").unwrap());
-        if varies {
+        if br || gzip {
             response.add_header(Header::from_bytes("Vary", "Accept-Encoding").unwrap());
         }
-        if encoded {
-            response.add_header(Header::from_bytes("Content-Encoding", "br").unwrap());
+        if encoding != "identity" {
+            response.add_header(Header::from_bytes("Content-Encoding", encoding).unwrap());
         }
         Some(response.boxed())
     }
@@ -96,9 +98,10 @@ fn mime(file: &Path) -> &'static str {
     }
 }
 
-// None means that neither available representation is acceptable.
-fn prefer_brotli(request: &Request, available: bool) -> Option<bool> {
+// Prefer Brotli on ties, unless an explicit preference excludes it.
+fn negotiate(request: &Request, has_br: bool, has_gzip: bool) -> Option<&'static str> {
     let mut br = None;
+    let mut gzip = None;
     let mut wildcard = None;
     let mut identity = None;
     for item in request
@@ -122,18 +125,30 @@ fn prefer_brotli(request: &Request, available: bool) -> Option<bool> {
         };
         match coding.trim().to_ascii_lowercase().as_str() {
             "br" => br = Some(q),
+            "gzip" | "x-gzip" => gzip = Some(q),
             "identity" => identity = Some(q),
             "*" => wildcard = Some(q),
             _ => (),
         }
     }
-    let q = br.or(wildcard).unwrap_or(0.0);
-    if available && q > 0.0 && q >= identity.unwrap_or(0.0) {
-        Some(true)
+    let br = if has_br {
+        br.or(wildcard).unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    let gzip = if has_gzip {
+        gzip.or(wildcard).unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    if br > 0.0 && br >= gzip && br >= identity.unwrap_or(0.0) {
+        Some("br")
+    } else if gzip > 0.0 && gzip >= identity.unwrap_or(0.0) {
+        Some("gzip")
     } else if identity == Some(0.0) || (identity.is_none() && wildcard == Some(0.0)) {
         None
     } else {
-        Some(false)
+        Some("identity")
     }
 }
 
@@ -181,7 +196,7 @@ impl Preview {
         Ok(Self { server, site })
     }
 
-    pub fn published(&self, config: &ProjectConfig<'_>, variants: &[FileRecord]) {
+    pub fn published(&self, config: &ProjectConfig<'_>, manifest: &Manifest) {
         let mut current = self.site.write().unwrap();
         let base = if config.base.is_empty() {
             "/"
@@ -192,9 +207,15 @@ impl Preview {
         *current = Some(Site {
             root: config.out_dir.to_owned(),
             base: base.to_owned(),
-            brotli: variants
+            brotli: manifest
+                .brotli
                 .iter()
                 .map(|f| config.out_dir.join(f.path.trim_end_matches(".br")))
+                .collect(),
+            gzip: manifest
+                .gzip
+                .iter()
+                .map(|f| config.out_dir.join(f.path.trim_end_matches(".gz")))
                 .collect(),
         });
         drop(current);

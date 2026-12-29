@@ -18,7 +18,7 @@ The unchanged [benchmark](../compiler/benchmark.mjs) measures five fresh builder
 
 Process peak RSS was 230,144 → 226,768 KiB. Small fixtures retained slightly more heap. Both 1,000-page builds generated 860,890 HTML bytes, 39,521 CSS bytes and zero JS bytes. The 10 ms single-edit goal was exploratory. Timings on other machines will vary.
 
-[Additional runs](../compiler/review/measure.mjs) warm up on 50 pages, then report five medians per case. This sequence includes a warm full build with existing output and fresh parse caches, followed by a no-change build before editing. It times the build call separately from constructing its builder. The JSON includes CPU time and page counts where collected. Node launch with an empty program took 20.718 → 20.691 ms. One cold dynamic import sample took 11.07 → 11.80 ms. These values do not measure the whole CLI.
+[Additional runs](https://github.com/sskycn/netbaui/blob/487f064916f0d617a78724bd529741d85c3a184f/compiler/review/measure.mjs) warm up on 50 pages, then report five medians per case. This sequence includes a warm full build with existing output and fresh parse caches, followed by a no-change build before editing. It times the build call separately from constructing its builder. The JSON includes CPU time and page counts where collected. Node launch with an empty program took 20.718 → 20.691 ms. One cold dynamic import sample took 11.07 → 11.80 ms. These values do not measure the whole CLI.
 
 | Workload | 0.7.0 ms | 0.7.1 ms | Pages rebuilt in 0.7.1 |
 | --- | ---: | ---: | ---: |
@@ -66,7 +66,7 @@ A builder owns one graph. Its immutable source cache is keyed by source-relative
 
 Only successful publication commits page records. Failed edits remain pending, abandoned resources are discarded, and a retry rediscovers entries. Successful builds prune cached sources and assets against live references. Binary files stay as buffers. `check` validates without publishing. The private ownership record is read on every build. Every destination and its parent directories are checked, rejecting links, collisions and escapes. An untouched output can reuse a verified hash only within that builder when the recorded digest, device, inode, size, mtime and ctime in nanoseconds match. Full builds, checks, replacement and deletion verify existing bytes. Missing outputs can be restored. Publication stages changes and rolls back ordinary rename errors. Use one writer on a local filesystem. Coarse metadata, concurrent mutations and machine crashes are outside the snapshot guarantee.
 
-[Profiling](../compiler/review/profile.mjs) uses Node 24 load hooks and synchronous API counters in a separate process. These count JS calls including state I/O. Native library internals and kernel calls are outside the probe. One instrumented 1,000-page sequence follows warm-up.
+[Profiling](https://github.com/sskycn/netbaui/blob/487f064916f0d617a78724bd529741d85c3a184f/compiler/review/profile.mjs) uses Node 24 load hooks and synchronous API counters in a separate process. These count JS calls including state I/O. Native library internals and kernel calls are outside the probe. One instrumented 1,000-page sequence follows warm-up.
 
 | Operation | Directory scans | stat + lstat | Reads | Read bytes | Writes | Hashes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -95,7 +95,7 @@ For example, `compileHTML` with `htmlMode: "compact"` transforms the following f
 
 HTML attribute ranges come from parsing serialized output. Quoted text, whitespace between elements, comments and inert content are preserved where changing them could alter meaning. A comment-only card gives `<section class="nb-card"><!--marker--></section>` in readable mode. The lookup examples each contain 17 elements, depth 8, 21 attributes and 11 class tokens. Label focus, required validation, submission, computed styles and geometry matched without scripts. Handwritten markup uses an explicit ID and `main` landmark. The existing `nb-container` mapping produces a div. Authors can supply a native main for that landmark.
 
-[Site inventory](../compiler/review/site.mjs) counts unique referenced files, including 271 bytes of SVG, excluding the optional public report and private state. Initialization entry bytes are a subset of JS. Compression is summed per file using Node gzip and Brotli defaults. Each example profile has 341 elements, maximum depth 10, 533 attributes, 224 class tokens and zero empty card or drawer regions.
+[Site inventory](https://github.com/sskycn/netbaui/blob/487f064916f0d617a78724bd529741d85c3a184f/compiler/review/site.mjs) counts unique referenced files, including 271 bytes of SVG, excluding the optional public report and private state. Initialization entry bytes are a subset of JS. Compression is summed per file using Node gzip and Brotli defaults. Each example profile has 341 elements, maximum depth 10, 533 attributes, 224 class tokens and zero empty card or drawer regions.
 
 | Site configuration | Files | HTML | CSS | JS | init | Raw | gzip | Brotli |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -151,7 +151,7 @@ Dashboard DOMContentLoaded was 30.3 → 24.7 ms. The shared inventory includes a
 
 ## Reproduce
 
-Run from the 0.7.1 checkout with the Git baseline available locally and the matching Playwright browser builds installed. Use the same shell for each block. For a machine without all browsers, run the relevant Playwright projects separately with `--project=chromium --project=webkit` or `--project=firefox`. Keep the repository configuration unchanged.
+Run from the 0.7.1 checkout at `487f064` with the Git baseline available locally and the matching Playwright browser builds installed. Use the same shell for each block. For a machine without all browsers, run the relevant Playwright projects separately with `--project=chromium --project=webkit` or `--project=firefox`. Keep the repository configuration unchanged.
 
 ```sh
 pnpm install --frozen-lockfile

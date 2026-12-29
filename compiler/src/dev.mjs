@@ -1,7 +1,7 @@
 import { watch, watchFile, unwatchFile, createReadStream, realpathSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve, extname } from 'node:path';
-import { inside } from './html.mjs';
+import { inside } from './paths.mjs';
 
 export function watchProject(app, report, delay = 90) {
   let timer, closed = false, running = false;

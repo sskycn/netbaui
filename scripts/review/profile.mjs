@@ -3,7 +3,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
 import { gzipSync, brotliCompressSync } from 'node:zlib';
-import { build } from 'esbuild';
+import { bundle as compile } from '../compiler.mjs';
+import { binary } from '../../compiler/src/native.mjs';
 import { chromium } from '@playwright/test';
 
 const root = resolve(process.argv[2] || '.');
@@ -34,7 +35,7 @@ const durations = [];
 // Existing dist is rebuilt without package-manager startup. Report fresh builds separately.
 for (let i = -1; i < 9; i++) {
   const start = performance.now();
-  const run = spawnSync(process.execPath, ['scripts/build.mjs'], { cwd: root, encoding: 'utf8' });
+  const run = spawnSync(binary, ['dist'], { cwd: root, encoding: 'utf8' });
   if (run.status !== 0) throw Error(run.stderr);
   if (i >= 0) durations.push(Math.round(performance.now() - start));
 }
@@ -49,12 +50,19 @@ const profiles = {
     'app-layout','list-page'].map(name => [name, ['dist/components/' + name + '.js']])),
   agri: ['dashboard','directory','detail','settings'].map(name => 'examples/applications/' + name + '.js')
 };
-async function bundle(paths, minify) {
-  const contents = paths.map((path, i) => "export * as entry" + i + " from './" + path + "';").join('\n');
-  const input = paths.length === 1 ? { entryPoints: paths } : { stdin: { contents, resolveDir: root } };
-  const result = await build({ ...input, absWorkingDir: root, format: 'esm', target: 'es2022', bundle: true,
-    write: false, minify, metafile: true });
-  return { ...sizes(result.outputFiles[0].contents), inputs: Object.keys(result.metafile.inputs).filter(p => p !== '<stdin>') };
+const bundles = new Map();
+function bundle(paths, minify) {
+  const key = JSON.stringify(paths);
+  if (!bundles.has(key)) {
+    const source = paths.map(path => {
+      const names = path === 'dist/components/dialog.js' && paths.includes('dist/netbaui.js')
+        ? '{dialog as modularDialog}' : '*';
+      return "export " + names + " from './" + path + "';";
+    }).join('\n');
+    bundles.set(key, compile(paths.length === 1 ? { entry: paths[0], cwd: root } : { source, cwd: root }));
+  }
+  const { min, code, inputs } = bundles.get(key);
+  return { ...sizes(minify ? min : code), inputs };
 }
 const server = spawn(process.execPath, ['scripts/serve.mjs'], { cwd: root, env: { ...process.env, PORT: '4219' },
   stdio: ['ignore','pipe','inherit'] });
@@ -64,7 +72,7 @@ try {
   await Promise.race([once(server.stdout, 'data'), once(server, 'exit').then(() => { throw Error('Server exited'); })]);
   browser = await chromium.launch();
   const shared = ['dist/core/dom.js'];
-  const base = await bundle(shared, true);
+  const base = bundle(shared, true);
   const origin = 'http://127.0.0.1:4219/';
   for (const [name, paths] of Object.entries({ css: [], ...profiles })) {
     const page = await browser.newPage();
@@ -79,9 +87,9 @@ try {
       }
     }
     await page.close();
-    const raw = paths.length ? await bundle(paths, false) : assets['dist/netbaui.css'];
-    const min = paths.length ? await bundle(paths, true) : assets['dist/netbaui.min.css'];
-    const incremental = paths.length ? (await bundle([...shared, ...paths], true)).gzip - base.gzip : min.gzip;
+    const raw = paths.length ? bundle(paths, false) : assets['dist/netbaui.css'];
+    const min = paths.length ? bundle(paths, true) : assets['dist/netbaui.min.css'];
+    const incremental = paths.length ? bundle([...shared, ...paths], true).gzip - base.gzip : min.gzip;
     const transfer = [...unique.values()].reduce((a,b) => a+b, 0);
     if (!transfer || [...unique].some(([url,n]) => n !== read(url).length)) throw Error('Incomplete transfer ' + name);
     results[name] = { direct: paths.length ? count(paths).bytes : raw.raw, raw, min, incremental, transfer,

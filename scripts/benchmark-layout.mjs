@@ -104,7 +104,7 @@ try {
 }
 
 // Compare against a single tree-shaken bundle of the same existing dependencies.
-const { build } = await import('esbuild');
+const { bundle } = await import('./compiler.mjs');
 const { gzipSync, brotliCompressSync } = await import('node:zlib');
 for (const [name, entry] of [
   ['Existing table + form + data-form', ['table', 'form', 'data-form']],
@@ -112,10 +112,8 @@ for (const [name, entry] of [
   ...['app-layout', 'menu', 'breadcrumb', 'master-detail', 'split-pane', 'list-page', 'detail-page', 'form-page', 'dashboard']
     .map(name => [name, 'components/' + name])
 ]) {
-  const input = Array.isArray(entry) ? {
-    stdin: { contents: entry.map(path => "export * from './dist/components/" + path + ".js';").join('\n'), resolveDir: process.cwd() }
-  } : { entryPoints: ['dist/' + entry + '.js'] };
-  const result = await build({ ...input, bundle: true, format: 'esm', target: 'es2022', write: false, minify: true });
-  const bytes = result.outputFiles[0].contents;
+  const {min:bytes} = bundle(Array.isArray(entry) ? {
+    source:entry.map(path => "export * from './dist/components/" + path + ".js';").join('\n')
+  } : {entry:'dist/'+entry+'.js'});
   console.log(name, bytes.length, 'bytes | gzip', gzipSync(bytes).length, '| Brotli', brotliCompressSync(bytes).length);
 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { bundle, transform } from 'lightningcss';
+import { bundle, classes, stylesheet } from '../scripts/compiler.mjs';
 
 test('release notes, package and API index describe the same version', () => {
   const read = file => readFileSync(file, 'utf8');
@@ -21,10 +21,10 @@ test('CSS distribution remains self-contained and reproducible', () => {
   for (const file of outputs) {
     assert.match(file, /^netbaui(-reset)?(\.min)?\.css$/);
     const code = readFileSync('dist/' + file);
-    assert.deepEqual(transform({ code, filename: file }).warnings, []);
+    classes(code.toString(),file);
     assert.doesNotMatch(code.toString(), /@import|url\(|https?:|!important/i);
     const filename = file.includes('reset') ? 'src/base/reset.css' : 'src/netbaui.css';
-    assert.deepEqual(code, bundle({ filename, minify: file.includes('.min') }).code);
+    assert.deepEqual(code, Buffer.from(stylesheet(filename)[file.includes('.min') ? 'min' : 'code']));
   }
   assert.deepEqual(JSON.parse(readFileSync('package.json')).dependencies ?? {}, {});
 });
@@ -143,7 +143,6 @@ test('advanced entry points keep four independently deployable families', async 
 test('layout and page entries resolve independently with no unrequested families', async () => {
   const layout = ['app-layout', 'menu', 'breadcrumb', 'master-detail', 'split-pane'];
   const pages = ['list-page', 'detail-page', 'form-page', 'dashboard'];
-  const { build } = await import('esbuild');
   for (const name of [...layout, ...pages]) {
     const api = 'create' + name.split('-').map(word => word[0].toUpperCase() + word.slice(1)).join('');
     const entry = await import('@netba/ui/' + name);
@@ -151,9 +150,8 @@ test('layout and page entries resolve independently with no unrequested families
     assert.equal(typeof entry[api], 'function');
     assert.equal(entry[api], (await import('../dist/netbaui-' + family + '-core.js'))[api]);
     assert.equal(typeof (await import('../dist/netbaui-' + family + '.min.js'))[api], 'function');
-    const { metafile } = await build({ entryPoints: ['dist/components/' + name + '.js'], format: 'esm',
-      bundle: true, write: false, metafile: true });
-    const imports = Object.keys(metafile.inputs).join(' ');
+    const {inputs} = bundle({entry:'dist/components/' + name + '.js'});
+    const imports = inputs.join(' ');
     assert.doesNotMatch(imports, /advanced\/|upload\.js|select\.js/);
     if (name !== 'form-page') assert.doesNotMatch(imports, /form\/|form\.js/);
     if (name !== 'list-page') assert.doesNotMatch(imports, /data\/|table\.js/);
@@ -162,15 +160,12 @@ test('layout and page entries resolve independently with no unrequested families
 });
 
 test('native time, file and tree imports do not pull in panel positioning', async () => {
-  const { build } = await import('esbuild');
   for (const name of ['tree','cascader','upload','image-upload','image-preview','time-picker','date-time-picker']) {
-    const { metafile } = await build({ entryPoints: ['dist/components/' + name + '.js'], format: 'esm',
-      bundle: true, write: false, metafile: true });
-    assert.doesNotMatch(Object.keys(metafile.inputs).join(' '), /core\/(floating|position)\.js/);
+    const {inputs} = bundle({entry:'dist/components/' + name + '.js'});
+    assert.doesNotMatch(inputs.join(' '), /core\/(floating|position)\.js/);
   }
-  const { metafile } = await build({ entryPoints: ['dist/components/date-picker.js'], format: 'esm',
-    bundle: true, write: false, metafile: true });
-  assert.doesNotMatch(Object.keys(metafile.inputs).join(' '), /select-shell/);
+  const {inputs} = bundle({entry:'dist/components/date-picker.js'});
+  assert.doesNotMatch(inputs.join(' '), /select-shell/);
   const legacy = await import('../dist/advanced/shared.js');
   const control = await import('../dist/advanced/control.js');
   for (const name of ['button','content','control','notify']) assert.equal(legacy[name], control[name]);

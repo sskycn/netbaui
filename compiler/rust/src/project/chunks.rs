@@ -1,141 +1,26 @@
-//! Link only the modules already resolved and transformed by the asset pipeline.
-use super::{File, Files, Module, PageRecord, paths};
+//! A closed-world linker for the native ES modules used by NetbaUI. There is no
+//! runtime loader. Unsupported graphs retain their original browser boundaries.
+use super::{File, Files, PageRecord, paths, transform};
 use crate::{CompileResult, html::Location};
 use indexmap::{IndexMap, IndexSet};
-use rolldown::{
-    Bundler, BundlerOptions, CommentsOptions, ExperimentalOptions, InputItem, OutputFormat,
-    Platform, PreserveEntrySignatures, RawMinifyOptions, SanitizeFilename, TsConfig,
-    plugin::{
-        HookLoadArgs, HookLoadOutput, HookLoadReturn, HookResolveIdArgs, HookResolveIdOutput,
-        HookResolveIdReturn, HookUsage, Plugin, PluginContext, SharedLoadPluginContext,
-    },
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    rc::Rc,
 };
-use rolldown_common::{ModuleType, Output};
-use std::{borrow::Cow, collections::HashMap, io, rc::Rc, thread};
-
-const PREFIX: &str = "\0netbaui/";
-
-// The virtual IDs and entry filenames are URL-encoded so imports between entries
-// work even for logical file names containing spaces, '#' or literal percent signs.
-#[derive(Debug)]
-struct Modules(HashMap<String, String>);
-
-impl Plugin for Modules {
-    fn name(&self) -> Cow<'static, str> {
-        "netbaui-modules".into()
-    }
-
-    fn register_hook_usage(&self) -> HookUsage {
-        HookUsage::ResolveId | HookUsage::Load
-    }
-
-    async fn resolve_id(
-        &self,
-        _ctx: &PluginContext,
-        args: &HookResolveIdArgs<'_>,
-    ) -> HookResolveIdReturn {
-        let raw = args.specifier;
-        let key = if let Some(from) = args.importer {
-            if paths::external(raw) {
-                return Ok(Some(HookResolveIdOutput {
-                    external: Some(true.into()),
-                    normalize_external_id: Some(false),
-                    ..HookResolveIdOutput::from_id(raw)
-                }));
-            }
-            let from = from
-                .strip_prefix(PREFIX)
-                .ok_or_else(|| io::Error::other("Unknown importer"))?;
-            let from = percent_encoding::percent_decode_str(from).decode_utf8()?;
-            let name = paths::dependency(&from, raw, &Location::project())
-                .map_err(|e| io::Error::other(e.to_string()))?;
-            paths::url("", &name, "")
-        } else {
-            raw.to_owned()
-        };
-        if !self.0.contains_key(&key) {
-            return Err(io::Error::other(format!("Missing resolved module {key}")).into());
-        }
-        Ok(Some(HookResolveIdOutput::from_id(format!("{PREFIX}{key}"))))
-    }
-
-    async fn load(&self, _ctx: SharedLoadPluginContext, args: &HookLoadArgs<'_>) -> HookLoadReturn {
-        let code = args
-            .id
-            .strip_prefix(PREFIX)
-            .and_then(|key| self.0.get(key))
-            .ok_or_else(|| io::Error::other("Unknown module"))?;
-        Ok(Some(HookLoadOutput {
-            code: code.as_str().into(),
-            module_type: Some(ModuleType::Js),
-            ..Default::default()
-        }))
-    }
-}
-
-async fn bundle(
-    modules: Modules,
-    input: Vec<InputItem>,
-    minify: bool,
-) -> Result<Vec<Output>, String> {
-    let options = BundlerOptions {
-        input: Some(input),
-        tsconfig: Some(TsConfig::Auto(false)),
-        platform: Some(Platform::Browser),
-        format: Some(OutputFormat::Esm),
-        preserve_entry_signatures: Some(PreserveEntrySignatures::Strict),
-        strict_execution_order: Some(true),
-        // Defer only modules that need a wrapper to maintain evaluation order.
-        experimental: minify.then_some(ExperimentalOptions {
-            on_demand_wrapping: Some(true),
-            ..Default::default()
-        }),
-        comments: minify.then_some(CommentsOptions {
-            legal: true,
-            annotation: false,
-            jsdoc: false,
-        }),
-        entry_filenames: Some("[name].js".to_owned().into()),
-        chunk_filenames: Some(
-            if minify {
-                "_netba/chunks/[hash].js"
-            } else {
-                "_netba/chunks/chunk-[hash].js"
-            }
-            .to_owned()
-            .into(),
-        ),
-        sanitize_filename: Some(SanitizeFilename::Boolean(false)),
-        minify: Some(RawMinifyOptions::Bool(minify)),
-        ..Default::default()
-    };
-    let mut bundler = Bundler::with_plugins(options, vec![Plugin::new_shared(modules)])
-        .map_err(|e| e.to_string())?;
-    let result = bundler.generate().await;
-    bundler.close().await.map_err(|e| e.to_string())?;
-    result.map(|out| out.assets).map_err(|e| e.to_string())
-}
-
-// Project::build is synchronous and may itself be called inside an async application.
-fn link(modules: Modules, input: Vec<InputItem>, minify: bool) -> Result<Vec<Output>, String> {
-    thread::Builder::new()
-        .spawn(move || {
-            tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .enable_all()
-                .build()
-                .map_err(|e| e.to_string())?
-                .block_on(bundle(modules, input, minify))
-        })
-        .map_err(|e| e.to_string())?
-        .join()
-        .map_err(|_| "Failed to link ES modules".to_owned())?
-}
+use swc_atoms::Atom;
+use swc_common::{DUMMY_SP as SP, GLOBALS, Globals, Mark};
+use swc_ecma_ast::*;
+use swc_ecma_transforms_base::{
+    hygiene::{hygiene, rename},
+    resolver,
+};
+use swc_ecma_visit::{Visit, VisitMut, VisitMutWith, VisitWith};
 
 #[derive(PartialEq)]
 struct Inputs {
     entries: Vec<String>,
-    modules: HashMap<String, Rc<[u8]>>,
+    modules: HashMap<String, String>,
     minify: bool,
 }
 
@@ -145,53 +30,746 @@ pub(super) struct Bundle {
     edges: HashMap<String, Vec<String>>,
 }
 
-fn render(inputs: Inputs) -> CompileResult<Bundle> {
-    let at = Location::project();
-    let mut modules = HashMap::new();
-    for (name, bytes) in &inputs.modules {
-        let code = str::from_utf8(bytes).map_err(|e| at.error("NB2005", e.to_string()))?;
-        modules.insert(paths::url("", name, ""), code.to_owned());
-    }
-    let names: IndexMap<_, _> = inputs
-        .entries
-        .iter()
-        .map(|name| (paths::url("", name, ""), name.clone()))
-        .collect();
-    let input = names
-        .keys()
-        .map(|key| InputItem {
-            name: key.strip_suffix(".js").map(str::to_owned),
-            import: key.clone(),
-        })
-        .collect();
-    let output = link(Modules(modules), input, inputs.minify)
-        .map_err(|e| at.error("NB2005", e.replace(r"\0netbaui/", "")))?;
-    let logical = |path: &str| names.get(path).cloned().unwrap_or_else(|| path.to_owned());
-    let mut edges = HashMap::new();
-    let mut files = Files::new();
-    for asset in output {
-        let Output::Chunk(chunk) = asset else {
-            return Err(at.error("NB2005", "Unexpected non-JavaScript output"));
-        };
-        let imports: Vec<_> = chunk
-            .imports
-            .iter()
-            .chain(&chunk.dynamic_imports)
-            .filter(|path| !paths::external(path))
-            .map(|path| logical(path))
-            .collect();
-        let name = logical(&chunk.filename);
-        let file = File::new(format!("chunk:{name}"), chunk.code.as_bytes());
-        if files.insert(name.clone(), file).is_some() {
-            return Err(at.error("NB5001", format!("Chunk collision {name}")));
+#[derive(Default)]
+struct Unit {
+    deps: IndexMap<String, usize>,
+    lazy: IndexMap<String, usize>,
+    exports: IndexMap<Atom, Id>,
+}
+
+#[derive(Default)]
+struct Chunk {
+    members: Vec<usize>,
+    // Preserve dependency order including side-effect-only imports.
+    imports: IndexMap<usize, IndexMap<Id, Atom>>,
+    exports: IndexMap<Atom, Id>,
+    body: Vec<Vec<ModuleItem>>,
+    entry: Option<String>,
+    root: bool,
+}
+
+struct Plan {
+    units: Vec<Unit>,
+    chunks: Vec<Chunk>,
+    owner: Vec<usize>,
+}
+
+// A depth-first trace is the evaluation order of an acyclic synchronous ESM
+// entry. Keep two files together only if they are consecutive in every trace
+// that contains either. This also splits side effects that precede a shared
+// dependency on one page but follow it on another.
+fn trace(start: usize, deps: &[Vec<usize>]) -> Option<Vec<usize>> {
+    let mut done = HashSet::new();
+    let mut active = HashSet::new();
+    let mut pending = vec![(start, false)];
+    let mut order = vec![];
+    while let Some((i, finish)) = pending.pop() {
+        if finish {
+            active.remove(&i);
+            done.insert(i);
+            order.push(i);
+        } else if !done.contains(&i) {
+            if !active.insert(i) {
+                return None;
+            }
+            pending.push((i, true));
+            pending.extend(deps[i].iter().rev().map(|&n| (n, false)));
         }
-        edges.insert(name, imports);
     }
-    Ok(Bundle {
-        inputs,
-        files,
-        edges,
+    Some(order)
+}
+
+fn specifier(s: &Str) -> &str {
+    s.value.as_str().expect("checked Unicode import")
+}
+
+fn source(decl: &ModuleDecl) -> Option<&Str> {
+    match decl {
+        ModuleDecl::Import(i) => Some(&i.src),
+        ModuleDecl::ExportNamed(e) => e.src.as_deref(),
+        ModuleDecl::ExportAll(e) => Some(&e.src),
+        _ => None,
+    }
+}
+
+// Only move declarations whose evaluation cannot call user code or read an
+// uninitialized binding. Allocation stays within the same entry set.
+fn inert(module: &Module) -> bool {
+    fn literal(e: &Expr) -> bool {
+        match e {
+            Expr::Lit(_) | Expr::Arrow(_) | Expr::Fn(_) => true,
+            Expr::Array(a) => a.elems.iter().flatten().all(|v| v.spread.is_none() && literal(&v.expr)),
+            Expr::Object(o) => o.props.iter().all(|p| matches!(p, PropOrSpread::Prop(p)
+                if matches!(p.as_ref(),Prop::KeyValue(kv) if !matches!(kv.key, PropName::Computed(_)) && literal(&kv.value)))),
+            _ => false,
+        }
+    }
+    module.body.iter().all(|item| {
+        let decl = match item {
+            ModuleItem::ModuleDecl(
+                ModuleDecl::Import(_) | ModuleDecl::ExportAll(_) | ModuleDecl::ExportNamed(_),
+            ) => return true,
+            ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(e)) => &e.decl,
+            ModuleItem::Stmt(Stmt::Decl(d)) => d,
+            _ => return false,
+        };
+        match decl {
+            Decl::Fn(_) => true,
+            Decl::Var(v) => v
+                .decls
+                .iter()
+                .all(|d| matches!(d.name, Pat::Ident(_)) && d.init.as_deref().is_none_or(literal)),
+            _ => false,
+        }
     })
+}
+
+// Assigning to an imported binding must still throw, even when its exporter
+// uses let. Be conservative about destructuring and loop assignment targets.
+#[derive(Default)]
+struct Writes {
+    targets: HashSet<Id>,
+    left: bool,
+}
+impl Visit for Writes {
+    fn visit_ident(&mut self, id: &Ident) {
+        if self.left {
+            self.targets.insert(id.to_id());
+        }
+    }
+    fn visit_assign_target(&mut self, t: &AssignTarget) {
+        let prev = std::mem::replace(&mut self.left, true);
+        t.visit_children_with(self);
+        self.left = prev;
+    }
+    fn visit_update_expr(&mut self, e: &UpdateExpr) {
+        let prev = std::mem::replace(&mut self.left, true);
+        e.visit_children_with(self);
+        self.left = prev;
+    }
+    fn visit_for_head(&mut self, head: &ForHead) {
+        let prev = std::mem::replace(&mut self.left, true);
+        head.visit_children_with(self);
+        self.left = prev;
+    }
+}
+
+// Expand intra-chunk edges at the position of the original import. Appending
+// all dependencies in declaration-body order can run a sibling too early.
+fn frontier(members: &[usize], owner: &[usize], deps: &[Vec<usize>]) -> IndexSet<usize> {
+    let mut result = IndexSet::new();
+    let mut visited = HashSet::new();
+    let mut pending = vec![];
+    let internal: HashSet<_> = members
+        .iter()
+        .flat_map(|&i| deps[i].iter().copied())
+        .collect();
+    for &start in members.iter().filter(|m| !internal.contains(m)) {
+        pending.push(start);
+        while let Some(i) = pending.pop() {
+            if owner[i] != owner[start] {
+                result.insert(owner[i]);
+            } else if visited.insert(i) {
+                pending.extend(deps[i].iter().rev());
+            }
+        }
+    }
+    result
+}
+
+// Group by identical sets of consumers. Reject a merge if it changes any
+// observable evaluation order, including that of dependencies of a sibling.
+fn coalesce(
+    files: &Files,
+    traces: &[Vec<usize>],
+    deps: &[Vec<usize>],
+    initial: Vec<Vec<usize>>,
+) -> Option<Vec<Vec<usize>>> {
+    let mut users = vec![Vec::new(); files.len()];
+    for (root, order) in traces.iter().enumerate() {
+        for &i in order {
+            users[i].push(root);
+        }
+    }
+    let visible: Vec<_> = files
+        .values()
+        .map(|f| !inert(&f.module.as_ref().unwrap().tree))
+        .collect();
+    let check = |groups: &[Vec<usize>]| -> Option<Vec<usize>> {
+        let mut group = vec![0; files.len()];
+        for (j, members) in groups.iter().enumerate() {
+            for &i in members {
+                group[i] = j;
+            }
+        }
+        let mut links: Vec<Vec<_>> = groups
+            .iter()
+            .map(|g| frontier(g, &group, deps).into_iter().collect())
+            .collect();
+        for order in traces {
+            let bundled = trace(group[*order.last()?], &links)?;
+            if !bundled
+                .iter()
+                .flat_map(|&j| groups[j].iter())
+                .filter(|&&i| visible[i])
+                .eq(order.iter().filter(|&&i| visible[i]))
+            {
+                return None;
+            }
+        }
+        links.push((0..groups.len()).collect());
+        let mut order = trace(groups.len(), &links)?;
+        order.pop();
+        Some(order)
+    };
+    let mut groups = initial;
+    let mut order = if let Some(order) = check(&groups) {
+        order
+    } else {
+        groups = groups.into_iter().flatten().map(|m| vec![m]).collect();
+        check(&groups)?
+    };
+    let mut buckets = IndexMap::<&[usize], Vec<usize>>::new();
+    for (i, g) in groups.iter().enumerate() {
+        buckets.entry(&users[g[0]]).or_default().push(i);
+    }
+    let mut combine = |parts: &[usize]| {
+        let mut candidate = groups.clone();
+        for &j in &parts[1..] {
+            let members = std::mem::take(&mut candidate[j]);
+            candidate[parts[0]].extend(members);
+        }
+        if let Some(next) = check(&candidate) {
+            groups = candidate;
+            order = next;
+            return true;
+        }
+        false
+    };
+    for parts in buckets.values().filter(|parts| parts.len() > 1) {
+        if !combine(parts) && parts.len() > 2 {
+            // A single ordering barrier need not strand every other small
+            // shared dependency. Work backwards to extend a legal suffix.
+            for pair in parts.windows(2).rev() {
+                combine(pair);
+            }
+        }
+    }
+    Some(
+        order
+            .into_iter()
+            .map(|j| std::mem::take(&mut groups[j]))
+            .filter(|g| !g.is_empty())
+            .collect(),
+    )
+}
+
+impl Plan {
+    fn new(files: &Files, entries: &[String]) -> Option<Self> {
+        let mut units = vec![];
+        let mut roots = IndexSet::new();
+        for path in entries {
+            roots.insert(files.get_index_of(path)?);
+        }
+        for (path, file) in files {
+            let script = file.module.as_ref()?;
+            if script.preserve
+                || !path.ends_with(".js")
+                || script.tree.shebang.is_some()
+                || swc_ecma_utils::contains_top_level_await(&script.tree)
+            {
+                return None;
+            }
+            let mut unit = Unit::default();
+            let lookup = |raw: &str| {
+                if paths::external(raw) {
+                    return None;
+                }
+                let name = paths::dependency(path, raw, &Location::project()).ok()?;
+                files.get_index_of(&name)
+            };
+            for item in &script.tree.body {
+                let ModuleItem::ModuleDecl(decl) = item else {
+                    continue;
+                };
+                match decl {
+                    ModuleDecl::Import(i)
+                        if i.with.is_some()
+                            || i.specifiers
+                                .iter()
+                                .any(|s| matches!(s, ImportSpecifier::Namespace(_))) =>
+                    {
+                        return None;
+                    }
+                    ModuleDecl::ExportNamed(e)
+                        if e.with.is_some()
+                            || e.specifiers
+                                .iter()
+                                .any(|s| !matches!(s, ExportSpecifier::Named(_))) =>
+                    {
+                        return None;
+                    }
+                    ModuleDecl::ExportAll(e) if e.with.is_some() => return None,
+                    _ => {}
+                }
+                if let Some(s) = source(decl) {
+                    let raw = specifier(s);
+                    unit.deps.insert(raw.into(), lookup(raw)?);
+                }
+            }
+            for raw in &script.lazy {
+                let dep = lookup(raw)?;
+                unit.lazy.insert(raw.clone(), dep);
+                roots.insert(dep);
+            }
+            units.push(unit);
+        }
+        let deps: Vec<Vec<_>> = units
+            .iter()
+            .map(|u| u.deps.values().copied().collect())
+            .collect();
+        let mut before = HashMap::new();
+        let mut after = HashMap::new();
+        let mut sequence = IndexSet::new();
+        let traces: Vec<_> = roots
+            .iter()
+            .map(|&root| trace(root, &deps))
+            .collect::<Option<_>>()?;
+        for order in &traces {
+            for (j, &i) in order.iter().enumerate() {
+                sequence.insert(i);
+                for (map, neighbor) in [
+                    (&mut before, j.checked_sub(1).map(|k| order[k])),
+                    (&mut after, order.get(j + 1).copied()),
+                ] {
+                    let old = map.entry(i).or_insert(neighbor);
+                    if *old != neighbor {
+                        *old = None;
+                    }
+                }
+            }
+        }
+        if sequence.len() != files.len() {
+            return None;
+        }
+        let groups = {
+            let mut groups = Vec::<Vec<usize>>::new();
+            for i in sequence {
+                if !before[&i].is_some_and(|prev| after[&prev] == Some(i) && !roots.contains(&prev))
+                {
+                    groups.push(vec![]);
+                }
+                groups.last_mut().unwrap().push(i);
+            }
+            coalesce(files, &traces, &deps, groups)?
+        };
+        let mut chunks = Vec::<Chunk>::new();
+        let mut owner = vec![0; files.len()];
+        for members in groups {
+            for &i in &members {
+                owner[i] = chunks.len();
+            }
+            let last = *members.last()?;
+            let (name, _) = files.get_index(last)?;
+            chunks.push(Chunk {
+                members,
+                root: roots.contains(&last),
+                entry: entries.contains(name).then(|| name.clone()),
+                ..Default::default()
+            });
+        }
+        for chunk in &mut chunks {
+            for dep in frontier(&chunk.members, &owner, &deps) {
+                chunk.imports.entry(dep).or_default();
+            }
+        }
+        // An entry's namespace is public. A different module cannot reach a
+        // private binding by importing it from that entry's URL.
+        for (i, edges) in deps.iter().enumerate() {
+            for &j in edges {
+                if owner[i] != owner[j] && chunks[owner[j]].root && !roots.contains(&j) {
+                    return None;
+                }
+            }
+        }
+        Some(Self {
+            units,
+            chunks,
+            owner,
+        })
+    }
+
+    // Re-use the same resolved Id for every reference to a live binding, even
+    // across re-export chains. Never snapshot a mutable export into a const.
+    fn binding(&mut self, to: usize, dep: usize, key: &Atom) -> CompileResult<Id> {
+        let id = self.units[dep]
+            .exports
+            .get(key)
+            .ok_or_else(|| {
+                Location::project().error("NB2005", format!("No matching export for {key}"))
+            })?
+            .clone();
+        let from = self.owner[dep];
+        if from != to {
+            let chunk = &mut self.chunks[from];
+            let alias = if chunk.root {
+                key.clone()
+            } else if let Some((name, _)) = chunk.exports.iter().find(|(_, v)| **v == id) {
+                name.clone()
+            } else {
+                let name: Atom = short(chunk.exports.len()).into();
+                chunk.exports.insert(name.clone(), id.clone());
+                name
+            };
+            self.chunks[to]
+                .imports
+                .entry(from)
+                .or_default()
+                .insert(id.clone(), alias);
+        }
+        Ok(id)
+    }
+
+    fn link(&mut self, files: &Files) -> CompileResult<bool> {
+        let unresolved = Mark::new();
+        for group in 0..self.chunks.len() {
+            for i in self.chunks[group].members.clone() {
+                let (_, file) = files.get_index(i).unwrap();
+                let mut tree = file.module.as_ref().unwrap().tree.clone();
+                tree.visit_mut_with(&mut resolver(unresolved, Mark::new(), false));
+                let deps = self.units[i].deps.clone();
+                let mut aliases = HashMap::<Id, Id, _>::default();
+                // Collect all imports first. Export lists may precede imports.
+                for item in &tree.body {
+                    let ModuleItem::ModuleDecl(ModuleDecl::Import(import)) = item else {
+                        continue;
+                    };
+                    let dep = deps[specifier(&import.src)];
+                    for spec in &import.specifiers {
+                        let (local, name) = match spec {
+                            ImportSpecifier::Named(n) => (
+                                &n.local,
+                                match &n.imported {
+                                    Some(ModuleExportName::Ident(id)) => id.sym.clone(),
+                                    None => n.local.sym.clone(),
+                                    _ => return Ok(false),
+                                },
+                            ),
+                            ImportSpecifier::Default(d) => (&d.local, "default".into()),
+                            _ => return Ok(false),
+                        };
+                        let id = self.binding(group, dep, &name)?;
+                        aliases.insert(local.to_id(), id);
+                    }
+                }
+                if !aliases.is_empty() {
+                    let mut writes = Writes::default();
+                    tree.visit_with(&mut writes);
+                    if aliases.keys().any(|id| writes.targets.contains(id)) {
+                        return Ok(false);
+                    }
+                }
+                let mut body = vec![];
+                let mut exports = IndexMap::new();
+                for item in tree.body {
+                    let decl = match item {
+                        ModuleItem::Stmt(s) => {
+                            body.push(ModuleItem::Stmt(s));
+                            continue;
+                        }
+                        ModuleItem::ModuleDecl(d) => d,
+                    };
+                    match decl {
+                        ModuleDecl::Import(_) => {}
+                        ModuleDecl::ExportDecl(d) => {
+                            match &d.decl {
+                                Decl::Fn(f) => {
+                                    exports.insert(f.ident.sym.clone(), f.ident.to_id());
+                                }
+                                Decl::Class(c) => {
+                                    exports.insert(c.ident.sym.clone(), c.ident.to_id());
+                                }
+                                Decl::Var(v) => {
+                                    for var in &v.decls {
+                                        let Pat::Ident(id) = &var.name else {
+                                            return Ok(false);
+                                        };
+                                        exports.insert(id.sym.clone(), id.to_id());
+                                    }
+                                }
+                                _ => return Ok(false),
+                            }
+                            body.push(Stmt::Decl(d.decl).into());
+                        }
+                        ModuleDecl::ExportNamed(e) => {
+                            for spec in e.specifiers {
+                                let ExportSpecifier::Named(n) = spec else {
+                                    return Ok(false);
+                                };
+                                let ModuleExportName::Ident(orig) = n.orig else {
+                                    return Ok(false);
+                                };
+                                let name = match n.exported {
+                                    Some(ModuleExportName::Ident(id)) => id.sym,
+                                    None => orig.sym.clone(),
+                                    _ => return Ok(false),
+                                };
+                                let id = if let Some(s) = &e.src {
+                                    self.binding(group, deps[specifier(s)], &orig.sym)?
+                                } else {
+                                    aliases
+                                        .get(&orig.to_id())
+                                        .cloned()
+                                        .unwrap_or_else(|| orig.to_id())
+                                };
+                                if exports.insert(name, id).is_some() {
+                                    return Ok(false);
+                                }
+                            }
+                        }
+                        ModuleDecl::ExportAll(e) => {
+                            let dep = deps[specifier(&e.src)];
+                            for key in self.units[dep].exports.keys().cloned().collect::<Vec<_>>() {
+                                if key != "default" {
+                                    let id = self.binding(group, dep, &key)?;
+                                    if exports.insert(key, id.clone()).is_some_and(|old| old != id)
+                                    {
+                                        return Ok(false);
+                                    }
+                                }
+                            }
+                        }
+                        ModuleDecl::ExportDefaultDecl(e) => {
+                            let (id, decl) = match e.decl {
+                                DefaultDecl::Fn(f) if f.ident.is_some() => {
+                                    let ident = f.ident.unwrap();
+                                    (
+                                        ident.to_id(),
+                                        Decl::Fn(FnDecl {
+                                            ident,
+                                            declare: false,
+                                            function: f.function,
+                                        }),
+                                    )
+                                }
+                                DefaultDecl::Class(c) if c.ident.is_some() => {
+                                    let ident = c.ident.unwrap();
+                                    (
+                                        ident.to_id(),
+                                        Decl::Class(ClassDecl {
+                                            ident,
+                                            declare: false,
+                                            class: c.class,
+                                        }),
+                                    )
+                                }
+                                _ => return Ok(false),
+                            };
+                            exports.insert("default".into(), id);
+                            body.push(Stmt::Decl(decl).into());
+                        }
+                        ModuleDecl::ExportDefaultExpr(e)
+                            if !matches!(
+                                &*e.expr,
+                                Expr::Fn(_) | Expr::Arrow(_) | Expr::Class(_)
+                            ) =>
+                        {
+                            let ident = Ident::new_private("_default".into(), SP);
+                            exports.insert("default".into(), ident.to_id());
+                            body.push(
+                                Stmt::Decl(Decl::Var(Box::new(VarDecl {
+                                    kind: VarDeclKind::Const,
+                                    decls: vec![VarDeclarator {
+                                        span: SP,
+                                        name: ident.into(),
+                                        init: Some(e.expr),
+                                        definite: false,
+                                    }],
+                                    ..Default::default()
+                                })))
+                                .into(),
+                            );
+                        }
+                        _ => return Ok(false),
+                    }
+                }
+                tree.body = body;
+                if !aliases.is_empty() {
+                    tree.visit_mut_with(&mut rename(&aliases));
+                }
+                self.chunks[group].body.push(tree.body);
+                self.units[i].exports = exports;
+            }
+            if self.chunks[group].root {
+                let last = *self.chunks[group].members.last().unwrap();
+                self.chunks[group].exports = self.units[last].exports.clone();
+            }
+        }
+        Ok(true)
+    }
+}
+
+fn short(mut n: usize) -> String {
+    let mut name = String::new();
+    loop {
+        name.push((b'a' + (n % 26) as u8) as char);
+        n /= 26;
+        if n == 0 {
+            return name;
+        }
+    }
+}
+
+struct Lazy<'a>(
+    &'a IndexMap<String, usize>,
+    &'a [usize],
+    &'a [String],
+    &'a str,
+);
+impl VisitMut for Lazy<'_> {
+    fn visit_mut_call_expr(&mut self, node: &mut CallExpr) {
+        if matches!(node.callee, Callee::Import(_))
+            && let Some(arg) = node.args.first_mut()
+            && let Expr::Lit(Lit::Str(s)) = arg.expr.unwrap_parens_mut()
+            && let Some(&target) = self.0.get(specifier(s))
+        {
+            s.value = paths::module_path(self.3, &self.2[self.1[target]]).into();
+            s.raw = None;
+        }
+        node.visit_mut_children_with(self);
+    }
+}
+
+impl Plan {
+    fn assemble(&mut self, i: usize, names: &[String], path: &str) -> Module {
+        let chunk = &mut self.chunks[i];
+        let mut body = vec![];
+        let mut seen = HashSet::new();
+        for (&dep, bindings) in &chunk.imports {
+            let url = paths::module_path(path, &names[dep]);
+            let specifiers = bindings
+                .iter()
+                .filter(|(id, _)| seen.insert((*id).clone()))
+                .map(|(id, key)| {
+                    ImportSpecifier::Named(ImportNamedSpecifier {
+                        local: id.clone().into(),
+                        span: SP,
+                        is_type_only: false,
+                        imported: Some(ModuleExportName::Ident(Ident::new_no_ctxt(
+                            key.clone(),
+                            SP,
+                        ))),
+                    })
+                })
+                .collect();
+            body.push(
+                ModuleDecl::Import(ImportDecl {
+                    span: SP,
+                    specifiers,
+                    src: Box::new(Str {
+                        span: SP,
+                        value: url.into(),
+                        raw: None,
+                    }),
+                    type_only: false,
+                    with: None,
+                    phase: Default::default(),
+                })
+                .into(),
+            );
+        }
+        for (&m, mut items) in chunk.members.iter().zip(chunk.body.drain(..)) {
+            if !self.units[m].lazy.is_empty() {
+                items.visit_mut_with(&mut Lazy(&self.units[m].lazy, &self.owner, names, path));
+            }
+            body.append(&mut items);
+        }
+        if !chunk.exports.is_empty() {
+            let specifiers = chunk
+                .exports
+                .iter()
+                .map(|(name, id)| {
+                    ExportSpecifier::Named(ExportNamedSpecifier {
+                        span: SP,
+                        orig: ModuleExportName::Ident(id.clone().into()),
+                        exported: Some(ModuleExportName::Ident(Ident::new_no_ctxt(
+                            name.clone(),
+                            SP,
+                        ))),
+                        is_type_only: false,
+                    })
+                })
+                .collect();
+            body.push(
+                ModuleDecl::ExportNamed(NamedExport {
+                    span: SP,
+                    specifiers,
+                    src: None,
+                    type_only: false,
+                    with: None,
+                })
+                .into(),
+            );
+        }
+        let mut tree = Module {
+            body,
+            ..Default::default()
+        };
+        tree.visit_mut_with(&mut hygiene());
+        tree
+    }
+
+    fn render(mut self, inputs: Inputs) -> CompileResult<Option<Bundle>> {
+        let mut deps = Vec::new();
+        for chunk in &self.chunks {
+            let mut edges: IndexSet<_> = chunk.imports.keys().copied().collect();
+            for &i in &chunk.members {
+                edges.extend(self.units[i].lazy.values().map(|&n| self.owner[n]));
+            }
+            deps.push(edges.into_iter().collect());
+        }
+        let n = deps.len();
+        deps.push((0..n).collect());
+        let Some(order) = trace(n, &deps) else {
+            return Ok(None);
+        };
+        let mut names = vec![String::new(); n];
+        let mut files = Files::new();
+        let mut edges = HashMap::new();
+        for &i in &order[..n] {
+            let prefix = if inputs.minify {
+                "_netba/c/"
+            } else {
+                "_netba/chunks/chunk-"
+            };
+            let path = self.chunks[i]
+                .entry
+                .clone()
+                .unwrap_or_else(|| format!("{prefix}_.js"));
+            let tree = self.assemble(i, &names, &path);
+            let bytes = transform::emit(tree, inputs.minify)?;
+            let hash = super::digest(&bytes);
+            let name = self.chunks[i]
+                .entry
+                .clone()
+                .unwrap_or_else(|| format!("{prefix}{}.js", &hash[..12]));
+            // Identical module bodies can still own different registries.
+            if files.contains_key(&name) {
+                return Ok(None);
+            }
+            names[i] = name.clone();
+            edges.insert(
+                name.clone(),
+                deps[i].iter().map(|&j| names[j].clone()).collect(),
+            );
+            files.insert(name.clone(), File::new(format!("chunk:{name}"), bytes));
+        }
+        Ok(Some(Bundle {
+            inputs,
+            files,
+            edges,
+        }))
+    }
 }
 
 pub(super) fn split(
@@ -205,29 +783,39 @@ pub(super) fn split(
         return Ok(None);
     }
     let at = Location::project();
-    let mut modules = HashMap::new();
-    for (name, file) in files.iter().filter(|(_, f)| f.module.is_some()) {
-        // Recheck URL-sensitive edges even if minification removed the import.
-        if !name.ends_with(".js")
-            || file.module == Some(Module::Preserve)
-            || str::from_utf8(&file.data).is_ok_and(|code| code.contains("import.meta"))
-        {
-            return Ok(None);
-        }
-        modules.insert(name.clone(), file.data.clone());
-    }
     let mut entries: Vec<_> = scripts.iter().flatten().cloned().collect();
     super::unique(&mut entries);
+    let sources: Files = files
+        .iter()
+        .filter(|(_, f)| f.module.is_some())
+        .map(|(name, file)| (name.clone(), file.clone()))
+        .collect();
     let inputs = Inputs {
         entries,
-        modules,
+        modules: sources
+            .iter()
+            .map(|(p, f)| (p.clone(), f.hash.clone()))
+            .collect(),
         minify,
     };
     let bundle = match previous {
         Some(last) if last.inputs == inputs => last.clone(),
-        _ => Rc::new(render(inputs)?),
+        _ => {
+            let Some(mut plan) = Plan::new(&sources, &inputs.entries) else {
+                return Ok(None);
+            };
+            let bundle = GLOBALS.set(&Globals::new(), || {
+                if !plan.link(&sources)? {
+                    return Ok(None);
+                }
+                plan.render(inputs)
+            })?;
+            let Some(bundle) = bundle else {
+                return Ok(None);
+            };
+            Rc::new(bundle)
+        }
     };
-
     // Keep the cached pages modular. Their shared chunks can change even when
     // only another page was rebuilt or removed.
     for (page, roots) in pages.iter_mut().zip(scripts) {
@@ -262,4 +850,93 @@ pub(super) fn split(
         }
     }
     Ok(Some(bundle))
+}
+
+#[derive(serde::Serialize)]
+pub(super) struct Distribution {
+    pub code: String,
+    pub min: String,
+    pub inputs: Vec<String>,
+}
+
+// The JSON bridge accepts independent requests, possibly for different roots.
+pub(super) fn distribution(
+    cwd: PathBuf,
+    entry: Option<String>,
+    source: String,
+) -> Result<Distribution, String> {
+    let root = cwd.canonicalize().map_err(|e| e.to_string())?;
+    distribution_entry(&root, &mut HashMap::new(), entry, source)
+}
+
+// One invocation of dist shares parsed modules, never linked bodies or virtual
+// entries. Each standalone entry still gets its own reachable dependency set.
+pub(super) fn distribution_entry(
+    root: &std::path::Path,
+    parsed: &mut HashMap<String, (File, Vec<String>)>,
+    entry: Option<String>,
+    source: String,
+) -> Result<Distribution, String> {
+    let virtual_name = "__netbaui_entry__.js";
+    let entry = entry.unwrap_or_else(|| virtual_name.into());
+    let mut pending = vec![entry.clone()];
+    let mut files = Files::new();
+    let at = Location::project();
+    while let Some(name) = pending.pop() {
+        if files.contains_key(&name) {
+            continue;
+        }
+        if let Some((file, dependencies)) = parsed.get(&name) {
+            pending.extend(dependencies.iter().cloned());
+            files.insert(name, file.clone());
+            continue;
+        }
+        let code = if name == virtual_name {
+            source.clone()
+        } else {
+            let bytes = paths::read(root, &name, &at).map_err(|e| e.to_string())?;
+            String::from_utf8(bytes).map_err(|e| e.to_string())?
+        };
+        let start = pending.len();
+        let file = transform::javascript(
+            &transform::location(&name, &code),
+            name.clone(),
+            false,
+            true,
+            &mut |raw, _| {
+                if !raw.starts_with('.') {
+                    return Err(at.error("NB2003", format!("Expected relative UI import {raw}")));
+                }
+                pending.push(paths::dependency(&name, raw, &at)?);
+                Ok(raw.into())
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        if name != virtual_name {
+            parsed.insert(name.clone(), (file.clone(), pending[start..].to_vec()));
+        }
+        files.insert(name, file);
+    }
+    let mut plan = Plan::new(&files, &[entry]).ok_or("Expected standalone NetbaUI modules")?;
+    let inputs = files
+        .keys()
+        .filter(|p| *p != virtual_name)
+        .cloned()
+        .collect();
+    GLOBALS.set(&Globals::new(), || {
+        if plan.chunks.len() != 1 || !plan.link(&files).map_err(|e| e.to_string())? {
+            return Err("Unsupported standalone UI entry".into());
+        }
+        let tree = plan.assemble(0, &[], "ui.js");
+        let emit = |tree, minify| {
+            transform::emit(tree, minify)
+                .map(|bytes| String::from_utf8(bytes).unwrap())
+                .map_err(|e| e.to_string())
+        };
+        Ok(Distribution {
+            code: emit(tree.clone(), false)?,
+            min: emit(tree, true)?,
+            inputs,
+        })
+    })
 }

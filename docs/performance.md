@@ -1,5 +1,7 @@
 # Performance measurements
 
+The tables below describe historical releases. For current sizes, follow the [native build instructions](development.md#native-library-build) or run the [production compiler benchmark](compiler-benchmark.md).
+
 ## State and update fixes in 0.9.1
 
 Standalone production files from Node 24.22.3. The minified CSS and automatic interactions remain at 7,891 and 7,823 gzip bytes. The private archive now includes guides and examples for offline use. Loading a browser entry does not fetch these files.
@@ -57,7 +59,7 @@ The left value is the clean 0.6.0 working tree at `0ece37c`. The right value is 
 
 ## Reproduce
 
-Run from the candidate repository with Node 24.22.3, pnpm 12.4.1 and Playwright 1.56.1 browser binaries installed. The original measurement used a filesystem snapshot taken before editing. The checkout was clean, so this archive recreates its tracked input. For a dirty baseline, copy the actual working files and existing output into a separate directory before changing anything.
+Run from the 0.6.1 candidate repository at `b5ac003` with Node 24.22.3, pnpm 12.4.1 and Playwright 1.56.1 browser binaries installed. The original measurement used a filesystem snapshot taken before editing. The checkout was clean, so this archive recreates its tracked input. For a dirty baseline, copy the actual working files and existing output into a separate directory before changing anything.
 
 ```sh
 pnpm install --frozen-lockfile

@@ -17,7 +17,8 @@ use std::{
 
 /// Paths are relative to cwd, except input, output and JSON settings, which are
 /// relative to the configuration file. Overrides use the JSON configuration keys.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct ProjectOptions {
     pub cwd: PathBuf,
     pub config: Option<PathBuf>,
@@ -40,7 +41,7 @@ impl Default for ProjectOptions {
     }
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize, serde::Serialize, PartialEq)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Settings {
     src: String,
@@ -61,6 +62,7 @@ pub(super) struct Settings {
     optimize: bool,
     pub max_compress: bool,
     pub precompress: bool,
+    pub inline_assets: bool,
     pub styles: Vec<String>,
     pub modules: Vec<String>,
     pub extra: Vec<String>,
@@ -92,6 +94,7 @@ impl Default for Settings {
             optimize: false,
             max_compress: false,
             precompress: false,
+            inline_assets: false,
             styles: vec![],
             modules: vec![],
             extra: vec![],
@@ -107,6 +110,7 @@ impl Default for Settings {
 pub(super) struct Config {
     pub file: PathBuf,
     pub settings: Settings,
+    pub auto_css: bool,
     pub src: PathBuf,
     pub pages: PathBuf,
     pub out: PathBuf,
@@ -122,7 +126,7 @@ struct UiPackage {
 }
 
 impl Config {
-    pub fn load(options: ProjectOptions) -> CompileResult<Self> {
+    pub fn load(options: ProjectOptions, production: bool) -> CompileResult<Self> {
         let at = Location::project();
         let cwd = fs::canonicalize(&options.cwd).map_err(|e| at.error("NB5002", e.to_string()))?;
         let file = resolve(
@@ -188,7 +192,11 @@ impl Config {
         })?;
         let explicit_src = options.overrides.contains_key("src");
         json.extend(options.overrides);
+        if production && !json.contains_key("optimize") {
+            json.entry("maxCompress").or_insert(true.into());
+        }
         let maximum = json.get("maxCompress") == Some(&Value::Bool(true));
+        let auto_css = maximum && !json.contains_key("cssMode");
         if maximum {
             json.entry("htmlMode").or_insert("minimal".into());
             json.entry("jsMode").or_insert("shared".into());
@@ -334,6 +342,7 @@ impl Config {
         Ok(Self {
             file,
             settings: s,
+            auto_css,
             src,
             pages,
             out,

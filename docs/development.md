@@ -1,6 +1,25 @@
 # Development and distribution
 
-Use Node.js 22 or 24 and the pnpm version pinned in `package.json`. Run commands from the repository root.
+Run commands from the repository root. Rust builds the library and compiles sites. The browser loads plain CSS, JavaScript and static assets.
+
+## Native library build
+
+Use Rustup and the pinned Rust toolchain. These commands require no Node.js installation.
+
+```sh
+rustup toolchain install 1.100.0 --profile minimal
+cargo +1.100.0 build --locked --release --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs
+compiler/rust/target/release/netbaui-rs dist
+compiler/rust/target/release/netbaui-rs build --ui-root . --config compiler/examples/netbaui.config.json
+```
+
+The `dist` command reads this checkout’s `src/` tree. It emits readable and minified CSS and standalone ESM, preserves the modular ESM tree and writes TypeScript declarations. It reports raw, Gzip and Brotli bytes per standalone file, with the original size as fallback for ineffective compression. The shared utility estimate is computed in memory. Project builds can write precompressed assets as described in the [compiler guide](compiler-rust.md).
+
+After editing UI CSS, rebuild the executable as well as the distribution. Site compilation selects styles from modules embedded by Cargo. Keep the executable and UI files from the same revision.
+
+## Development tools
+
+For tests, packaging and the optional Node API, use Node.js 22 or 24 and the pnpm version pinned in `package.json`. `pnpm build` prepares the native release binary, copies it into `compiler/bin/<platform>-<arch>/` and invokes `dist`. Set `NETBAUI_RS` to the absolute path of an existing compatible executable to skip Cargo. Build the private package separately on each supported host platform.
 
 | Command | Result |
 | --- | --- |
@@ -23,18 +42,18 @@ Use `pnpm benchmark` for the Chromium [data benchmark](data-performance.md). It 
 
 ## Continuous integration
 
-[GitHub Actions](../.github/workflows/ci.yml) runs on pull requests, pushes to main and manual dispatch. It uses Node 24, the package manager from `package.json`, a frozen install and the Linux Playwright image matching `@playwright/test`. Keep the image and dependency versions aligned. The workflow has read-only repository permissions. Failure diagnostics under `test-results/` are retained for seven days.
+[GitHub Actions](../.github/workflows/ci.yml) runs on pull requests, pushes to main and manual dispatch. It builds the release binary with Rust 1.100.0 and exercises both distribution and site compilation with an empty `PATH`. Development checks use Node 24, the package manager from `package.json`, a frozen install and the Linux Playwright image matching `@playwright/test`. Keep the image and dependency versions aligned. The workflow has read-only repository permissions. Failure diagnostics under `test-results/` are retained for seven days.
 
 The Playwright 1.56.1 Noble container supplies JPEG XL 0.7 while its WebKit binary links to 0.8. The [CI helper](../.github/scripts/webkit-noble.sh) verifies a pinned conda-forge archive and extracts only the required shared library inside the disposable x64 container. Recheck this step when upgrading Playwright.
 
-To reproduce with the three browsers installed, run `pnpm check`, then `pnpm review:api`, `cmp docs/public-api.json test-results/review/public-api.json` and `pnpm review:consumer`. The last command rebuilds into an empty directory, checks reproducibility and exercises static assets in Chromium. The type tests check package resolution outside this checkout, including invalid calls that must stay rejected.
+To reproduce with the three browsers installed, run `pnpm check`, then `pnpm review:api`, `cmp docs/public-api.json test-results/review/public-api.json`, `cmp docs/public-api.md test-results/review/public-api.md` and `pnpm review:consumer`. The last command rebuilds into an empty directory, checks reproducibility and exercises static assets in Chromium. The type tests check package resolution outside this checkout, including invalid calls that must stay rejected.
 
-When changing a public contract, update the component declaration next to its source, the relevant guide, the inventory catalog and the [consumer fixture](../tests/types/consumer.mts). For a release, update the package version, README headings, API index, compiler archive example and [change history](../CHANGELOG.md). Include compatibility and any migration steps in the same version entry. Build, regenerate the inventory with `pnpm review:api`, review the diff and copy the generated JSON to `docs/public-api.json`.
+When changing a public contract, update the component declaration next to its source, the relevant guide, the inventory catalog and the [consumer fixture](../tests/types/consumer.mts). For a release, update the package version, README headings, API index, compiler archive example and [change history](../CHANGELOG.md). Include compatibility and any migration steps in the same version entry. Build, regenerate the inventory with `pnpm review:api`, review the diff and copy both generated `public-api.json` and `public-api.md` from `test-results/review/` to `docs/`. The Markdown size column and JSON projections both use the native linker with Node’s default gzip settings for this inventory.
 
 ## Source and distribution
 
 - `dist/` is generated by `pnpm build` and is not tracked in Git. Build it after a fresh checkout before using the distribution assets or examples.
-- `src/netbaui.css` is the core entry point. Edit its imported files and regenerate `dist/`. The reset stays separate. Lightning CSS handles parsing, import resolution and minification. Playwright is test-only.
+- `src/netbaui.css` is the core entry point. Edit its imported files and regenerate `dist/`. The reset stays separate. The native builder reads the ordered imports with SWC and emits both versions from the combined stylesheet. Playwright is test-only.
 - Serve either readable or minified core CSS as `text/css` over HTTP. A Rust application can embed the same file with `include_bytes!` and return its bytes with that content type. Consumers need no Node.js process.
 - The local package exports `@netba/ui/styles.css`, `@netba/ui/reset.css`, `@netba/ui/dist/*` and `@netba/ui/src/*`. Link it from a neighboring project with `pnpm add link:../netbaui` after building. The reset intentionally affects unclassed elements. Load it only with host approval.
 - For modular use, keep the source directory structure and load the foundation followed by the required files. These paths illustrate direct use from the repository root.
@@ -54,10 +73,10 @@ Interactive CSS is grouped into `modal.css`, `floating.css`, `disclosure.css` an
 - `src/components/*.js` owns the twelve interaction APIs and the optional data, form and advanced input entries. Drawer reuses Dialog, Confirm builds on Dialog, and Toast and Notification share a bounded scheduler. Collapse and Accordion keep native details.
 - `src/core/dom.js` provides host validation, snapshots, WeakMap association and native events. `overlay.js` manages dismissal and scroll ownership. `floating.js` and `position.js` place anchored panels. `messages.js` owns live regions and queues. These internal modules have no public stability guarantee.
 - `src/declarative.js` provides explicit root binding, delegation, subtree scanning and teardown. It holds weak references to instances and prunes collected references. Explicit destruction releases resources deterministically. No document observer runs by default.
-- `src/netbaui-core.js` exports the public API without scanning. The build copies it, the declarative module, the five internal modules and the 12 component modules unchanged into `dist/`. Keep their relative paths. Import a single component to limit network requests. The all-API entry loads the full module graph in a browser.
-- `src/auto.js` adds document initialization. esbuild bundles this entry twice as ES2022 browser modules. Copy **one** of `netbaui.js` or `netbaui.min.js` and a stylesheet for standalone use. No other script is required. Each standalone bundle has its own registry. Use [one entry strategy per page](interactions.md). [TypeScript declarations](typescript.md) are used only by development tools.
+- `src/netbaui-core.js` exports the public API without scanning. The build copies this entry and its module graph unchanged into `dist/`. Keep their relative paths. Import a single component to limit network requests. The all-API entry loads the full module graph in a browser.
+- `src/auto.js` adds document initialization. The NetbaUI linker produces readable and minified ES2022 browser modules for this entry. Copy **one** of `netbaui.js` or `netbaui.min.js` and a stylesheet for standalone use. No other script is required. Each standalone bundle has its own registry. Use [one entry strategy per page](interactions.md). [TypeScript declarations](typescript.md) are used only by development tools.
 - Serve JavaScript as `text/javascript`, including when embedding files in Rust with `include_bytes!`. Preserve module paths when embedding the modular tree. Use HTTP for module examples. The original static HTML and CSS examples also work from disk.
-- esbuild is a pinned development dependency for ESM bundling, minification and repeatable measurements. pnpm disables its install script and installs the platform binary via optional dependencies. No third-party runtime modules ship.
+- SWC and the linker run only during compilation. No third-party runtime modules ship.
 
 Target modern browsers with ES modules, WeakRef, FinalizationRegistry, abortable listeners, native dialog, ResizeObserver and IntersectionObserver. Manual popovers use the native top layer when present. Fixed positioning covers browsers without popovers. One placement calculation keeps RTL, viewport clamping and collision behavior consistent across engines. Native details grouping has a toggle fallback.
 
@@ -79,7 +98,7 @@ The package root remains CSS. The new `@netba/ui/table` and `@netba/ui/paginatio
 
 ## Phase 2 build measurements
 
-Node.js 24.22.3, bytes, default synchronous gzip and Brotli settings. Run `pnpm build` to repeat. Rows are separate measurements. The shared code is already included in the standalone scripts.
+These historical results use Node.js 24.22.3 and default synchronous gzip and Brotli settings. Use the [native library build](#native-library-build) for current sizes. Rows are separate measurements. The shared code is already included in the standalone scripts.
 
 | Version and input | Bytes | gzip | Brotli |
 | --- | ---: | ---: | ---: |
@@ -102,7 +121,7 @@ The browser suites use production files at 360, 768, 1280 and 1920 CSS pixels. T
 
 The [lifecycle test](../tests/lifecycle.spec.mjs) instruments 1,000 dialog, loading and pending tooltip cycles, 100 anchored popovers and toasts, then 12 concurrent confirmations. It checks callback counts, unsettled work, DOM balance, handlers, timers, animation frames, observers and scroll restoration. This measures resource ownership, without proving heap reachability or OS accessibility behavior.
 
-Keep the [accessibility checklist](accessibility.md), [showcase](../examples/showcase/index.html), API guides and both READMEs in sync. There is no separate formatting or type-check task.
+Keep the [accessibility checklist](accessibility.md), [showcase](../examples/showcase/index.html), API guides and both READMEs in sync. Run `pnpm typecheck` to check the packed public declarations independently.
 
 ## Phase 1 verification
 

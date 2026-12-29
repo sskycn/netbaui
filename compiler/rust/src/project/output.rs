@@ -114,6 +114,8 @@ struct State {
     files: IndexMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     brotli: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    gzip: Vec<String>,
 }
 
 struct Change<'a> {
@@ -164,6 +166,7 @@ pub(super) fn publish(
             return Err(invalid());
         }
         variants.extend(old.brotli);
+        variants.extend(old.gzip);
         for (name, hash) in old.files {
             let key = paths::logical(Path::new(&name))?;
             if hash.len() != 64
@@ -179,6 +182,7 @@ pub(super) fn publish(
         source: owner,
         files: IndexMap::new(),
         brotli: vec![],
+        gzip: vec![],
     };
     let mut changes = vec![];
     let mut snapshots = Verified::new();
@@ -244,17 +248,22 @@ pub(super) fn publish(
             next.files.insert((*name).clone(), file.hash.clone());
             if file.owner.starts_with("br:") {
                 next.brotli.push((*name).clone());
+            } else if file.owner.starts_with("gz:") {
+                next.gzip.push((*name).clone());
             }
         } else if cfg.single.is_some()
             && !(variant
                 && name
                     .strip_suffix(".br")
+                    .or_else(|| name.strip_suffix(".gz"))
                     .is_some_and(|source| files.contains_key(source)))
         {
             // Retain other pages and their encodings, never a stale encoding
             // of a file republished by this single-document compilation.
             next.files.insert((*name).clone(), old.unwrap().clone());
-            if variant {
+            if variant && name.ends_with(".gz") {
+                next.gzip.push((*name).clone());
+            } else if variant {
                 next.brotli.push((*name).clone());
             }
             continue;
@@ -278,8 +287,12 @@ pub(super) fn publish(
         || (exists
             && changes.is_empty()
             && previous.len() == next.files.len()
-            && variants.len() == next.brotli.len()
-            && next.brotli.iter().all(|p| variants.contains(p)))
+            && variants.len() == next.brotli.len() + next.gzip.len()
+            && next
+                .brotli
+                .iter()
+                .chain(&next.gzip)
+                .all(|p| variants.contains(p)))
     {
         return Ok(snapshots);
     }
@@ -301,6 +314,36 @@ pub(super) fn publish(
         }
     }
     Ok(snapshots)
+}
+
+// The library owns fixed public paths in its checkout. Stage all files before
+// replacing those paths and leave other files in dist untouched.
+pub(super) fn publish_distribution(
+    root: &Path,
+    files: &std::collections::BTreeMap<String, Vec<u8>>,
+) -> CompileResult<()> {
+    let out = root.join("dist");
+    let mut checked = HashSet::new();
+    let mut changes = vec![];
+    for (name, data) in files {
+        if !paths::safe_name(name) {
+            return Err(conflict(name));
+        }
+        let dest = out.join(name);
+        let existed = inspect(&dest, &mut checked)?.is_some();
+        if existed && fs::read(&dest).is_ok_and(|old| old == *data) {
+            continue;
+        }
+        changes.push(Change {
+            dest,
+            existed,
+            data: Some(data),
+        });
+    }
+    if !changes.is_empty() {
+        apply(root, &changes, |from, to| fs::rename(from, to)).map_err(conflict)?;
+    }
+    Ok(())
 }
 
 fn apply(
@@ -366,6 +409,28 @@ fn apply(
         return Err(error);
     }
     Ok(())
+}
+
+#[test]
+fn distribution_preflights_all_paths_and_preserves_unrelated_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let out = root.join("dist");
+    fs::create_dir(&out).unwrap();
+    fs::write(out.join("a.js"), b"old").unwrap();
+    fs::write(out.join("notes"), b"user").unwrap();
+    let mut assets = std::collections::BTreeMap::from([
+        ("a.js".into(), b"new".to_vec()),
+        ("notes/other.js".into(), b"bad".to_vec()),
+    ]);
+    assert!(publish_distribution(&root, &assets).is_err());
+    assert_eq!(fs::read(out.join("a.js")).unwrap(), b"old");
+    assets.remove("notes/other.js");
+    assets.insert("nested/b.js".into(), b"added".to_vec());
+    publish_distribution(&root, &assets).unwrap();
+    assert_eq!(fs::read(out.join("a.js")).unwrap(), b"new");
+    assert_eq!(fs::read(out.join("nested/b.js")).unwrap(), b"added");
+    assert_eq!(fs::read(out.join("notes")).unwrap(), b"user");
 }
 
 #[test]

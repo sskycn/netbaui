@@ -100,7 +100,7 @@ This page needs only the HTML file and the linked stylesheet. The native form su
 
 ## Resource and accessibility inventory
 
-Each row above is covered by the [mapping fixtures](../compiler/tests/mappings.json). The groups below give the direct stylesheet families for those same inputs. See [selection rules](../compiler/src/styles.mjs) for dependencies and dynamic fallbacks. Names omit the `nb-` prefix. The application stylesheet and foundation are always present. Native semantics and author-provided ARIA persist in both output modes.
+Each row above is covered by the [mapping fixtures](../compiler/tests/mappings.json). The groups below give the direct stylesheet families for those same inputs. See [selection rules](../compiler/rust/src/project/styles.rs) for dependencies and dynamic fallbacks. Names omit the `nb-` prefix. The application stylesheet and foundation are always present. Native semantics and author-provided ARIA persist in all output modes.
 
 | Components | CSS groups | Interaction and accessible structure |
 | --- | --- | --- |

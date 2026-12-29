@@ -31,7 +31,7 @@ A table paginates by default. `pagination: true` keeps defaults, `pagination: { 
 
 ## Components
 
-Each table links to the component guide. The last column shows the measured standalone minified gzip projection in bytes for JS entries. CSS-only markup shares the 7,891-byte gzip core stylesheet. `own` and `sync` are reserved adapter hooks, omitted from the user-facing method lists. See the inventory for all 303 observed method slots, including these 20 hooks.
+Each table links to the component guide. The last column shows the measured standalone minified gzip projection in bytes for JS entries. CSS-only markup shares the 7,895-byte gzip core stylesheet. `own` and `sync` are reserved adapter hooks, omitted from the user-facing method lists. See the inventory for all 303 observed method slots, including these 20 hooks.
 
 ### Native markup
 
@@ -63,60 +63,60 @@ Each table links to the component guide. The last column shows the measured stan
 
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
-| [`dialog`](interactions.md) | Native dialog surface | `./components/dialog` | init, open, close, toggle / open, close, toggle, destroy | 1953 |
-| [`drawer`](interactions.md) | Native dialog surface | `./components/drawer` | init, open, close, toggle / open, close, toggle, destroy | 1961 |
-| [`popover`](interactions.md) | Anchored panel | `./components/popover` | init / open, close, toggle, destroy | 2953 |
-| [`dropdown`](interactions.md) | Anchored panel | `./components/dropdown` | init / open, close, toggle, destroy | 3358 |
-| [`tooltip`](interactions.md) | Supplementary text | `./components/tooltip` | init / show, hide, destroy | 2850 |
-| [`tabs`](interactions.md) | Panel navigation | `./components/tabs` | init / select, destroy | 1682 |
-| [`collapse`](interactions.md) | Native details | `./components/collapse` | init / open, close, toggle, destroy | 511 |
-| [`accordion`](interactions.md) | Native details | `./components/accordion` | init / open, close, toggle, destroy | 890 |
-| [`toast`](interactions.md) | Bounded messages | `./components/toast` | success, error, warning, info, clear / dismiss | 1673 |
-| [`notification`](interactions.md) | Bounded messages | `./components/notification` | show, clear / dismiss | 1628 |
-| [`confirm`](interactions.md) | Decision dialog | `./components/confirm` | destroyAll | 2474 |
-| [`loading`](interactions.md) | Busy indicator | `./components/loading` | show, clear / hide | 938 |
+| [`dialog`](interactions.md) | Native dialog surface | `./components/dialog` | init, open, close, toggle / open, close, toggle, destroy | 1912 |
+| [`drawer`](interactions.md) | Native dialog surface | `./components/drawer` | init, open, close, toggle / open, close, toggle, destroy | 1914 |
+| [`popover`](interactions.md) | Anchored panel | `./components/popover` | init / open, close, toggle, destroy | 2873 |
+| [`dropdown`](interactions.md) | Anchored panel | `./components/dropdown` | init / open, close, toggle, destroy | 3286 |
+| [`tooltip`](interactions.md) | Supplementary text | `./components/tooltip` | init / show, hide, destroy | 2751 |
+| [`tabs`](interactions.md) | Panel navigation | `./components/tabs` | init / select, destroy | 1652 |
+| [`collapse`](interactions.md) | Native details | `./components/collapse` | init / open, close, toggle, destroy | 505 |
+| [`accordion`](interactions.md) | Native details | `./components/accordion` | init / open, close, toggle, destroy | 873 |
+| [`toast`](interactions.md) | Bounded messages | `./components/toast` | success, error, warning, info, clear / dismiss | 1664 |
+| [`notification`](interactions.md) | Bounded messages | `./components/notification` | show, clear / dismiss | 1621 |
+| [`confirm`](interactions.md) | Decision dialog | `./components/confirm` | destroyAll | 2429 |
+| [`loading`](interactions.md) | Busy indicator | `./components/loading` | show, clear / hide | 917 |
 
 ### Data
 
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
-| [`createPagination`](data.md) | Page controls | `./pagination` | getState, update, setPage, setPageSize, destroy | 2713 |
-| [`createTable`](data.md) | Local or remote DataTable | `./table` | getState, refresh, setData, setDataSource, setPage, setPageSize, setSearch, setFilter, clearFilters, setSort, clearSort, setColumnVisible, getSelectedKeys, getSelectedRows, clearSelection, reset, destroy | 13622 |
+| [`createPagination`](data.md) | Page controls | `./pagination` | getState, update, setPage, setPageSize, destroy | 2659 |
+| [`createTable`](data.md) | Local or remote DataTable | `./table` | getState, refresh, setData, setDataSource, setPage, setPageSize, setSearch, setFilter, clearFilters, setSort, clearSort, setColumnVisible, getSelectedKeys, getSelectedRows, clearSelection, reset, destroy | 12983 |
 
 ### Forms
 
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
-| [`createForm`](forms.md) | Enhance native form | `./form` | getValue, getValues, getChangedValues, getFormData, setValue, setValues, load, reset, clear, accept, isDirty, isSubmitting, isValidating, getState, validate, validateField, getErrors, getFormErrors, setErrors, clearErrors, submit, cancelSubmit, refreshFields, destroy | 6429 |
-| [`createDataForm`](forms.md) | Generate native form | `./data-form` | getValue, getValues, getChangedValues, getFormData, setValue, setValues, load, reset, clear, accept, isDirty, isSubmitting, isValidating, getState, validate, validateField, getErrors, getFormErrors, setErrors, clearErrors, submit, cancelSubmit, refreshFields, destroy | 7211 |
-| [`createRepeat`](forms.md) | Repeat field groups | `./repeat` | add, remove, clear, load, getValues, destroy | 1856 |
+| [`createForm`](forms.md) | Enhance native form | `./form` | getValue, getValues, getChangedValues, getFormData, setValue, setValues, load, reset, clear, accept, isDirty, isSubmitting, isValidating, getState, validate, validateField, getErrors, getFormErrors, setErrors, clearErrors, submit, cancelSubmit, refreshFields, destroy | 6071 |
+| [`createDataForm`](forms.md) | Generate native form | `./data-form` | getValue, getValues, getChangedValues, getFormData, setValue, setValues, load, reset, clear, accept, isDirty, isSubmitting, isValidating, getState, validate, validateField, getErrors, getFormErrors, setErrors, clearErrors, submit, cancelSubmit, refreshFields, destroy | 6837 |
+| [`createRepeat`](forms.md) | Repeat field groups | `./repeat` | add, remove, clear, load, getValues, destroy | 1797 |
 
 ### Advanced controls
 
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
-| [`createSelect`](advanced-inputs.md) | Local, multi or remote IDs | `./select` | getValue, setValue, clear, reset, focus, setDisabled, destroy, open, close, loadMore, retry, update | 6630 |
-| [`createAutoComplete`](advanced-inputs.md) | Free text suggestions | `./auto-complete` | getValue, setValue, clear, reset, focus, setDisabled, destroy, open, close, loadMore, retry, update | 6669 |
-| [`createTree`](advanced-inputs.md) | Hierarchy and checks | `./tree` | getValue, getValues, setValue, setValues, expand, collapse, clear, reset, search, focus, getPath, refresh, setDisabled, update, destroy | 3994 |
-| [`createTreeSelect`](advanced-inputs.md) | Hierarchical selection | `./tree-select` | getValue, setValue, clear, reset, focus, setDisabled, destroy, open, close, update | 7529 |
-| [`createCascader`](advanced-inputs.md) | Progressive levels | `./cascader` | getValue, setValue, clear, reset, focus, setDisabled, destroy, update, validate | 3545 |
-| [`createDatePicker`](advanced-inputs.md) | Local calendar or time | `./date-picker` | getValue, setValue, clear, reset, focus, setDisabled, destroy, validate, open, close | 5557 |
-| [`createDateRangePicker`](advanced-inputs.md) | Local calendar or time | `./date-range-picker` | getValue, setValue, clear, reset, focus, setDisabled, destroy, validate, open, close | 5566 |
-| [`createTimePicker`](advanced-inputs.md) | Local calendar or time | `./time-picker` | getValue, setValue, clear, reset, focus, setDisabled, destroy, validate | 1734 |
-| [`createDateTimePicker`](advanced-inputs.md) | Local calendar or time | `./date-time-picker` | getValue, setValue, clear, reset, focus, setDisabled, destroy, validate | 1741 |
-| [`createUpload`](advanced-inputs.md) | Local files and bounded transfers | `./upload` | getValue, setValue, clear, reset, focus, setDisabled, destroy, add, start, retry, cancel, cancelAll, remove, isPending, getFiles, getResults, update, validate | 3280 |
-| [`createImageUpload`](advanced-inputs.md) | Local files and bounded transfers | `./image-upload` | getValue, setValue, clear, reset, focus, setDisabled, destroy, add, start, retry, cancel, cancelAll, remove, isPending, getFiles, getResults, update, validate, getBaseline | 5566 |
-| [`createImagePreview`](advanced-inputs.md) | Image gallery | `./image-preview` | open, close, next, previous, update, destroy | 2685 |
+| [`createSelect`](advanced-inputs.md) | Local, multi or remote IDs | `./select` | getValue, setValue, clear, reset, focus, setDisabled, destroy, open, close, loadMore, retry, update | 6440 |
+| [`createAutoComplete`](advanced-inputs.md) | Free text suggestions | `./auto-complete` | getValue, setValue, clear, reset, focus, setDisabled, destroy, open, close, loadMore, retry, update | 6480 |
+| [`createTree`](advanced-inputs.md) | Hierarchy and checks | `./tree` | getValue, getValues, setValue, setValues, expand, collapse, clear, reset, search, focus, getPath, refresh, setDisabled, update, destroy | 3935 |
+| [`createTreeSelect`](advanced-inputs.md) | Hierarchical selection | `./tree-select` | getValue, setValue, clear, reset, focus, setDisabled, destroy, open, close, update | 7338 |
+| [`createCascader`](advanced-inputs.md) | Progressive levels | `./cascader` | getValue, setValue, clear, reset, focus, setDisabled, destroy, update, validate | 3483 |
+| [`createDatePicker`](advanced-inputs.md) | Local calendar or time | `./date-picker` | getValue, setValue, clear, reset, focus, setDisabled, destroy, validate, open, close | 5387 |
+| [`createDateRangePicker`](advanced-inputs.md) | Local calendar or time | `./date-range-picker` | getValue, setValue, clear, reset, focus, setDisabled, destroy, validate, open, close | 5399 |
+| [`createTimePicker`](advanced-inputs.md) | Local calendar or time | `./time-picker` | getValue, setValue, clear, reset, focus, setDisabled, destroy, validate | 1651 |
+| [`createDateTimePicker`](advanced-inputs.md) | Local calendar or time | `./date-time-picker` | getValue, setValue, clear, reset, focus, setDisabled, destroy, validate | 1660 |
+| [`createUpload`](advanced-inputs.md) | Local files and bounded transfers | `./upload` | getValue, setValue, clear, reset, focus, setDisabled, destroy, add, start, retry, cancel, cancelAll, remove, isPending, getFiles, getResults, update, validate | 3242 |
+| [`createImageUpload`](advanced-inputs.md) | Local files and bounded transfers | `./image-upload` | getValue, setValue, clear, reset, focus, setDisabled, destroy, add, start, retry, cancel, cancelAll, remove, isPending, getFiles, getResults, update, validate, getBaseline | 5418 |
+| [`createImagePreview`](advanced-inputs.md) | Image gallery | `./image-preview` | open, close, next, previous, update, destroy | 2629 |
 
 ### Application layout
 
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
-| [`createAppLayout`](applications.md) | Responsive shell | `./app-layout` | collapse, expand, toggle, openMobileMenu, closeMobileMenu, getState, destroy | 3181 |
-| [`createMenu`](applications.md) | Navigation and disclosure | `./menu` | setItems, setActive, clearActive, getActive, getPath, expand, collapse, destroy | 2440 |
-| [`createBreadcrumb`](applications.md) | Ordered path | `./breadcrumb` | setItems, destroy | 942 |
-| [`createMasterDetail`](applications.md) | Selected record presentation | `./master-detail` | select, back, getSelected, setLoading, destroy | 773 |
-| [`createSplitPane`](applications.md) | Resizable regions | `./split-pane` | getSizes, setSize, reset, destroy | 1942 |
+| [`createAppLayout`](applications.md) | Responsive shell | `./app-layout` | collapse, expand, toggle, openMobileMenu, closeMobileMenu, getState, destroy | 3129 |
+| [`createMenu`](applications.md) | Navigation and disclosure | `./menu` | setItems, setActive, clearActive, getActive, getPath, expand, collapse, destroy | 2388 |
+| [`createBreadcrumb`](applications.md) | Ordered path | `./breadcrumb` | setItems, destroy | 914 |
+| [`createMasterDetail`](applications.md) | Selected record presentation | `./master-detail` | select, back, getSelected, setLoading, destroy | 754 |
+| [`createSplitPane`](applications.md) | Resizable regions | `./split-pane` | getSizes, setSize, reset, destroy | 1885 |
 | [`header`](applications.md) | Application header | `.` | .nb-actions, .nb-app-header, .nb-brand | CSS |
 | [`sidebar`](applications.md) | Side navigation | `.` | .nb-sidebar | CSS |
 | [`page-header`](applications.md) | Page heading | `.` | .nb-actions, .nb-page-header | CSS |
@@ -126,10 +126,10 @@ Each table links to the component guide. The last column shows the measured stan
 
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
-| [`createListPage`](applications.md) | Table composition | `./list-page` | refresh, getState, destroy | 14251 |
-| [`createDetailPage`](applications.md) | Read-only descriptions | `./detail-page` | setData, destroy | 1609 |
-| [`createFormPage`](applications.md) | Editing workflow | `./form-page` | load, reset, isDirty, getState, destroy | 8195 |
-| [`createDashboard`](applications.md) | Metrics and statistics | `./dashboard` | update, destroy | 1773 |
+| [`createListPage`](applications.md) | Table composition | `./list-page` | refresh, getState, destroy | 13517 |
+| [`createDetailPage`](applications.md) | Read-only descriptions | `./detail-page` | setData, destroy | 1553 |
+| [`createFormPage`](applications.md) | Editing workflow | `./form-page` | load, reset, isDirty, getState, destroy | 7744 |
+| [`createDashboard`](applications.md) | Metrics and statistics | `./dashboard` | update, destroy | 1728 |
 | [`settings-page`](applications.md) | Anchored sections | `.` | .nb-settings | CSS |
 | [`auth-layout`](applications.md) | Authentication presentation | `.` | .nb-auth | CSS |
 | [`result-page`](applications.md) | Result presentation | `.` | .nb-result | CSS |

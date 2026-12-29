@@ -1,8 +1,10 @@
 # Form measurements · 0.4.0
 
+These measurements use the historical toolchain. For current sizes, follow the [native build instructions](development.md#native-library-build).
+
 ## Distribution
 
-Run `pnpm build`. The table uses bytes from esbuild and Lightning CSS, with default synchronous gzip and Brotli in Node 24.22.3. Each browser bundle includes its transitive dependencies. The data form bundle already includes the enhancer. These are separate delivery options.
+The table records bytes from the 0.4.0 build at `ccdc48d` with esbuild and Lightning CSS, with default synchronous gzip and Brotli in Node 24.22.3. Each browser bundle includes its transitive dependencies. The data form bundle already includes the enhancer. These are separate delivery options.
 
 | dist file | Readable | gzip | Brotli | Minified | gzip | Brotli |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

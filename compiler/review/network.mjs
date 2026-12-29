@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { once } from 'node:events';
-import { inside } from '../src/html.mjs';
+import { inside } from '../src/paths.mjs';
 const root = resolve(process.argv[2] || 'test-results/compiler-review');
 const mime = {'.html':'text/html','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml'};
 let requests;

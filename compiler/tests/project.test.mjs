@@ -2,12 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { spawnSync } from 'node:child_process';
-import { parseFragment } from 'parse5';
+import { parseFragment } from '../review/dom.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
-import { join, dirname, win32, posix } from 'node:path';
+import { join, dirname } from 'node:path';
 import { readdirSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, realpathSync, rmSync, symlinkSync, renameSync } from 'node:fs';
-import { logical, modulePath, resourceURL } from '../src/paths.mjs';
 import { project, version } from '../src/index.mjs';
 import { preview, watchProject } from '../src/dev.mjs';
 
@@ -277,22 +276,6 @@ test('standalone example graph has no tooling, machine paths or unresolved direc
   }
 });
 
-test('Windows drive and UNC paths become logical names before URL encoding', () => {
-  for (const root of ['C:\\site','\\\\server\\share\\site']) {
-    const name = (...parts) => logical(win32.relative(root,win32.join(root,...parts)),win32.sep);
-    const from = name('agri','详情','view.html');
-    const css = name('_netba','netbaui.css');
-    assert.equal(from,'agri/详情/view.html');
-    assert.equal(resourceURL(from,css),'../../_netba/netbaui.css');
-    assert.equal(resourceURL(from,css,'/team/ui/'),'/team/ui/_netba/netbaui.css');
-    assert.equal(resourceURL(from,name('assets','茶 1#%.svg')),'../../assets/%E8%8C%B6%201%23%25.svg');
-    assert.equal(modulePath(name('agri','a.init.js'),name('_netba','components','dialog.js')),
-      '../_netba/components/dialog.js');
-    assert.equal(modulePath(name('js','a.js'),name('js','.local.js')),'./.local.js');
-  }
-  assert.equal(resourceURL('a.html',logical('files/a\\b.svg',posix.sep)),'files/a%5Cb.svg');
-});
-
 test('nested URLs, suffixed ESM, dependency keys and preview agree with the deployed tree', async t => {
   const {app,src,read,path} = fixture(t);
   const entry = 'pages/team/deep/a b.html';
@@ -372,7 +355,7 @@ test('nested shared JS chunks use portable logical names through replacement and
     src('scripts/'+id+'/app.js','import { value } from "../shared.js"; console.log(value);');
   }
   const common = 'scripts/shared.js';
-  src(common,'export const value = 1;');
+  src(common,'export const value = {revision:1};');
   const builder = app({jsMode:'shared',manifest:true});
   const first = await builder.build();
   const chunk = first.manifest.files.find(f => f.path.startsWith('_netba/chunks/')).path;
@@ -381,7 +364,7 @@ test('nested shared JS chunks use portable logical names through replacement and
     assert.ok(page.dependencies.includes(common));
   }
   assert.ok(read('dist/scripts/one/app.js').includes('../../'+chunk));
-  src(common,'export const value = 2;');
+  src(common,'export const value = {revision:2};');
   const changed = await builder.build({changes:[join('scripts','shared.js')]});
   assert.deepEqual(changed.rebuilt,['pages/one/index.html','pages/two/index.html']);
   assert.ok(!existsSync(path('dist/'+chunk)));

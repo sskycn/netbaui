@@ -12,7 +12,7 @@ pub fn order(a: &str, b: &str) -> Ordering {
 
 pub fn logical(path: &Path) -> CompileResult<String> {
     path.to_str()
-        .map(|s| s.replace(std::path::MAIN_SEPARATOR, "/"))
+        .map(|s| normalize(s, std::path::MAIN_SEPARATOR))
         .ok_or_else(|| Location::project().error("NB2003", "Expected a UTF-8 path"))
 }
 
@@ -157,4 +157,39 @@ pub fn module_path(from: &str, to: &str) -> String {
 pub fn is_html(name: &str) -> bool {
     name.rsplit_once('.')
         .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm"))
+}
+
+fn normalize(relative: &str, separator: char) -> String {
+    relative.replace(separator, "/")
+}
+
+#[test]
+fn encode_logical_names_after_removing_windows_drive_or_unc_root() {
+    for root in [r"C:\site", r"\\server\share\site"] {
+        let name = |suffix: &str| normalize(&format!(r"{root}\{suffix}")[root.len() + 1..], '\\');
+        let from = name(r"agri\详情\view.html");
+        assert_eq!(from, "agri/详情/view.html");
+        let css = name(r"_netba\netbaui.css");
+        assert_eq!(url(&from, &css, ""), "../../_netba/netbaui.css");
+        assert_eq!(url(&from, &css, "/team/ui/"), "/team/ui/_netba/netbaui.css");
+        assert_eq!(
+            url(&from, &name(r"assets\茶 1#%.svg"), ""),
+            "../../assets/%E8%8C%B6%201%23%25.svg"
+        );
+        assert_eq!(
+            module_path(
+                &name(r"agri\a.init.js"),
+                &name(r"_netba\components\dialog.js")
+            ),
+            "../_netba/components/dialog.js"
+        );
+        assert_eq!(
+            module_path(&name(r"js\a.js"), &name(r"js\.local.js")),
+            "./.local.js"
+        );
+    }
+    assert_eq!(
+        url("a.html", &normalize(r"files/a\b.svg", '/'), ""),
+        "files/a%5Cb.svg"
+    );
 }

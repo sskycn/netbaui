@@ -1,44 +1,57 @@
-//! Parse source languages before rewriting references. Do not interpret strings in
-//! comments, inline examples or computed dynamic imports as dependency declarations.
-use crate::{CompileResult, Diagnostic, html::Location};
-use lightningcss::{
-    rules::CssRule,
-    stylesheet::{MinifyOptions, ParserOptions, PrinterOptions, StyleSheet},
-    values::url::Url,
-    visitor::{Visit, VisitTypes, Visitor},
+//! Resolve only syntax-level references. Keep the original URL base and
+//! source positions until the graph has been recorded.
+use crate::{
+    CompileResult, Diagnostic,
+    html::{Location, Origin},
 };
-use oxc::{
-    allocator::Allocator,
-    ast::{
-        ast::{
-            ExportAllDeclaration, ExportFromDeclaration, Expression, ImportDeclaration,
-            ImportExpression, StringLiteral,
-        },
-        builder::AstBuilder,
-    },
-    ast_visit::{VisitMut, walk_mut},
-    codegen::{Codegen, CodegenOptions, CommentOptions},
-    diagnostics::OxcDiagnostic,
-    minifier::{Minifier, MinifierOptions},
-    parser::Parser,
-    semantic::SemanticBuilder,
-    span::SourceType,
-    str::JSStr,
-    transformer::{TransformOptions, Transformer},
-};
-use std::path::Path;
+use std::{collections::BTreeSet, rc::Rc};
+use swc_common::EqIgnoreSpan;
+use swc_common::{FileName, GLOBALS, Globals, Mark, SourceMap, Spanned, sync::Lrc};
+use swc_css_ast::{ClassSelector, ImportHref, Stylesheet, Url, UrlValue};
+use swc_css_visit::{VisitMut as CssVisit, VisitMutWith as CssVisitWith};
+use swc_ecma_ast::*;
+use swc_ecma_minifier::option::{CompressOptions, ExtraOptions, MangleOptions, MinifyOptions};
+use swc_ecma_transforms_base::{fixer::fixer, hygiene::hygiene, resolver};
+use swc_ecma_visit::{VisitMut, VisitMutWith};
 
-type Link<'a> = dyn FnMut(&str, usize) -> CompileResult<String> + 'a;
+pub(super) type Link<'a> = dyn FnMut(&str, usize) -> CompileResult<String> + 'a;
 
-struct Imports<'a, 'b> {
-    ast: AstBuilder<'a>,
-    source: &'b Location,
-    link: &'b mut Link<'b>,
+pub(super) fn location(file: &str, input: &str) -> Location {
+    Location {
+        offset: 0,
+        origin: Rc::new(Origin {
+            file: file.into(),
+            input: input.into(),
+            chain: vec![],
+        }),
+    }
+}
+
+fn problem(source: &Location, at: impl Spanned, message: impl AsRef<str>) -> Box<Diagnostic> {
+    let mut loc = source.clone();
+    loc.offset = at.span().lo.0.saturating_sub(1) as usize;
+    loc.error("NB2005", message)
+}
+
+/// Cached before linking so page edits never require parsing emitted JavaScript.
+pub(super) struct Script {
+    pub tree: Module,
+    pub lazy: Vec<String>,
+    pub preserve: bool,
+}
+
+struct Imports<'a> {
+    source: &'a Location,
+    link: &'a mut Link<'a>,
+    unresolved: Mark,
+    lazy: Vec<String>,
+    preserve: bool,
+    edits: Vec<(swc_common::Span, String)>,
     error: Option<Box<Diagnostic>>,
 }
 
-impl<'a> Imports<'a, '_> {
-    fn rewrite(&mut self, literal: &mut StringLiteral<'a>) {
+impl Imports<'_> {
+    fn rewrite(&mut self, literal: &mut Str) {
         if self.error.is_some() {
             return;
         }
@@ -49,164 +62,496 @@ impl<'a> Imports<'a, '_> {
             );
             return;
         };
-        match (self.link)(value, literal.span.start as usize + 1) {
-            Ok(name) => {
-                literal.value = JSStr::from_str_in(&name, &self.ast);
+        self.preserve |= !super::paths::external(value) && value.contains(['?', '#']);
+        match (self.link)(value, literal.span.lo.0 as usize) {
+            Ok(name) if name != value => {
+                self.edits
+                    .push((literal.span, serde_json::to_string(&name).unwrap()));
+                literal.value = name.into();
                 literal.raw = None;
             }
+            Ok(_) => {}
             Err(e) => self.error = Some(e),
         }
     }
 }
 
-impl<'a> VisitMut<'a> for Imports<'a, '_> {
-    fn visit_import_declaration(&mut self, node: &mut ImportDeclaration<'a>) {
-        self.rewrite(&mut node.source);
+impl VisitMut for Imports<'_> {
+    fn visit_mut_import_decl(&mut self, node: &mut ImportDecl) {
+        self.rewrite(&mut node.src)
     }
-    fn visit_export_from_declaration(&mut self, node: &mut ExportFromDeclaration<'a>) {
-        self.rewrite(&mut node.source);
+    fn visit_mut_named_export(&mut self, node: &mut NamedExport) {
+        if let Some(s) = &mut node.src {
+            self.rewrite(s)
+        }
     }
-    fn visit_export_all_declaration(&mut self, node: &mut ExportAllDeclaration<'a>) {
-        self.rewrite(&mut node.source);
+    fn visit_mut_export_all(&mut self, node: &mut ExportAll) {
+        self.rewrite(&mut node.src)
     }
-    fn visit_import_expression(&mut self, node: &mut ImportExpression<'a>) {
-        let expr = node.source.get_inner_expression_mut();
-        if let Expression::TemplateLiteral(t) = expr
-            && let Some(value) = t.single_quasi()
+    fn visit_mut_ident(&mut self, id: &mut Ident) {
+        if id.sym == "require" && id.ctxt.has_mark(self.unresolved) && self.error.is_none() {
+            self.error = Some(self.source.error("NB2005", "Expected a native ES module"));
+        }
+    }
+    fn visit_mut_meta_prop_expr(&mut self, prop: &mut MetaPropExpr) {
+        self.preserve |= prop.kind == MetaPropKind::ImportMeta;
+    }
+
+    fn visit_mut_call_expr(&mut self, node: &mut CallExpr) {
+        if matches!(&node.callee, Callee::Expr(expr) if matches!(expr.unwrap_parens(), Expr::Ident(id) if id.sym == "eval"))
         {
-            *expr = Expression::new_string_literal(t.span, value, None, &self.ast);
+            self.preserve = true;
         }
-        if let Expression::StringLiteral(lit) = expr {
-            self.rewrite(lit);
+        if matches!(node.callee, Callee::Import(_))
+            && let Some(arg) = node.args.first_mut()
+        {
+            let expr = arg.expr.unwrap_parens_mut();
+            if let Expr::Tpl(t) = expr
+                && t.exprs.is_empty()
+                && let Some(value) = t.quasis[0].cooked.clone()
+            {
+                *expr = Expr::Lit(Lit::Str(Str {
+                    span: t.span,
+                    value,
+                    raw: None,
+                }));
+            }
+            if let Expr::Lit(Lit::Str(lit)) = expr {
+                self.rewrite(lit);
+                if let Some(raw) = lit.value.as_str()
+                    && !super::paths::external(raw)
+                {
+                    self.lazy.push(raw.to_owned());
+                }
+            } else {
+                self.preserve = true;
+            }
         }
-        walk_mut::walk_import_expression(self, node);
+        node.visit_mut_children_with(self);
     }
 }
 
-fn problem(source: &Location, error: &OxcDiagnostic) -> Box<Diagnostic> {
-    let mut at = source.clone();
-    at.offset = error
-        .labels
-        .first()
-        .map_or(0, |label| label.offset() as usize);
-    at.error("NB2005", error.to_string())
+const TARGET: EsVersion = EsVersion::Es2022;
+
+pub(super) fn javascript(
+    source: &Location,
+    owner: String,
+    minify: bool,
+    shared: bool,
+    link: &mut Link<'_>,
+) -> CompileResult<super::File> {
+    GLOBALS.set(&Globals::new(), || {
+        let cm: Lrc<SourceMap> = Default::default();
+        let file = cm.new_source_file(FileName::Anon.into(), source.origin.input.to_string());
+        let mut errors = vec![];
+        let ts = source.origin.file.ends_with(".ts") || source.origin.file.ends_with(".mts");
+        let syntax = if ts {
+            swc_ecma_parser::Syntax::Typescript(Default::default())
+        } else {
+            Default::default()
+        };
+        let parsed =
+            swc_ecma_parser::parse_file_as_module(&file, syntax, TARGET, None, &mut errors)
+                .map_err(|e| problem(source, &e, e.kind().msg()))?;
+        if let Some(e) = errors.first() {
+            return Err(problem(source, e, e.kind().msg()));
+        }
+        let unresolved = Mark::new();
+        let top = Mark::new();
+        let mut program = Program::Module(parsed).apply(resolver(unresolved, top, ts));
+        if ts {
+            // Type-only imports must disappear before dependency discovery.
+            program = program.apply(swc_ecma_transforms_typescript::strip(unresolved, top));
+        }
+        let mut imports = Imports {
+            source,
+            link,
+            unresolved,
+            error: None,
+            edits: vec![],
+            lazy: vec![],
+            preserve: false,
+        };
+        program.visit_mut_with(&mut imports);
+        if let Some(error) = imports.error {
+            return Err(error);
+        }
+        if minify && !shared {
+            return Ok(super::File::new(
+                owner,
+                print(program, cm, Some((unresolved, top)))?,
+            ));
+        }
+        // Syntax contexts belong to the current SWC Globals, never to a cached page.
+        if ts {
+            program = program.apply(hygiene());
+        }
+        let bytes = if ts {
+            print(program.clone(), cm, None)?
+        } else {
+            let mut code = source.origin.input.to_string();
+            for (span, replacement) in imports.edits.into_iter().rev() {
+                code.replace_range(
+                    (span.lo.0 - 1) as usize..(span.hi.0 - 1) as usize,
+                    &replacement,
+                );
+            }
+            code.into_bytes()
+        };
+        let mut file = super::File::new(owner, bytes);
+        if shared {
+            let Program::Module(mut tree) = program else {
+                unreachable!()
+            };
+            tree.visit_mut_with(&mut ClearMarks);
+            file.module = Some(Rc::new(Script {
+                tree,
+                lazy: imports.lazy,
+                preserve: imports.preserve,
+            }));
+        }
+        Ok(file)
+    })
 }
 
-pub fn javascript(source: &Location, minify: bool, link: &mut Link<'_>) -> CompileResult<Vec<u8>> {
-    let arena = Allocator::default();
-    let parsed = Parser::new(&arena, &source.origin.input, SourceType::mjs()).parse();
-    if let Some(e) = parsed.diagnostics.first() {
-        return Err(problem(source, e));
+pub(super) struct ClearMarks;
+impl VisitMut for ClearMarks {
+    fn visit_mut_syntax_context(&mut self, ctxt: &mut swc_common::SyntaxContext) {
+        *ctxt = Default::default();
     }
-    let mut program = parsed.program;
-    let checked = SemanticBuilder::new()
-        .with_check_syntax_error(true)
-        .build(&program);
-    if let Some(e) = checked.diagnostics.first() {
-        return Err(problem(source, e));
-    }
-    let scoping = checked.semantic.into_scoping();
-    if scoping.root_unresolved_references().contains_key("require") {
-        return Err(source.error("NB2005", "Expected a native ES module"));
-    }
-    let options = TransformOptions::from_target("es2022").expect("fixed ES target");
-    let transformed = Transformer::new(&arena, Path::new(&source.origin.file), &options)
-        .build_with_scoping(scoping, &mut program);
-    if let Some(e) = transformed.diagnostics.first() {
-        return Err(problem(source, e));
-    }
-    let mut imports = Imports {
-        ast: AstBuilder::from_program(&arena, &program),
-        source,
-        link,
-        error: None,
-    };
-    imports.visit_program(&mut program);
-    if let Some(e) = imports.error {
-        return Err(e);
-    }
-    let mut printer = Codegen::new();
-    if minify {
-        let result = Minifier::new(MinifierOptions::default()).minify(&arena, &mut program);
-        printer = printer
-            .with_options(CodegenOptions {
-                minify: true,
-                comments: CommentOptions::disabled(),
+}
+
+pub(super) fn emit(mut tree: Module, minify: bool) -> CompileResult<Vec<u8>> {
+    GLOBALS.set(&Globals::new(), || {
+        tree.visit_mut_with(&mut ClearMarks);
+        let mut program = Program::Module(tree);
+        let marks = minify.then(|| {
+            let marks = (Mark::new(), Mark::new());
+            program.mutate(resolver(marks.0, marks.1, false));
+            marks
+        });
+        print(program, Default::default(), marks)
+    })
+}
+
+fn print(
+    mut program: Program,
+    cm: Lrc<SourceMap>,
+    marks: Option<(Mark, Mark)>,
+) -> CompileResult<Vec<u8>> {
+    let minify = marks.is_some();
+    if let Some((unresolved_mark, top_level_mark)) = marks {
+        program = swc_ecma_minifier::optimize(
+            program,
+            cm.clone(),
+            None,
+            None,
+            &MinifyOptions {
+                compress: Some(CompressOptions {
+                    passes: 3,
+                    ecma: TARGET,
+                    module: true,
+                    inline: 3,
+                    ..Default::default()
+                }),
+                mangle: Some(MangleOptions {
+                    top_level: Some(true),
+                    ..Default::default()
+                }),
                 ..Default::default()
-            })
-            .with_scoping(result.scoping);
+            },
+            &ExtraOptions {
+                unresolved_mark,
+                top_level_mark,
+                mangle_name_cache: None,
+            },
+        );
     }
-    Ok(printer.build(&program).code.into_bytes())
+    if let Program::Module(tree) = &mut program {
+        for item in &mut tree.body {
+            match item {
+                ModuleItem::ModuleDecl(ModuleDecl::Import(d)) => {
+                    for s in &mut d.specifiers {
+                        if let ImportSpecifier::Named(n) = s
+                            && matches!(&n.imported,Some(ModuleExportName::Ident(key)) if key.sym==n.local.sym)
+                        {
+                            n.imported = None;
+                        }
+                    }
+                }
+                ModuleItem::ModuleDecl(ModuleDecl::ExportNamed(d)) => {
+                    for s in &mut d.specifiers {
+                        if let ExportSpecifier::Named(n) = s
+                            && matches!((&n.orig,&n.exported),(ModuleExportName::Ident(local),Some(ModuleExportName::Ident(key))) if key.sym==local.sym)
+                        {
+                            n.exported = None;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    program.mutate(fixer(None));
+    let mut bytes = Vec::new();
+    swc_ecma_codegen::Emitter {
+        cfg: swc_ecma_codegen::Config::default()
+            .with_target(TARGET)
+            .with_minify(minify)
+            .with_omit_last_semi(minify),
+        wr: swc_ecma_codegen::text_writer::omit_trailing_semi(
+            swc_ecma_codegen::text_writer::JsWriter::new(cm.clone(), "\n", &mut bytes, None),
+        ),
+        cm,
+        comments: None,
+    }
+    .emit_program(&program)
+    .map_err(|e| Location::project().error("NB2005", e.to_string()))?;
+    Ok(bytes)
 }
 
 struct CssLinks<'a> {
-    text: &'a str,
     link: &'a mut Link<'a>,
+    classes: Option<&'a mut Vec<String>>,
+    error: Option<Box<Diagnostic>>,
 }
-
-impl<'i> Visitor<'i> for CssLinks<'_> {
-    type Error = Box<Diagnostic>;
-    fn visit_types(&self) -> VisitTypes {
-        VisitTypes::RULES | VisitTypes::URLS
-    }
-    fn visit_rule(&mut self, rule: &mut CssRule<'i>) -> CompileResult<()> {
-        if let CssRule::Import(import) = rule {
-            (self.link)(
-                &import.url,
-                self.text.find(import.url.as_ref()).unwrap_or(0),
-            )?;
+impl CssLinks<'_> {
+    fn rewrite(
+        &mut self,
+        value: &mut swc_atoms::Atom,
+        raw: &mut Option<swc_atoms::Atom>,
+        offset: u32,
+    ) {
+        if self.error.is_some() {
+            return;
         }
-        rule.visit_children(self)
+        match (self.link)(value, offset as usize) {
+            Ok(name) if name != **value => {
+                *value = name.into();
+                *raw = None;
+            }
+            Ok(_) => {}
+            Err(e) => self.error = Some(e),
+        }
     }
-    fn visit_url(&mut self, url: &mut Url<'i>) -> CompileResult<()> {
-        (self.link)(&url.url, self.text.find(url.url.as_ref()).unwrap_or(0))?;
-        Ok(())
+    fn string(&mut self, s: &mut swc_css_ast::Str) {
+        self.rewrite(&mut s.value, &mut s.raw, s.span.lo.0)
+    }
+}
+impl CssVisit for CssLinks<'_> {
+    fn visit_mut_class_selector(&mut self, selector: &mut ClassSelector) {
+        if let Some(classes) = &mut self.classes {
+            classes.push(selector.text.value.to_string())
+        }
+    }
+    fn visit_mut_import_href(&mut self, href: &mut ImportHref) {
+        match href {
+            ImportHref::Str(s) => self.string(s),
+            ImportHref::Url(url) => self.visit_mut_url(url),
+        }
+    }
+    fn visit_mut_function(&mut self, func: &mut swc_css_ast::Function) {
+        use swc_css_ast::{ComponentValue, FunctionName, Token};
+        // Custom properties keep their token stream. Only image-set() and
+        // url() expose string URLs, never arbitrary strings or type("...").
+        if let FunctionName::Ident(name) = &func.name
+            && ["url", "image-set", "-webkit-image-set"]
+                .iter()
+                .any(|s| name.value.eq_ignore_ascii_case(s))
+        {
+            for value in &mut func.value {
+                match value {
+                    ComponentValue::Str(s) => self.string(s),
+                    ComponentValue::PreservedToken(t) => {
+                        if let Token::String { value, raw } = &mut t.token {
+                            let mut replacement = Some(raw.clone());
+                            self.rewrite(value, &mut replacement, t.span.lo.0);
+                            if replacement.is_none() {
+                                *raw = format!("\"{value}\"").into()
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        func.visit_mut_children_with(self);
+    }
+    fn visit_mut_token_and_span(&mut self, t: &mut swc_css_ast::TokenAndSpan) {
+        if let swc_css_ast::Token::Url { value, raw } = &mut t.token {
+            let mut replacement = Some(raw.1.clone());
+            self.rewrite(value, &mut replacement, t.span.lo.0 + raw.0.len() as u32);
+            if replacement.is_none() {
+                raw.1 = value.clone()
+            }
+        }
+    }
+    fn visit_mut_url(&mut self, url: &mut Url) {
+        match url.value.as_deref_mut() {
+            Some(UrlValue::Str(s)) => self.string(s),
+            Some(UrlValue::Raw(s)) => self.rewrite(&mut s.value, &mut s.raw, s.span.lo.0 - 1),
+            None => {}
+        }
     }
 }
 
-pub fn css(source: &Location, minify: bool, link: Option<&mut Link<'_>>) -> CompileResult<Vec<u8>> {
-    let text = &source.origin.input;
-    let mut sheet = StyleSheet::parse(
-        text,
-        ParserOptions {
-            filename: source.origin.file.clone(),
-            ..Default::default()
-        },
+pub(super) fn stylesheet(
+    source: &Location,
+    link: Option<&mut Link<'_>>,
+    classes: Option<&mut Vec<String>>,
+) -> CompileResult<Stylesheet> {
+    let cm = SourceMap::default();
+    let file = cm.new_source_file(FileName::Anon.into(), source.origin.input.to_string());
+    let mut errors = vec![];
+    let mut sheet: Stylesheet =
+        swc_css_parser::parse_file(&file, None, Default::default(), &mut errors)
+            .map_err(|e| problem(source, e.clone().into_inner().0, e.message()))?;
+    if let Some(e) = errors.first() {
+        return Err(problem(source, e.clone().into_inner().0, e.message()));
+    }
+    let mut link = link;
+    let mut resolve = |url: &str, offset| match &mut link {
+        Some(f) => f(url, offset),
+        None => Err(source.error("NB2005", format!("Unexpected resource in UI styles: {url}"))),
+    };
+    let mut visitor = CssLinks {
+        link: &mut resolve,
+        classes,
+        error: None,
+    };
+    sheet.visit_mut_with(&mut visitor);
+    if let Some(e) = visitor.error {
+        return Err(e);
+    }
+    Ok(sheet)
+}
+
+mod closed_css;
+
+// Never merge across an intervening rule, an at-rule or an unknown selector.
+fn reduce_rules(sheet: &mut Stylesheet, classes: Option<&BTreeSet<String>>) {
+    use swc_css_ast::{
+        ComplexSelectorChildren::CompoundSelector, QualifiedRulePrelude::SelectorList, Rule,
+        SubclassSelector::Class,
+    };
+    if let Some(classes) = classes {
+        closed_css::prune(sheet, classes);
+    }
+    sheet.rules.dedup_by(|later, earlier| {
+        let (Rule::QualifiedRule(a), Rule::QualifiedRule(b)) = (later, earlier) else {
+            return false;
+        };
+        let (SelectorList(left), SelectorList(right)) = (&mut a.prelude, &mut b.prelude) else {
+            return false;
+        };
+        if !a.block.eq_ignore_span(&b.block) {
+            return false;
+        }
+        if left.eq_ignore_span(right) {
+            return true;
+        }
+        // Unsupported selectors can invalidate a whole comma-separated list.
+        if left.children.iter().chain(&right.children).all(|s| {
+            matches!(&s.children[..],
+            [CompoundSelector(c)] if c.type_selector.is_none() && c.nesting_selector.is_none()
+                && matches!(&c.subclass_selectors[..],[Class(_)]))
+        }) {
+            right.children.append(&mut left.children);
+            return true;
+        }
+        false
+    });
+}
+
+pub(super) fn print_css(sheet: &mut Stylesheet, minify: bool) -> String {
+    use swc_css_codegen::{CodeGenerator, CodegenConfig, Emit, writer::basic::BasicCssWriter};
+    if minify {
+        GLOBALS.set(&Globals::new(), || {
+            swc_css_minifier::minify(sheet, Default::default())
+        });
+    }
+    let mut code = String::new();
+    let writer = BasicCssWriter::new(&mut code, None, Default::default());
+    CodeGenerator::new(writer, CodegenConfig { minify })
+        .emit(sheet)
+        .expect("writing to a String");
+    code
+}
+
+pub fn css(
+    source: &Location,
+    minify: bool,
+    link: Option<&mut Link<'_>>,
+    classes: Option<&BTreeSet<String>>,
+) -> CompileResult<Vec<u8>> {
+    let mut sheet = stylesheet(source, link, None)?;
+    if minify {
+        reduce_rules(&mut sheet, classes);
+    }
+    Ok(print_css(&mut sheet, minify).into_bytes())
+}
+
+pub(super) fn distribution_css(source: &Location, lint: bool) -> CompileResult<serde_json::Value> {
+    let mut classes = vec![];
+    if lint {
+        stylesheet(
+            source,
+            Some(&mut |url, _| Ok(url.into())),
+            Some(&mut classes),
+        )?;
+        return Ok(serde_json::json!({"classes":classes}));
+    }
+    let (code, min) = distribution_pair(source)?;
+    Ok(serde_json::json!({"code":code,"min":min}))
+}
+
+pub(super) fn distribution_pair(source: &Location) -> CompileResult<(String, String)> {
+    let mut sheet = stylesheet(source, None, None)?;
+    let code = print_css(&mut sheet, false);
+    reduce_rules(&mut sheet, None);
+    Ok((code, print_css(&mut sheet, true)))
+}
+
+#[test]
+fn css_links_are_syntax_aware() {
+    let text = r#"@import url("d.css") layer(base) screen;
+.a { --x:url("./one.svg"); --y:url(two.svg); background:image-set("b.png" 1x,url(c.png) 2x);content:"url(fake)"; }"#;
+    let mut links = vec![];
+    let bytes = css(
+        &location("style.css", text),
+        true,
+        Some(&mut |url, _| {
+            links.push(url.to_owned());
+            Ok(format!("../{url}"))
+        }),
+        None,
     )
-    .map_err(|e| {
-        let mut at = source.clone();
-        if let Some(loc) = &e.loc {
-            at.offset = text
-                .split_inclusive('\n')
-                .take(loc.line as usize)
-                .map(str::len)
-                .sum();
-        }
-        at.error("NB2005", e.to_string())
-    })?;
-    // Local styles retain their relative URLs. The embedded UI is self-contained.
-    let bundled = link.is_none();
-    if let Some(link) = link {
-        sheet.visit(&mut CssLinks { text, link })?;
-    } else {
-        sheet.visit(&mut CssLinks {
-            text,
-            link: &mut |url, _| {
-                Err(source.error("NB2005", format!("Unexpected resource in UI styles: {url}")))
-            },
-        })?;
+    .unwrap();
+    let code = String::from_utf8(bytes).unwrap();
+    assert_eq!(
+        links,
+        ["d.css", "./one.svg", "two.svg", "b.png", "c.png"],
+        "{code}"
+    );
+    for url in links {
+        assert!(code.contains(&format!("../{url}")), "{code}")
     }
-    // UI bundles run the declaration pass independently of printer whitespace.
-    if minify || bundled {
-        sheet
-            .minify(MinifyOptions::default())
-            .map_err(|e| source.error("NB2005", e.to_string()))?;
-    }
-    let result = sheet
-        .to_css(PrinterOptions {
-            minify,
-            ..Default::default()
-        })
-        .map_err(|e| source.error("NB2005", e.to_string()))?;
-    Ok(result.code.into_bytes())
+}
+
+#[test]
+fn merge_adjacent_simple_rules_only() {
+    let css = css(
+        &location(
+            "site.css",
+            ".a{color:red}.a{color:red}.b{color:red}.x{color:blue}.a{color:red}",
+        ),
+        true,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(css).unwrap(),
+        ".a,.b{color:red}.x{color:blue}.a{color:red}"
+    );
 }

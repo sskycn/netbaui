@@ -1,4 +1,4 @@
-use super::{Config, File, Files, Module, PageRecord, paths, styles::Selection, transform};
+use super::{Config, File, Files, PageRecord, paths, styles::Selection, transform};
 use crate::{
     Action, CompileResult, CompiledHtml,
     html::{Location, Node, Origin},
@@ -18,7 +18,15 @@ struct Task {
 #[derive(Default)]
 struct Queue(IndexMap<String, Task>);
 
-fn destination(name: &str, ui: bool) -> String {
+fn destination(name: &str, ui: bool, module: bool) -> String {
+    if module
+        && !ui
+        && let Some(stem) = name
+            .strip_suffix(".ts")
+            .or_else(|| name.strip_suffix(".mts"))
+    {
+        return format!("{stem}.js");
+    }
     if ui {
         format!("_netba/{name}")
     } else {
@@ -35,9 +43,9 @@ impl Queue {
         why: &str,
         at: &Location,
     ) -> CompileResult<String> {
-        let dest = destination(name, ui);
+        let dest = destination(name, ui, module);
         if let Some(prev) = self.0.get(&dest) {
-            if prev.ui != ui || prev.module != module {
+            if prev.ui != ui || prev.module != module || prev.name != name {
                 return Err(at.error("NB5001", format!("Conflicting resource {dest}")));
             }
         } else {
@@ -165,26 +173,22 @@ fn initializer(
     ))
 }
 
-fn generated(source: String, owner: String, at: &Location, minify: bool) -> CompileResult<File> {
-    let bytes = if minify {
-        transform::javascript(
-            &Location {
-                offset: 0,
-                origin: Rc::new(Origin {
-                    file: owner.clone(),
-                    input: source.into(),
-                    chain: at.origin.chain.clone(),
-                }),
-            },
-            true,
-            &mut |raw, _| Ok(raw.into()),
-        )?
-    } else {
-        source.into_bytes()
+fn generated(source: String, owner: String, at: &Location, cfg: &Config) -> CompileResult<File> {
+    let loc = Location {
+        offset: 0,
+        origin: Rc::new(Origin {
+            file: owner.clone(),
+            input: source.into(),
+            chain: at.origin.chain.clone(),
+        }),
     };
-    let mut file = File::new(owner, bytes);
-    file.module = Some(Module::Bundle);
-    Ok(file)
+    transform::javascript(
+        &loc,
+        owner,
+        cfg.settings.minify,
+        cfg.settings.js_mode == "shared",
+        &mut |s, _| Ok(s.into()),
+    )
 }
 
 fn srcset(
@@ -216,6 +220,7 @@ struct Reference {
 
 // Cache transformed bytes and logical edges, never a caller's diagnostic chain.
 pub(super) struct Resource {
+    pub(super) source: Option<std::path::PathBuf>,
     file: File,
     text: Rc<str>,
     imports: Vec<Reference>,
@@ -231,10 +236,12 @@ fn load(
 ) -> CompileResult<Resource> {
     let root = if task.ui { &cfg.dist } else { &cfg.src };
     let bytes = paths::read(root, &task.name, &task.at)?;
+    let input = (!task.ui).then(|| task.name.clone().into());
     let mut imports = vec![];
     let mut contextual = false;
     if !task.module && (task.ui || !task.name.ends_with(".css")) {
         return Ok(Resource {
+            source: input,
             file: File::new(owner.into(), bytes),
             text: "".into(),
             imports,
@@ -252,7 +259,6 @@ fn load(
         }),
         offset: 0,
     };
-    let mut preserve = false;
     let mut link = |raw: &str, offset: usize| -> CompileResult<String> {
         if paths::external(raw) {
             return Ok(raw.to_owned());
@@ -262,7 +268,6 @@ fn load(
             origin: source.origin.clone(),
         };
         let (path, tail) = paths::split_url(raw);
-        preserve |= task.module && !tail.is_empty();
         if task.module && path == "@netba/options" {
             contextual = true;
             let config = options.ok_or_else(|| at.error("NB3002", "No options on this page"))?;
@@ -278,27 +283,36 @@ fn load(
             paths::dependency(&task.name, path, &at)?
         };
         let ui = task.ui || package.is_some();
-        let url = paths::module_path(dest, &destination(&name, ui)) + tail;
+        let target = destination(&name, ui, task.module);
+        let url = if task.module {
+            paths::module_path(dest, &target) + tail
+        } else if dest == task.name && target == name {
+            raw.to_owned()
+        } else {
+            paths::url(dest, &target, "") + tail
+        };
         imports.push(Reference { name, ui, offset });
         Ok(url)
     };
-    let output = if task.module {
-        transform::javascript(&source, cfg.settings.minify, &mut link)?
+    let mut file = if task.module {
+        transform::javascript(
+            &source,
+            owner.into(),
+            cfg.settings.minify,
+            cfg.settings.js_mode == "shared",
+            &mut link,
+        )?
     } else {
-        transform::css(&source, cfg.settings.minify, Some(&mut link))?
+        File::new(
+            owner.into(),
+            transform::css(&source, cfg.settings.minify, Some(&mut link), None)?,
+        )
     };
-    let mut file = File::new(owner.into(), output);
-    if task.module {
-        file.module = Some(if preserve {
-            Module::Preserve
-        } else {
-            Module::Bundle
-        });
-    }
     if task.ui {
         file.ui_input = Some(super::digest(&bytes));
     }
     Ok(Resource {
+        source: input,
         file,
         text,
         imports,
@@ -330,6 +344,78 @@ pub(super) struct Generated {
     pub scripts: IndexSet<String>,
 }
 
+// Resolve inline URLs at the layout or fragment where they were authored.
+// Keep unrelated text verbatim until the HTML optimization pass.
+fn inline(
+    text: &mut String,
+    module: bool,
+    attribute: bool,
+    at: &Location,
+    link: &mut transform::Link<'_>,
+) -> CompileResult<()> {
+    if text.contains("{{") || text.contains("{%") {
+        return Ok(());
+    }
+    if module {
+        if !text.contains("import") && !text.contains("export") {
+            return Ok(());
+        }
+    } else if !text.as_bytes().contains(&b'\\')
+        && !text.to_ascii_lowercase().contains("url(")
+        && !text.contains('@')
+        && !text.to_ascii_lowercase().contains("image-set(")
+    {
+        return Ok(());
+    }
+    let css;
+    let input = if attribute {
+        css = format!("a{{{text}}}");
+        &css
+    } else {
+        &*text
+    };
+    let source = transform::location(&at.origin.file, input);
+    let mut changed = false;
+    let mut rewrite = |url: &str, offset| {
+        let replacement = link(url, offset)?;
+        changed |= replacement != url;
+        Ok(replacement)
+    };
+    let code = if module {
+        let result = transform::javascript(&source, "inline".into(), false, false, &mut rewrite)?;
+        if !changed {
+            return Ok(());
+        }
+        std::str::from_utf8(&result.data).unwrap().to_owned()
+    } else {
+        let mut sheet = transform::stylesheet(&source, Some(&mut rewrite), None)?;
+        if !changed {
+            return Ok(());
+        }
+        transform::print_css(&mut sheet, false)
+    };
+    if attribute {
+        let Some((_, block)) = code.split_once('{') else {
+            return Ok(());
+        };
+        *text = block
+            .trim_end()
+            .strip_suffix('}')
+            .unwrap_or(block)
+            .trim()
+            .to_owned();
+    } else {
+        if code
+            .to_ascii_lowercase()
+            .contains(if module { "</script" } else { "</style" })
+        {
+            return Err(at.error("NB2005", "Use an external asset for this inline reference"));
+        }
+        *text = code;
+    }
+    Ok(())
+}
+
 pub(super) fn generate(
     cfg: &Config,
     entries: &IndexMap<String, String>,
@@ -359,19 +445,30 @@ pub(super) fn generate(
         }
         files.insert(
             options.clone(),
-            generated(code, format!("{out}:options"), &root.at, s.minify)?,
+            generated(code, format!("{out}:options"), &root.at, cfg)?,
         );
         page.assets
             .insert(options.clone(), "application-owned static options".into());
     }
     if !s.manual && !compiled.actions.is_empty() {
-        let file = format!("{stem}.init.js");
-        scripts.insert(file.clone());
+        // Initializers are compiler-owned. The same binding plan has identical
+        // imports relative to _netba on every page. Public entries keep their URLs.
+        let shared = s.max_compress && s.js_mode == "shared" && cfg.single.is_none();
+        let mut file = if shared {
+            "_netba/init.js".into()
+        } else {
+            format!("{stem}.init.js")
+        };
         let code = initializer(cfg, compiled, &mut pending, &root.at, &file)?;
-        files.insert(
-            file.clone(),
-            generated(code, format!("{out}:init"), &root.at, s.minify)?,
-        );
+        let owner = if shared {
+            let key = super::digest(code.as_bytes());
+            file = format!("_netba/{}.js", &key[..12]);
+            format!("init:{key}")
+        } else {
+            format!("{out}:init")
+        };
+        scripts.insert(file.clone());
+        files.insert(file.clone(), generated(code, owner, &root.at, cfg)?);
         page.assets
             .insert(file.clone(), "interaction bindings".into());
         injected.push(root.element(
@@ -394,7 +491,7 @@ pub(super) fn generate(
         )?);
     }
     for name in &s.extra {
-        let module = [".js", ".cjs", ".mjs"]
+        let module = [".js", ".cjs", ".mjs", ".ts", ".mts"]
             .iter()
             .any(|ext| name.ends_with(ext));
         let dest = pending.request(name, false, module, "explicit asset", &root.at)?;
@@ -403,6 +500,11 @@ pub(super) fn generate(
         }
     }
     let selection = Selection::collect(cfg, root, compiled)?;
+    let mut protected = false;
+    root.visit(&mut |n| {
+        protected |= super::markup::protected(n);
+        Ok(())
+    })?;
     root.visit(&mut |node| {
         if node.tag == "base" {
             return Err(node
@@ -413,6 +515,67 @@ pub(super) fn generate(
             page.script_free = false;
         }
         let is_module = node.tag == "script" && node.attr("type") == Some("module");
+        if !protected && !node.foreign {
+            let mut resolve = |raw: &str, module: bool| {
+                if raw.is_empty() || paths::external(raw) {
+                    return Ok(raw.to_owned());
+                }
+                let (path, tail) = paths::split_url(raw);
+                let package = path.strip_prefix("@netba/ui/").filter(|_| module);
+                let dest = if module && path == "@netba/options" {
+                    if !has_options {
+                        return Err(node.at.error("NB3002", "No options on this page"));
+                    }
+                    options.clone()
+                } else {
+                    let name = if let Some(pkg) = package {
+                        cfg.library(pkg, &node.at)?
+                    } else if module && !path.starts_with('.') {
+                        return Ok(raw.to_owned());
+                    } else {
+                        paths::dependency(&node.at.origin.file, path, &node.at)?
+                    };
+                    pending.request(
+                        &name,
+                        package.is_some(),
+                        module,
+                        "inline reference",
+                        &node.at,
+                    )?
+                };
+                if module {
+                    scripts.insert(dest.clone());
+                }
+                Ok(if module && s.base.is_empty() {
+                    paths::module_path(out, &dest)
+                } else {
+                    paths::url(out, &dest, &s.base)
+                } + tail)
+            };
+            if (is_module && !node.has("src")
+                || node.tag == "style"
+                    && node
+                        .attr("type")
+                        .is_none_or(|v| v.eq_ignore_ascii_case("text/css")))
+                && let [child] = node.children.as_mut_slice()
+                && child.tag == "#text"
+            {
+                inline(
+                    &mut child.text,
+                    is_module,
+                    false,
+                    &node.at,
+                    &mut |raw, _| resolve(raw, is_module),
+                )?;
+            }
+            for (key, value) in &mut node.attrs {
+                if key == "style" {
+                    inline(value, false, true, &node.at, &mut |raw, _| {
+                        resolve(raw, false)
+                    })?;
+                }
+            }
+        }
         for (key, value) in &mut node.attrs {
             let mut rewrite = |raw: &str| -> CompileResult<String> {
                 if raw.is_empty() || paths::external(raw) || raw.contains("{{") {

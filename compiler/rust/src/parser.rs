@@ -303,7 +303,7 @@ fn parse_mode(origin: Rc<Origin>, document: bool) -> CompileResult<Node> {
         return Err(tree.at(pos).error("NB1004", msg));
     }
     let nodes = result.map_err(|e| tree.at(0).error("NB1004", e.message()))?;
-    // parse5 reports tokenizer errors but accepts many native tree repairs.
+    // Report tokenizer errors while accepting native tree repairs.
     // SWC exposes additional tree diagnostics, including optional closing tags.
     if let Some(error) = tree.tags.lexer_error.take() {
         let reason = error.message().to_ascii_lowercase().replace(' ', "-");

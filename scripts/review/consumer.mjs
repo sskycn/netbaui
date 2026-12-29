@@ -7,13 +7,14 @@ import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { chromium } from '@playwright/test';
 import catalog from './catalog.mjs';
+import { binary } from '../../compiler/src/native.mjs';
 
 const root = resolve(process.argv[2] || '.');
 const dir = mkdtempSync(resolve(tmpdir(), 'netbaui-consumer-'));
 let server, browser;
 try {
   cpSync(resolve(root, 'src'), dir + '/src', { recursive: true });
-  execFileSync(process.execPath, [resolve(root, 'scripts/build.mjs')], { cwd: dir });
+  execFileSync(binary, ['dist'], { cwd: dir, env: { ...process.env, PATH: '' } });
   rmSync(dir + '/src', { recursive: true });
   const files = path => readdirSync(path, { recursive: true }).filter(file => /\.(css|js|ts)$/.test(file)).sort();
   const assets = files(dir + '/dist');

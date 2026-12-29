@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { basename, join, dirname } from 'node:path';
+import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
-import { parse, parseFragment, serialize } from 'parse5';
+import { parse, parseFragment, serialize } from '../review/dom.mjs';
 import { project, compileHTML } from '../src/index.mjs';
 import { watchProject } from '../src/dev.mjs';
 import { spawnSync } from 'node:child_process';
@@ -235,7 +235,6 @@ test('nested resource errors refer to the current importer and original source l
 });
 
 test('failed publication rolls back replaced files and the private state', async t => {
-  const {syncBuiltinESMExports} = await import('node:module');
   const {write,read,create,path} = setup(t);
   write(second,'initial B');
   const app = create({manifest:true});
@@ -244,15 +243,12 @@ test('failed publication rolls back replaced files and the private state', async
   const before = snapshot();
   write(first,'new A');
   write(second,'new B');
-  const rename = fs.renameSync;
-  fs.renameSync = (from,to) => {
-    if (to === path('dist/b.html') && basename(from).startsWith('next-')) throw Error('Simulated rename failure');
-    return rename(from,to);
-  };
-  syncBuiltinESMExports();
-  try {
-    await assert.rejects(app.build({changes:[first,second]}),/Simulated rename failure/);
-  } finally { fs.renameSync = rename; syncBuiltinESMExports(); }
+  // The Rust publication unit test injects a failure during rename. Exercise
+  // the same state/retry contract across the API with a real ownership conflict.
+  fs.writeFileSync(path('dist/b.html'),'external edit');
+  await assert.rejects(app.build({changes:[first,second]}),{code:'NB5001'});
+  assert.equal(read('dist/b.html'),'external edit');
+  fs.writeFileSync(path('dist/b.html'),before[1]);
   assert.deepEqual(snapshot(),before);
   await app.build({changes:[]});
   assert.match(read('dist/a.html'),/new A/);

@@ -1,7 +1,7 @@
 import { resolve, posix, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
-import { build } from 'esbuild';
+import { bundle } from '../compiler.mjs';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { strict as assert } from 'node:assert';
 import catalog from './catalog.mjs';
@@ -79,8 +79,7 @@ for (const item of catalog) {
     const mod = await import(pathToFileURL(resolve(root, 'dist', file)));
     const [name] = exports[file];
     const value = mod[name];
-    const bundle = await build({ entryPoints: ['dist/' + file], absWorkingDir: root,
-      bundle: true, target: 'es2022', format: 'esm', minify: true, write: false });
+    const {min} = bundle({entry:'dist/'+file,cwd:root});
     record.entry = packageExports['./' + item.name] ? './' + item.name : './components/' + item.name;
     record.export = name;
     record.kind = typeof value;
@@ -92,10 +91,10 @@ for (const item of catalog) {
     record.init = record.staticMethods.includes('init') ? name + '.init' :
       ({ toast:'toast.info', notification:'notification.show', loading:'loading.show' }[item.name] ?? name);
     record.transitiveBytes = paths.reduce((sum, path) => sum + Buffer.byteLength(read('dist/' + path)), 0);
-    record.minBundle = bundle.outputFiles[0].contents.length;
-    record.brotliBundle = brotliCompressSync(bundle.outputFiles[0].contents).length;
+    record.minBundle = min.length;
+    record.brotliBundle = brotliCompressSync(min).length;
     record.directBytes = Buffer.byteLength(read('dist/' + file));
-    record.gzipBundle = gzipSync(bundle.outputFiles[0].contents).length;
+    record.gzipBundle = gzipSync(min).length;
     record.errors = item.name === 'pagination' ? 'Invalid numbers or options throw. No-op updates return false.' :
       item.name === 'confirm' ? 'Cancellation resolves false. Invalid options reject.' :
       item.group === 'data' ? 'Invalid data or options throw. Query and column rendering errors use the error row and optional retry.' :
@@ -126,11 +125,24 @@ const initialization = {
 const { definitions } = await import(pathToFileURL(resolve(root, 'compiler/src/components.mjs')));
 const compiler = {
   definitions, examples: 'compiler/tests/mappings.json',
-  commands: ['init','compile','build','check','analyze','watch','dev'],
-  options: matches(read('compiler/src/cli.mjs').split('function init()')[0], /--([a-z-]+)/g).concat('output')
+  commands: ['init','compile','build','check','analyze','watch','dev','dist'],
+  options: matches(read('compiler/rust/src/main.rs').split('fn init()')[0], /--([a-z-]+)/g).concat('output')
 };
 const data = { compiler, version: pkg.version, metrics, initialization, packageExports, components, classes, properties, tokens,
   attributes: [...attributes].sort(), exports, graph, listeners, utilities, development };
 const compact = JSON.stringify(data, (k,v) => v, 2).replace(/\[\n(\s+"[^"\n]*",?\n)+\s*\]/g, list => JSON.stringify(JSON.parse(list)));
 writeFileSync(out + '/public-api.json', compact + '\n');
+
+// Keep the human-readable size column on exactly the same entry projections.
+const sizes = new Map(components.filter(c => c.export).map(c => [c.export, c.gzipBundle]));
+const cssGzip = gzipSync(read('dist/netbaui.min.css')).length.toLocaleString('en-US');
+const markdown = read('docs/public-api.md')
+  .replace(/[\d,]+-byte gzip core stylesheet/, cssGzip + '-byte gzip core stylesheet')
+  .replace(/^(\| \[\x60(\w+)\x60\].+\| )\d+ \|$/gm, (_, row, name) => {
+    const bytes = sizes.get(name);
+    assert(sizes.delete(name), 'Unknown or duplicate API size row ' + name);
+    return row + bytes + ' |';
+  });
+assert.equal(sizes.size, 0, 'Missing API size rows for ' + [...sizes.keys()]);
+writeFileSync(out + '/public-api.md', markdown);
 console.log(metrics);

@@ -54,7 +54,7 @@ pnpm benchmark:compiler
 pnpm netbaui analyze --config compiler/examples/netbaui.config.json
 ```
 
-Run the following from this checkout to compare revisions. Use the same candidate probes for both. Compare screenshots with `cmp`. The profile rebuilds the input distribution. GC runs outside timing samples.
+Run the following from the historical `34d22e8` checkout to compare revisions. Use the same candidate probes for both. Compare screenshots with `cmp`. The profile rebuilds the input distribution. GC runs outside timing samples.
 
 ```sh
 work=$(mktemp -d)

@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gzipSync, brotliCompressSync } from 'node:zlib';
-import { parse } from 'parse5';
+import { parse } from './dom.mjs';
 
 const root = resolve(process.argv[2] || '.');
 const output = resolve(process.argv[3] || 'test-results/compiler-review');

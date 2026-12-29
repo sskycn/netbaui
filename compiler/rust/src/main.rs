@@ -9,6 +9,7 @@ use std::{
 };
 
 const HELP: &str = "NetbaUI Rust HTML compiler
+  netbaui-rs dist  (build the UI library in its source checkout)
   netbaui-rs init
   netbaui-rs compile src/index.html -o dist/index.html
   netbaui-rs build | check | analyze | watch | dev
@@ -76,6 +77,9 @@ fn report(result: &BuildReport) {
 }
 
 fn run() -> Result<(), String> {
+    if env::args().nth(1).as_deref() == Some("__bridge") {
+        return netbaui_compiler::run_bridge();
+    }
     let mut options = ProjectOptions::default();
     let mut args = env::args().skip(1).peekable();
     let mut positional = vec![];
@@ -159,6 +163,14 @@ fn run() -> Result<(), String> {
         return Ok(());
     };
     let request = match command {
+        "dist"
+            if positional.len() == 1
+                && options.config.is_none()
+                && options.output.is_none()
+                && options.overrides.is_empty() =>
+        {
+            return netbaui_compiler::build_distribution().map_err(|e| e.to_string());
+        }
         "init" if positional.len() == 1 && options.output.is_none() => return init(),
         "watch" | "dev" if positional.len() == 1 && options.output.is_none() => {
             let project = Project::open(options).map_err(|e| e.to_string())?;
@@ -172,7 +184,7 @@ fn run() -> Result<(), String> {
         "check" | "analyze" if positional.len() == 1 => BuildRequest::Check,
         _ => return Err(format!("NB5002 Unsupported command or arguments\n{HELP}")),
     };
-    let result = Project::open(options)
+    let result = Project::production(options)
         .and_then(|mut project| project.build(request))
         .map_err(|e| e.to_string())?;
     report(&result);

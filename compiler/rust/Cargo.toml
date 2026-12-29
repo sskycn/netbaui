@@ -19,10 +19,14 @@ required-features = ["project"]
 
 [features]
 project = [
-    "dep:brotli",
-    "dep:rolldown", "dep:rolldown_common", "dep:tokio",
+    "dep:brotli", "dep:flate2", "dep:base64",
+    "dep:swc_html_codegen", "dep:swc_html_minifier",
+    "dep:swc_css_ast", "dep:swc_css_parser", "dep:swc_css_minifier", "dep:swc_css_codegen",
+    "dep:swc_ecma_ast", "dep:swc_ecma_parser", "dep:swc_ecma_minifier",
+    "dep:swc_ecma_codegen", "dep:swc_ecma_transforms_base",
+    "dep:swc_ecma_transforms_typescript", "dep:swc_ecma_utils",
     "dep:ctrlc", "dep:notify", "dep:tiny_http",
-    "dep:indexmap", "dep:lightningcss", "dep:oxc", "dep:percent-encoding",
+    "dep:indexmap", "dep:swc_css_visit", "dep:swc_ecma_visit", "dep:percent-encoding",
     "dep:serde_json", "dep:sha2", "dep:tempfile", "dep:unicode-normalization",
 ]
 
@@ -32,18 +36,30 @@ swc_atoms = "=11.0.0"
 swc_common = "=28.0.0"
 swc_html_ast = "=28.0.0"
 swc_html_parser = "=28.0.0"
+swc_html_codegen = { version = "=29.0.0", optional = true }
+swc_html_minifier = { version = "=65.0.0", optional = true }
+swc_css_ast = { version = "=28.0.0", optional = true }
+swc_css_parser = { version = "=28.0.0", optional = true }
+swc_css_minifier = { version = "=28.0.0", optional = true }
+swc_css_codegen = { version = "=28.0.0", optional = true }
+swc_ecma_ast = { version = "31.0.0", optional = true }
+swc_ecma_parser = { version = "48.0.0", default-features = false, features = ["typescript"], optional = true }
+swc_ecma_minifier = { version = "=65.0.7", optional = true }
+swc_ecma_codegen = { version = "34.0.0", optional = true }
+swc_ecma_transforms_base = { version = "52.0.0", optional = true }
+swc_ecma_utils = { version = "37", optional = true }
+swc_ecma_transforms_typescript = { version = "=59.0.0", optional = true }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"], optional = true }
+base64 = { version = "0.23", optional = true }
 brotli = { version = "9.1.3", optional = true }
 ctrlc = { version = "3.5", features = ["termination"], optional = true }
 notify = { version = "8.2", optional = true }
 tiny_http = { version = "0.12", optional = true }
 indexmap = { version = "2", features = ["serde"], optional = true }
-lightningcss = { version = "=1.0.0-alpha.72", default-features = false, features = ["visitor"], optional = true }
-oxc = { version = "=0.164.0", features = ["ast_visit", "semantic", "codegen", "transformer", "minifier"], optional = true }
-rolldown = { version = "=1.6.0", optional = true }
-rolldown_common = { version = "=1.6.0", optional = true }
-tokio = { version = "1", features = ["rt-multi-thread"], optional = true }
+swc_css_visit = { version = "=28.0.0", optional = true }
+swc_ecma_visit = { version = "31.0.0", optional = true }
 percent-encoding = { version = "2", optional = true }
-serde_json = { version = "1", optional = true }
+serde_json = { version = "1", features=["preserve_order"], optional = true }
 sha2 = { version = "0.11", optional = true }
 tempfile = { version = "3", optional = true }
 unicode-normalization = { version = "0.1", optional = true }

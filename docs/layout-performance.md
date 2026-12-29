@@ -1,8 +1,10 @@
 # Layout and page measurements · 0.6.0
 
+These measurements use the historical toolchain. For current sizes, follow the [native build instructions](development.md#native-library-build).
+
 ## Distribution
 
-Run `pnpm build`. The 96 files consist of 4 CSS assets, 24 standalone ESM files and 68 modular JavaScript files. Keep relative paths for modular imports. Files can be served with CSS and JavaScript MIME types by an ordinary HTTP server or embedded in a Rust binary. No runtime packages are required.
+The 0.6.0 build at `0ece37c` produced 96 files consisting of 4 CSS assets, 24 standalone ESM files and 68 modular JavaScript files. Keep relative paths for modular imports. Files can be served with CSS and JavaScript MIME types by an ordinary HTTP server or embedded in a Rust binary. No runtime packages are required.
 
 - CSS pairs (readable and .min) are netbaui and netbaui-reset.
 - Standalone JS pairs are netbaui and netbaui-{data,pagination,form,data-form,repeat,selection,hierarchy,calendar,files,layout,pages}.

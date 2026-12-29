@@ -1,6 +1,6 @@
 # Compiler measurements · 0.7.0
 
-Historical measurements for 0.7.0. See the [0.7.1 review](compiler-review-0.7.1.md) for a fresh comparison of both revisions.
+Historical measurements for 0.7.0. Use commit `4edef63` to repeat the commands below. See the [0.7.1 review](compiler-review-0.7.1.md) for a comparison of both revisions and the [production benchmark](compiler-benchmark.md) for the current native compiler.
 
 Run `pnpm build` and `pnpm benchmark:compiler`. The [benchmark](../compiler/benchmark.mjs) uses temporary directories, a shared HTML layout, two nested header and brand includes, and three instances of a custom card with a labelled input per page. The last row uses 50 instances. Each entry has a stable number. Production CSS is shared. The benchmark needs no network or browser.
 

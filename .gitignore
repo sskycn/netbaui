@@ -8,3 +8,4 @@ playwright-report/
 /compiler/examples/.site.netbaui-state.json
 
 /compiler/rust/target/
+/compiler/bin/

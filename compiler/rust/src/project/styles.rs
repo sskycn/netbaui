@@ -4,9 +4,13 @@ use crate::{
     CompileResult, CompiledHtml,
     html::{Location, Node, Origin},
 };
-use std::{collections::HashMap, rc::Rc, sync::LazyLock};
+use std::{
+    collections::{BTreeSet, HashMap},
+    rc::Rc,
+    sync::LazyLock,
+};
 
-// Bit positions follow src/netbaui.css and the Node compiler's public filenames.
+// Bit positions follow src/netbaui.css and the existing public filenames.
 const SOURCES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/styles.rs"));
 const FAMILIES: &[(&str, &str)] = &[
     (
@@ -52,6 +56,46 @@ static OWNERS: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
 
 pub fn known(group: &str) -> bool {
     SOURCES.iter().any(|&(name, _)| group == name)
+}
+
+// Class membership can be known even when public fragment links, label IDs or
+// form names make ID shortening unsafe. Check author markup before expansion.
+pub(super) fn closed(node: &Node) -> bool {
+    let literal = |s: &str| !s.contains("{{") && !s.contains("{%");
+    !node.foreign
+        && !matches!(
+            node.tag.as_str(),
+            "script"
+                | "style"
+                | "link"
+                | "template"
+                | "noscript"
+                | "iframe"
+                | "frame"
+                | "object"
+                | "embed"
+        )
+        && literal(&node.text)
+        && node.attrs.iter().all(|(name, value)| {
+            if name.starts_with("on") || !literal(value) {
+                return false;
+            }
+            match name.as_str() {
+                "style" | "contenteditable" | "http-equiv" | "srcdoc" => false,
+                // Accept ordinary navigation and form targets, but no script
+                // URLs, including schemes obfuscated with tabs or newlines.
+                "href" | "action" | "formaction" => {
+                    value.split_once(':').is_none_or(|(scheme, _)| {
+                        matches!(
+                            scheme.to_ascii_lowercase().as_str(),
+                            "https" | "http" | "mailto" | "tel"
+                        )
+                    })
+                }
+                _ => true,
+            }
+        })
+        && node.children.iter().all(closed)
 }
 
 fn bit(group: &str) -> u32 {
@@ -143,9 +187,12 @@ impl Selection {
             }
         }
         let mut dynamic = !s.modules.is_empty()
-            || s.extra
-                .iter()
-                .any(|file| matches!(file.rsplit_once('.'), Some((_, "js" | "mjs" | "cjs"))));
+            || s.extra.iter().any(|file| {
+                matches!(
+                    file.rsplit_once('.'),
+                    Some((_, "js" | "mjs" | "cjs" | "ts" | "mts"))
+                )
+            });
         root.visit(&mut |node| {
             let classes = node.attr("class").unwrap_or_default();
             dynamic |= matches!(node.tag.as_str(), "script" | "template")
@@ -161,11 +208,18 @@ impl Selection {
             if node.has("data-nb-loading") {
                 used.add("feedback");
             }
-            for stem in classes
-                .split_whitespace()
-                .filter_map(|c| c.strip_prefix("nb-"))
-            {
-                used.class(stem);
+            for token in classes.split_ascii_whitespace() {
+                // In quirks mode class selectors match ASCII case-insensitively.
+                // Keep the full sheet for ambiguous author spelling.
+                if token
+                    .get(..3)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("nb-"))
+                    && token.bytes().any(|c| c.is_ascii_uppercase())
+                {
+                    used = Self::ALL;
+                } else if let Some(stem) = token.strip_prefix("nb-") {
+                    used.class(stem);
+                }
             }
             Ok(())
         })?;
@@ -201,7 +255,12 @@ impl Selection {
         format!("CSS modules: {}", names.join(", "))
     }
 
-    pub fn render(self, cfg: &Config, previous: Option<&File>) -> CompileResult<File> {
+    pub fn render(
+        self,
+        cfg: &Config,
+        classes: Option<&BTreeSet<String>>,
+        previous: Option<&File>,
+    ) -> CompileResult<File> {
         let minify = cfg.settings.minify;
         if self == Self::ALL {
             let name = if minify {
@@ -232,7 +291,7 @@ impl Selection {
                 chain: vec![],
             }),
         };
-        let bytes = transform::css(&source, minify, None)?;
+        let bytes = transform::css(&source, minify, None, classes)?;
         Ok(File::new(format!("css:{}", self.0), bytes))
     }
 }
@@ -241,4 +300,39 @@ impl Selection {
 fn source_order_matches_class_groups() {
     assert!(SOURCES.len() < u32::BITS as usize);
     assert!(SOURCES.iter().map(|s| s.0).eq(FAMILIES.iter().map(|s| s.0)));
+}
+
+#[test]
+fn static_classes_allow_public_references_but_not_untracked_consumers() {
+    let root = Node::new(Location::project(), "body");
+    let named = root.element("input", &[("name", "q"), ("aria-label", "Search")], vec![]);
+    let link = root.element("a", &[("href", "#contents")], vec![]);
+    assert!(closed(&root.element(
+        "main",
+        &[("data-nb-theme", "dark")],
+        vec![named, link]
+    )));
+    for (tag, key, value) in [
+        ("a", "href", "java\nscript:run()"),
+        ("button", "formaction", "javascript:run()"),
+        ("input", "oninput", "run()"),
+        ("p", "contenteditable", ""),
+        ("div", "style", "color:var(--nb-color-info)"),
+        ("div", "class", "{{dynamic}}"),
+        ("link", "rel", "stylesheet"),
+        ("script", "type", "module"),
+    ] {
+        assert!(
+            !closed(&root.element(tag, &[(key, value)], vec![])),
+            "{tag}"
+        );
+    }
+}
+
+pub(super) fn all_sources() -> String {
+    SOURCES
+        .iter()
+        .map(|(_, css)| *css)
+        .collect::<Vec<_>>()
+        .join("\n")
 }

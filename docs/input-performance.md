@@ -1,12 +1,14 @@
 # Advanced inputs · 0.5.0 distribution and performance
 
+These measurements use the historical toolchain. For current sizes, follow the [native build instructions](development.md#native-library-build).
+
 ## Distribution
 
-Run `pnpm build` using Node 24.22.3 and pnpm 12.4.1. The 79 generated files comprise four CSS assets, twenty standalone ESM assets and 55 modular JS files. Production has zero external runtime dependencies. The stylesheet remains the package root. Use the minified standalone assets over HTTP or embed them with appropriate MIME types. No Node process is required in production.
+The 0.5.0 build at `4fdf7e0` used Node 24.22.3 and pnpm 12.4.1. The 79 generated files comprise four CSS assets, twenty standalone ESM assets and 55 modular JS files. Production has zero external runtime dependencies. The stylesheet remains the package root. Use the minified standalone assets over HTTP or embed them with appropriate MIME types. No Node process is required in production.
 
 Each family has a `dist/netbaui-<family>-core.js` modular entry, individual `dist/components/*.js` exports and readable and minified `dist/netbaui-<family>.js` and `dist/netbaui-<family>.min.js` bundles. The [component guide](advanced-inputs.md) lists every import. Keep `dist/advanced/`, `dist/core/` and the relative module structure together for modular consumption.
 
-Sizes below are **bytes**. The build uses esbuild, Lightning CSS and Node's default synchronous gzip and Brotli settings. Each standalone bundle includes all its imports, including shared positioning or dialog helpers where used. The four new scripts are optional additions relative to 0.4.0. Their incremental cost on a page using a standalone family is its full size. Combining standalone bundles duplicates some shared code. A modular consumer can share dependencies.
+Sizes below are **bytes**. That build used esbuild, Lightning CSS and Node's default synchronous gzip and Brotli settings. Each standalone bundle includes all its imports, including shared positioning or dialog helpers where used. The four new scripts are optional additions relative to 0.4.0. Their incremental cost on a page using a standalone family is its full size. Combining standalone bundles duplicates some shared code. A modular consumer can share dependencies.
 
 | Output | Readable | gzip | Brotli | Minified | gzip | Brotli | Change in minified gzip |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

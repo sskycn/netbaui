@@ -150,7 +150,7 @@ fn check_does_not_publish_and_config_or_ui_changes_invalidate_pages() {
 }
 
 #[test]
-fn shared_build_relinks_cached_pages_and_protects_chunk_paths_inside_tokio() {
+fn shared_build_relinks_cached_pages_and_protects_chunk_paths() {
     let (dir, mut options) = fixture();
     let root = dir.path();
     for id in ["a", "b"] {
@@ -168,10 +168,7 @@ fn shared_build_relinks_cached_pages_and_protects_chunk_paths_inside_tokio() {
     put(root, "src/shared.js", "export const x = 1;");
     options.overrides.insert("jsMode".into(), "shared".into());
     let mut app = Project::open(options).unwrap();
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap();
-    let initial = runtime.block_on(async { app.build(Full) }).unwrap();
+    let initial = app.build(Full).unwrap();
     let chunk = initial
         .manifest
         .files

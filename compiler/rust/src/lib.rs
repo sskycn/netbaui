@@ -17,13 +17,14 @@ mod project;
 #[cfg(feature = "project")]
 pub use project::{
     BuildReport, BuildRequest, FileRecord, Manifest, PageRecord, Project, ProjectConfig,
-    ProjectOptions, Totals, UI_VERSION,
+    ProjectOptions, Totals, UI_VERSION, build_distribution, run_bridge,
 };
 
 use serde::{Serialize, Serializer};
 use std::{fmt, path::PathBuf};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum HtmlMode {
     #[default]
     Readable,
@@ -33,7 +34,8 @@ pub enum HtmlMode {
 }
 
 /// Input paths, validation policy and per-page limits. The entry need not exist on disk.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct HtmlOptions {
     pub cwd: PathBuf,
     pub filename: PathBuf,

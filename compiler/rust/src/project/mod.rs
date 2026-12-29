@@ -1,9 +1,15 @@
 //! Optional file-based compiler. Plan all pages in memory before publishing any output.
 mod assets;
+mod bridge;
+pub use bridge::run_bridge;
 mod chunks;
 mod compression;
 mod config;
+mod distribution;
+pub use distribution::build_distribution;
+mod markup;
 mod output;
+mod pack;
 mod paths;
 mod styles;
 mod transform;
@@ -18,7 +24,7 @@ use indexmap::IndexMap;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     fmt::Write,
     fs,
     path::{Path, PathBuf},
@@ -53,6 +59,8 @@ pub struct Manifest {
     /// Alternative encodings, excluded from the uncompressed file count and totals.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub brotli: Vec<FileRecord>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub gzip: Vec<FileRecord>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -114,21 +122,23 @@ impl Manifest {
             html + css + js + other,
             no_js.join(", ")
         );
-        if !self.brotli.is_empty() {
+        for (label, variants) in [("Brotli", &self.brotli), ("Gzip", &self.gzip)] {
+            if variants.is_empty() {
+                continue;
+            }
             let originals: HashMap<_, _> = self
                 .files
                 .iter()
                 .map(|f| (f.path.as_str(), f.bytes))
                 .collect();
-            let saved: usize = self
-                .brotli
+            let saved: usize = variants
                 .iter()
-                .map(|f| originals[f.path.trim_end_matches(".br")] - f.bytes)
+                .map(|f| originals[f.path.rsplit_once('.').unwrap().0] - f.bytes)
                 .sum();
             write!(
                 text,
-                "\nBrotli: {} variants, {} bytes with identity fallback, {saved} bytes saved",
-                self.brotli.len(),
+                "\n{label}: {} variants, {} bytes with identity fallback, {saved} bytes saved",
+                variants.len(),
                 html + css + js + other - saved
             )
             .unwrap();
@@ -155,12 +165,6 @@ fn digest(bytes: &[u8]) -> String {
 
 type Files = IndexMap<String, File>;
 
-#[derive(Clone, Copy, PartialEq)]
-enum Module {
-    Bundle,
-    Preserve,
-}
-
 #[derive(Clone)]
 struct File {
     owner: String,
@@ -168,7 +172,7 @@ struct File {
     hash: String,
     // Transformed UI modules have a different source digest from their output.
     ui_input: Option<String>,
-    module: Option<Module>,
+    module: Option<Rc<transform::Script>>,
 }
 impl File {
     fn record(&self, path: &str) -> FileRecord {
@@ -199,7 +203,9 @@ fn unique(names: &mut Vec<String>) {
 
 struct BuiltPage {
     record: PageRecord,
+    pending: Option<html::Node>,
     assets: assets::Generated,
+    classes: Option<BTreeSet<String>>,
     warnings: Vec<Diagnostic>,
 }
 
@@ -208,10 +214,11 @@ struct Graph {
     pages: HashMap<String, Rc<BuiltPage>>,
     users: HashMap<PathBuf, HashSet<String>>,
     ui: HashMap<String, String>,
-    ui_resources: HashMap<String, Rc<assets::Resource>>,
-    styles: HashMap<(styles::Selection, bool), File>,
+    resources: HashMap<String, Rc<assets::Resource>>,
+    styles: HashMap<(styles::Selection, bool, Option<BTreeSet<String>>), File>,
     bundle: Option<Rc<chunks::Bundle>>,
     compressed: compression::Cache,
+    rendered: HashMap<String, (pack::Rewrites, File)>,
     verified: output::Verified,
 }
 
@@ -263,6 +270,7 @@ pub struct Project {
     graph: Graph,
     dirty: HashSet<String>,
     full: bool,
+    production: bool,
 }
 
 impl Project {
@@ -280,13 +288,23 @@ impl Project {
     }
 
     pub fn open(options: ProjectOptions) -> Result<Self, Diagnostic> {
-        Config::load(options.clone())
+        Self::configured(options, false)
+    }
+
+    /// Use the native build preset unless the caller selected a different preset.
+    pub fn production(options: ProjectOptions) -> Result<Self, Diagnostic> {
+        Self::configured(options, true)
+    }
+
+    fn configured(options: ProjectOptions, production: bool) -> Result<Self, Diagnostic> {
+        Config::load(options.clone(), production)
             .map(|config| Self {
                 config,
                 options,
                 graph: Graph::default(),
                 dirty: HashSet::new(),
                 full: true,
+                production,
             })
             .map_err(|e| *e)
     }
@@ -294,6 +312,7 @@ impl Project {
     pub fn build(&mut self, request: BuildRequest) -> Result<BuildReport, Diagnostic> {
         // Record changes before reading config so a failed build cannot lose edits.
         if let BuildRequest::Changed(paths) = &request {
+            let mut changed = HashSet::new();
             for path in paths {
                 let resolved = paths::resolve(&self.config.src, path);
                 let Ok(relative) = resolved.strip_prefix(&self.config.src) else {
@@ -306,12 +325,18 @@ impl Project {
                 }
                 if let Some(users) = self.graph.users.get(relative) {
                     self.dirty.extend(users.iter().cloned());
+                    changed.insert(relative.to_path_buf());
                 }
             }
+            self.graph.resources.retain(|_, r| {
+                r.source
+                    .as_ref()
+                    .is_none_or(|path| !path.ancestors().any(|parent| changed.contains(parent)))
+            });
         } else {
             self.full = true;
         }
-        let config = Config::load(self.options.clone()).map_err(|e| *e)?;
+        let config = Config::load(self.options.clone(), self.production).map_err(|e| *e)?;
         if self.config != config {
             self.full = true;
             self.config = config;
@@ -373,7 +398,36 @@ impl Project {
         let mut deps = HashSet::new();
         let mut root = templates.compose(None, &settings, Some(&mut deps))?;
         let mut names = vec![];
-        let compiled = components::expand(&mut root, &settings, Some(&mut names))?;
+        let static_page = cfg.settings.max_compress
+            && cfg.settings.minify
+            && cfg.settings.styles.is_empty()
+            && cfg.settings.modules.is_empty()
+            && cfg.settings.extra.is_empty()
+            && !cfg.settings.manual
+            && styles::closed(&root);
+        let short_ids = static_page
+            && markup::closed(&root)
+            && entries.len() == 1
+            && settings.html_mode == crate::HtmlMode::Minimal;
+        let compiled =
+            components::expand_with_ids(&mut root, &settings, Some(&mut names), short_ids)?;
+        let classes = if static_page
+            && cfg.single.is_none()
+            && compiled.actions.is_empty()
+            && compiled.options.is_empty()
+            && cfg.settings.css_mode != "full"
+        {
+            let mut names = BTreeSet::new();
+            root.visit(&mut |n| {
+                if let Some(c) = n.attr("class") {
+                    names.extend(c.split_ascii_whitespace().map(str::to_owned));
+                }
+                Ok(())
+            })?;
+            Some(names)
+        } else {
+            None
+        };
         let mut page = PageRecord {
             entry: entry.to_owned(),
             html: dest.to_owned(),
@@ -386,19 +440,19 @@ impl Project {
         };
         let mut generated =
             assets::generate(cfg, entries, resources, &mut root, &compiled, &mut page)?;
-        let source = html::serialize(&root, &settings)?;
-        if generated
-            .files
-            .insert(
-                dest.to_owned(),
-                File::new(format!("page:{entry}"), source.into_bytes()),
-            )
-            .is_some()
-        {
-            return Err(root
-                .at
-                .error("NB5001", format!("Asset collides with page {dest}")));
-        }
+        // Only retain expanded trees for pages with a pending site-wide
+        // packing decision. Other pages can be serialized immediately.
+        let pending = if classes.is_some() {
+            Some(root)
+        } else {
+            let file = pack::html_file(cfg, &page, &root)?;
+            if generated.files.insert(dest.to_owned(), file).is_some() {
+                return Err(root
+                    .at
+                    .error("NB5001", format!("Asset collides with page {dest}")));
+            }
+            None
+        };
 
         unique(&mut page.dependencies);
         unique(&mut page.links);
@@ -406,7 +460,9 @@ impl Project {
         page.assets.sort_by(|a, _, b, _| paths::order(a, b));
         Ok(BuiltPage {
             record: page,
+            pending,
             assets: generated,
+            classes,
             warnings: compiled.warnings,
         })
     }
@@ -417,22 +473,25 @@ impl Project {
         let mut files = Files::new();
         let mut templates = compose::Templates::new(cfg.src.clone());
         // Incremental builds have verified every retained UI input against disk.
-        // Source files and page-specific options still resolve in this build.
+        // Source edits evict their own cache records. Page-specific option
+        // imports are always resolved in the context of the current entry.
         let mut resources = if self.full {
             HashMap::new()
         } else {
-            self.graph.ui_resources.clone()
+            self.graph.resources.clone()
         };
         let mut warnings = vec![];
         let mut pages = vec![];
         let mut scripts = vec![];
         let mut rebuilt = vec![];
         let mut next = Graph::default();
-        let mut sheets = IndexMap::<String, styles::Selection>::new();
+        let mut sheets = IndexMap::<String, (styles::Selection, Option<BTreeSet<String>>)>::new();
         for (entry, dest) in &entries {
             // Navigation links affect validation after a removal, not after a body edit.
             let old = self.graph.pages.get(entry).filter(|p| {
                 !self.full
+                    && (!cfg.settings.max_compress
+                        || (self.graph.pages.len() == 1) == (entries.len() == 1))
                     && !self.dirty.contains(entry)
                     && p.record.links.iter().all(|link| entries.contains_key(link))
             });
@@ -455,33 +514,34 @@ impl Project {
                         let key = name.strip_prefix("_netba/").unwrap();
                         let hash = file.ui_input.as_ref().unwrap_or(&file.hash);
                         next.ui.insert(key.to_owned(), hash.clone());
-                        if let Some(resource) = resources.get(&file.owner) {
-                            next.ui_resources
-                                .insert(file.owner.clone(), resource.clone());
-                        }
+                    }
+                    if !check && let Some(resource) = resources.get(&file.owner) {
+                        next.resources.insert(file.owner.clone(), resource.clone());
                     }
                     files.insert(name.clone(), file.clone());
                 }
             }
             if let Some(selection) = built.assets.styles {
-                sheets
+                let (all, classes) = sheets
                     .entry(selection.path(cfg))
-                    .or_default()
-                    .merge(selection);
+                    .or_insert_with(|| (styles::Selection::default(), Some(BTreeSet::new())));
+                all.merge(selection);
+                match (classes.as_mut(), &built.classes) {
+                    (Some(all), Some(names)) => all.extend(names.iter().cloned()),
+                    _ => *classes = None,
+                }
             }
             pages.push(built.record.clone());
             if cfg.settings.js_mode == "shared" {
                 scripts.push(built.assets.scripts.clone());
             }
             warnings.extend(built.warnings.iter().cloned());
-            if !check {
-                next.pages.insert(entry.clone(), built);
-            }
+            next.pages.insert(entry.clone(), built);
         }
         // Combine surviving pages too. Removing a page may shrink a shared sheet.
-        for (path, selection) in sheets {
-            let key = (selection, cfg.settings.minify);
-            let sheet = selection.render(cfg, self.graph.styles.get(&key))?;
+        for (path, (selection, classes)) in sheets {
+            let key = (selection, cfg.settings.minify, classes);
+            let sheet = selection.render(cfg, key.2.as_ref(), self.graph.styles.get(&key))?;
             if files.insert(path.clone(), sheet.clone()).is_some() {
                 return Err(
                     Location::project().error("NB5001", format!("Asset collides with CSS {path}"))
@@ -497,7 +557,16 @@ impl Project {
                 cfg.settings.minify,
                 self.graph.bundle.as_ref(),
             )?;
+            // URL-sensitive graphs remain modular and skip the chunk hook.
+            if next.bundle.is_none() && cfg.settings.minify {
+                for file in files.values_mut().filter(|f| f.module.is_some()) {
+                    let bytes = transform::emit(file.module.as_ref().unwrap().tree.clone(), true)?;
+                    file.hash = digest(&bytes);
+                    file.data = bytes.into();
+                }
+            }
         }
+        pack::finish(cfg, &mut pages, &mut files, &self.graph, &mut next)?;
         files.sort_by(|a, _, b, _| paths::order(a, b));
         let mut totals = Totals::default();
         let records = files
@@ -518,10 +587,10 @@ impl Project {
                 file.record(path)
             })
             .collect();
-        let brotli = if cfg.settings.precompress {
+        let [brotli, gzip] = if cfg.settings.precompress {
             compression::precompress(&mut files, &self.graph.compressed, &mut next.compressed)?
         } else {
-            vec![]
+            [vec![], vec![]]
         };
         let manifest = Manifest {
             version: UI_VERSION,
@@ -529,6 +598,7 @@ impl Project {
             files: records,
             totals,
             brotli,
+            gzip,
         };
         if cfg.settings.manifest {
             let data = if cfg.settings.max_compress {

@@ -4,13 +4,11 @@ import { join, resolve, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
-import { begin, end, instrument } from './profile.mjs';
 
 const root = resolve(process.argv[2] || '.');
 const url = pathToFileURL(root + '/compiler/src/').href;
 const mode = process.argv[3] ?? 'timing';
 const profile = mode === 'profile';
-if (profile) instrument(url);
 const start = performance.now();
 const {project, version} = await import(url+'index.mjs');
 const importMs = performance.now()-start;
@@ -48,15 +46,14 @@ function record(name,key,value) {
   if (!warmup) ((samples[name] ??= {})[key] ??= []).push(value);
 }
 async function measure(name,changes) {
-  if (profile) begin();
   const cpu = process.cpuUsage();
   const before = performance.now();
   const {manifest,rebuilt} = await app.build({changes});
   const elapsed = performance.now()-before, usage = process.cpuUsage(cpu);
   record(name,'ms',elapsed);
-  record(name,'cpuMs',(usage.user+usage.system)/1000);
+  record(name,'clientCpuMs',(usage.user+usage.system)/1000);
   record(name,'pages',rebuilt.length);
-  if (profile) record(name,'io',end());
+  if (profile) record(name,'graph',app.stats());
   return manifest;
 }
 async function verify(manifest) {
@@ -192,9 +189,9 @@ try {
     }
   }
   for (const fields of Object.values(samples)) {
-    for (const [key,items] of Object.entries(fields)) fields[key] = key === 'io' ? items[0] : median(items);
+    for (const [key,items] of Object.entries(fields)) fields[key] = key === 'graph' ? items[0] : median(items);
   }
-  console.log(JSON.stringify({...data,samples,peakKiB:process.resourceUsage().maxRSS},null,2));
+  console.log(JSON.stringify({...data,samples,clientPeakKiB:process.resourceUsage().maxRSS},null,2));
 } finally {
   fs.rmSync(fixture,{recursive:true,force:true});
 }

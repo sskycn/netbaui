@@ -69,6 +69,12 @@ try {
   mkdirSync(installed, { recursive: true });
   execFileSync('pnpm', ['pack', '--pack-destination', root], { stdio: ['ignore', 'ignore', 'inherit'] });
   execFileSync('tar', ['-xzf', join(root, 'netba-ui-' + pkg.version + '.tgz'), '-C', installed, '--strip-components=1']);
+  // A copied executable may lose its execute bit in the package archive.
+  // Require the extracted CLI to launch its packaged binary independently.
+  const version = execFileSync(process.execPath, [resolve(installed, pkg.bin.netbaui), '--version'], {
+    cwd: root, encoding: 'utf8', env: { ...process.env, PATH: '', NETBAUI_RS: '' }
+  });
+  assert.equal(version.trim(), pkg.version);
   for (const file of ['README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'docs/typescript.md']) {
     const packed = join(installed, file);
     const markdown = readFileSync(packed, 'utf8');

@@ -1,8 +1,10 @@
 # Data distribution and verification · 0.3.0
 
+These measurements use the historical toolchain. For current sizes, follow the [native build instructions](development.md#native-library-build).
+
 ## Asset sizes
 
-Run `pnpm build`. Values are bytes using Node.js 24.22.3, default gzip and Brotli settings, esbuild 0.25.12 and Lightning CSS 1.30.2. Standalone ES modules include their transitive imports. Data combines both APIs, including the shared DOM, positioning, overlay, popover, dropdown and loading code it uses. Pagination alone is an alternative transfer. Do not add the two together. The CSS entry includes all component styles and excludes the optional reset.
+The 0.3.0 build at `23a703f` measured bytes using Node.js 24.22.3, default gzip and Brotli settings, esbuild 0.25.12 and Lightning CSS 1.30.2. Standalone ES modules include their transitive imports. Data combines both APIs, including the shared DOM, positioning, overlay, popover, dropdown and loading code it uses. Pagination alone is an alternative transfer. Do not add the two together. The CSS entry includes all component styles and excludes the optional reset.
 
 | File | Bytes | gzip | Brotli |
 | --- | ---: | ---: | ---: |

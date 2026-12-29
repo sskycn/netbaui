@@ -38,8 +38,8 @@
       "footer": ["footer"]
     },
     "examples": "compiler/tests/mappings.json",
-    "commands": ["init","compile","build","check","analyze","watch","dev"],
-    "options": ["asset-mode","base","config","css-mode","help","host","html-mode","js-mode","manifest","manual","minify","no-manifest","no-manual","no-minify","no-strict","optimize","out-dir","pages","port","src","strict","version","output"]
+    "commands": ["init","compile","build","check","analyze","watch","dev","dist"],
+    "options": ["asset-mode","base","config","css-mode","help","host","html-mode","js-mode","manifest","manual","max-compress","minify","no-manifest","no-manual","no-max-compress","no-minify","no-optimize","no-precompress","no-strict","optimize","out-dir","pages","port","precompress","src","strict","ui-root","version","output"]
   },
   "version": "0.9.1",
   "metrics": {
@@ -128,7 +128,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","base/typography.css","components/data.css","components/table.css","layouts/pages.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "link",
@@ -151,7 +151,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/link.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "divider",
@@ -174,7 +174,7 @@
       "optional": [],
       "stylesheets": ["components/divider.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "button",
@@ -197,7 +197,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/advanced.css","components/button.css","components/data.css","layouts/application.css","layouts/pages.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "field",
@@ -220,7 +220,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/advanced.css","components/data.css","components/field.css","components/form.css","layouts/pages.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "input",
@@ -243,7 +243,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/advanced.css","components/controls.css","components/data.css","components/form.css","layouts/application.css","layouts/pages.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "textarea",
@@ -266,7 +266,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/controls.css","components/form.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "select-native",
@@ -289,7 +289,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/controls.css","components/data.css","components/form.css","layouts/application.css","layouts/pages.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "checkbox",
@@ -312,7 +312,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/controls.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "radio",
@@ -335,7 +335,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/controls.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "switch",
@@ -358,7 +358,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/controls.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "card",
@@ -381,7 +381,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/card.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "tag",
@@ -404,7 +404,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/advanced.css","components/status.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "badge",
@@ -427,7 +427,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/status.css","layouts/application.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "alert",
@@ -450,7 +450,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/status.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "table-native",
@@ -473,7 +473,7 @@
       "optional": [],
       "stylesheets": ["base/common.css","components/data.css","components/table.css","themes/theme.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "container",
@@ -496,7 +496,7 @@
       "optional": [],
       "stylesheets": ["layouts/layout.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "grid",
@@ -519,7 +519,7 @@
       "optional": [],
       "stylesheets": ["layouts/layout.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "flex",
@@ -542,7 +542,7 @@
       "optional": [],
       "stylesheets": ["components/advanced.css","components/data.css","components/modal.css","layouts/layout.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "stack",
@@ -565,7 +565,7 @@
       "optional": [],
       "stylesheets": ["components/advanced.css","layouts/layout.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "form-layout",
@@ -588,7 +588,7 @@
       "optional": [],
       "stylesheets": ["components/form.css","layouts/pages.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "dialog",
@@ -619,10 +619,10 @@
       "destroy": true,
       "init": "dialog.init",
       "transitiveBytes": 10052,
-      "minBundle": 4576,
-      "brotliBundle": 1721,
+      "minBundle": 4501,
+      "brotliBundle": 1686,
       "directBytes": 3651,
-      "gzipBundle": 1953,
+      "gzipBundle": 1912,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -654,10 +654,10 @@
       "destroy": true,
       "init": "drawer.init",
       "transitiveBytes": 10191,
-      "minBundle": 4584,
-      "brotliBundle": 1734,
+      "minBundle": 4501,
+      "brotliBundle": 1686,
       "directBytes": 139,
-      "gzipBundle": 1961,
+      "gzipBundle": 1914,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -689,10 +689,10 @@
       "destroy": true,
       "init": "popover.init",
       "transitiveBytes": 13919,
-      "minBundle": 6871,
-      "brotliBundle": 2631,
+      "minBundle": 6605,
+      "brotliBundle": 2558,
       "directBytes": 161,
-      "gzipBundle": 2953,
+      "gzipBundle": 2873,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -724,10 +724,10 @@
       "destroy": true,
       "init": "dropdown.init",
       "transitiveBytes": 15849,
-      "minBundle": 8014,
-      "brotliBundle": 3011,
+      "minBundle": 7773,
+      "brotliBundle": 2956,
       "directBytes": 2091,
-      "gzipBundle": 3358,
+      "gzipBundle": 3286,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -759,10 +759,10 @@
       "destroy": true,
       "init": "tooltip.init",
       "transitiveBytes": 16474,
-      "minBundle": 6568,
-      "brotliBundle": 2523,
+      "minBundle": 6341,
+      "brotliBundle": 2427,
       "directBytes": 2716,
-      "gzipBundle": 2850,
+      "gzipBundle": 2751,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -794,10 +794,10 @@
       "destroy": true,
       "init": "tabs.init",
       "transitiveBytes": 8677,
-      "minBundle": 3579,
-      "brotliBundle": 1482,
+      "minBundle": 3490,
+      "brotliBundle": 1446,
       "directBytes": 4171,
-      "gzipBundle": 1682,
+      "gzipBundle": 1652,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -829,10 +829,10 @@
       "destroy": true,
       "init": "collapse.init",
       "transitiveBytes": 4896,
-      "minBundle": 917,
-      "brotliBundle": 424,
+      "minBundle": 878,
+      "brotliBundle": 415,
       "directBytes": 390,
-      "gzipBundle": 511,
+      "gzipBundle": 505,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -864,10 +864,10 @@
       "destroy": true,
       "init": "accordion.init",
       "transitiveBytes": 5981,
-      "minBundle": 1681,
-      "brotliBundle": 765,
+      "minBundle": 1641,
+      "brotliBundle": 744,
       "directBytes": 1475,
-      "gzipBundle": 890,
+      "gzipBundle": 873,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -899,10 +899,10 @@
       "destroy": false,
       "init": "toast.info",
       "transitiveBytes": 9376,
-      "minBundle": 3529,
-      "brotliBundle": 1459,
+      "minBundle": 3482,
+      "brotliBundle": 1442,
       "directBytes": 367,
-      "gzipBundle": 1673,
+      "gzipBundle": 1664,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -934,10 +934,10 @@
       "destroy": false,
       "init": "notification.show",
       "transitiveBytes": 9185,
-      "minBundle": 3438,
-      "brotliBundle": 1410,
+      "minBundle": 3388,
+      "brotliBundle": 1400,
       "directBytes": 176,
-      "gzipBundle": 1628,
+      "gzipBundle": 1621,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -969,10 +969,10 @@
       "destroy": false,
       "init": "confirm",
       "transitiveBytes": 11851,
-      "minBundle": 5761,
-      "brotliBundle": 2193,
+      "minBundle": 5684,
+      "brotliBundle": 2141,
       "directBytes": 1799,
-      "gzipBundle": 2474,
+      "gzipBundle": 2429,
       "errors": "Cancellation resolves false. Invalid options reject."
     },
     {
@@ -1004,10 +1004,10 @@
       "destroy": false,
       "init": "loading.show",
       "transitiveBytes": 6105,
-      "minBundle": 1756,
-      "brotliBundle": 800,
+      "minBundle": 1675,
+      "brotliBundle": 791,
       "directBytes": 1599,
-      "gzipBundle": 938,
+      "gzipBundle": 917,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1039,10 +1039,10 @@
       "destroy": true,
       "init": "createPagination",
       "transitiveBytes": 17039,
-      "minBundle": 5901,
-      "brotliBundle": 2447,
+      "minBundle": 5793,
+      "brotliBundle": 2387,
       "directBytes": 7714,
-      "gzipBundle": 2713,
+      "gzipBundle": 2659,
       "errors": "Invalid numbers or options throw. No-op updates return false."
     },
     {
@@ -1076,10 +1076,10 @@
       "destroy": true,
       "init": "createTable",
       "transitiveBytes": 68429,
-      "minBundle": 35685,
-      "brotliBundle": 12427,
+      "minBundle": 34796,
+      "brotliBundle": 11773,
       "directBytes": 18566,
-      "gzipBundle": 13622,
+      "gzipBundle": 12983,
       "errors": "Invalid data or options throw. Query and column rendering errors use the error row and optional retry."
     },
     {
@@ -1111,10 +1111,10 @@
       "destroy": true,
       "init": "createForm",
       "transitiveBytes": 35629,
-      "minBundle": 15701,
-      "brotliBundle": 5847,
+      "minBundle": 15472,
+      "brotliBundle": 5497,
       "directBytes": 15744,
-      "gzipBundle": 6447,
+      "gzipBundle": 6071,
       "errors": "Invalid configuration throws. Validation and submission resolve boolean."
     },
     {
@@ -1146,10 +1146,10 @@
       "destroy": true,
       "init": "createDataForm",
       "transitiveBytes": 39476,
-      "minBundle": 17948,
-      "brotliBundle": 6531,
+      "minBundle": 17736,
+      "brotliBundle": 6191,
       "directBytes": 1544,
-      "gzipBundle": 7225,
+      "gzipBundle": 6837,
       "errors": "Invalid configuration throws. Validation and submission resolve boolean."
     },
     {
@@ -1181,10 +1181,10 @@
       "destroy": true,
       "init": "createRepeat",
       "transitiveBytes": 15002,
-      "minBundle": 4172,
-      "brotliBundle": 1635,
+      "minBundle": 4026,
+      "brotliBundle": 1585,
       "directBytes": 1967,
-      "gzipBundle": 1856,
+      "gzipBundle": 1797,
       "errors": "Duplicate fields throw. Removing an unknown group returns false."
     },
     {
@@ -1216,10 +1216,10 @@
       "destroy": true,
       "init": "createSelect",
       "transitiveBytes": 37154,
-      "minBundle": 16768,
-      "brotliBundle": 6084,
+      "minBundle": 16309,
+      "brotliBundle": 5794,
       "directBytes": 157,
-      "gzipBundle": 6702,
+      "gzipBundle": 6440,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1251,10 +1251,10 @@
       "destroy": true,
       "init": "createAutoComplete",
       "transitiveBytes": 37242,
-      "minBundle": 16856,
-      "brotliBundle": 6121,
+      "minBundle": 16397,
+      "brotliBundle": 5830,
       "directBytes": 245,
-      "gzipBundle": 6740,
+      "gzipBundle": 6480,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1286,10 +1286,10 @@
       "destroy": true,
       "init": "createTree",
       "transitiveBytes": 23524,
-      "minBundle": 9580,
-      "brotliBundle": 3707,
+      "minBundle": 9405,
+      "brotliBundle": 3546,
       "directBytes": 11544,
-      "gzipBundle": 4122,
+      "gzipBundle": 3935,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1321,10 +1321,10 @@
       "destroy": true,
       "init": "createTreeSelect",
       "transitiveBytes": 42665,
-      "minBundle": 19487,
-      "brotliBundle": 7014,
+      "minBundle": 19050,
+      "brotliBundle": 6649,
       "directBytes": 4817,
-      "gzipBundle": 7730,
+      "gzipBundle": 7338,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1356,10 +1356,10 @@
       "destroy": true,
       "init": "createCascader",
       "transitiveBytes": 19614,
-      "minBundle": 8520,
-      "brotliBundle": 3325,
+      "minBundle": 8342,
+      "brotliBundle": 3169,
       "directBytes": 4821,
-      "gzipBundle": 3660,
+      "gzipBundle": 3483,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1391,10 +1391,10 @@
       "destroy": true,
       "init": "createDatePicker",
       "transitiveBytes": 30614,
-      "minBundle": 12989,
-      "brotliBundle": 5007,
+      "minBundle": 12508,
+      "brotliBundle": 4828,
       "directBytes": 170,
-      "gzipBundle": 5557,
+      "gzipBundle": 5387,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1426,10 +1426,10 @@
       "destroy": true,
       "init": "createDateRangePicker",
       "transitiveBytes": 30675,
-      "minBundle": 13013,
-      "brotliBundle": 5015,
+      "minBundle": 12534,
+      "brotliBundle": 4835,
       "directBytes": 231,
-      "gzipBundle": 5566,
+      "gzipBundle": 5399,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1461,10 +1461,10 @@
       "destroy": true,
       "init": "createTimePicker",
       "transitiveBytes": 11889,
-      "minBundle": 3600,
-      "brotliBundle": 1536,
+      "minBundle": 3413,
+      "brotliBundle": 1468,
       "directBytes": 162,
-      "gzipBundle": 1734,
+      "gzipBundle": 1651,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1496,10 +1496,10 @@
       "destroy": true,
       "init": "createDateTimePicker",
       "transitiveBytes": 11903,
-      "minBundle": 3614,
-      "brotliBundle": 1543,
+      "minBundle": 3427,
+      "brotliBundle": 1470,
       "directBytes": 176,
-      "gzipBundle": 1741,
+      "gzipBundle": 1660,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1531,10 +1531,10 @@
       "destroy": true,
       "init": "createUpload",
       "transitiveBytes": 17338,
-      "minBundle": 7744,
-      "brotliBundle": 2976,
+      "minBundle": 7575,
+      "brotliBundle": 2889,
       "directBytes": 168,
-      "gzipBundle": 3355,
+      "gzipBundle": 3242,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1566,10 +1566,10 @@
       "destroy": true,
       "init": "createImageUpload",
       "transitiveBytes": 27605,
-      "minBundle": 13910,
-      "brotliBundle": 5072,
+      "minBundle": 13692,
+      "brotliBundle": 4862,
       "directBytes": 2121,
-      "gzipBundle": 5642,
+      "gzipBundle": 5418,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1601,10 +1601,10 @@
       "destroy": true,
       "init": "createImagePreview",
       "transitiveBytes": 15763,
-      "minBundle": 6262,
-      "brotliBundle": 2379,
+      "minBundle": 6193,
+      "brotliBundle": 2313,
       "directBytes": 2768,
-      "gzipBundle": 2685,
+      "gzipBundle": 2629,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1636,10 +1636,10 @@
       "destroy": true,
       "init": "createAppLayout",
       "transitiveBytes": 15162,
-      "minBundle": 7678,
-      "brotliBundle": 2841,
+      "minBundle": 7605,
+      "brotliBundle": 2797,
       "directBytes": 4971,
-      "gzipBundle": 3181,
+      "gzipBundle": 3129,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1671,10 +1671,10 @@
       "destroy": true,
       "init": "createMenu",
       "transitiveBytes": 12196,
-      "minBundle": 5677,
-      "brotliBundle": 2166,
+      "minBundle": 5562,
+      "brotliBundle": 2106,
       "directBytes": 7146,
-      "gzipBundle": 2440,
+      "gzipBundle": 2388,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1706,10 +1706,10 @@
       "destroy": true,
       "init": "createBreadcrumb",
       "transitiveBytes": 6073,
-      "minBundle": 1881,
-      "brotliBundle": 809,
+      "minBundle": 1820,
+      "brotliBundle": 763,
       "directBytes": 1023,
-      "gzipBundle": 942,
+      "gzipBundle": 914,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1741,10 +1741,10 @@
       "destroy": true,
       "init": "createMasterDetail",
       "transitiveBytes": 5458,
-      "minBundle": 1455,
-      "brotliBundle": 652,
+      "minBundle": 1422,
+      "brotliBundle": 636,
       "directBytes": 952,
-      "gzipBundle": 773,
+      "gzipBundle": 754,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1776,10 +1776,10 @@
       "destroy": true,
       "init": "createSplitPane",
       "transitiveBytes": 9459,
-      "minBundle": 3931,
-      "brotliBundle": 1722,
+      "minBundle": 3787,
+      "brotliBundle": 1665,
       "directBytes": 4953,
-      "gzipBundle": 1942,
+      "gzipBundle": 1885,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1803,7 +1803,7 @@
       "optional": [],
       "stylesheets": ["layouts/application.css","layouts/pages.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "sidebar",
@@ -1826,7 +1826,7 @@
       "optional": [],
       "stylesheets": ["layouts/application.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "page-header",
@@ -1849,7 +1849,7 @@
       "optional": [],
       "stylesheets": ["layouts/application.css","layouts/pages.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "toolbar",
@@ -1872,7 +1872,7 @@
       "optional": [],
       "stylesheets": ["layouts/application.css","layouts/pages.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "list-page",
@@ -1903,10 +1903,10 @@
       "destroy": true,
       "init": "createListPage",
       "transitiveBytes": 71859,
-      "minBundle": 37389,
-      "brotliBundle": 12957,
+      "minBundle": 36396,
+      "brotliBundle": 12241,
       "directBytes": 689,
-      "gzipBundle": 14251,
+      "gzipBundle": 13517,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1938,10 +1938,10 @@
       "destroy": true,
       "init": "createDetailPage",
       "transitiveBytes": 8829,
-      "minBundle": 3421,
-      "brotliBundle": 1410,
+      "minBundle": 3317,
+      "brotliBundle": 1334,
       "directBytes": 1582,
-      "gzipBundle": 1609,
+      "gzipBundle": 1553,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1973,10 +1973,10 @@
       "destroy": true,
       "init": "createFormPage",
       "transitiveBytes": 44092,
-      "minBundle": 20504,
-      "brotliBundle": 7422,
+      "minBundle": 20213,
+      "brotliBundle": 7005,
       "directBytes": 1875,
-      "gzipBundle": 8212,
+      "gzipBundle": 7744,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -2008,10 +2008,10 @@
       "destroy": true,
       "init": "createDashboard",
       "transitiveBytes": 9353,
-      "minBundle": 3783,
-      "brotliBundle": 1565,
+      "minBundle": 3671,
+      "brotliBundle": 1504,
       "directBytes": 2106,
-      "gzipBundle": 1773,
+      "gzipBundle": 1728,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -2035,7 +2035,7 @@
       "optional": [],
       "stylesheets": ["layouts/application.css","layouts/pages.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "auth-layout",
@@ -2058,7 +2058,7 @@
       "optional": [],
       "stylesheets": ["layouts/application.css","layouts/pages.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     },
     {
       "name": "result-page",
@@ -2081,7 +2081,7 @@
       "optional": [],
       "stylesheets": ["layouts/application.css","layouts/pages.css"],
       "entry": ".",
-      "stylesheetBytes": 39543
+      "stylesheetBytes": 39752
     }
   ],
   "classes": ["nb-accordion","nb-actions","nb-alert","nb-alert-danger","nb-alert-info","nb-alert-success","nb-alert-warning","nb-app","nb-app-content","nb-app-footer","nb-app-header","nb-auth","nb-badge","nb-badge-danger","nb-badge-dot","nb-badge-info","nb-badge-primary","nb-badge-success","nb-badge-warning","nb-body","nb-brand","nb-breadcrumb","nb-button","nb-button-block","nb-button-danger","nb-button-ghost","nb-button-icon","nb-button-lg","nb-button-outline","nb-button-primary","nb-button-secondary","nb-button-sm","nb-calendar","nb-calendar-days","nb-calendar-nav","nb-card","nb-card-body","nb-card-footer","nb-card-header","nb-cascader","nb-checkbox","nb-choice-panel","nb-code","nb-collapse","nb-combobox","nb-confirm","nb-container","nb-container-fluid","nb-dashboard-grid","nb-data-message","nb-data-status","nb-data-toolbar","nb-datatable","nb-date-picker","nb-date-range","nb-descriptions","nb-dialog","nb-dialog-lg","nb-dialog-sm","nb-divider","nb-divider-vertical","nb-drawer","nb-drawer-body","nb-drawer-footer","nb-drawer-header","nb-drop","nb-dropdown","nb-error","nb-field","nb-file","nb-file-list","nb-flex","nb-form","nb-form-columns","nb-form-footer","nb-form-inline","nb-form-summary","nb-grid","nb-grid-auto","nb-heading","nb-heading-lg","nb-heading-sm","nb-help","nb-image-preview","nb-image-upload","nb-input","nb-input-lg","nb-input-sm","nb-input-source","nb-label","nb-link","nb-loading","nb-master-detail","nb-menu","nb-menu-group","nb-menu-heading","nb-menu-item","nb-message-content","nb-messages","nb-metric","nb-multiselect","nb-muted","nb-notification","nb-number","nb-option","nb-options","nb-page","nb-page-buttons","nb-page-header","nb-pagination","nb-panel-wide","nb-popover","nb-preview-stage","nb-radio","nb-required","nb-result","nb-secondary","nb-select","nb-select-lg","nb-select-sm","nb-separator","nb-settings","nb-sidebar","nb-skip","nb-small","nb-split","nb-stack","nb-statistic","nb-status-list","nb-sticky","nb-switch","nb-table","nb-table-bordered","nb-table-compact","nb-table-scroll","nb-table-striped","nb-tabs","nb-tag","nb-tag-danger","nb-tag-info","nb-tag-primary","nb-tag-success","nb-tag-warning","nb-textarea","nb-textarea-lg","nb-textarea-sm","nb-time-picker","nb-toast","nb-toolbar","nb-tooltip","nb-tree","nb-tree-item","nb-tree-mark","nb-tree-select","nb-tree-toggle","nb-trend","nb-upload"],
@@ -2314,5 +2314,5 @@
     "netbaui-selection-core.js": []
   },
   "utilities": ["advanced/calendar.js","advanced/choices.js","advanced/control.js","advanced/dates.js","advanced/forest.js","advanced/panel.js","advanced/select-shell.js","advanced/shared.js","advanced/time.js","advanced/upload.js","auto.js","core/dom.js","core/floating.js","core/handle.js","core/messages.js","core/overlay.js","core/position.js","data/controls.js","data/local.js","data/query.js","data/view.js","declarative.js","form/errors.js","form/fields.js","form/render.js","form/validation.js","layouts/link.js","layouts/page.js"],
-  "development": ["benchmark-forms.mjs","benchmark-inputs.mjs","benchmark-layout.mjs","benchmark.mjs","build.mjs","check-types.mjs","lint.mjs","review/benchmark.mjs","review/catalog.mjs","review/consumer.mjs","review/date-filter.mjs","review/inventory.mjs","review/lifecycle.mjs","review/profile.mjs","review/query-stability.mjs","review/scenarios.mjs","serve.mjs"]
+  "development": ["benchmark-forms.mjs","benchmark-inputs.mjs","benchmark-layout.mjs","benchmark.mjs","build.mjs","check-types.mjs","compiler.mjs","lint.mjs","review/benchmark.mjs","review/catalog.mjs","review/consumer.mjs","review/date-filter.mjs","review/inventory.mjs","review/lifecycle.mjs","review/profile.mjs","review/query-stability.mjs","review/scenarios.mjs","serve.mjs"]
 }

@@ -16,7 +16,7 @@ concurrency:
 jobs:
   rust-compiler:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
@@ -32,16 +32,30 @@ jobs:
           rustup default 1.100.0
           npm install --global "$(node -p 'require("./package.json").packageManager')"
           pnpm install --frozen-lockfile
-      - name: Check Rust and compare with the Node compiler
+      - name: Check the Rust core, CLI and Node compatibility fixtures
         run: |
           cargo fmt --manifest-path compiler/rust/Cargo.toml --check
           cargo clippy --locked --manifest-path compiler/rust/Cargo.toml --all-targets --all-features -- -D warnings
+          cargo build --release --locked --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs
+          mkdir -p compiler/bin/linux-x64
+          cp compiler/rust/target/release/netbaui-rs compiler/bin/linux-x64/
+          export NETBAUI_RS="$PWD/compiler/bin/linux-x64/netbaui-rs"
+          PATH='' "$NETBAUI_RS" dist
           pnpm test:compiler:rust
           pnpm test:compiler:project
-          pnpm build:compiler:rust
-          cargo run --locked --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs -- build --ui-root . --config compiler/examples/netbaui.config.json --css-mode page --out-dir ../../test-results/rust-page
-          cargo run --locked --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs -- build --ui-root . --config compiler/examples/netbaui.config.json --optimize --js-mode shared --out-dir ../../test-results/rust-shared
-          cargo run --locked --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs -- build --ui-root . --config compiler/examples/netbaui.config.json --max-compress --out-dir ../../test-results/rust-max
+          build_site() {
+            PATH='' "$NETBAUI_RS" build --ui-root . --config compiler/examples/netbaui.config.json "$@"
+          }
+          build_site --no-max-compress --out-dir ../../test-results/rust-site
+          build_site --no-max-compress --css-mode page --out-dir ../../test-results/rust-page
+          build_site --no-max-compress --optimize --js-mode shared --out-dir ../../test-results/rust-shared
+          build_site --out-dir ../../test-results/rust-max
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-compiler
+          path: compiler/bin/linux-x64/netbaui-rs
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
           name: rust-example-site
@@ -80,6 +94,7 @@ jobs:
             NETBA_COMPILER_ROOT="test-results/$site" pnpm exec playwright test tests/compiler.spec.mjs --output="test-results/$site-browser"
           done
   verify:
+    needs: rust-compiler
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     container:
@@ -92,6 +107,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-compiler
+          path: compiler/bin/linux-x64
+      - name: Use the same native compiler in the browser container
+        run: |
+          chmod +x compiler/bin/linux-x64/netbaui-rs
+          echo "NETBAUI_RS=$PWD/compiler/bin/linux-x64/netbaui-rs" >> "$GITHUB_ENV"
       # Firefox checks that HOME belongs to the user launching the browser.
       - name: Use the container user's home for pnpm and Playwright
         run: echo 'HOME=/root' >> "$GITHUB_ENV"
@@ -107,6 +130,7 @@ jobs:
         run: |
           pnpm review:api
           cmp docs/public-api.json test-results/review/public-api.json
+          cmp docs/public-api.md test-results/review/public-api.md
           pnpm review:consumer
       - uses: actions/upload-artifact@v4
         if: failure()
