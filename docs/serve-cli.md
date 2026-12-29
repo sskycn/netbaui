@@ -6,6 +6,21 @@
 
 With the native CLI, `release DIR --json` returns the build report after verification. `preview --check --json` and `serve --check --json` return `verified`, `base` and `files`. On failure read `code`, `severity`, `file`, `line`, `column` and `message` from the JSON `error` object. The diagnostic remains on stderr. Non-source errors use `project` at 1:1. A running listener does not accept `--json`.
 
+## Deploy static files over SSH
+
+Provision a canonical empty directory on a Linux host and point the static server at its `current` link. Configure the base path, error pages and compression negotiation on the host. Use a trusted release and a dedicated deployment account. Install `tar` and OpenSSH locally. The host needs a POSIX shell, `flock`, GNU tar, findutils and coreutils including `sha256sum` and `mv -T`. Verify the host key in advance. SSH uses batch mode and strict host key checking.
+
+```sh
+netbaui-rs release site
+netbaui-rs deploy web:/srv/site --out-dir site --check --json
+netbaui-rs deploy web:/srv/site --out-dir site --json
+netbaui-rs rollback web:/srv/site "$PREVIOUS_RELEASE" --json
+```
+
+Use `[user@]host:/absolute/path`. Use a hostname or SSH alias and simple path components containing letters, digits, `_`, `-` and `.`. The local `--check` validates the target syntax, managed hashes and file list without connecting. Review `files` before uploading. Only public originals and their listed Brotli and Gzip variants are sent. This includes static previews of templates. The build manifest, private SSR plans, source tree and unmanaged files stay local. Use `serve --ssr` separately for request-time rendering.
+
+`release` in the JSON result identifies the sorted file checksums. Save the previous successful ID as `PREVIOUS_RELEASE` before rolling back. On first install the `previous` field is empty. The host verifies the staged tree, retains revisions under `.netbaui-releases` and atomically switches `current`. Rollback verifies the stored files again. A busy, unmanaged or inconsistent destination fails closed. There is no automatic pruning, server restart or change to DNS. If SSH disconnects during activation, check the remote link before retrying.
+
 Write [SSR templates](ssr-templates.md) in `.nbhtml` with YAML Front Matter and Razor-style expressions.
 
 One build can serve a static guide at `/guide/` and a different HTML document for each farm at `/guide/farms/:id`. The server fetches the selected record and fills the title, heading and details before sending the response. Changing a record takes effect on the next request. The browser can follow links with JavaScript disabled.

@@ -5,6 +5,7 @@ mod document;
 mod generate;
 pub(crate) mod openapi;
 pub(crate) mod projects;
+mod source;
 mod store;
 mod sync;
 
@@ -55,11 +56,18 @@ fn edit(
     body: &[u8],
 ) -> Result<Value> {
     use openapi::editor;
-    if matches!(path, "/plan" | "/batch/plan") {
+    if matches!(path, "/plan" | "/batch/plan" | "/source/plan") {
         *pending = None;
     }
     let workspace = store::Workspace::open(options)?;
     match path {
+        "/source" | "/source/scan" => source::inspect(&workspace, body, path == "/source/scan"),
+        "/source/plan" => {
+            let plan = source::review(&workspace, options, body)?;
+            let result = plan.describe();
+            *pending = Some(Review { plan, batch: None });
+            Ok(result)
+        }
         "/batch" => editor::load(&workspace),
         "/batch/source" => editor::discover(&workspace, body),
         "/batch/design" => editor::design(&workspace, body),
@@ -172,6 +180,7 @@ impl Studio {
                             "/" => ("text/html", index.as_bytes()),
                             "/studio.css" => ("text/css", include_bytes!("studio.css")),
                             "/studio.js" => ("text/javascript", include_bytes!("studio.js")),
+                            "/source.js" => ("text/javascript", include_bytes!("source.js")),
                             "/pages.js" => ("text/javascript", include_bytes!("pages.js")),
                             "/batch.js" => ("text/javascript", include_bytes!("batch.js")),
                             "/controls.js" => ("text/javascript", include_bytes!("controls.js")),
@@ -185,6 +194,7 @@ impl Studio {
                             "/preview.js" => ("text/javascript", include_bytes!("preview.js")),
                             "/theme.js" => ("text/javascript", include_bytes!("theme.js")),
                             "/contract.js" => ("text/javascript", include_bytes!("contract.js")),
+                            "/paging.js" => ("text/javascript", include_bytes!("paging.js")),
                             "/resource.js" => ("text/javascript", include_bytes!("resource.js")),
                             "/example.json" => ("application/json", include_bytes!("example.json")),
                             "/netbaui.css" | "/netbaui-data.min.js" => {
@@ -216,6 +226,9 @@ impl Studio {
                         || !matches!(
                             path.as_str(),
                             "/state"
+                                | "/source"
+                                | "/source/scan"
+                                | "/source/plan"
                                 | "/plan"
                                 | "/apply"
                                 | "/document"
@@ -237,7 +250,7 @@ impl Studio {
                         let mut body = Vec::new();
                         let limit = if file || path.starts_with("/batch/") {
                             document::LIMIT
-                        } else if path == "/reconcile" {
+                        } else if path == "/reconcile" || path.starts_with("/source/") {
                             16 * MAX_BODY
                         } else {
                             MAX_BODY

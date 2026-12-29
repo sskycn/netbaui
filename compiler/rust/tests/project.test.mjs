@@ -1707,3 +1707,66 @@ test('test checks visible frames and disclosure names after SSG rendering with o
   f.run(['test']);
   assert.equal(existsSync(f.path('dist')),false);
 });
+
+test('a persisted graph verifies inputs, shared entries, model data and all published bytes',()=>{
+  const f=fixture({production:true});
+  const run=(args=[])=>JSON.parse(f.run(['build','--manifest','--json',...args]));
+  const state='.dist.netbaui-state.json';
+  f.src('pages/index.html','<img><script type="module" src="../app.js"></script>');
+  f.src('app.js','import {label} from "./lib.js"; document.title=label;');
+  f.src('lib.js','export const label="abc";');
+  f.src('pages/data.nbhtml','---\nrender: ssg\nmodel: ../data.json\n---\n<!doctype html><html><head><title>Data</title></head><body><p>@Model.name</p></body></html>');
+  f.src('data.json','{"name":"Alice"}');
+  const first=run();
+  assert.equal(first.rebuilt.length,2);
+  assert.equal(JSON.parse(f.read(state)).graph.version,1);
+  assert.deepEqual(run().rebuilt,[]);
+  // The input graph is clean, but an audit must still visit the markup.
+  const audit=spawnSync(binary,['test','--manifest','--json'],{cwd:f.cwd,encoding:'utf8',env:{...process.env,PATH:''}});
+  assert.equal(audit.status,1,audit.stderr);
+  assert.ok(JSON.parse(audit.stdout).warnings.some(w=>w.file==='pages/index.html'));
+  f.src('unrelated.md','Ignored');
+  assert.deepEqual(run().rebuilt,[]);
+  f.src('data.json','{"name":"Bobby"}');
+  assert.deepEqual(run().manifest,run(['--out-dir','clean']).manifest);
+  assert.match(f.read('dist/data.html'),/Bobby/);
+  f.src('lib.js','export const label="xyz";');
+  assert.deepEqual(run().manifest,run(['--out-dir','clean']).manifest);
+  assert.match(f.read('dist/app.js'),/xyz/);
+  f.src('pages/extra.html','<h2>Extra</h2>');
+  assert.equal(run().manifest.pages.length,3);
+  rmSync(f.path('src/pages/extra.html'));
+  assert.equal(run().manifest.pages.length,2);
+  assert.ok(!existsSync(f.path('dist/extra.html')));
+  assert.ok(run(['--base','/web/']).rebuilt.length);
+  run();
+  const saved=JSON.parse(f.read(state));
+  assert.ok(saved.graph.bundle);
+  f.put(state,JSON.stringify({...saved,graph:{...saved.graph,signature:'invalid'}}));
+  assert.ok(run().rebuilt.length);
+  assert.deepEqual(run().rebuilt,[]);
+  f.put('dist/index.html','handwritten');
+  f.run(['build','--manifest'],/NB5001/);
+  assert.equal(f.read('dist/index.html'),'handwritten');
+});
+
+test('default builds persist a private dependency index without publishing a manifest or source',()=>{
+  const f=fixture({production:true});
+  f.src('pages/index.html','<nb-button>Only in source and output</nb-button>');
+  const run=(args=[])=>JSON.parse(f.run(['build','--no-manifest','--json',...args]));
+  const a=run();
+  const b=run();
+  assert.deepEqual(b.rebuilt,[]);
+  assert.deepEqual(b.manifest,a.manifest);
+  assert.ok(!existsSync(f.path('dist/netbaui-manifest.json')));
+  const journal=f.read('.dist.netbaui-state.json');
+  assert.doesNotMatch(journal,/Only in source and output/);
+  const state=JSON.parse(journal);
+  state.graph.index.pages[0].html='stale.html';
+  f.put('.dist.netbaui-state.json',JSON.stringify(state));
+  assert.deepEqual(run(),a);
+  f.src('pages/index.html','<nb-button>Updated</nb-button>');
+  assert.deepEqual(run().manifest,run(['--out-dir','clean']).manifest);
+  assert.match(f.read('dist/index.html'),/Updated/);
+  assert.deepEqual(run().rebuilt,[]);
+});

@@ -191,7 +191,7 @@ fn catalog(ws: &Workspace, origin: &Origin, doc: &Contract, format: &str) -> Res
                 .collect::<Vec<_>>();
             json!({"slug":page.slug,"title":page.title,"operations":operations,
             "rowKey":page.row_key,"rows":page.rows,"total":page.total,
-            "pageKey":page.page_key,"sizeKey":page.size_key})
+            "paging":page.paging,"hasMore":page.has_more,"nextCursor":page.next_cursor,"previousCursor":page.previous_cursor,"pageKey":page.page_key,"sizeKey":page.size_key})
         })
         .collect::<Vec<_>>();
     Ok(json!({"groups":groups,"saved":automatic,"warnings":warnings,"format":format}))

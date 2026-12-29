@@ -18,6 +18,7 @@ enum Change {
 #[derive(Default)]
 pub(super) struct Graph {
     dirty: HashMap<String, Change>,
+    pub(super) inputs: Option<super::restart::Inputs>,
     pub(super) pages: HashMap<String, Rc<BuiltPage>>,
     pub(super) users: HashMap<PathBuf, HashSet<String>>,
     pub(super) ui: HashMap<String, String>,

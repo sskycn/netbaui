@@ -253,6 +253,23 @@ impl<'a> Resources<'a> {
         }
     }
 
+    // Only hashes of the original inputs leave this build. Capture them
+    // from the exact reads used for transformation, never a later stat.
+    pub(super) fn fingerprint(&self, inputs: &mut super::restart::Inputs) {
+        for resource in self.fresh.values() {
+            if let Some(name) = &resource.source {
+                let hash = if resource.file.owner.ends_with(":module")
+                    || name.extension().is_some_and(|s| s == "css")
+                {
+                    super::digest(resource.text.as_bytes())
+                } else {
+                    resource.file.hash.clone()
+                };
+                inputs.record(name.to_str().unwrap(), hash);
+            }
+        }
+    }
+
     pub(super) fn get(&self, owner: &str) -> Option<&Rc<Resource>> {
         self.fresh.get(owner).or_else(|| self.previous?.get(owner))
     }

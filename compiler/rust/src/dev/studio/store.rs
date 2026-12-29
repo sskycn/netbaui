@@ -84,6 +84,43 @@ pub(super) fn read(root: &Path, file: &str) -> Result<Option<String>> {
     }
 }
 impl Workspace {
+    pub(super) fn handwritten(&self, entry: &str) -> Result<String> {
+        let relative = entry
+            .strip_prefix(&self.pages)
+            .and_then(|p| p.strip_prefix('/'))
+            .ok_or("请选择页面目录中的源码")?;
+        if relative.contains(['\\', ':', '\0'])
+            || relative.split('/').any(|s| matches!(s, "" | "." | ".."))
+            || !matches!(
+                relative
+                    .rsplit_once('.')
+                    .map(|(_, s)| s.to_ascii_lowercase())
+                    .as_deref(),
+                Some("html" | "htm" | "nbhtml")
+            )
+        {
+            return Err("请选择 HTML 或 nbhtml 页面".into());
+        }
+        if self.state.hashes.contains_key(entry)
+            || self
+                .state
+                .documents
+                .keys()
+                .any(|slug| relative == format!("{slug}.html"))
+        {
+            return Err("请在对应的托管编辑器中修改页面".into());
+        }
+        let path = target(&self.root, &format!("{}/{entry}", self.src))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if fs::metadata(&path).is_ok_and(|m| m.nlink() > 1) {
+                return Err("不支持编辑硬链接页面".into());
+            }
+        }
+        self.source(entry)?.ok_or("找不到页面".into())
+    }
+
     pub fn previous(&self, slug: &str) -> Option<&Page> {
         self.state.pages.get(slug)
     }
@@ -320,7 +357,7 @@ impl Workspace {
 
     // Compile a complete, isolated source tree. Validation must never write
     // into the live preview or use an unreviewed file from the output cache.
-    fn check_staged(&self, plan: &Plan, options: &ProjectOptions) -> Result<()> {
+    pub(super) fn check_staged(&self, plan: &Plan, options: &ProjectOptions) -> Result<()> {
         let stage = tempdir().map_err(|e| e.to_string())?;
         let stage_root = fs::canonicalize(stage.path()).map_err(|e| e.to_string())?;
         let src = stage_root.join("src");

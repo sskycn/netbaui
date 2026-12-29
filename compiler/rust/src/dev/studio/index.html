@@ -208,6 +208,41 @@
     </div>
     <footer class="tools muted">设计暂存在此批次。选择「查看变更」并应用同步后，才会写入项目。</footer>
   </dialog>
+  <dialog id="source-editor" aria-labelledby="source-title">
+    <header class="tools">
+      <h2 id="source-title">手写页面</h2>
+      <button class="text" id="source-undo">撤销</button>
+      <button class="text" id="source-redo">重做</button>
+      <button class="nb-button nb-button-sm" id="source-close">关闭</button>
+    </header>
+    <div id="source-work">
+      <section>
+        <h2>页面元素</h2>
+        <div class="line">
+          <button id="source-up" class="text" disabled>上移</button>
+          <button id="source-down" class="text" disabled>下移</button>
+        </div>
+        <p class="muted">相邻的静态文本块可拖动换序。</p>
+        <div id="source-blocks"></div>
+      </section>
+      <section>
+        <h2>组件与事件</h2>
+        <div id="source-sample" inert></div>
+        <div id="source-fields"></div>
+        <label>插入组件<select class="nb-select nb-select-sm" id="source-kind"></select></label>
+        <button id="source-add" class="nb-button nb-button-sm">插入到所选元素前</button>
+        <button id="source-append" class="text">追加到正文</button>
+      </section>
+      <section>
+        <label>页面源码<textarea class="nb-textarea" id="source-code" spellcheck="false" wrap="off"></textarea></label>
+        <p class="muted">仅预览可识别的属性与静态文本。脚本、模板表达式及自定义标记保留在源码中。关闭前请保存或复制草稿。</p>
+      </section>
+    </div>
+    <footer class="tools">
+      <span id="source-status" role="status"></span>
+      <button id="source-review" class="nb-button nb-button-primary">审阅源码</button>
+    </footer>
+  </dialog>
   <dialog id="pages-editor" aria-labelledby="pages-heading">
     <header class="tools">
       <h2 id="pages-heading">静态页面</h2>

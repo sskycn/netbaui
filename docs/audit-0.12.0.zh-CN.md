@@ -2,7 +2,7 @@
 
 [English](audit-0.12.0.md) · [澄川运维项目](../examples/applications/fleetdesk/README.zh-CN.md) · [架构与开发流程](workflow.zh-CN.md)
 
-此表保留当时的版本对照，最新变更与验收结果见[后续进展](workflow-progress.zh-CN.md)。
+本表保留历史对照，参见[首次续验](workflow-progress.zh-CN.md)和最新的[26 项续验、范围与数据](workflow-increments.zh-CN.md)。
 
 复审基线是 2026-12-29 拉取的 main 提交 `45b9629`。先从 0.12.0 原生包和源码检查能力，再用同一项目验证 0.13.0 修复。旧版工作流文档中 `afda3e2` 的清单只记录更早的起点。
 

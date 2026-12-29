@@ -1,4 +1,4 @@
-import { check, labelled, node, post } from './controls.js';
+import { action, check, choose, labelled, node, post } from './controls.js';
 import { designPage } from './designer.js';
 import { createBatch } from './batch.js';
 import { selection } from './contract.js';
@@ -21,7 +21,7 @@ function message(text, problem = false) {
 function textField(model, key, label, change = edited) {
   const el = node('input','nb-input nb-input-sm');
   el.setAttribute('aria-label',label);
-  el.value = model[key];
+  el.value = model[key] ?? '';
   el.oninput = () => { model[key] = el.value; change(); };
   return el;
 }
@@ -69,11 +69,29 @@ function display(model, enabled, chosen) {
   const describe = () => [page.title || '页面',page.rows || '根数组',page.total].filter(Boolean).join(' · ');
   const summary = node('summary','',describe());
   for (const [key,label] of Object.entries({ title:'页面标题',slug:'页面标识',base:'API 基址',
-    ...(list && { rowKey:'行键',rows:'列表路径',total:'总数路径',pageKey:'页码参数',sizeKey:'每页条数参数' }) })) {
+    ...(list && { rowKey:'行键',rows:'列表路径',total:'总数路径',pageKey:'页码参数',sizeKey:'每页条数参数',hasMore:'是否还有数据路径' }) })) {
     const input = textField(page,key,label,() => { summary.textContent = describe(); edited(); });
     if (['rowKey','pageKey','sizeKey'].includes(key)) input.onchange = renderDesigner;
     if (key === 'base') input.placeholder = '同源，如 /api';
     grid.append(labelled(label,input));
+  }
+  if (list) {
+    const mode = choose('分页模式',{'':'页码从 1 开始或本地分页',zero:'页码从 0 开始',offset:'偏移量',cursor:'游标'},page.paging || '',v=>{
+      page.paging=v;
+      if (v!=='cursor') {
+        delete page.nextCursor;
+        delete page.previousCursor;
+        for (const field of paths.querySelectorAll('input')) field.value='';
+      }
+      paths.hidden=v!=='cursor';
+      edited();
+    });
+    const paths=node('div','grid');
+    for (const [key,label] of [['nextCursor','下一页游标路径'],['previousCursor','上一页游标路径']]) {
+      paths.append(labelled(label,textField(page,key,label)));
+    }
+    paths.hidden=page.paging!=='cursor';
+    grid.append(labelled('分页模式',mode),paths);
   }
   info.append(summary,grid);
   $('mapping').replaceChildren(info);
@@ -285,6 +303,19 @@ $('browse-pages').onclick = async () => {
       const item = node('li','');
       item.append(link,node('span','nb-badge',mode+(scriptFree?' · 零 JS':'')),
         node('code','',state.src+'/'+entry+' → '+decodeURI(link.pathname)));
+      if (!Object.hasOwn(state.documents,html.replace(/\.html$/,''))) {
+        const button=action('编辑源码',async()=>{
+          button.disabled=true;
+          try {
+            const {openSource}=await import('./source.js');
+            const draft=await post('source',{entry},signal);
+            if (!signal.aborted && catalog.open) openSource(entry,draft,change=>review(false,null,change));
+          } catch(error) {
+            if (!signal.aborted) { issue.textContent=error.message; issue.hidden=false; }
+          } finally { button.disabled=false; }
+        });
+        item.insertBefore(button,item.lastChild);
+      }
       return item;
     });
     query.oninput = () => {
@@ -336,8 +367,8 @@ function allowApply() {
   $('apply').disabled = !plan || !plan.changes.length || plan.changes.some(c=>c.kind==='conflict') ||
     (plan.requiresConfirmation && !$('confirm-batch').checked);
 }
-async function review(configOnly = false, documentDraft = null) {
-  const isBatch = !documentDraft && batching();
+async function review(configOnly = false, documentDraft = null, source = null) {
+  const isBatch = !source && !documentDraft && batching();
   const ticket = ++loading;
   plan=null;
   $('heading').textContent = isBatch ? configOnly ? '保存清单' : '批量同步预览' : '查看变更';
@@ -347,9 +378,23 @@ async function review(configOnly = false, documentDraft = null) {
   $('changes').replaceChildren();
   $('summary').textContent = '正在检查候选项目…';
   $('apply').disabled = true;
-  $(documentDraft ? 'page-review' : configOnly ? 'batch-save' : 'review').focus({preventScroll:true});
+  $(source ? 'source-review' : documentDraft ? 'page-review' : configOnly ? 'batch-save' : 'review').focus({preventScroll:true});
   $('diff').showModal();
   try {
+    if (source) {
+      const result=await post('source/plan',source);
+      if (ticket!==loading || !$('diff').open) return;
+      plan=result;
+      plan.source=true;
+      $('summary').textContent=plan.changes.length ? '仅修改当前页面。请核对源码差异，确认后写入。' : '源码未改变，不写入文件。';
+      for (const change of plan.changes) {
+        const block=showChange(change);
+        block.open=true;
+        $('changes').append(block);
+      }
+      allowApply();
+      return;
+    }
     if (isBatch) {
       const result=await batch.review(configOnly);
       if (ticket!==loading || !$('diff').open) return;
@@ -392,7 +437,26 @@ async function review(configOnly = false, documentDraft = null) {
     ].filter(Boolean).join('\n');
     $('changes').replaceChildren(...plan.changes.map(showChange));
     $('apply').disabled = conflict || !plan.changes.length;
-  } catch (err) { if (ticket === loading) $('summary').textContent = err.message; }
+  } catch (err) {
+    if (ticket!==loading || !$('diff').open) return;
+    $('summary').textContent=err.message;
+    const issue=err.diagnostic;
+    if (source && issue?.file===source.entry && issue.line>0) {
+      $('changes').append(action('定位到第 '+issue.line+' 行',()=>{
+        $('diff').close();
+        const code=$('source-code');
+        let start=0;
+        for (let i=1;i<issue.line;i++) {
+          const next=code.value.indexOf('\n',start);
+          if (next<0) break;
+          start=next+1;
+        }
+        const end=code.value.indexOf('\n',start);
+        code.focus();
+        code.setSelectionRange(start,end<0 ? code.value.length : end);
+      }));
+    }
+  }
 }
 async function apply() {
   $('apply').disabled = true;
@@ -423,6 +487,12 @@ async function apply() {
     }
     batch.projectChanged();
     $('diff').close();
+    if (plan.source) {
+      $('source-editor').close('saved');
+      catalog.close();
+      message('已更新手写页面，构建成功。');
+      return;
+    }
     if (plan.document) {
       $('pages-editor').close();
       message('已生成静态页面，构建成功。');

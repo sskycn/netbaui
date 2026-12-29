@@ -165,3 +165,154 @@ test('project pages list live outputs under the configured base without replacin
     await expect(field).toHaveValue('/draft');
   });
 });
+
+test('handwritten page patches preserve unknown bytes, reject stale reviews and avoid managed files',async({request})=>{
+  await workspace(async(studio,app,cwd)=>{
+    const headers=await studioHeaders(studio);
+    const post=(path,data)=>request.post(studio+path,{headers,data});
+    const entry='pages/custom.html';
+    const file=join(cwd,'src',entry);
+    const text='\ufeff<!doctype html>\r\n<html><head><title>笔记</title></head><body>\n<!-- 🧭 &amp; -->\r\n'+
+      '<custom-panel data-x=\'a &amp; b\'><p>Keep &amp; edit</p></custom-panel>\r\n'+
+      '<script>const tag="<p>opaque</p>"</script><style>p { color: red }</style></body></html>\r\n';
+    writeFileSync(file,text);
+    const open=async()=> (await post('source',{entry})).json();
+    const {revision,digest,blocks,text:raw}=await open();
+    expect(raw).toBe(text);
+    expect(blocks.filter(b=>b.tag==='p').map(b=>b.text.value)).toEqual(['Keep & edit']);
+    const review=text=>post('source/plan',{entry,revision,digest,text});
+    expect((await (await review(text)).json()).changes).toEqual([]);
+    expect((await review('  ')).status()).toBe(409);
+    expect((await review('<nb-button variant="unknown">Oops</nb-button>')).status()).toBe(409);
+    expect((await post('source',{entry:'pages/../pages/index.html'})).status()).toBe(409);
+    expect((await post('source',{entry:'scripts/api.js'})).status()).toBe(409);
+    const next=text.replace('Keep &amp; edit','更改');
+    const plan=await (await review(next)).json();
+    expect(plan.changes.map(c=>c.file)).toEqual(['src/'+entry]);
+    appendFileSync(file,'<!--external-->');
+    expect((await post('apply',{id:plan.id})).status()).toBe(409);
+    expect((await review(next)).status()).toBe(409);
+    expect(readFileSync(file,'utf8')).toBe(text+'<!--external-->');
+    const state=await (await post('state',{})).json();
+    const create=await (await post('plan',{revision:state.revision,menu:false,attach:false,
+      document:{slug:'owned',title:'Title',grid:false,blocks:[{kind:'text',text:'Hello'}]}})).json();
+    expect((await post('apply',{id:create.id})).ok()).toBe(true);
+    expect((await post('source',{entry:'pages/owned.html'})).status()).toBe(409);
+    expect((await request.get(app+'source.js')).status()).toBe(404);
+  },'minimal');
+});
+
+test('source editing preserves custom bytes while adding a working click event and a component',async({page})=>{
+  await workspace(async(studio,app,cwd)=>{
+    const entry=join(cwd,'src/pages/custom.html');
+    const original='\ufeff<!doctype html>\r\n<html lang="zh"><head><title>测试</title></head><body>\n'+
+      '<!-- 🧭 keep -->\r\n<unknown-box data-v=\'&amp;\'><p>Before</p></unknown-box><img alt="Map">\r\n'+
+      '<nb-button data-test="abc" variant=\'ghost\'>Show &amp; edit</nb-button>\n'+
+      '<nb-dialog id="info" title="详情"><nb-button close>Dismiss</nb-button></nb-dialog>\r\n'+
+      '<script>window.wasExecuted = "<p>opaque</p>";</script>\r\n</body></html>\r\n';
+    writeFileSync(entry,original);
+    await expect.poll(()=>existsSync(join(cwd,'dist/custom.html'))).toBe(true);
+    await page.goto(studio);
+    await page.locator('#browse-pages').click();
+    await page.locator('#catalog-results li').filter({hasText:'custom.html'}).getByText('编辑源码').click();
+    const editor=page.locator('#source-editor');
+    const code=editor.getByLabel('页面源码');
+    const button=editor.locator('#source-blocks button').filter({hasText:'Show & edit'});
+    await expect(editor).toBeVisible();
+    await expect(editor.locator('#source-blocks')).not.toContainText('opaque');
+    await code.fill((await code.inputValue()).replace('Before','After'));
+    await editor.locator('#source-blocks button').filter({hasText:'img'}).click();
+    await editor.getByLabel('图片替代文本').fill('');
+    await button.click();
+    await editor.getByLabel('元素文本').fill('打开 & 查看');
+    await editor.getByLabel('样式变体').selectOption('primary');
+    await editor.getByLabel('点击事件').selectOption('#info');
+    await editor.getByText('撤销',{exact:true}).click();
+    await expect(code).not.toHaveValue(/open="info"/);
+    await editor.getByText('重做',{exact:true}).click();
+    await expect(code).toHaveValue(/open="info"/);
+    await editor.getByLabel('插入组件').selectOption('nb-badge');
+    await editor.getByText('追加到正文').click();
+    expect(await page.evaluate(()=>window.wasExecuted)).toBeUndefined();
+    await editor.getByText('审阅源码').click();
+    await expect(page.locator('#summary')).toContainText('仅修改当前页面');
+    expect(readFileSync(entry,'utf8')).toBe(original);
+    await page.locator('#apply').click();
+    await expect(editor).not.toBeVisible();
+    expect(readFileSync(entry,'utf8')).toBe(original.replace('Before','After').replace('alt="Map"','alt=""')
+      .replace('<nb-button data','<nb-button open="info" data')
+      .replace("variant='ghost'",'variant="primary"').replace('Show &amp; edit','打开 &amp; 查看')
+      .replace('</body>','<nb-badge variant="info">徽标</nb-badge>\r\n</body>'));
+    expect(readFileSync(join(cwd,'dist/custom.html'),'utf8').startsWith('\ufeff')).toBe(true);
+    await page.goto(app+'custom.html');
+    await page.getByRole('button',{name:'打开 & 查看'}).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.getByText('Dismiss').click();
+    await expect(page.getByRole('dialog')).not.toBeVisible();
+  },'minimal');
+});
+
+test('nbhtml outlines leave front matter, conditional bodies and bindings opaque',async({page})=>{
+  await workspace(async(studio,app,cwd)=>{
+    const path=join(cwd,'src/pages/guide.nbhtml');
+    const source=['---','render: ssr','title: "View"','---','<!doctype html><html lang="en">',
+      '<head><meta charset="utf-8"><title>Page</title></head>','<body>',
+      '@if (Model.ready) {','<p title="@Model.tip">@Model.value</p>','}',
+      '<p class=\'manual\'>Change me</p>','</body></html>',''].join('\r\n');
+    writeFileSync(path,source);
+    await expect.poll(()=>existsSync(join(cwd,'dist/guide.html'))).toBe(true);
+    await page.goto(studio);
+    await page.locator('#browse-pages').click();
+    await page.locator('#catalog-results li').filter({hasText:'guide.nbhtml'}).getByText('编辑源码').click();
+    await expect(page.locator('#source-code')).toHaveValue(source.replaceAll('\r\n','\n'));
+    await expect(page.locator('#source-blocks')).not.toContainText('@Model');
+    await page.locator('#source-blocks button').filter({hasText:'Change me'}).click();
+    await page.locator('#source-editor').getByLabel('元素文本').fill('Hello');
+    await page.locator('#source-review').click();
+    await page.locator('#apply').click();
+    await expect(page.locator('#source-editor')).not.toBeVisible();
+    expect(readFileSync(path,'utf8')).toBe(source.replace('Change me','Hello'));
+  },'minimal',{},['--manifest']);
+});
+
+test('source sorting respects literal siblings and a failed review selects the reported line',async({page})=>{
+  await workspace(async(studio,app,cwd)=>{
+    const file=join(cwd,'src/pages/cards.html');
+    const a="<p data-p='🐦'>First</p>", b='<nb-tag>Second</nb-tag>';
+    const source='<!doctype html>\r\n<html><body>\r\n'+a+'\r\n  '+b+'\n<!-- keep -->\n<p>Last</p></body></html>';
+    writeFileSync(file,source);
+    await expect.poll(()=>existsSync(join(cwd,'dist/cards.html'))).toBe(true);
+    await page.goto(studio);
+    await page.locator('#browse-pages').click();
+    await page.locator('#catalog-results li').filter({hasText:'cards.html'}).getByText('编辑源码').click();
+    const code=page.locator('#source-code');
+    const row=text=>page.locator('#source-blocks button').filter({hasText:text});
+    await row('First').click();
+    await expect(page.locator('#source-up')).toBeDisabled();
+    await page.locator('#source-down').press('Enter');
+    await expect(row('First')).toBeFocused();
+    await expect(page.locator('#source-down')).toBeDisabled();
+    const moved=source.replace(a+'\r\n  '+b,b+'\r\n  '+a);
+    await expect(code).toHaveValue(moved.replaceAll('\r\n','\n'));
+    // A single jump to the adjacent button can skip dragstart in Firefox.
+    const from=await row('Second').boundingBox(), to=await row('First').boundingBox();
+    await page.mouse.move(from.x+18,from.y+15);
+    await page.mouse.down();
+    await page.mouse.move(to.x+24,to.y+19,{steps:8});
+    await page.mouse.up();
+    await expect(code).toHaveValue(source.replaceAll('\r\n','\n'));
+    await page.locator('#source-undo').click();
+    await expect(code).toHaveValue(moved.replaceAll('\r\n','\n'));
+    await code.fill((await code.inputValue()).replace('<nb-tag>','<nb-tag variant="bad">'));
+    await page.locator('#source-review').click();
+    await page.getByRole('button',{name:'定位到第 3 行'}).click();
+    await expect(code).toBeFocused();
+    expect(await code.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd))).toBe('<nb-tag variant="bad">Second</nb-tag>');
+    expect(readFileSync(file,'utf8')).toBe(source);
+    await code.fill((await code.inputValue()).replace(' variant="bad"',''));
+    await page.locator('#source-review').click();
+    await page.locator('#apply').click();
+    await expect(page.locator('#source-editor')).not.toBeVisible();
+    expect(readFileSync(file,'utf8')).toBe(moved);
+  },'minimal');
+});

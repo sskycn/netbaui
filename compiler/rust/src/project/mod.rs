@@ -10,7 +10,9 @@ mod controllers;
 mod distribution;
 pub use distribution::build_distribution;
 mod graph;
+mod restart;
 use graph::Graph;
+pub(crate) use restart::Inputs;
 mod markup;
 mod output;
 mod pack;
@@ -56,22 +58,35 @@ pub struct BuildReport {
     pub warnings: Vec<Diagnostic>,
 }
 
-#[derive(Debug, Serialize)]
+// Manifest borrows the compiled version constant, never the input buffer.
+type ManifestVersion = &'static str;
+fn manifest_version<'de, D>(de: D) -> Result<&'static str, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    if <String as serde::Deserialize>::deserialize(de)? != UI_VERSION {
+        return Err(serde::de::Error::custom("Incompatible manifest version"));
+    }
+    Ok(UI_VERSION)
+}
+
+#[derive(Debug, Serialize, serde::Deserialize)]
 pub struct Manifest {
-    pub version: &'static str,
+    #[serde(deserialize_with = "manifest_version")]
+    pub version: ManifestVersion,
     pub pages: Vec<PageRecord>,
     pub files: Vec<FileRecord>,
     pub totals: Totals,
     /// Alternative encodings, excluded from the uncompressed file count and totals.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub brotli: Vec<FileRecord>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gzip: Vec<FileRecord>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ssr: Option<SsrManifest>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageRecord {
     pub entry: String,
@@ -94,7 +109,7 @@ pub struct FileRecord {
     pub hash: String,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default, Serialize, serde::Deserialize)]
 pub struct Totals {
     pub html: usize,
     pub css: usize,
@@ -164,7 +179,7 @@ impl Manifest {
     }
 }
 
-fn digest(bytes: &[u8]) -> String {
+pub(crate) fn digest(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut hash = String::with_capacity(64);
     for byte in Sha256::digest(bytes) {
@@ -541,12 +556,22 @@ impl Project {
     fn run(&mut self, check: bool, retain: bool) -> CompileResult<BuildReport> {
         let cfg = &self.config;
         let entries = self.entries()?;
+        // Audits need the expanded tree and source locations. Watchers own
+        // their richer in-memory graph and must subscribe before compiling.
+        let persistent = !retain && !self.audit && cfg.single.is_none();
+        let disk = persistent.then(|| output::saved(cfg)).flatten();
+        if let Some(report) = disk.as_ref().and_then(|s| s.unchanged(cfg, &entries)) {
+            return Ok(report);
+        }
         let mut files = Files::with_capacity(entries.len());
         let mut templates = compose::Templates::new(cfg.src.clone());
         // Incremental builds have verified every retained UI input against disk.
         // Source edits evict their own cache records. Page-specific option
         // imports are always resolved in the context of the current entry.
         let mut next = Graph::default();
+        if persistent && !check {
+            templates.inputs = Some(Default::default());
+        }
         let mut resources = assets::Resources::new(
             (!self.full).then_some(&self.graph.resources),
             (self.full && retain).then_some(&mut next.verified_ui),
@@ -584,7 +609,7 @@ impl Project {
                         ));
                     }
                 } else {
-                    if retain && file.owner.starts_with("ui:") {
+                    if (retain || templates.inputs.is_some()) && file.owner.starts_with("ui:") {
                         let key = name.strip_prefix("_netba/").unwrap();
                         let hash = file.ui_input.as_ref().unwrap_or(&file.hash);
                         next.ui.insert(key.to_owned(), hash.clone());
@@ -619,6 +644,10 @@ impl Project {
             warnings.extend(built.warnings.iter().cloned());
             next.pages.insert(entry.clone(), built);
         }
+        next.inputs = templates.inputs.take();
+        if let Some(inputs) = &mut next.inputs {
+            resources.fingerprint(inputs);
+        }
         drop(templates);
         drop(resources);
         // Combine surviving pages too. Removing a page may shrink a shared sheet.
@@ -632,7 +661,7 @@ impl Project {
                 .get(&key)
                 .filter(|_| !self.full || selection != styles::Selection::ALL);
             let sheet = selection.render(cfg, key.2.as_ref(), previous)?;
-            if retain && selection == styles::Selection::ALL {
+            if (retain || next.inputs.is_some()) && selection == styles::Selection::ALL {
                 next.ui
                     .insert(styles::full_name(cfg).into(), sheet.hash.clone());
             }
@@ -658,6 +687,7 @@ impl Project {
                     &scripts,
                     cfg.settings.minify,
                     self.graph.bundle.as_ref(),
+                    disk.as_ref(),
                     retain,
                 )?;
             }
@@ -683,6 +713,14 @@ impl Project {
             retain,
             &mut warnings,
         )?;
+        let restart = next
+            .inputs
+            .take()
+            .filter(|_| warnings.is_empty())
+            .map(|mut inputs| {
+                inputs.ui = std::mem::take(&mut next.ui).into_iter().collect();
+                (inputs, next.bundle.as_deref().map(chunks::Linked::save))
+            });
         // A one-shot CLI build only needs the planned bytes and any encodings
         // already tried by the packer. Free the trees before peak encoder use.
         if !retain {
@@ -749,7 +787,9 @@ impl Project {
         } else {
             &self.graph.published
         };
-        next.published = output::publish(cfg, &files, check, retain.then_some(last))?;
+        let saved = restart
+            .and_then(|(inputs, bundle)| restart::save(cfg, inputs, bundle, &files, &manifest));
+        next.published = output::publish(cfg, &files, check, retain.then_some(last), saved)?;
         if retain {
             if !self.full {
                 next.verified_ui = std::mem::take(&mut self.graph.verified_ui);

@@ -136,7 +136,7 @@ footer.tools { border-top: var(--line); border-bottom: 0; }
 #pages-editor::backdrop { background: #16233a65; }
 #pages-editor .tools { gap: 1rem; flex-wrap: wrap; padding: .75rem 1.2rem; }
 #pages-editor .tools button { flex-shrink: 0; }
-#pages-editor button:disabled { color: #68778b; }
+#pages-editor button:disabled, #source-editor button:disabled { color: #68778b; }
 #page-choice { min-width: 8rem; width: auto; flex: 1; }
 #pages-body { display: grid; grid-template-columns: 17rem minmax(0,1fr); }
 #pages-body .block { align-content: start; border: none; }
@@ -173,3 +173,23 @@ footer.tools { border-top: var(--line); border-bottom: 0; }
 #catalog li { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .8rem 0; border-top: var(--line); }
 #catalog a { margin-inline-end: auto; overflow-wrap: anywhere; }
 #catalog code { width: 100%; }
+
+#source-editor { width:min(78rem,96vw); max-height:94dvh; padding:0; border:var(--line); border-radius:12px; color:#172033; }
+#source-editor::backdrop { background:#16233a65; }
+#source-editor .tools { padding:.8rem 1rem; flex-wrap:wrap; }
+#source-title, #source-status { flex:1; overflow-wrap:anywhere; }
+#source-work { display:grid; grid-template-columns:minmax(11rem,1fr) minmax(14rem,1fr) minmax(20rem,2fr); }
+#source-work > section { padding:1rem; min-width:0; max-height:69dvh; overflow:auto; border-inline-end:var(--line); }
+#source-work label, #source-work h2 { display:block; margin-bottom:.6rem; }
+#source-work .nb-button, #source-work select, #source-work input { width:100%; margin:.25rem 0; }
+#source-work input[type=checkbox] { width:auto; }
+#source-sample { padding:.85rem; margin-bottom:1rem; border:var(--line); border-radius:6px; overflow-wrap:anywhere; }
+#source-blocks button { display:block; width:100%; text-align:start; padding:.55rem; overflow-wrap:anywhere; border-radius:6px; font-size:.85rem; }
+#source-blocks button[aria-pressed=true] { background:#eaf1ff; color:#1745a6; }
+#source-code { width:100%; height:50dvh; resize:vertical; font:.83rem/1.6 var(--nb-font-mono); tab-size:2; }
+#source-editor footer { border-top:var(--line); font-size:.82rem; }
+@media (max-width:800px) {
+  #source-work { grid-template-columns:1fr; }
+  #source-work > section:first-child { max-height:23dvh; }
+  #source-code { height:32dvh; }
+}

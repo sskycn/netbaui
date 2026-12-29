@@ -30,6 +30,44 @@ fn main() {
             .map(|b| format!("{b:02x}"))
             .collect();
         println!("cargo::rustc-env=NETBA_ENCODER={key}");
+
+        // Include compiler sources and embedded data even for two private
+        // builds with the same package version.
+        fn sources(dir: &std::path::Path, hash: &mut Sha256) {
+            let mut paths: Vec<_> = std::fs::read_dir(dir)
+                .unwrap()
+                .map(|item| item.unwrap().path())
+                .collect();
+            paths.sort();
+            for path in paths {
+                if path.is_dir() {
+                    sources(&path, hash);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    hash.update(path.to_string_lossy().as_bytes());
+                    hash.update(Sha256::digest(std::fs::read(path).unwrap()));
+                }
+            }
+        }
+        println!("cargo::rerun-if-changed=src");
+        let mut build = Sha256::new();
+        build.update(key);
+        build.update(version);
+        sources(std::path::Path::new("src"), &mut build);
+        let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+        for path in [
+            "build.rs".into(),
+            "Cargo.toml".into(),
+            out.join("styles.rs"),
+            out.join("controllers.rs"),
+        ] {
+            build.update(Sha256::digest(std::fs::read(path).unwrap()));
+        }
+        let graph: String = build
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        println!("cargo::rustc-env=NETBA_GRAPH={graph}");
     }
 }
 

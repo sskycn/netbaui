@@ -189,7 +189,7 @@ pub(super) fn index(
             let key = source.model.as_ref().map(|(name, _)| name.as_str());
             if !matches!(last_model, Some((name, _)) if key == name) {
                 drop(last_model.take());
-                last_model = Some((key, source.read_model(cfg)?));
+                last_model = Some((key, source.read_model(cfg, graph.inputs.as_mut())?));
             }
             let (_, model) = last_model.as_ref().unwrap();
             let mut trace = Vec::new();
@@ -397,11 +397,18 @@ impl Source {
         Ok(())
     }
 
-    fn read_model(&self, cfg: &Config) -> CompileResult<Value> {
+    fn read_model(
+        &self,
+        cfg: &Config,
+        inputs: Option<&mut super::restart::Inputs>,
+    ) -> CompileResult<Value> {
         let Some((name, at)) = &self.model else {
             return Ok(Value::Object(Default::default()));
         };
         let bytes = paths::read_bounded(&cfg.src, name, at, cfg.settings.max_bytes)?;
+        if let Some(inputs) = inputs {
+            inputs.record(name, digest(&bytes));
+        }
         let value: Value = serde_json::from_slice(&bytes)
             .map_err(|e| at.error("NB6004", format!("Invalid model {name}: {e}")))?;
         if !value.is_object() {

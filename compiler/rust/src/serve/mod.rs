@@ -1,4 +1,5 @@
 //! Read-only release server. Editing and watching stay in dev.
+pub(crate) mod deploy;
 mod release;
 mod ssr;
 

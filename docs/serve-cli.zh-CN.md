@@ -6,6 +6,21 @@
 
 原生 CLI 的 `release DIR --json` 验证通过后输出构建报告。`preview --check --json` 和 `serve --check --json` 返回 `verified`、`base` 和 `files`。失败时从 JSON 的 `error` 对象读取 `code`、`severity`、`file`、`line`、`column` 和 `message`，标准错误保留原文。无源码位置时使用 `project` 的 1:1。启动监听时不能传 `--json`。
 
+## 通过 SSH 部署静态文件
+
+在 Linux 主机准备独立的空目录，使用规范绝对路径。静态服务器的站点根目录指向其 `current` 链接。宿主负责路径前缀、错误页和压缩协商。使用可信发布目录及专用部署账号。本机需有 `tar` 和 OpenSSH，远端需有 POSIX shell、`flock`、GNU tar、findutils 及包含 `sha256sum`、`mv -T` 的 coreutils。请事先核对并信任主机密钥。SSH 使用批处理和严格主机密钥检查。
+
+```sh
+netbaui-rs release site
+netbaui-rs deploy web:/srv/site --out-dir site --check --json
+netbaui-rs deploy web:/srv/site --out-dir site --json
+netbaui-rs rollback web:/srv/site "$PREVIOUS_RELEASE" --json
+```
+
+目标格式为 `[user@]host:/absolute/path`。可使用主机名或 SSH 别名，目录名使用英文字母、数字、`_`、`-` 和 `.`。`--check` 只在本地验证目标格式、受管文件摘要及列表，不连接远端。上传前请检查 `files`。仅发送公开原件和清单中的 Brotli、Gzip 变体，包含模板静态预览。构建清单、私有 SSR 计划、源码树及非受管文件保留在本机。需要按请求渲染时单独使用 `serve --ssr`。
+
+JSON 结果的 `release` 是排序后校验清单的摘要。将之前成功部署的版本号保存为 `PREVIOUS_RELEASE`，以便回滚。首次部署时 `previous` 为空。远端先验证暂存文件，保留各版于 `.netbaui-releases`，再原子切换 `current`。回滚时重新验证目标文件。远端忙碌、目录不受管或内容不符时停止切换。工具不会自动清理版本、重启服务或变更 DNS。SSH 在切换过程中断开时，请先检查远端链接再决定是否重试。
+
 在 `.nbhtml` 中使用 YAML Front Matter 和类 Razor 表达式编写 [SSR 模板](ssr-templates.zh-CN.md)。
 
 同一次构建可以提供静态首页 `/guide/`，也可以为 `/guide/farms/:id` 下的每个农场返回不同的 HTML。服务器根据请求读取一条记录，填好文档标题、主标题和详情再返回。修改记录后，下次访问即可看到新内容。浏览器关闭 JavaScript 也能通过链接浏览。

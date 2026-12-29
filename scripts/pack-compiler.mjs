@@ -82,7 +82,9 @@ try {
   // Restart twice with a managed destination and compare every output hash
   // with the clean release, including the compressed representations.
   for (let attempt=0; attempt<2; attempt++) {
-    assert.deepEqual(JSON.parse(fleetCLI('build','--manifest','--json')).manifest,published.manifest);
+    const report=JSON.parse(fleetCLI('build','--manifest','--json'));
+    assert.deepEqual(report.manifest,published.manifest);
+    if (attempt) assert.deepEqual(report.rebuilt,[]);
   }
   const cwd = join(install, 'example');
   const run = (...args) => execFileSync(join(install, exe), args,

@@ -26,7 +26,16 @@ Failed editor reviews retain `error` text and include a `diagnostic` object. The
 
 ## Browse compiled pages
 
-Choose **项目页面** to search the last successful build by title, source, path or rendering mode. The list includes handwritten and generated pages, error documents and static previews of SSR templates. Search for **零 JS** to filter script-free results. Links open a new tab. Reopen to refresh the read-only list. Failed builds keep the last successful output with a diagnostic. Closing restores focus without replacing drafts.
+Choose **项目页面** to search the last successful build by title, source, path or rendering mode. The list includes handwritten and generated pages, error documents and static previews of SSR templates. Search for **零 JS** to filter script-free results. Links open a new tab. Reopen to refresh the list. Failed builds keep the last successful output with a diagnostic. Closing restores focus without replacing drafts.
+
+## Edit a handwritten page
+
+1. Choose **项目页面 → 编辑源码** on a trusted UTF-8 HTML, HTM or `.nbhtml` entry. The editor opens the actual file. Managed static documents retain their own editor.
+2. Type in **页面源码** or select an element to edit its literal text and supported attributes. Edit existing literal parameters on `nb-use` and `nb-layout`. Identity, file references and expressions stay in the source. Insert a component before the selection or at the end. Connect **点击事件** on `nb-button` to an existing target with a simple ID, or choose **关闭当前对话框**. The sample is inert. Only the site preview executes application scripts.
+3. Drag adjacent text-only headings, paragraphs, buttons, badges, tags or alerts to swap them. Alternatively select an item and activate **上移** or **下移** with Enter. Moves stop at comments, expressions and unrecognized markup. Undo and redo share a tab-local history, up to 60 changes depending on file size.
+4. Choose **审阅源码** to compile a temporary copy and inspect the proposed change. Follow the line link for an error in this file. Only **应用到项目** writes the reviewed change. An external edit invalidates the review. Copy your draft before reopening and merging manually.
+
+The editor patches UTF-8 ranges without serializing the document tree. It preserves unedited content including the BOM, line endings, unknown markup, scripts and front matter. Edit dynamic expressions, custom behavior and unlisted elements directly in the text. New lines use the first line ending in the file. Files are limited to 4 MiB and the outline to 1,000 entries. Keep one writer per page. The source module loads on demand (12,729 bytes, 4,738 with Node 24 gzip level 9) and stays outside site bundles.
 
 The **清空筛选** button resets filters, dependent options and paging. Required filters clear the table until the next valid search. Field errors use visible text and native validity feedback.
 
@@ -36,7 +45,7 @@ In **静态页面**, choose a saved page or create one with a lowercase slug and
 
 **内容区 HTML** edits the same blocks, one element per line. Use the displayed tags, classes and escaped text. Invalid source keeps the previous preview and disables review. The server receives typed blocks and escapes their text. It never executes editor source. Each page holds 1–60 blocks of up to 500 characters. Undo and redo retain up to 60 local edits. Switching pages retains drafts in the open dialog and resets history. Closing discards unapplied drafts. Use a code block for literal `{{nb:…}}` examples. Those tokens are reserved for template parameters in other blocks and titles.
 
-**审阅页面** checks a temporary build. **应用到项目** writes a standalone, script-free page at `<pages>/<slug>.html` and records its blocks and digest in `.netbaui/studio.json`. Reopen it from the same selector. Handwritten pages cannot be imported here. Concurrent edits and changes to managed HTML stop synchronization. Keep custom files separate and add links in the host navigation. Upgrade all editors before saving the optional documents field. The editor module loads on demand (7,183 bytes, 2,849 with Node 24 gzip level 9) and stays out of published sites.
+**审阅页面** checks a temporary build. **应用到项目** writes a standalone, script-free page at `<pages>/<slug>.html` and records its blocks and digest in `.netbaui/studio.json`. Reopen it from the same selector. Use the source editor for handwritten pages. Concurrent edits and changes to managed HTML stop synchronization. Keep custom files separate and add links in the host navigation. Upgrade all editors before saving the optional documents field. The editor module loads on demand (7,183 bytes, 2,849 with Node 24 gzip level 9) and stays out of published sites.
 
 ## Try the workflow
 
@@ -127,7 +136,7 @@ Studio manages the default manifest and regular files inside the project. It rej
 
 ## Contract mapping
 
-The [response mapping rules](openapi-cli.md) apply to the CLI and Studio. A cursor query such as `cursor` or `pageToken` without numeric paging produces a warning. The field remains available. The application must retrieve later responses.
+The [list protocols](openapi-cli.md#choose-a-list-protocol) apply to both editors and the CLI. Verify the page or cursor query name and response paths. The local simulation uses sample rows. Use the site preview for real requests.
 
 | Example | Initial behavior |
 | --- | --- |
@@ -177,7 +186,7 @@ The adapter exports `request({ operation, method, path, query, body, signal })`.
 
 ## Limits and safeguards
 
-- Each UTF-8 JSON or YAML document can be up to 4 MiB. Use ordinary maps, sequences and scalars in YAML. Expand anchors, aliases and merge keys and remove explicit tags. Remote reads time out after 15 seconds. Handle external references, ambiguous unions, uploads, nested request forms and cursor pagination in project code.
+- Each UTF-8 JSON or YAML document can be up to 4 MiB. Use ordinary maps, sequences and scalars in YAML. Expand anchors, aliases and merge keys and remove explicit tags. Remote reads time out after 15 seconds. Handle external references, ambiguous unions, uploads, nested request forms and custom paging protocols in project code.
 - Studio binds to `127.0.0.1` and checks the host, origin and session header. The application port has no editing endpoints. Keep credentials out of API bases, fields, enums and project settings. Studio assets, mock records, real responses and the original contract are excluded from generated pages.
 - Sources must be inside the project and separate from the output and `.netbaui`. Review checks a temporary candidate project. Symlinks and special files are refused. Ordinary sources are limited to 128 MiB together, a single-page draft request to 1 MiB, a batch request to 4 MiB and each managed text file to 4 MiB.
 - Only the latest review is active in a session. Changed generated files, stale settings and concurrent target edits block replacement. Merge manually or use another slug. Failed builds roll back still-owned changes while preserving the last successful publication. Deselecting operations never deletes project files.

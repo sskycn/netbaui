@@ -245,11 +245,32 @@ test('Fleetdesk development shares saved OpenAPI pages with Studio and reloads s
       await page.locator('#review').click();
       await expect(page.locator('#summary')).toContainText('没有文件变更');
       await page.keyboard.press('Escape');
+      // Change a component parameter and a heading through Studio. Compare
+      // every other byte, including the layout, slots and application script.
+      await page.locator('#browse-pages').click();
+      await page.locator('#catalog-results li').filter({hasText:'src/pages/index.html'}).getByText('编辑源码').click();
+      const items=page.locator('#source-blocks button');
+      const editor=page.locator('#source-editor');
+      await items.filter({hasText:'设备总数'}).click();
+      await expect(editor.getByLabel('参数 unit')).toHaveValue('台');
+      await expect(editor.getByLabel('参数 id')).toHaveCount(0);
+      await expect(editor.getByLabel('参数 src')).toHaveCount(0);
+      await editor.getByLabel('参数 label').fill('设备合计');
+      await expect(items.filter({hasText:'设备合计'})).toHaveCount(1);
+      await items.filter({hasText:'分区运行率'}).click();
+      await page.locator('#source-editor').getByLabel('元素文本').fill('分区运行概览');
+      await page.locator('#source-review').click();
+      await page.locator('#apply').click();
+      await expect(page.locator('#source-editor')).not.toBeVisible();
+      const changed=html.replace('分区运行率','分区运行概览').replace('label="设备总数"','label="设备合计"');
+      expect(readFileSync(file,'utf8')).toBe(changed);
       const subscribed=page.waitForRequest(app+'_netbaui/revision');
       await page.goto(app);
       await expect(page.locator('#count')).toHaveText('18');
       expect((await subscribed).headers()['x-netbaui-revision']).toBeTruthy();
-      writeFileSync(file,html.replace('分区运行率','分区运行情况'));
+      await expect(page.getByRole('heading',{name:'设备合计'})).toBeVisible();
+      await expect(page.getByRole('heading',{name:'分区运行概览'})).toBeVisible();
+      writeFileSync(file,changed.replace('分区运行概览','分区运行情况'));
       await expect(page.getByRole('heading',{name:'分区运行情况'})).toBeVisible();
     },{base:'/ops/',kit,env,flags:['--reload']});
     cli('openapi','--check');

@@ -384,11 +384,11 @@ export function createBatch(getProject, save) {
     const advanced=node('details','mapping-grid');
     advanced.append(node('summary','','列表与分页映射'));
     const grid=node('div','grid');
-    for (const [key,label] of Object.entries({rowKey:'行键',rows:'列表路径',total:'总数路径',pageKey:'页码参数',sizeKey:'每页条数参数'})) {
+    for (const [key,label] of Object.entries({rowKey:'行键',rows:'列表路径',total:'总数路径',pageKey:'页码参数',sizeKey:'每页条数参数',paging:'分页模式（zero / offset / cursor）',hasMore:'是否还有数据路径',nextCursor:'下一页游标路径',previousCursor:'上一页游标路径'})) {
       grid.append(input(key,label,old?.[key] || group?.[key] || '自动推断',false));
     }
     advanced.append(grid,hint('留空会写入空路径。重置后使用项目设置或文档推断值。'),action('重置映射',()=>{
-      for (const key of ['rowKey','rows','total','pageKey','sizeKey']) delete p[key];
+      for (const key of ['rowKey','rows','total','pageKey','sizeKey','paging','hasMore','nextCursor','previousCursor']) delete p[key];
       inspector(); summary();
       box.querySelector('details summary').focus();
     }));

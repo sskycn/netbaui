@@ -31,10 +31,12 @@ const HELP: &str = "NetbaUI front-end toolkit · Rust compiler and native Web
     test checks accessibility and obsolete markup without writing.
     dev --reload refreshes local CSS and reloads on other changes.
   netbaui-rs release DIRECTORY [--ssr FILE]  (build and verify a new directory)
+  netbaui-rs deploy HOST:/ROOT [--out-dir DIR] [--check]  (static files only)
+  netbaui-rs rollback HOST:/ROOT RELEASE_ID  (activate a verified static revision)
   netbaui-rs serve [--ssr FILE] [--check]  (alias: preview)
     Run netbaui-rs serve --help for release and listener options.
   dev starts a local Studio for themes and OpenAPI pages. Use --no-studio for preview only.
-  --json  Print a structured build, check, test, analyze, compile, release or serve --check report\n  --ui-root DIR  --config FILE  --src DIR  --pages DIR  --out-dir DIR  --base /path/
+  --json  Print a structured build, check, test, analyze, compile, release, deploy, rollback or serve --check report\n  --ui-root DIR  --config FILE  --src DIR  --pages DIR  --out-dir DIR  --base /path/
   --asset-mode auto|full  --html-mode readable|compact|minimal  --css-mode full|shared|page  --js-mode modules|shared
   --optimize  --no-optimize  --max-compress  --no-max-compress  --precompress  --no-precompress
   --minify  --manual  --strict  --manifest  --host HOST  --port NUMBER  --help  --version
@@ -239,6 +241,7 @@ fn run() -> Result<ExitCode, String> {
         return Err("NB5002 --reload is only valid with dev".into());
     }
     if (check || ssr.is_some())
+        && !(mode == Some("deploy") && check && ssr.is_none())
         && !matches!(mode, Some("serve" | "preview"))
         && (mode != Some("release") || check)
     {
@@ -256,16 +259,38 @@ fn run() -> Result<ExitCode, String> {
     if json
         && !matches!(
             command,
-            "check" | "test" | "build" | "analyze" | "compile" | "release"
+            "check" | "test" | "build" | "analyze" | "compile" | "release" | "deploy" | "rollback"
         )
         && !(check && matches!(command, "serve" | "preview"))
     {
         return Err(
-            "NB5002 Use --json with check, test, build, analyze, compile, release or serve --check"
+            "NB5002 Use --json with check, test, build, analyze, compile, release, deploy, rollback or serve --check"
                 .into(),
         );
     }
     let request = match command {
+        "deploy"
+            if positional.len() == 2
+                && options.output.is_none()
+                && duplicate.is_none()
+                && options
+                    .overrides
+                    .keys()
+                    .all(|k| matches!(k.as_str(), "outDir" | "base")) =>
+        {
+            return serve::deploy::upload(options, &positional[1], check, json)
+                .map(|()| ExitCode::SUCCESS);
+        }
+        "rollback"
+            if positional.len() == 3
+                && options.output.is_none()
+                && duplicate.is_none()
+                && options.overrides.is_empty()
+                && options.config.is_none() =>
+        {
+            return serve::deploy::rollback(&positional[1], &positional[2], json)
+                .map(|()| ExitCode::SUCCESS);
+        }
         "release" if positional.len() == 2 && options.output.is_none() => {
             if let Some(key) = duplicate {
                 return Err(format!("NB5002 Duplicate {key}"));
@@ -409,8 +434,12 @@ fn main() -> ExitCode {
         Err(error) => {
             let flags = || env::args().skip(1).take_while(|s| s != "--");
             if flags().any(|s| s == "--json") {
-                let deployment =
-                    flags().any(|s| matches!(s.as_str(), "serve" | "preview" | "release"));
+                let deployment = flags().any(|s| {
+                    matches!(
+                        s.as_str(),
+                        "serve" | "preview" | "release" | "deploy" | "rollback"
+                    )
+                });
                 let issue = diagnostic::Issue::new(
                     error.clone(),
                     "error",

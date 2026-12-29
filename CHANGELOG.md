@@ -4,10 +4,15 @@ This is the release history for the private `@netba/ui` package. Each version li
 
 ## Unreleased
 
+- Multi-page builds can reuse a verified dependency graph and linked JS after restarting. This works with or without a public manifest. Keep the existing output journal private. A verified cache hit reports `rebuilt: []`. Audits still compile for accurate source locations.
+- [Studio](docs/dev-studio.md) can edit handwritten entry pages in place after review. Text, component parameters, supported click targets, adjacent block moves, undo and redo share a source draft. Concurrent edits prevent a stale write. Ordinary HTML builds preserve an initial UTF-8 BOM.
+- [OpenAPI lists](docs/openapi-cli.md#choose-a-list-protocol) add zero-based, offset, sequential and opaque cursor paging, plus a mapped `ListResponse` type. Review generated changes before writing. Upgrade both CLI and Studio before using the optional mapping keys. Existing configurations keep working.
+- Native [static deployment](docs/serve-cli.md#deploy-static-files-over-ssh) supports a local plan, explicit SSH activation and verified rollback on a dedicated Linux host. Release creation stays local. See the [remaining checklist](docs/workflow-increments.md).
+
 - `netbaui-rs studio DIRECTORY` creates and opens independent local projects. Static page editing adds subheadings, quotations and code. Theme edits now support undo and redo.
 - Native release and preview verification accept `--json`. Studio and OpenAPI retain their previous error text and add source diagnostics.
 - SSG and SSR support quoted labels on native elements. Rebuild and serve new attribute bindings with the same kit. `test` adds NB7009 and NB7010 for unnamed frames and disclosure summaries.
-- OpenAPI recognizes nested response envelopes and warns about cursor parameters without numeric paging. Review `openapi --json` before regenerating.
+- OpenAPI recognizes nested response envelopes and warns about unresolved cursor mappings. Review `openapi --json` before regenerating.
 - Multi-page builds can reuse verified Brotli and Gzip pairs after a restart. The NetbaServer example uses the compiled base and negotiates encodings. macOS watch filters old startup events. See the [verification record and upgrade checks](docs/workflow-progress.md).
 
 - The native compiler limits simultaneous encoder buffers, retains compact linked inputs and compares compression candidates by size. Eligible HTML pages can preload large static imports. The [third performance review](docs/performance-round3.md) reports peak memory, transfer sizes, load time and first paint.

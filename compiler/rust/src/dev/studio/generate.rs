@@ -204,6 +204,14 @@ pub struct Page {
     pub(super) total: String,
     pub(super) page_key: String,
     pub(super) size_key: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(super) paging: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(super) next_cursor: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(super) has_more: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(super) previous_cursor: String,
     pub(super) columns: Vec<Field>,
     pub(super) operations: Vec<Operation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -466,21 +474,50 @@ impl Page {
         if lists > 1 || (lists == 1 && !self.columns.iter().any(|f| f.visible && !f.write_only)) {
             return Err("每页只能选一个列表，且至少保留一列".into());
         }
-        if lists == 1 && (!self.page_key.is_empty() || !self.size_key.is_empty()) {
+        let cursor = self.paging == "cursor";
+        if !matches!(self.paging.as_str(), "" | "zero" | "offset" | "cursor")
+            || !lookup(&self.next_cursor)
+            || !lookup(&self.has_more)
+            || (!self.has_more.is_empty()
+                && (cursor
+                    || self.has_more == self.rows
+                    || !self.total.is_empty()
+                    || self.page_key.is_empty()))
+            || !lookup(&self.previous_cursor)
+            || (cursor
+                && (self.next_cursor.is_empty()
+                    || self.next_cursor == self.previous_cursor
+                    || self.rows == self.next_cursor
+                    || self.rows == self.previous_cursor))
+            || (!cursor && (!self.next_cursor.is_empty() || !self.previous_cursor.is_empty()))
+        {
+            return Err("请检查分页模式和游标响应路径".into());
+        }
+        if lists == 1
+            && (!self.paging.is_empty() || !self.page_key.is_empty() || !self.size_key.is_empty())
+        {
             let list = self.operations.iter().find(|op| op.kind == "list").unwrap();
-            if self.total.is_empty()
+            if (!cursor
+                && self.has_more.is_empty()
+                && (self.total.is_empty() || self.total == self.rows))
                 || self.rows.is_empty()
-                || self.total == self.rows
+                || (cursor
+                    && !list
+                        .fields
+                        .iter()
+                        .any(|f| f.name == self.page_key && f.kind == "string" && !f.required))
+                || self.page_key.is_empty()
                 || self.size_key == self.page_key
                 || ![&self.page_key, &self.size_key].iter().all(|name| {
-                    list.fields.iter().any(|f| {
-                        f.place == "query"
-                            && f.name == name.as_str()
-                            && matches!(f.kind.as_str(), "number" | "integer" | "string")
-                    })
+                    (cursor && name.is_empty())
+                        || list.fields.iter().any(|f| {
+                            f.place == "query"
+                                && f.name == name.as_str()
+                                && matches!(f.kind.as_str(), "number" | "integer" | "string")
+                        })
                 })
             {
-                return Err("服务端分页需要两个不同的查询参数和可读取的列表及总数路径".into());
+                return Err("服务端分页需要两个不同的查询参数和可读取的列表及总数路径，游标模式需要可选字符串游标和下一页路径".into());
             }
         }
         let mut ids = HashSet::new();
@@ -606,6 +643,33 @@ fn types(page: &Page) -> String {
         shape(&page.columns, "output")
     )
     .unwrap();
+    if page
+        .operations
+        .iter()
+        .any(|op| op.kind == "list" && !op.hidden)
+    {
+        // Describe the mapped subset only. Other response fields are allowed.
+        let nested = |path: &str, kind: &str, optional: bool| {
+            let mut ty = kind.to_owned();
+            for (i, name) in path.rsplit('.').filter(|s| !s.is_empty()).enumerate() {
+                let mark = if optional && i == 0 { "?" } else { "" };
+                ty = format!("{{ {}{mark}: {ty} }}", json!(name));
+            }
+            ty
+        };
+        let mut parts = vec![nested(&page.rows, "Row[]", false)];
+        for (path, kind, optional) in [
+            (&page.total, "number", false),
+            (&page.has_more, "boolean", false),
+            (&page.next_cursor, "string | null", true),
+            (&page.previous_cursor, "string | null", true),
+        ] {
+            if !path.is_empty() {
+                parts.push(nested(path, kind, optional));
+            }
+        }
+        writeln!(text, "export type ListResponse = {};\n", parts.join(" & ")).unwrap();
+    }
     text.push_str("export interface Operations {\n");
     for op in page.operations.iter().filter(|o| !o.hidden) {
         writeln!(text, "  {}: {{", json!(op.id)).unwrap();
@@ -777,8 +841,12 @@ fn module(page: &Page) -> String {
     if list {
         out.push_str("import { createTable } from '@netba/ui/table';\n");
     }
+    let pager = !page.paging.is_empty() || !page.has_more.is_empty();
+    if pager {
+        out.push_str("import { createPager } from './_paging.js';\n");
+    }
     let table = if list { "createTable" } else { "null" };
-    let mapping = json!({"rowKey":page.row_key,"rows":page.rows,"total":page.total,"pageKey":page.page_key,"sizeKey":page.size_key,
+    let mut mapping = json!({"rowKey":page.row_key,"rows":page.rows,"total":page.total,"pageKey":page.page_key,"sizeKey":page.size_key,
         "columns":page.columns.iter().filter(|f|f.visible).map(|f|{
             let mut column = json!({"name":f.name,"label":f.label});
             if let Some(width) = f.width { column["width"] = json!(width); }
@@ -788,7 +856,17 @@ fn module(page: &Page) -> String {
             if let Some(parent) = &f.depends_on { column["dependsOn"] = json!(parent); }
             column
         }).collect::<Vec<_>>()});
-    out.push_str(&format!("\nexport function start(root, request, can) {{\n  const requests = createRequests(request);\n  const mapping = {};\n  const operations = [\n", format!("{mapping:#}").replace('\n',"\n  ")));
+    if !page.has_more.is_empty() {
+        mapping["hasMore"] = json!(page.has_more);
+    }
+    if !page.paging.is_empty() {
+        mapping["paging"] = json!(page.paging);
+        if page.paging == "cursor" {
+            mapping["nextCursor"] = json!(page.next_cursor);
+            mapping["previousCursor"] = json!(page.previous_cursor);
+        }
+    }
+    out.push_str(&format!("\nexport function start(root, request, can) {{\n  const requests = createRequests(request);\n  const mapping = {};\n{}  const operations = [\n", format!("{mapping:#}").replace('\n',"\n  "),if pager {"  mapping.pager = createPager(mapping);\n"} else {""}));
     for op in page.operations.iter().filter(|op| !op.hidden) {
         let fields = op
             .fields
@@ -938,6 +1016,13 @@ pub fn page(ws: &mut Workspace, plan: &mut Plan, page: &Page, attach: bool) -> R
         "scripts/generated/resource.js",
         include_str!("resource.js").into(),
     )?;
+    if !page.paging.is_empty() || !page.has_more.is_empty() {
+        plan.managed(
+            ws,
+            "scripts/generated/_paging.js",
+            include_str!("paging.js").into(),
+        )?;
+    }
     if !page.used_dictionaries().is_empty() {
         plan.managed(
             ws,

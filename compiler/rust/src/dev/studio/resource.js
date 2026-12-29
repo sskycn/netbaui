@@ -10,9 +10,10 @@ function button(label, variant = '', type = 'button') {
   node.type = type;
   return node;
 }
-function read(value, path) {
+function read(value, path, optional = false) {
   if (!path) return value;
   for (const key of path.split('.')) {
+    if (optional && (value == null || !Object.hasOwn(value,key))) return;
     if (value == null || !Object.hasOwn(value, key)) throw new Error('请检查响应字段 ' + path);
     value = value[key];
   }
@@ -107,7 +108,7 @@ const mounted = new WeakMap();
 export function mountResource(root, createTable, mapping, operations, can, lookups) {
   mounted.get(root)?.destroy();
   const lifetime = new AbortController();
-  const { rowKey, pageKey, sizeKey, rows, total, columns } = mapping;
+  const { rowKey, pageKey, sizeKey, rows, total, columns, pager } = mapping;
   const list = operations.find(op => op.kind === 'list');
   const card = element('div', 'nb-card nb-card-body nb-stack');
   const toolbar = element('div', 'nb-toolbar');
@@ -231,16 +232,19 @@ export function mountResource(root, createTable, mapping, operations, can, looku
     table = createTable(target, {
       caption: root.getAttribute('aria-label') || '数据列表',
       columns: columns.map(c=>tableColumn(c,lookups)),
-      rowKey:rowKey || undefined, actions, pagination:{ pageSize:10 },
+      rowKey:rowKey || undefined, actions, pagination:pager?.pagination || {pageSize:10},
       labels:{ actions:'操作', pageSize:'每页条数', loading:'正在查询…', refreshing:'正在刷新…', empty:'暂无数据', retry:'重试',
         error:'列表加载失败，请检查请求与响应映射', previous:'上一页', next:'下一页', page:'第', total:'共', records:'条记录' },
-      async dataSource({ page, pageSize }, { signal }) {
+      async dataSource(state, { signal }) {
         if (!can(list.id)) throw new Error('列表不可用');
+        const { page, pageSize } = state;
         const query = { ...filters };
-        if (pageKey) Object.assign(query, { [pageKey]:page, [sizeKey]:pageSize });
+        if (pager) pager.query(query,state);
+        else if (pageKey) Object.assign(query, { [pageKey]:page, [sizeKey]:pageSize });
         const result = await list.run({ query, signal });
         const values = read(result, rows);
         if (!Array.isArray(values)) throw new Error('列表路径无效');
+        if (pager) return pager.result(result,values,state,read);
         if (pageKey) return { rows:values, total:read(result,total) };
         return { rows:values.slice((page-1)*pageSize, page*pageSize), total:values.length };
       }
@@ -276,6 +280,7 @@ export function mountResource(root, createTable, mapping, operations, can, looku
       function refresh() {
         notice.hidden = true;
         if (!table) attachTable();
+        else if (pager?.pagination.mode==='cursor') table.reset();
         else if (table.getState().page !== 1) table.setPage(1);
         else table.refresh();
       }

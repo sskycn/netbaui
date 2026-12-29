@@ -2,6 +2,8 @@
 
 [简体中文](workflow-progress.zh-CN.md) · [Original 65 checks](audit-0.12.0.md) · [Development workflow](workflow.md)
 
+See the [26 follow-up checks, scope and results](workflow-increments.md) for the latest work. The following record describes `bff0fa4`.
+
 This update starts at main `4e617e7`. Version fields remain at 0.13.0. The historical checklist stays intact. Local project management (4.1) moved from partial to done. Studio creation and switching (4.2) moved from missing to done. Cross-process caching (5.7) moved from missing to partial. The other ratings still apply. That gives **39 done, 23 partial and 3 missing**. These results apply to the local candidate build. No new package has been published.
 
 ## Acceptance checks and limits

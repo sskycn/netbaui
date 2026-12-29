@@ -8,10 +8,10 @@ export async function post(path, payload = {}, signal) {
     body:file ? payload : JSON.stringify(payload)
   });
   if (!response.headers.get('Content-Type')?.includes('application/json')) {
-    throw new Error(response.status === 413 ? file || path.startsWith('batch/') ? '文档或批次超过 4 MiB' : '配置超过 1 MiB，请减少操作或列' : 'Studio 会话已结束，请重新打开开发地址');
+    throw new Error(response.status === 413 ? path.startsWith('source/') ? '源码请求过大，请缩小页面' : file || path.startsWith('batch/') ? '文档或批次超过 4 MiB' : '配置超过 1 MiB，请减少操作或列' : 'Studio 会话已结束，请重新打开开发地址');
   }
   const value = await response.json();
-  if (!response.ok) throw new Error(value.error);
+  if (!response.ok) throw Object.assign(new Error(value.error),{diagnostic:value.diagnostic});
   return value;
 }
 
@@ -52,7 +52,7 @@ export function labelled(name, input) {
 }
 
 // Each editor owns its own history. Keep snapshots in the tab, never on disk.
-export function editHistory(undo, redo, snapshot, restore) {
+export function editHistory(undo, redo, snapshot, restore, limit = 60) {
   const past = [], future = [];
   function update() {
     undo.disabled = !past.length;
@@ -71,7 +71,7 @@ export function editHistory(undo, redo, snapshot, restore) {
   update();
   return {
     remember() {
-      if (past.length >= 60) past.shift();
+      if (past.length >= limit) past.shift();
       past.push(snapshot());
       future.length = 0;
       update();

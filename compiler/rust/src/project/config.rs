@@ -117,7 +117,7 @@ pub(super) struct Config {
     pub out: PathBuf,
     pub single: Option<(String, String)>,
     pub dist: PathBuf,
-    exports: HashMap<String, String>,
+    pub(super) exports: HashMap<String, String>,
 }
 
 #[derive(Deserialize, PartialEq)]

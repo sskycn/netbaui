@@ -4,7 +4,7 @@
 
 `netbaui openapi` and the standalone `netbaui-rs openapi` share one interface and exit codes. Run the same command for initial generation and incremental syncs. **Preview is the default. Only `--write` changes files.** Generation reads the named documents and never invokes business operations. Rebuild older private archives from this checkout and install the matching CLI first.
 
-The native CLI and Studio keep the top-level `data` convention. For nested responses they follow a single `data`, `payload`, `result` or `page` wrapper alongside metadata. For example `payload.page.records` can use `payload.page.meta.count`. A numeric `total`, `totalCount` or `count` beside the collection wins over a count under `pagination` or `meta`. Detail responses use their own path, for example `data.result`. Check the generated mapping before writing. Use explicit `rows` and `total` paths for ambiguous collections. Cursor protocols remain application code. When numeric paging is unavailable, `cursor`, `pageToken`, `nextCursor` and `continuationToken` generate a review warning.
+The native CLI and Studio keep the top-level `data` convention. For nested responses they follow a single `data`, `payload`, `result` or `page` wrapper alongside metadata. For example `payload.page.records` can use `payload.page.meta.count`. A numeric `total`, `totalCount` or `count` beside the collection wins over a count under `pagination` or `meta`. Detail responses use their own path, for example `data.result`. Check the generated mapping before writing. Use explicit `rows` and `total` paths for ambiguous collections. Review inferred pagination with `--list --json`. Keep application-specific protocols in your request adapter.
 
 ## Generate from direct inputs
 
@@ -52,7 +52,7 @@ pnpm netbaui openapi --config my-admin/netbaui.config.json --check
 pnpm netbaui build --config my-admin/netbaui.config.json
 ```
 
-A version 1 batch has a global `menu` boolean and a nonempty `sources` array. Each source has an `input`, optional request prefix `base` and optional `pages` array. Omitting `base` preserves the existing page’s prefix. New pages default to the current origin root. The static site’s `base` is independent. Each explicit page requires a unique `slug` and nonempty `operations`. It may override `title`, `rowKey`, `rows`, `total`, `pageKey` and `sizeKey`. The CLI rejects unknown fields, empty lists, duplicate selections, combinations across resources and invalid mappings. Each page has at most one list. Row actions require a readable row key. Server paging requires two distinct query parameters and valid collection and count paths. For example, set `"rows": "payload.entries"` for an array of objects and `"total": "meta.found"` for a numeric count. Use an empty collection path and local pagination for a root array.
+A version 1 batch has a global `menu` boolean and a nonempty `sources` array. Each source has an `input`, optional request prefix `base` and optional `pages` array. Omitting `base` preserves the existing page’s prefix. New pages default to the current origin root. The static site’s `base` is independent. Each explicit page requires a unique `slug` and nonempty `operations`. It may override `title`, `rowKey`, `rows`, `total`, `pageKey` and `sizeKey`. The CLI rejects unknown fields, empty lists, duplicate selections, combinations across resources and invalid mappings. Each page has at most one list. Row actions require a readable row key. Numbered paging with a total requires two distinct query parameters and valid collection and count paths. For example, set `"rows": "payload.entries"` for an array of objects and `"total": "meta.found"` for a numeric count. Use an empty collection path and local pagination for a root array.
 
 [Edit the default manifest in Studio](dev-studio.md#edit-a-batch-visually). With global `menu` enabled, an explicit page may use `"menu": false` to skip its link or `"menuTitle": "Project list"` to label a new link. The default label is the page title. Labels can have up to 80 characters. Existing links remain intact. Both fields are optional version 1 extensions. Upgrade local and CI tools before using them because older CLIs reject unknown keys.
 
@@ -67,6 +67,32 @@ The first write generates **two pages, six operations and two menu links**. The 
 | `GET /teams` | Read a root array and paginate locally |
 
 The project supplies `request({ operation, method, path, query, body, signal })`. The page’s `can(operation, row)` controls visibility. Servers enforce authorization. Opening a generated list may send a real request. The example files provide no backend.
+
+## Choose a list protocol
+
+Each entry under `sources[].pages` can select one protocol. This example assumes an optional string query named `after`, a `limit` query and an optional token in the response.
+
+```json
+{
+  "slug": "members",
+  "operations": ["listMembers"],
+  "rows": "data.items",
+  "paging": "cursor",
+  "pageKey": "after",
+  "sizeKey": "limit",
+  "nextCursor": "data.meta.token"
+}
+```
+
+| Response | Mapping |
+| --- | --- |
+| Complete collection | No paging parameters. A root array uses `rows: ""`. The table slices the returned records locally. |
+| Numbered pages | Use `pageKey` and `sizeKey` with `rows` and numeric `total`. The first page is 1. Set `paging` to `zero` for page 0. |
+| Offset and limit | Use `paging: "offset"`, e.g. `pageKey: "offset"` and `sizeKey: "limit"`. The offset is the number of records skipped. |
+| No total | For either numeric protocol use a boolean `hasMore` path in place of `total`. Navigation is sequential. |
+| Opaque tokens | Set `paging: "cursor"`, `pageKey` and `nextCursor`. A fixed-size service can omit `sizeKey`. An optional `previousCursor` maps a reverse token. Otherwise Back uses the current search history. |
+
+The first request omits the cursor. Later requests pass the token unchanged as a query value, never as a URL. Omit the next token or return null on the last page. A repeated current token, invalid count or failed request shows a retry action. A new search, filter reset or size change returns to the start. Ambiguous responses need explicit paths. The generated `ListResponse` describes mapped fields only. Non-default paging uses `_paging.js` on demand. Update Studio and CI together before using new fields in a version 1 file.
 
 ## Standalone requests
 
@@ -116,7 +142,7 @@ Identify sources by normalized project-relative file path or a persistable full 
 | Default path | Ownership and conflict handling |
 | --- | --- |
 | `src/pages/<slug>/index.html`, `src/scripts/<slug>.js`, shared `src/scripts/api.js` | Create only when absent. The project maintains these files. Reject unrelated existing entries for new pages |
-| `src/layouts/generated/<slug>.html`, `src/scripts/generated/<slug>.js`, `<slug>.requests.js`, `<slug>.requests.d.ts`, `src/scripts/generated/<slug>.types.d.ts`, shared `src/scripts/generated/resource.js` and optional `src/scripts/generated/_lookups.js` | Write changed content only. If replacement would overwrite a manual edit, block the batch and list the paths |
+| `src/layouts/generated/<slug>.html`, `src/scripts/generated/<slug>.js`, `<slug>.requests.js`, `<slug>.requests.d.ts`, `src/scripts/generated/<slug>.types.d.ts`, shared `src/scripts/generated/resource.js` and optional `src/scripts/generated/_lookups.js` and `src/scripts/generated/_paging.js` | Write changed content only. If replacement would overwrite a manual edit, block the batch and list the paths |
 | `src/layouts/menu.html` | Merge missing links in one patch when enabled. Append in manifest order or stable slug order for discovery. Match both `data-nb-id` and resolved target. Keep existing labels, icons and groups. Reject conflicting identities. List manual links for unknown layouts |
 | `.netbaui/studio.json` | Merge version 1 pages, sources, original defaults and file digests once. Preserve unrelated pages. Commit with the sources for reproducible checks. Publication does not require this file |
 

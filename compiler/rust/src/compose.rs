@@ -59,6 +59,8 @@ fn slot_name(key: &str) -> &str {
 pub struct Templates {
     #[cfg(feature = "project")]
     pub template: Option<crate::project::ssr::Source>,
+    #[cfg(feature = "project")]
+    pub inputs: Option<crate::project::Inputs>,
     root: PathBuf,
     nodes: HashMap<PathBuf, Node>,
     bytes: usize,
@@ -107,6 +109,8 @@ impl Templates {
             root,
             #[cfg(feature = "project")]
             template: None,
+            #[cfg(feature = "project")]
+            inputs: None,
             nodes: HashMap::new(),
             bytes: 0,
         }
@@ -192,6 +196,12 @@ impl Composer<'_> {
             (_, Some(node)) => node.at.origin.input.clone(),
             _ => self.read(path, &name, at)?,
         };
+        #[cfg(feature = "project")]
+        if cached.is_none()
+            && let Some(inputs) = &mut self.cache.inputs
+        {
+            inputs.record(&name, crate::project::digest(input.as_bytes()));
+        }
         self.bytes += input.len();
         if self.bytes > self.options.max_bytes {
             return Err(at.error("NB2004", "Expanded sources exceed byte limit"));

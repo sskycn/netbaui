@@ -304,3 +304,31 @@ mapping('dictionary sync detaches an incompatible ancestor and its dependent cha
   }
   assert.equal(result.review.changes.filter(c=>c.includes('解除字典绑定')).length,3);
 });
+
+mapping('offset and opaque cursor pagination validate paths, types and sync without guessing',async (parse,reconcile)=>{
+  const doc=example();
+  const get=doc.paths['/members'].get;
+  const fields=get.responses[200].content['application/json'].schema.properties.data.properties;
+  const page=get.parameters.find(p=>p.name==='page');
+  page.name='offset';
+  const offset=(await parse(doc)).groups[0];
+  assert.equal(offset.paging,'offset');
+  assert.equal(offset.pageKey,'offset');
+  page.name='cursor';
+  page.schema={type:'string'};
+  page.required=false;
+  delete fields.total;
+  fields.meta={type:'object',properties:{nextCursor:{type:'string'},prevCursor:{type:'string'}}};
+  const cursor=(await parse(doc)).groups[0];
+  assert.equal(cursor.paging,'cursor');
+  assert.equal(cursor.nextCursor,'data.meta.nextCursor');
+  assert.equal(cursor.previousCursor,'data.meta.prevCursor');
+  assert.equal(cursor.sizeKey,'limit');
+  assert.equal((await reconcile([cursor],cursor)).page.nextCursor,cursor.nextCursor);
+  fields.nextPageToken={type:'string'};
+  assert.ok(!(await parse(doc)).groups[0].paging);
+  fields.nextPageToken.writeOnly=true;
+  assert.equal((await parse(doc)).groups[0].paging,'cursor');
+  fields.meta.properties.nextCursor.writeOnly=true;
+  assert.ok(!(await parse(doc)).groups[0].paging);
+});

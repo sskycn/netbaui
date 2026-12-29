@@ -25,7 +25,7 @@ pub(super) fn html_file(cfg: &Config, page: &PageRecord, root: &Node) -> Compile
     if super::ssr::is_template(&page.entry) && opts.html_mode == HtmlMode::Minimal {
         opts.html_mode = HtmlMode::Compact;
     }
-    let text = if cfg.settings.max_compress
+    let mut text = if cfg.settings.max_compress
         && cfg.settings.minify
         && opts.html_mode == HtmlMode::Minimal
     {
@@ -33,6 +33,14 @@ pub(super) fn html_file(cfg: &Config, page: &PageRecord, root: &Node) -> Compile
     } else {
         html::serialize(root, &opts)?
     };
+    // A hand-authored document may use its BOM as its only encoding
+    // declaration. HTML parsing strips that marker before serialization.
+    if !super::ssr::is_template(&page.entry)
+        && root.at.origin.input.starts_with('\u{feff}')
+        && !text.starts_with('\u{feff}')
+    {
+        text.insert(0, '\u{feff}');
+    }
     Ok(File::new(format!("page:{}", page.entry), text.into_bytes()))
 }
 

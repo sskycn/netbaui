@@ -4,7 +4,7 @@
 
 `netbaui openapi` 和原生 `netbaui-rs openapi` 使用相同的参数和退出码。首次运行生成页面，再次运行按同一来源和保存的映射增量同步。**默认预览，只有 `--write` 会写入。** 命令只读取指定的接口文档，不调用业务接口。使用旧版私有包时，请先用当前源码重新构建并安装匹配的 CLI。
 
-原生 CLI 和 Studio 保留顶层 `data` 优先规则。嵌套响应可逐层识别元数据旁唯一的 `data`、`payload`、`result` 或 `page`，例如列表 `payload.page.records` 和总数 `payload.page.meta.count`。同层数字字段 `total`、`totalCount`、`count` 优先于 `pagination` 或 `meta` 内的数字。详情独立推断，例如 `data.result`。写入前请检查映射，歧义列表请明确配置 `rows` 与 `total`。游标协议仍由应用处理。未识别出数字分页时，`cursor`、`pageToken`、`nextCursor`、`continuationToken` 会触发审阅提示。
+原生 CLI 和 Studio 保留顶层 `data` 优先规则。嵌套响应可逐层识别元数据旁唯一的 `data`、`payload`、`result` 或 `page`，例如列表 `payload.page.records` 和总数 `payload.page.meta.count`。同层数字字段 `total`、`totalCount`、`count` 优先于 `pagination` 或 `meta` 内的数字。详情独立推断，例如 `data.result`。写入前请检查映射，歧义列表请明确配置 `rows` 与 `total`。用 `--list --json` 核对推断的分页映射。特殊协议可在应用的请求适配器中处理。
 
 ## 一次性生成
 
@@ -52,7 +52,7 @@ pnpm netbaui openapi --config my-admin/netbaui.config.json --check
 pnpm netbaui build --config my-admin/netbaui.config.json
 ```
 
-`version: 1` 清单由全局 `menu` 和非空 `sources` 组成。每个来源指定 `input`，可选请求前缀 `base` 和页面列表 `pages`。省略 `base` 时，已有页面保留原前缀，新页面从同源根路径请求。静态站点的 `base` 独立配置。显式页面要求唯一 `slug` 和非空 `operations`，可覆盖 `title`、`rowKey`、`rows`、`total`、`pageKey`、`sizeKey`。拒绝未知字段、空清单、重复选择、跨资源组合和无效映射。每页最多一个列表。行操作需要可读的行键。服务端分页需要两个不同的查询参数及有效的列表和总数路径。例如用 `"rows": "payload.entries"` 指向对象数组、`"total": "meta.found"` 指向数字。根数组使用空路径并采用本地分页。
+`version: 1` 清单由全局 `menu` 和非空 `sources` 组成。每个来源指定 `input`，可选请求前缀 `base` 和页面列表 `pages`。省略 `base` 时，已有页面保留原前缀，新页面从同源根路径请求。静态站点的 `base` 独立配置。显式页面要求唯一 `slug` 和非空 `operations`，可覆盖 `title`、`rowKey`、`rows`、`total`、`pageKey`、`sizeKey`。拒绝未知字段、空清单、重复选择、跨资源组合和无效映射。每页最多一个列表。行操作需要可读的行键。带总数的页码分页需要两个不同的查询参数及有效的列表和总数路径。例如用 `"rows": "payload.entries"` 指向对象数组、`"total": "meta.found"` 指向数字。根数组使用空路径并采用本地分页。
 
 在 [Studio 的批量生成面板](dev-studio.zh-CN.md#可视化编辑批次清单)可以直接编辑默认清单。全局 `menu` 开启时，指定页面可用 `"menu": false` 跳过该页，或用 `"menuTitle": "项目列表"` 设置新增链接的文字，默认使用页面标题。名称最多 80 个字符。只追加缺少的菜单项，已有链接保持原样。这两项是可选的版本 1 扩展。旧版 CLI 拒绝未知字段，团队使用扩展前请先升级本地和 CI 的工具。
 
@@ -67,6 +67,32 @@ pnpm netbaui build --config my-admin/netbaui.config.json
 | `GET /teams` | 读取根数组，使用本地分页 |
 
 应用通过 `request({ operation, method, path, query, body, signal })` 对接后端。页面的 `can(operation, row)` 控制操作可见性。服务端负责最终授权。生成的列表页打开后可能发送真实请求，示例文档本身不提供后端。
+
+## 选择列表分页协议
+
+在 `sources[].pages` 的页面条目配置一种协议。下例假定请求包含可选字符串 `after` 和条数参数 `limit`，响应中的下一页令牌可以省略。
+
+```json
+{
+  "slug": "members",
+  "operations": ["listMembers"],
+  "rows": "data.items",
+  "paging": "cursor",
+  "pageKey": "after",
+  "sizeKey": "limit",
+  "nextCursor": "data.meta.token"
+}
+```
+
+| 数据格式 | 映射 |
+| --- | --- |
+| 一次返回全集 | 不配置分页参数。根数组使用 `rows: ""`。由表格在本地切片。 |
+| 页码 | 使用 `pageKey`、`sizeKey`、`rows` 和数字 `total` 路径。默认从 1 开始，`paging` 为 `zero` 时从 0 开始。 |
+| 偏移量 | 设置 `paging: "offset"`，例如 `pageKey: "offset"` 和 `sizeKey: "limit"`。偏移量等于跳过的记录条数。 |
+| 无总数 | 上述两种数字协议可用布尔字段路径 `hasMore` 代替 `total`，按顺序前后翻页。 |
+| 游标 | 配置 `paging: "cursor"`、`pageKey` 和 `nextCursor`。服务端固定条数时可省略 `sizeKey`。可选 `previousCursor` 指向上一页游标，否则回退使用本次查询历史。 |
+
+首次请求省略游标。后续将原令牌作为查询值传给原接口，绝不把令牌当作 URL。末页省略下一页令牌或返回 null。下一页令牌与当前令牌相同、总数非法或请求失败时显示重试操作。重新查询、清空筛选或调整条数会回到起点。有歧义时请显式设置路径。生成的 `ListResponse` 仅描述映射字段。扩展分页按需引入 `_paging.js`。在版本 1 清单中使用新字段前请同步升级 Studio 和 CI 工具。
 
 ## 独立请求模块
 
@@ -116,7 +142,7 @@ pending · 2 pages · 4 files
 | 默认路径 | 归属与冲突处理 |
 | --- | --- |
 | `src/pages/<slug>/index.html`、`src/scripts/<slug>.js`、共享 `src/scripts/api.js` | 仅缺失时创建，后续由项目维护。新页面遇到已有手写入口时终止 |
-| `src/layouts/generated/<slug>.html`、`src/scripts/generated/<slug>.js`, `<slug>.requests.js`, `<slug>.requests.d.ts`, `src/scripts/generated/<slug>.types.d.ts`、共享 `src/scripts/generated/resource.js`、可选的 `src/scripts/generated/_lookups.js` | 只写内容变化的文件。手改受管文件且将被替换时阻止整个批次，列出冲突路径 |
+| `src/layouts/generated/<slug>.html`、`src/scripts/generated/<slug>.js`, `<slug>.requests.js`, `<slug>.requests.d.ts`, `src/scripts/generated/<slug>.types.d.ts`、共享 `src/scripts/generated/resource.js`、可选的 `src/scripts/generated/_lookups.js` 和 `src/scripts/generated/_paging.js` | 只写内容变化的文件。手改受管文件且将被替换时阻止整个批次，列出冲突路径 |
 | `src/layouts/menu.html` | 启用菜单后一次合并全部缺失链接。按清单顺序追加，自动发现使用稳定的标识顺序。用 `data-nb-id` 和解析后的目标路径核对身份，保留已有标题、图标和分组。标识与目标冲突时报错。未知布局列出待手工接入的链接 |
 | `.netbaui/studio.json` | 合并一次，复用版本 1 的页面、来源、原始默认值和文件摘要，保留其他页面。应与源码一起提交以便 CI 复现。发布不需要此文件 |
 

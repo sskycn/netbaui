@@ -1,4 +1,5 @@
 import { createTable } from './netbaui-data.min.js';
+import { createPager } from './paging.js';
 import { mountResource } from './resource.js';
 import { createLookups } from './lookups.js';
 
@@ -70,11 +71,11 @@ export function preview(page) {
 export function simulate(page,root,trace,failControl,emptyControl) {
   root.setAttribute('aria-label', page.title);
   trace.textContent = '等待操作';
-  const { rowKey, rows, total, pageKey, sizeKey } = page;
+  const { rowKey, rows, total, pageKey, sizeKey, paging, nextCursor, previousCursor } = page;
   const columns = page.columns.filter(c => c.visible);
   const list = page.operations.find(op => op.kind === 'list');
   const {record,lookups}=simulateDictionaries(page);
-  let records = Array.from({ length:4 }, (_, i) => record(i));
+  let records = Array.from({ length:paging || page.hasMore ? 24 : 4 }, (_, i) => record(i));
   let sequence = records.length;
   function run(op, { id, query, body, signal }) {
     signal.throwIfAborted();
@@ -93,9 +94,18 @@ export function simulate(page,root,trace,failControl,emptyControl) {
         name === pageKey || name === sizeKey || (Object.hasOwn(r,name) && op.fields.some(f=>f.name===name && f.dictionary)
           ? r[name]===value : Object.values(r).some(v => String(v).includes(String(value))))));
       const length = data.length;
-      if (pageKey) data = data.slice((query[pageKey]-1)*query[sizeKey], query[pageKey]*query[sizeKey]);
+      const size=query[sizeKey] || 10;
+      const position=query[pageKey];
+      const start=paging==='cursor' ? Number(position?.slice(1) || 0) : paging==='offset' ? position :
+        (position-(paging==='zero'?0:1))*size;
+      if (pageKey) data = data.slice(start,start+size);
       const result = put(Object.create(null), rows, data);
       if (total && rows) put(result,total,length);
+      if (page.hasMore && rows) put(result,page.hasMore,start+size<length);
+      if (paging==='cursor') {
+        if (nextCursor && start+size<length) put(result,nextCursor,'c'+(start+size));
+        if (previousCursor && start>0) put(result,previousCursor,'c'+Math.max(0,start-size));
+      }
       return result;
     }
     if (op.kind === 'detail') {
@@ -115,7 +125,7 @@ export function simulate(page,root,trace,failControl,emptyControl) {
       throw new Error('行操作需要列表与有效的行键');
     const operations = page.operations.filter(op=>!op.hidden).map(op => ({ ...op, row:op.path.includes('{'),
       fields:op.fields.filter(f => f.visible), run:args => run(op,args) }));
-    return mountResource(root, createTable, { ...page, columns }, operations, () => true,lookups);
+    return mountResource(root, createTable, { ...page, columns, pager:paging || page.hasMore ? createPager(page) : null }, operations, () => true,lookups);
   } catch (error) { lookups?.destroy(); root.textContent = error.message; }
 }
 

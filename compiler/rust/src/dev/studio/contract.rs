@@ -20,6 +20,12 @@ pub(super) struct Contract {
 pub(super) struct ListPaths<'a> {
     pub rows: Option<&'a str>,
     pub total: Option<&'a str>,
+    pub paging: Option<&'a str>,
+    pub position: Option<&'a str>,
+    pub size: Option<&'a str>,
+    pub more: Option<&'a str>,
+    pub next: Option<&'a str>,
+    pub previous: Option<&'a str>,
 }
 
 struct Reader<'a> {
@@ -465,32 +471,169 @@ impl<'a> Reader<'a> {
                 .map(|f| f.name.clone())
                 .unwrap_or_default();
             let param = |names: &[&str]| {
-                action
-                    .fields
-                    .iter()
-                    .find(|f| names.iter().any(|k| f.name.eq_ignore_ascii_case(k)))
-                    .map(|f| f.name.clone())
+                let mut fields = action.fields.iter().filter(|f| {
+                    f.place == "query" && names.iter().any(|k| f.name.eq_ignore_ascii_case(k))
+                });
+                let one = fields.next()?;
+                fields.next().is_none().then(|| one.name.clone())
             };
-            match (
-                param(&["page", "pageNum", "pageNo", "pageNumber"]),
-                param(&["pageSize", "size", "limit", "per_page"]),
-            ) {
-                (Some(p), Some(s)) if !list.total.is_empty() => {
-                    list.page_key = p;
-                    list.size_key = s;
+            let size = paths
+                .size
+                .map(str::to_owned)
+                .or_else(|| param(&["pageSize", "page_size", "size", "limit", "per_page"]));
+            let position = |mode: &str, names: &[&str]| {
+                if paths
+                    .paging
+                    .is_some_and(|p| p != mode && !(p == "zero" && mode.is_empty()))
+                {
+                    return None;
                 }
-                (None, None) => (),
-                _ => self
-                    .warnings
-                    .push(format!("{location} · 请确认分页参数与总数路径")),
-            }
-            if list.page_key.is_empty()
-                && let Some(cursor) =
-                    param(&["cursor", "pageToken", "nextCursor", "continuationToken"])
+                paths
+                    .position
+                    .filter(|_| paths.paging.is_some())
+                    .map(str::to_owned)
+                    .or_else(|| param(names))
+            };
+            let number = position("", &["page", "pageNum", "pageNo", "pageNumber"]);
+            let offset = position("offset", &["offset", "skip"]);
+            let cursor = position(
+                "cursor",
+                &[
+                    "cursor",
+                    "pageToken",
+                    "page_token",
+                    "nextCursor",
+                    "continuationToken",
+                ],
+            );
+            let mut more = String::new();
+            if let Some(name) = paths.more {
+                if !name.is_empty() && self.at_path(&root, name)?.kind != "boolean" {
+                    return Err(format!("后续分页标识必须是布尔值 · {name}"));
+                }
+                more = name.to_owned();
+            } else if list.total.is_empty()
+                && cursor.is_none()
+                && size.is_some()
+                && (number.is_some() || offset.is_some())
             {
-                self.warnings.push(format!(
-                    "{location} · {cursor} 是游标参数，请由应用处理后续请求。生成页仅展示单次响应"
-                ));
+                let mut candidates = [
+                    "hasMore",
+                    "has_more",
+                    "hasNext",
+                    "meta.hasMore",
+                    "pagination.hasMore",
+                ]
+                .into_iter()
+                .map(path)
+                .filter(|s| self.at_path(&root, s).is_ok_and(|m| m.kind == "boolean"));
+                if let Some(name) = candidates.next()
+                    && candidates.next().is_none()
+                {
+                    more = name;
+                }
+            }
+            let numeric = !list.total.is_empty() || !more.is_empty();
+            if let (Some(p), Some(s)) = (&number, &size)
+                && numeric
+            {
+                list.page_key = p.clone();
+                list.size_key = s.clone();
+                list.has_more = more;
+            } else if let Some(c) = cursor {
+                // Never infer an ambiguous token or treat a URL as a token.
+                let token = |specified: Option<&str>, names: &[&str]| -> Result<String> {
+                    if let Some(name) = specified {
+                        if !name.is_empty() && self.at_path(&root, name)?.kind != "string" {
+                            return Err(format!("游标路径必须指向字符串 · {name}"));
+                        }
+                        return Ok(name.into());
+                    }
+                    let mut found = String::new();
+                    for container in ["", "meta", "pagination", "pageInfo"] {
+                        let nested;
+                        let fields = if container.is_empty() {
+                            model
+                        } else {
+                            let Some(raw) = model.properties.get(container) else {
+                                continue;
+                            };
+                            let Ok(value) = self.schema(raw, 0) else {
+                                continue;
+                            };
+                            if raw["writeOnly"] == true || value.raw["writeOnly"] == true {
+                                continue;
+                            }
+                            nested = value;
+                            &nested
+                        };
+                        for &name in names {
+                            if let Some(raw) = fields.properties.get(name)
+                                && raw["writeOnly"] != true
+                                && self
+                                    .schema(raw, 0)
+                                    .is_ok_and(|s| s.kind == "string" && s.raw["writeOnly"] != true)
+                            {
+                                if !found.is_empty() {
+                                    return Ok(String::new());
+                                }
+                                found = if container.is_empty() {
+                                    path(name)
+                                } else {
+                                    path(&format!("{container}.{name}"))
+                                };
+                            }
+                        }
+                    }
+                    Ok(found)
+                };
+                let next = token(
+                    paths.next,
+                    &[
+                        "nextCursor",
+                        "next_cursor",
+                        "nextPageToken",
+                        "next_page_token",
+                        "continuationToken",
+                    ],
+                )?;
+                let previous = token(
+                    paths.previous,
+                    &[
+                        "previousCursor",
+                        "prevCursor",
+                        "previous_cursor",
+                        "prev_cursor",
+                        "previousPageToken",
+                    ],
+                )?;
+                if !next.is_empty()
+                    && offset.is_none()
+                    && number.is_none()
+                    && action
+                        .fields
+                        .iter()
+                        .any(|f| f.name == c && f.kind == "string" && !f.required)
+                {
+                    list.paging = "cursor".into();
+                    list.page_key = c;
+                    list.size_key = size.unwrap_or_default();
+                    list.next_cursor = next;
+                    list.previous_cursor = previous;
+                } else {
+                    self.warnings.push(format!("{location} · {c} 是游标参数，无法确认分页参数或唯一的下一页游标，请手动核对"));
+                }
+            } else if let (Some(p), Some(s)) = (&offset, &size)
+                && number.is_none()
+                && numeric
+            {
+                list.page_key = p.clone();
+                list.size_key = s.clone();
+                list.paging = "offset".into();
+                list.has_more = more;
+            } else if size.is_some() || number.is_some() || offset.is_some() {
+                self.warnings
+                    .push(format!("{location} · 请确认分页参数与总数路径"));
             }
             action.kind = "list".into();
         } else {
@@ -752,6 +895,10 @@ pub(super) fn parse(doc: &Value, paths: &HashMap<&str, ListPaths<'_>>) -> Result
             group.row_key = page.row_key;
             group.page_key = page.page_key;
             group.size_key = page.size_key;
+            group.paging = page.paging;
+            group.has_more = page.has_more;
+            group.next_cursor = page.next_cursor;
+            group.previous_cursor = page.previous_cursor;
         }
     }
     for page in groups.values_mut() {

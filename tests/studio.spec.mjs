@@ -520,3 +520,83 @@ test('File YAML, invalid input and URL query handling leave credentials and cont
     await new Promise(resolve=>server.close(resolve));
   }
 });
+
+for (const mode of ['cursor','offset','zero','hasMore','fixed']) test('generated '+mode+' pages navigate, retry and restart filtered results',async({page})=>{
+  await workspace(async(_,app,cwd)=>{
+    const doc=JSON.parse(readFileSync(join(root,'compiler/rust/src/dev/studio/example.json'),'utf8'));
+    const get=doc.paths['/members'].get;
+    const model=get.responses[200].content['application/json'].schema.properties.data.properties;
+    const fixed=mode==='fixed', cursor=mode==='cursor' || fixed;
+    const key=mode==='zero' || mode==='hasMore'?'page':fixed?'after':mode;
+    const parameter=get.parameters.find(p=>p.name==='page');
+    parameter.name=key;
+    if (mode==='hasMore') {
+      delete model.total;
+      model.hasMore={type:'boolean'};
+    }
+    if (fixed) get.parameters=get.parameters.filter(p=>p.name!=='limit');
+    if (cursor) {
+      parameter.schema={type:'string'};
+      delete model.total;
+      model.meta={type:'object',properties:{[fixed?'token':'nextCursor']:{type:'string'}}};
+    }
+    writeFileSync(join(cwd,'members.json'),JSON.stringify(doc));
+    const cli=(...args)=>execFileSync(binary,['--ui-root',root,'openapi',...args],{cwd,encoding:'utf8'});
+    if (mode==='zero' || fixed) {
+      const paging=fixed ? {paging:'cursor',pageKey:'after',nextCursor:'data.meta.token'} : {paging:'zero'};
+      writeFileSync(join(cwd,'netbaui.openapi.json'),JSON.stringify({version:1,sources:[
+        {input:'members.json',pages:[{slug:'members',operations:[get.operationId],...paging}]}
+      ]}));
+      cli('--write');
+      cli('--check');
+    } else {
+      cli('members.json','--write');
+      cli('members.json','--check');
+    }
+    const calls=[];
+    let fail=true;
+    const token='a+b/元=';
+    const first=cursor?null:mode==='hasMore'?'1':'0';
+    const second=cursor?token:mode==='offset'?'10':mode==='hasMore'?'2':'1';
+    const size=fixed?null:'10';
+    expect(readFileSync(join(cwd,'src/scripts/generated/members.types.d.ts'),'utf8')).toContain('export type ListResponse');
+    await page.route(/\/members(?:[/?]|$)/,async route=>{
+      const url=new URL(route.request().url());
+      if (url.pathname!=='/members') return route.continue();
+      const q=url.searchParams;
+      const position=q.get(key);
+      calls.push([position,q.get('limit'),q.get('q')]);
+      const more=position===second;
+      if (fail && more) {fail=false;return route.fulfill({status:500,json:{}});}
+      const items=Array.from({length:more?1:10},(_,i)=>({id:i+1,name:(more?'More':'First')+i}));
+      return route.fulfill({json:{data:{items,total:11,hasMore:!more,meta:more?{}:{[fixed?'token':'nextCursor']:token}}}});
+    });
+    await expect.poll(()=>existsSync(join(cwd,'dist/members/index.html'))).toBe(true);
+    await page.goto(app+'members/');
+    const table=page.locator('table');
+    const next=page.getByRole('button',{name:'下一页',exact:true});
+    await expect(table).toContainText('First0');
+    await next.click();
+    await page.getByRole('button',{name:'重试'}).click();
+    await expect(table).toContainText('More0');
+    await expect(next).toBeDisabled();
+    await page.getByRole('button',{name:'上一页',exact:true}).click();
+    await expect(table).toContainText('First0');
+    expect(calls.slice(0,4)).toEqual([first,second,second,first].map(v=>[v,size,null]));
+    await next.click();
+    await expect(table).toContainText('More0');
+    const search=page.getByLabel('搜索成员');
+    await search.fill('中文');
+    await search.press('Enter');
+    await expect(table).toContainText('First0');
+    expect(calls.at(-1)).toEqual([first,size,'中文']);
+    await page.getByText('清空筛选',{exact:true}).click();
+    await expect.poll(()=>calls.at(-1)).toEqual([first,size,null]);
+    if (fixed) {
+      await expect(page.getByLabel('每页条数')).toHaveCount(0);
+      return;
+    }
+    await page.getByLabel('每页条数').selectOption('20');
+    await expect.poll(()=>calls.at(-1)).toEqual([first,'20',null]);
+  });
+});

@@ -200,6 +200,8 @@ struct State {
     encoder: String,
     source: String,
     files: IndexMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    graph: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     brotli: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -229,6 +231,17 @@ fn read_state(bytes: &[u8], path: &Path, owner: &str) -> CompileResult<State> {
         }
     }
     Ok(old)
+}
+
+pub(super) fn saved(cfg: &Config) -> Option<super::restart::Saved> {
+    let path = state_path(&cfg.out);
+    inspect(&path, &mut HashSet::new()).ok()??;
+    let owner = paths::relative(cfg.out.parent()?, &cfg.src).ok()?;
+    let old = read_state(&fs::read(&path).ok()?, &path, &owner).ok()?;
+    if cfg.settings.precompress && old.encoder != env!("NETBA_ENCODER") {
+        return None;
+    }
+    super::restart::Saved::open(cfg, old.graph?, old.files)
 }
 
 // Index only complete pairs from the last multi-page publication. Leave
@@ -342,6 +355,7 @@ pub(super) fn publish(
     files: &Files,
     dry_run: bool,
     last: Option<&Publication>,
+    graph: Option<serde_json::Value>,
 ) -> CompileResult<Publication> {
     let parent = cfg.out.parent().unwrap();
     let state = state_path(&cfg.out);
@@ -389,6 +403,7 @@ pub(super) fn publish(
             String::new()
         },
         source: owner,
+        graph,
         files: IndexMap::new(),
         brotli: vec![],
         gzip: vec![],
@@ -520,6 +535,7 @@ pub(super) fn publish(
         || (exists
             && changes.is_empty()
             && old.encoder == next.encoder
+            && old.graph == next.graph
             && (unchanged_names || previous.len() == next.files.len())
             && variants.len() == next.brotli.len() + next.gzip.len()
             && next

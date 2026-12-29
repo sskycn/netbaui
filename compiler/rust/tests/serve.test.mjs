@@ -605,3 +605,65 @@ test('explicit SSR verification detects static links to hidden previews before i
   f.cli(['release','ok',...ssr]);
   assert(existsSync(f.path('ok/farm.html')));
 });
+
+test('static deployment plans verify owned files, omit private plans and never require SSH for --check',t=>{
+  const f=fixture(t);
+  const args=['deploy','user@web:/srv/static','--out-dir','site','--check','--json'];
+  f.cli(['release','site']);
+  f.put('site/private.txt','not in the publication');
+  const plan=JSON.parse(f.cli(args));
+  assert.equal(plan.activated,false);
+  const {files,brotli=[],gzip=[]}=f.json('site/netbaui-manifest.json');
+  assert.deepEqual(plan.files,[...files,...brotli,...gzip].map(f=>f.path).sort());
+  assert.match(plan.release,/^[a-f0-9]{64}$/);
+  assert.equal(JSON.parse(f.cli(args)).release,plan.release);
+  for (const target of ['-t:/srv','host:/','host:/srv/../etc','host:/srv/a b','user@host:/home;pwd']) {
+    f.cli(['deploy','--check','--',target],/deployment target/);
+  }
+  f.cli(['rollback','host:/srv/site','unknown'],/release ID/);
+  f.put('site/index.html','modified');
+  f.cli(args,/mismatch/);
+});
+
+test('Linux static activation verifies releases before switching and leaves foreign files alone',
+  {skip:process.platform!=='linux' && 'requires Linux deployment tools'},t=>{
+    const rootDir=realpathSync(mkdtempSync(join(tmpdir(),'nb-activate-')));
+    t.after(()=>rmSync(rootDir,{recursive:true,force:true}));
+    const site=join(rootDir,'site');
+    const page=join(site,'current/index.html');
+    mkdirSync(site);
+    mkdirSync(join(rootDir,'public'));
+    const sha=data=>createHash('sha256').update(data).digest('hex');
+    function make(body) {
+      const sums=sha(body)+'  public/index.html\n';
+      writeFileSync(join(rootDir,'sums'),sums);
+      writeFileSync(join(rootDir,'public/index.html'),body);
+      const tar=spawnSync('tar',['-cf','-','sums','public'],{cwd:rootDir});
+      assert.equal(tar.status,0);
+      return {id:sha(sums),archive:tar.stdout};
+    }
+    function activate({id,archive},error) {
+      const r=spawnSync('sh',[join(root,'compiler/rust/src/serve/deploy.sh'),site,id,archive?'install':'rollback'],
+        {encoding:'utf8',input:archive,timeout:10000});
+      if (error) {
+        assert.notEqual(r.status,0);
+        assert.match(r.stderr,error);
+      } else assert.equal(r.status,0,r.stderr);
+      return r.stdout.trim();
+    }
+    const first=make('First');
+    const second=make('Second');
+    const owner=join(site,'mine');
+    writeFileSync(owner,'keep');
+    activate(first,/empty directory/);
+    assert.equal(readFileSync(owner,'utf8'),'keep');
+    renameSync(owner,join(rootDir,'mine'));
+    assert.equal(activate(first),'');
+    assert.equal(activate(second),first.id);
+    assert.equal(readFileSync(page,'utf8'),'Second');
+    assert.equal(activate({id:first.id}),second.id);
+    assert.equal(readFileSync(page,'utf8'),'First');
+    writeFileSync(join(site,'.netbaui-releases',second.id,'public/index.html'),'changed');
+    activate({id:second.id},/Release contents differ/);
+    assert.equal(readFileSync(page,'utf8'),'First');
+  });

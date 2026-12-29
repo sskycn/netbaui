@@ -25,6 +25,16 @@ impl Page {
         ] {
             values.insert(tuple(&["", key]), value.clone());
         }
+        if !self.paging.is_empty() || !self.has_more.is_empty() {
+            for (key, value) in [
+                ("paging", &self.paging),
+                ("hasMore", &self.has_more),
+                ("nextCursor", &self.next_cursor),
+                ("previousCursor", &self.previous_cursor),
+            ] {
+                values.insert(tuple(&["", key]), value.clone());
+            }
+        }
         for f in &self.columns {
             values.insert(tuple(&["", "column", &f.name]), f.label.clone());
         }
@@ -389,8 +399,25 @@ pub(super) fn reconcile(page: &mut Page, old: &Page) -> Result<Review> {
         ("rowKey", "行键", &mut page.row_key, &old.row_key),
         ("pageKey", "页码参数", &mut page.page_key, &old.page_key),
         ("sizeKey", "每页条数参数", &mut page.size_key, &old.size_key),
+        ("paging", "分页模式", &mut page.paging, &old.paging),
+        ("hasMore", "后续分页标识", &mut page.has_more, &old.has_more),
+        (
+            "nextCursor",
+            "下一页游标",
+            &mut page.next_cursor,
+            &old.next_cursor,
+        ),
+        (
+            "previousCursor",
+            "上一页游标",
+            &mut page.previous_cursor,
+            &old.previous_cursor,
+        ),
     ] {
         let keep = match key {
+            "paging" | "hasMore" | "nextCursor" | "previousCursor" => {
+                !prev.is_empty() || old.originals.contains_key(&tuple(&["", key]))
+            }
             "rowKey" => page.columns.iter().any(|f| f.name == *prev),
             "pageKey" | "sizeKey" => {
                 prev.is_empty() || list.is_some_and(|op| op.fields.iter().any(|f| f.name == *prev))

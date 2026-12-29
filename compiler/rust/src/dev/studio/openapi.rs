@@ -145,6 +145,14 @@ struct Selection {
     page_key: Option<String>,
     size_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    paging: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_cursor: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    has_more: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    previous_cursor: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     menu: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     menu_title: Option<String>,
@@ -341,6 +349,12 @@ impl Report {
                     page["pageKey"],
                     page["sizeKey"]
                 );
+                if page["paging"] != "" {
+                    println!(
+                        "  mode={} nextCursor={} previousCursor={}",
+                        page["paging"], page["nextCursor"], page["previousCursor"]
+                    );
+                }
             }
             for note in page["changes"].as_array().unwrap() {
                 println!("  {}", display(note.as_str().unwrap()));
@@ -394,7 +408,7 @@ fn page_summary(page: &Page, enabled: &HashSet<String>, changes: &[String]) -> V
         "id":op.id,"method":op.method,"path":op.path,"kind":op.kind,"fields":fields(&op.fields),"selected":enabled.contains(&op.id)
     })).collect::<Vec<_>>();
     json!({"slug":page.slug,"selected":!enabled.is_empty(),"title":page.title,"base":page.base,"source":page.source_url.as_ref().unwrap_or(&page.source),
-        "rowKey":page.row_key,"rows":page.rows,"total":page.total,"pageKey":page.page_key,"sizeKey":page.size_key,
+        "rowKey":page.row_key,"rows":page.rows,"total":page.total,"paging":page.paging,"hasMore":page.has_more,"nextCursor":page.next_cursor,"previousCursor":page.previous_cursor,"pageKey":page.page_key,"sizeKey":page.size_key,
         "columns":fields(&page.columns),"operations":operations,"changes":changes})
 }
 
@@ -440,12 +454,25 @@ impl Selection {
             ("total", &self.total, &mut page.total),
             ("pageKey", &self.page_key, &mut page.page_key),
             ("sizeKey", &self.size_key, &mut page.size_key),
+            ("paging", &self.paging, &mut page.paging),
+            ("hasMore", &self.has_more, &mut page.has_more),
+            ("nextCursor", &self.next_cursor, &mut page.next_cursor),
+            (
+                "previousCursor",
+                &self.previous_cursor,
+                &mut page.previous_cursor,
+            ),
         ] {
             if let Some(v) = input {
                 if !has_list {
                     return Err(format!("{key} requires a list"));
                 }
-                if key == "rows" && v != &schema.rows || key == "total" && v != &schema.total {
+                if key == "rows" && v != &schema.rows
+                    || key == "total" && v != &schema.total
+                    || key == "hasMore" && !v.is_empty() && v != &schema.has_more
+                    || key == "nextCursor" && !v.is_empty() && v != &schema.next_cursor
+                    || key == "previousCursor" && !v.is_empty() && v != &schema.previous_cursor
+                {
                     return Err(format!("{key} does not match the response schema · {v}"));
                 }
                 *value = v.clone();
@@ -655,6 +682,12 @@ impl Source {
             let mapping = contract::ListPaths {
                 rows: page.rows.as_deref(),
                 total: page.total.as_deref(),
+                paging: page.paging.as_deref(),
+                position: page.page_key.as_deref(),
+                size: page.size_key.as_deref(),
+                more: page.has_more.as_deref(),
+                next: page.next_cursor.as_deref(),
+                previous: page.previous_cursor.as_deref(),
             };
             for selector in &page.operations {
                 paths.insert(selector.as_str(), mapping);

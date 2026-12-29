@@ -17,7 +17,7 @@ use swc_ecma_transforms_base::{
 };
 use swc_ecma_visit::{Visit, VisitMut, VisitMutWith, VisitWith};
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq, serde::Serialize)]
 struct Inputs {
     entries: Vec<String>,
     // Entry sets that actually load together. A change in page composition can
@@ -34,10 +34,62 @@ pub(super) struct Bundle {
     emitted: HashMap<usize, Rc<Emitted>>,
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Imports {
     names: Vec<String>,
     // Only the leading static imports block evaluation. Leave import() lazy.
     eager: usize,
+}
+
+// Linked files stay in the owned output. Keep only adjacency and digests
+// in the journal. The ordered inputs include co-loading groups and URLs.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(super) struct Linked {
+    key: String,
+    edges: Vec<(String, Imports)>,
+}
+
+impl Linked {
+    pub(super) fn save(bundle: &Bundle) -> Self {
+        Self {
+            key: super::digest(&serde_json::to_vec(&bundle.inputs).unwrap()),
+            edges: bundle
+                .files
+                .keys()
+                .map(|name| (name.clone(), bundle.edges[name].clone()))
+                .collect(),
+        }
+    }
+
+    fn restore(&self, inputs: &Inputs, disk: &super::restart::Saved) -> Option<Rc<Bundle>> {
+        if self.key != super::digest(&serde_json::to_vec(inputs).ok()?) {
+            return None;
+        }
+        let mut files = Files::new();
+        let mut edges = HashMap::new();
+        for (name, imports) in &self.edges {
+            if imports.eager > imports.names.len() || files.contains_key(name) {
+                return None;
+            }
+            let bytes = disk.read(name)?;
+            files.insert(name.clone(), File::new(format!("chunk:{name}"), bytes));
+            edges.insert(name.clone(), imports.clone());
+        }
+        if inputs
+            .entries
+            .iter()
+            .chain(edges.values().flat_map(|i| &i.names))
+            .any(|n| !files.contains_key(n))
+        {
+            return None;
+        }
+        Some(Rc::new(Bundle {
+            inputs: inputs.clone(),
+            files,
+            edges,
+            emitted: HashMap::new(),
+        }))
+    }
 }
 
 impl Bundle {
@@ -1166,6 +1218,7 @@ pub(super) fn split(
     scripts: &[IndexSet<String>],
     minify: bool,
     previous: Option<&Rc<Bundle>>,
+    disk: Option<&super::restart::Saved>,
     retain: bool,
 ) -> CompileResult<Option<Rc<Bundle>>> {
     if scripts.iter().all(IndexSet::is_empty) {
@@ -1202,7 +1255,8 @@ pub(super) fn split(
             .collect(),
         minify,
     };
-    let bundle = match previous {
+    let restored = disk.and_then(|d| d.graph.bundle.as_ref()?.restore(&inputs, d));
+    let bundle = match previous.or(restored.as_ref()) {
         Some(last) if last.inputs == inputs => last.clone(),
         _ => {
             let sources: Files = files

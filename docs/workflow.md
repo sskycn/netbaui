@@ -2,11 +2,11 @@
 
 [简体中文](workflow.zh-CN.md) · [Native CLI](compiler-rust.md) · [API index](public-api.md)
 
-Further work on the [seven-stage checklist](workflow-progress.md) covers the local launcher, template labels, nested data, encoding reuse, host verification and rollback.
+The [26 follow-up checks, scope and results](workflow-increments.md) cover cross-process builds, handwritten pages, pagination and static deployment.
 
 NetbaUI is a Rust and native Web toolkit for creating, designing, integrating, optimizing, testing and shipping front ends. A project can use just CSS, add individual browser modules, or use the native toolchain. The application supplies its API, access policy and business logic.
 
-Read the [0.12.0 review and 0.13.0 verification](audit-0.12.0.md) for the current checklist, measured costs and open work.
+Read the [0.12.0 review and 0.13.0 verification](audit-0.12.0.md) for the historical checklist, measured costs and open work.
 
 ## Historical baseline and acceptance checklist
 

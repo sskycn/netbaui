@@ -2,7 +2,7 @@
 
 [简体中文](audit-0.12.0.zh-CN.md) · [Fleetdesk](../examples/applications/fleetdesk/README.md) · [Architecture and workflow](workflow.md)
 
-See [subsequent work and acceptance results](workflow-progress.md) for changes after this historical comparison.
+For later work see the [initial follow-up](workflow-progress.md) and the [26 follow-up checks, scope and results](workflow-increments.md).
 
 The review starts at main `45b9629` fetched on 2026-12-29. It covers implementation, tests and the unmodified 0.12.0 kit. The second version column includes the fixes tested with the same consumer. The older workflow matrix describes `afda3e2`.
 
