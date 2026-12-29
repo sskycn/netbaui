@@ -95,12 +95,15 @@ export function mountResource(root, createTable, mapping, operations, can) {
   card.append(toolbar);
 
   function open(op, row) {
-    if (active || destroyed || !can(op.id, row)) return;
+    if (dialog.open || destroyed || !can(op.id, row)) return;
     const id = row?.[rowKey];
     if (op.row && ((!Number.isSafeInteger(id) && typeof id !== 'string') || ['', '.', '..'].includes(String(id)))) {
       notify('缺少有效的行键');
       return;
     }
+    // Escape restores focus before the browser dispatches the close event.
+    // A quick reopen must cancel the previous request immediately.
+    active?.abort();
     const controller = new AbortController();
     active = controller;
     const { signal } = controller;
@@ -123,6 +126,7 @@ export function mountResource(root, createTable, mapping, operations, can) {
     form.append(error,footer);
     dialog.replaceChildren(form);
     dialog.onclose = () => {
+      if (dialog.open) return;
       controller.abort();
       active = null;
       dialog.replaceChildren();
@@ -222,7 +226,12 @@ export function mountResource(root, createTable, mapping, operations, can) {
   }
   for (const op of operations.filter(o => o !== list && !o.row && can(o.id))) {
     const trigger = button(op.label,'nb-button-primary');
-    trigger.onclick = () => open(op);
+    trigger.onclick = () => {
+      // Some browsers do not focus a clicked button. Give the native dialog
+      // a return target for Escape and cancellation.
+      trigger.focus({preventScroll:true});
+      open(op);
+    };
     toolbar.append(trigger);
   }
   toolbar.hidden = !toolbar.childElementCount;

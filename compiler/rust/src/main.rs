@@ -12,6 +12,8 @@ const HELP: &str = "NetbaUI Rust HTML compiler
   netbaui-rs init [directory] [--template minimal|shell|admin]
     minimal (default) creates a single page. shell creates a blank App Shell.
     admin creates the nine-page App Shell with sample data.
+  netbaui-rs openapi [SOURCE... | --batch FILE] [--menu] [--list | --write | --check] [--json]
+  Run netbaui-rs openapi --help for page generation and incremental sync.
   netbaui-rs embed (Cargo build script, writes to OUT_DIR)
   netbaui-rs compile src/index.html -o dist/index.html
   netbaui-rs build | check | analyze | watch | dev
@@ -33,20 +35,20 @@ fn report(result: &BuildReport) {
     );
 }
 
-fn run() -> Result<(), String> {
+fn run() -> Result<ExitCode, String> {
     let mut args = env::args().skip(1).peekable();
     // Bump the protocol independently when the JSON request or response shape changes.
     let api = format!("1@{UI_VERSION}");
     match args.peek().map(String::as_str) {
         Some("__node_api") => {
             println!("{api}");
-            return Ok(());
+            return Ok(ExitCode::SUCCESS);
         }
         Some("__bridge") => {
             if args.nth(1).as_ref() != Some(&api) {
                 return Err(format!("NB5003 Expected NetbaUI Node API {api}"));
             }
-            return netbaui_compiler::run_bridge();
+            return netbaui_compiler::run_bridge().map(|()| ExitCode::SUCCESS);
         }
         _ => {}
     }
@@ -61,6 +63,12 @@ fn run() -> Result<(), String> {
         if arg == "--" {
             positional.extend(args);
             break;
+        }
+        if arg == "openapi" && positional.is_empty() {
+            if no_studio || template.is_some() {
+                return Err("NB5002 Invalid openapi options".into());
+            }
+            return Ok(dev::openapi::run(args.collect(), options));
         }
         if !arg.starts_with('-') {
             positional.push(arg);
@@ -78,11 +86,11 @@ fn run() -> Result<(), String> {
         match key {
             "-h" | "--help" => {
                 println!("{HELP}");
-                return Ok(());
+                return Ok(ExitCode::SUCCESS);
             }
             "-v" | "--version" => {
                 println!("{UI_VERSION}");
-                return Ok(());
+                return Ok(ExitCode::SUCCESS);
             }
             "--no-studio" if inline.is_none() && !no_studio => no_studio = true,
             "--template" => {
@@ -144,7 +152,7 @@ fn run() -> Result<(), String> {
     }
     let Some(command) = positional.first().map(String::as_str) else {
         println!("{HELP}");
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     };
     let request = match command {
         "dist"
@@ -154,7 +162,9 @@ fn run() -> Result<(), String> {
                 && options.overrides.keys().all(|key| key == "manifest") =>
         {
             let manifest = options.overrides.get("manifest") == Some(&Value::Bool(true));
-            return netbaui_compiler::build_distribution(manifest).map_err(|e| e.to_string());
+            return netbaui_compiler::build_distribution(manifest)
+                .map(|()| ExitCode::SUCCESS)
+                .map_err(|e| e.to_string());
         }
         "init"
             if positional.len() <= 2
@@ -163,16 +173,20 @@ fn run() -> Result<(), String> {
                 && options.overrides.is_empty() =>
         {
             let dir = positional.get(1).map(String::as_str).unwrap_or(".");
-            return init::run(Path::new(dir), template.as_deref().unwrap_or("minimal"));
+            return init::run(Path::new(dir), template.as_deref().unwrap_or("minimal"))
+                .map(|()| ExitCode::SUCCESS);
         }
-        "embed" if positional.len() == 1 && options.output.is_none() => return embed::run(options),
+        "embed" if positional.len() == 1 && options.output.is_none() => {
+            return embed::run(options).map(|()| ExitCode::SUCCESS);
+        }
         "watch" | "dev" if positional.len() == 1 && options.output.is_none() => {
             let project = Project::open(options.clone()).map_err(|e| e.to_string())?;
             return dev::run(
                 project,
                 command == "dev",
                 (!no_studio && command == "dev").then_some(options),
-            );
+            )
+            .map(|()| ExitCode::SUCCESS);
         }
         "compile" if positional.len() == 2 => {
             options.input = Some((&positional[1]).into());
@@ -189,12 +203,12 @@ fn run() -> Result<(), String> {
     if command == "analyze" {
         println!("{}", result.manifest.analyze());
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 fn main() -> ExitCode {
     match run() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(error) => {
             eprintln!("{error}");
             ExitCode::FAILURE

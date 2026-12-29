@@ -1,42 +1,13 @@
 import { test, expect } from '@playwright/test';
-import { createServer } from 'node:net';
 import { createServer as http } from 'node:http';
 import { once } from 'node:events';
-import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, existsSync, appendFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, existsSync, appendFileSync, writeFileSync, cpSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
+import { workspace } from './studio-workspace.mjs';
 import { binary, root } from '../compiler/src/native.mjs';
 
 test.use({ javaScriptEnabled:true });
-
-async function workspace(run,template = 'shell',env = {}) {
-  const dir = mkdtempSync(join(tmpdir(),'netbaui-studio-'));
-  const cwd = join(dir,'workspace');
-  const available = createServer();
-  available.listen(0,'127.0.0.1');
-  await once(available,'listening');
-  const port = available.address().port;
-  await new Promise(resolve => available.close(resolve));
-  const args = ['--ui-root',root];
-  let dev;
-  try {
-    execFileSync(binary,[...args,'init','workspace','--template',template],{ cwd:dir });
-    dev = spawn(binary,[...args,'dev','--port',String(port),'--base','/console/'],{ cwd, env:{...process.env,...env} });
-    let log = '';
-    dev.stdout.on('data',chunk => { log += chunk; });
-    dev.stderr.on('data',chunk => { log += chunk; });
-    const address = () => log.match(/NetbaUI Studio: (http:\/\/127\.0\.0\.1:\d+\/)/)?.[1];
-    await expect.poll(() => address() || log).toMatch(/^http:\/\//);
-    await run(address(),'http://127.0.0.1:' + port + '/console/',cwd);
-  } finally {
-    if (dev && dev.exitCode == null && dev.signalCode == null) {
-      dev.kill('SIGTERM');
-      await once(dev,'exit');
-    }
-    rmSync(dir,{recursive:true,force:true});
-  }
-}
 
 test('Studio previews locally, reviews changes and publishes an independent shell page', async ({ page }, info) => {
   const errors = [], requests = [];
@@ -180,6 +151,65 @@ test('A Swagger operation can use a local theme without changing the admin templ
     await expect(section).toContainText('邀请成功');
     expect(jobs).toEqual([{email:'admin@example.test',details:null}]);
   },'admin');
+});
+
+test('The CLI and Studio share field overrides, source identity, menu links and request logic', async ({page})=>{
+  await workspace(async (studio,app,cwd)=>{
+    const cli = (...args)=>JSON.parse(execFileSync(binary,[
+      '--ui-root',root,'openapi','--json',...args
+    ],{cwd,encoding:'utf8'}));
+    cpSync(join(root,'docs/openapi-example'),cwd,{recursive:true});
+    expect(cli('--write').files).toHaveLength(12);
+    await page.goto(studio);
+    await expect(page.locator('#source')).toHaveText('./projects.yaml');
+    await page.locator('#columns').getByLabel('name 显示名称').fill('Project name');
+    await applyDraft(page);
+    expect(cli('--check').status).toBe('clean');
+    const yaml = join(cwd,'projects.yaml');
+    writeFileSync(yaml,readFileSync(yaml,'utf8').replaceAll('/projects','/v2/projects')
+      .replace('required: [name]','required: [name, ownerEmail]'));
+    const result = cli('--write');
+    expect(result.files.map(f=>f.file)).toEqual(['.netbaui/studio.json','src/scripts/generated/projects.js']);
+    await page.reload();
+    await expect(page.locator('#preview')).toContainText('Project name');
+    const choose=page.waitForEvent('filechooser');
+    await page.locator('#sync').click();
+    await (await choose).setFiles(yaml);
+    await expect(page.locator('#import-status')).toContainText('文档未变化');
+    await expect(page.locator('#source')).toHaveText('./projects.yaml');
+    await page.locator('#review').click();
+    await expect(page.locator('#summary')).toContainText('没有文件变更');
+    await page.keyboard.press('Escape');
+    const sent=[];
+    await page.route('**/api/v2/projects**',async route=>{
+      const request=route.request();
+      sent.push([request.method(),request.url(),request.postDataJSON()]);
+      if(request.method()==='GET') await route.fulfill({json:{total:1,items:[
+        {id:'A/7',name:'Delta',ownerEmail:'team@example.test'}
+      ]}});
+      else await route.fulfill({status:204});
+    });
+    await page.goto(app+'projects/');
+    await expect(page.locator('[data-nb-id="projects"]')).toHaveCount(1);
+    await expect(page.locator('[data-nb-id="teams"]')).toHaveCount(1);
+    await expect(page.locator('table')).toContainText('Project name');
+    await expect(page.locator('table')).toContainText('Delta');
+    await page.getByRole('button',{name:'新增',exact:true}).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByLabel('Owner email')).toHaveJSProperty('required',true);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button',{name:'新增',exact:true})).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button',{name:'新增',exact:true})).toBeFocused();
+    await page.locator('tbody button').first().click();
+    await page.getByText('Archive',{exact:true}).click();
+    await dialog.getByLabel('reason').fill('Done');
+    await dialog.getByRole('button',{name:'确认',exact:true}).click();
+    await expect.poll(()=>sent.length).toBe(3);
+    expect(sent[1]).toEqual(['POST',new URL('/api/v2/projects/A%2F7/archive',app).href,{reason:'Done'}]);
+  });
 });
 
 const yaml = `openapi: 3.1.0

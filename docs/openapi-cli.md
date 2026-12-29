@@ -2,11 +2,11 @@
 
 [简体中文](openapi-cli.zh-CN.md) · [Studio](dev-studio.md) · [Example batch](openapi-example/netbaui.openapi.json)
 
-**Design proposal. This command is not implemented yet.** Today, you can import the example documents individually in Studio. The proposed `netbaui openapi` and `netbaui-rs openapi` commands share one interface. Run the same command for initial generation and subsequent syncs. Preview by default and write explicitly. Generation reads the named documents and never invokes business operations.
+`netbaui openapi` and the standalone `netbaui-rs openapi` share one interface and exit codes. Run the same command for initial generation and incremental syncs. **Preview is the default. Only `--write` changes files.** Generation reads the named documents and never invokes business operations. Rebuild older private archives from this checkout and install the matching CLI first.
 
 ## Generate from direct inputs
 
-Supply one or more local files or HTTP(S) URLs in an existing project. Detect UTF-8 JSON and YAML by content. Support OpenAPI 3.0, 3.1 and Swagger 2.0. Use a direct document URL. Swagger UI pages are unsupported.
+Supply one or more local files or HTTP(S) URLs in an existing project. The CLI recognizes UTF-8 JSON and YAML by content and accepts OpenAPI 3.0, 3.1 and Swagger 2.0. Use a direct document URL. Swagger UI pages are unsupported.
 
 ```sh
 netbaui openapi http://localhost:8080/v3/api-docs --list
@@ -15,7 +15,7 @@ netbaui openapi http://localhost:8080/v3/api-docs contracts/teams.json --menu --
 netbaui build
 ```
 
-| Option | Proposed behavior |
+| Option | Behavior |
 | --- | --- |
 | `--list` | Report resource paths, suggested slugs, operations, inferred mappings and skipped operations with reasons. No project required |
 | `--batch FILE` | Supply a batch file. Mutually exclusive with positional inputs. If both are absent, look only for `netbaui.openapi.json` beside the project configuration. Fail if missing |
@@ -24,13 +24,13 @@ netbaui build
 | `--write` | Apply the whole batch after validation. An empty plan succeeds immediately. Publish separately with `netbaui build` |
 | `--write --expect HASH` | Recompute the plan and require an exact match with the reviewed `planHash`. Use this to pin remote inputs and confirm changes to operation behavior |
 | `--check` | Read-only check for pending source or mapping changes in CI |
-| `--json` | Emit one structured report on stdout. Send progress to stderr |
+| `--json` | Emit one structured report on stdout. Find warnings and errors in `diagnostics` |
 
-Choose at most one of `--list`, `--write` and `--check`. Require `--write` for `--expect`. Keep `--config` and `--ui-root`. Resolve command-line paths from the working directory and batch inputs from the batch file’s directory. Other commands never trigger generation or sync. No browser or development server is required.
+Choose at most one of `--list`, `--write` and `--check`. `--expect` requires `--write`. The command accepts `--config` and `--ui-root`. Command-line paths resolve from the working directory and batch inputs from the batch file’s directory. Other commands never trigger generation or sync. No browser or development server is required.
 
 ## Pin the scope with a batch file
 
-Start with the [blank workbench](app-shell.md#start-with-a-blank-workbench). Put the [batch file](openapi-example/netbaui.openapi.json), [project API](openapi-example/projects.yaml) and [team API](openapi-example/teams.json) at the project root. Either `input` can also be an HTTP(S) URL. Proposed usage follows.
+Start with the [blank workbench](app-shell.md#start-with-a-blank-workbench). Put the [batch file](openapi-example/netbaui.openapi.json), [project API](openapi-example/projects.yaml) and [team API](openapi-example/teams.json) at the project root. Either `input` can also be an HTTP(S) URL. Run these commands from the project directory with the matching CLI installed.
 
 ```sh
 netbaui openapi --batch netbaui.openapi.json
@@ -38,9 +38,21 @@ netbaui openapi --write
 netbaui openapi --check --json
 ```
 
-A version 1 batch has a global `menu` boolean and a nonempty `sources` array. Each source has an `input`, optional request prefix `base` and optional `pages` array. Omitting `base` preserves the existing page’s prefix. New pages default to the current origin root. The static site’s `base` is independent. Each explicit page requires a unique `slug` and nonempty `operations`. It may override `title`, `rowKey`, `rows`, `total`, `pageKey` and `sizeKey`. Reject unknown fields, empty lists, duplicate selections, combinations across resources and invalid mappings. Each page has at most one list. Row actions require a readable row key. Server paging requires two distinct query parameters and valid collection and count paths.
+To try the example from the NetbaUI checkout with its dependencies installed, create a fresh project and copy the three example files.
 
-The first run should generate **two pages, six operations and two menu links**. The project page selects five operations by ID. The team page selects one by method and path. The batch excludes `deleteProject`.
+```sh
+pnpm build
+pnpm netbaui init my-admin --template shell
+cp docs/openapi-example/* my-admin/
+pnpm netbaui openapi --config my-admin/netbaui.config.json
+pnpm netbaui openapi --config my-admin/netbaui.config.json --write
+pnpm netbaui openapi --config my-admin/netbaui.config.json --check
+pnpm netbaui build --config my-admin/netbaui.config.json
+```
+
+A version 1 batch has a global `menu` boolean and a nonempty `sources` array. Each source has an `input`, optional request prefix `base` and optional `pages` array. Omitting `base` preserves the existing page’s prefix. New pages default to the current origin root. The static site’s `base` is independent. Each explicit page requires a unique `slug` and nonempty `operations`. It may override `title`, `rowKey`, `rows`, `total`, `pageKey` and `sizeKey`. The CLI rejects unknown fields, empty lists, duplicate selections, combinations across resources and invalid mappings. Each page has at most one list. Row actions require a readable row key. Server paging requires two distinct query parameters and valid collection and count paths. For example, set `"rows": "payload.entries"` for an array of objects and `"total": "meta.found"` for a numeric count. Use an empty collection path and local pagination for a root array.
+
+The first write generates **two pages, six operations and two menu links**. The project page selects five operations by ID. The team page selects one by method and path. The batch excludes `deleteProject`.
 
 | Request | Generated UI and behavior |
 | --- | --- |
@@ -54,16 +66,15 @@ The project supplies `request({ operation, method, path, query, body, signal })`
 
 ## Incremental sync
 
-In `projects.yaml`, change the prefix of all three paths from `/projects` to `/v2/projects`. Keep the operation IDs and change the `required` array on `Project` from `[name]` to `[name, ownerEmail]`. Running `netbaui openapi` again should preview these changes.
+In `projects.yaml`, change the prefix of all three paths from `/projects` to `/v2/projects`. Keep the operation IDs and change the `required` array on `Project` from `[name]` to `[name, ownerEmail]`. Run `netbaui openapi` again. The preview shows five selected routes changing and the new requirement on the create and edit forms. The file summary reads as follows.
 
 ```text
-projects   5 paths changed, ownerEmail required for create and edit
-teams      unchanged
-update     src/scripts/generated/projects.js
-update     .netbaui/studio.json
+settings  .netbaui/studio.json
+update  src/scripts/generated/projects.js
+pending · 2 pages · 2 files
 ```
 
-At this point `--check` exits with 2. After `--write`, the page URL, menu, project adapter and team page remain intact. Generated JavaScript describes the fields, so the HTML stays unchanged. An identical rerun should produce an empty diff, leave modification times untouched and exit with 0 under `--check`.
+At this point `--check` exits with 2. After `--write`, the page URL, menu, project adapter and team page remain intact. Generated JavaScript describes the fields, so the HTML stays unchanged. An identical rerun produces an empty diff, leaves modification times untouched and exits with 0 under `--check`.
 
 | Situation | Decision |
 | --- | --- |
@@ -86,14 +97,29 @@ Identify sources by normalized project-relative file path or a persistable full 
 | `src/layouts/menu.html` | Merge missing links in one patch when enabled. Append in manifest order or stable slug order for discovery. Match both `data-nb-id` and resolved target. Keep existing labels, icons and groups. Reject conflicting identities. List manual links for unknown layouts |
 | `.netbaui/studio.json` | Merge version 1 pages, sources, original defaults and file digests once. Preserve unrelated pages. Commit with the sources for reproducible checks. Publication does not require this file |
 
-The blank Shell example should touch 12 distinct files, including five starter files, five managed files, one menu and one settings file.
+The blank Shell example touches 12 distinct files, including five starter files, five managed files, one menu and one settings file.
 
-## CI and implementation constraints
+## CI checks
 
-- **Exit codes** are 0 for success and 1 for argument, input, mapping, conflict or write errors. Only `--check` returns 2 for pending changes. Errors take precedence. Use pinned local documents in CI and run `netbaui build` separately.
-- **JSON reports** contain `version`, `status`, `planHash`, `pages`, `files` and `diagnostics`. Use `listed`, `clean`, `pending`, `written` or `blocked` for status. Return a null hash when no plan exists. Locate issues by source, resource, operation, field or file and suggest a fix. Omit original documents, credentials and file bodies.
-- **Rust CLI** parsing should leave the Node wrapper forwarding arguments and exit codes. Reuse Studio’s `document.rs`, `generate.rs` and `store.rs`. Capture mapping results from `contract.js` and its tests before moving grouping and reconciliation into shared Rust code. Preserve Studio’s mock preview and restriction on linked pages from different URLs.
-- **Batch validation** reads each source once. Deduplicate shared files and reject different outputs at the same path. Compute a stable `planHash` from project and batch settings, saved mappings, document digests and path-sorted before and after digests. Exclude time and random session IDs. Run one `BuildRequest::Check` on the staged project. Recheck settings and targets before writing. Reject escapes, links and stale plans. Replace files individually. On failure roll back only files that still match the attempted writes and preserve concurrent edits.
-- **Input limits** follow [Studio](dev-studio.md#limits-and-safeguards). Allow 4 MiB and 500 parsed operations per document and 64 operations per page. Use the existing local reference and flat JSON form support. External references, complex unions and uploads require manual integration. Warn about unsupported unselected operations and fail for selected ones. Apply Studio timeouts, proxies and direct loopback reads. Ignore server declarations and refuse redirects. Reject CLI URLs containing user information, queries or fragments. Use local copies of protected documents.
+Commit the local documents, batch configuration, generated sources and `.netbaui/studio.json` together. Using pinned local files keeps CI independent of the remote service. Run the following command in the project root.
 
-Acceptance covers initial generation, empty repeat diffs, round trips between Studio and CLI, path and required-field changes, menu conflicts, stale plans and rollback. Compare output from the native and Node entries. In all three browser engines, verify keyboard actions, cancellation, 204 responses and field errors. Published sites should contain only the application’s HTML, CSS, JavaScript and static assets.
+```sh
+netbaui openapi --check --json > openapi-report.json && netbaui build
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Clean check or successful command. A preview with pending changes also succeeds |
+| `1` | Argument, input, mapping, conflict, validation or write error. Takes precedence over pending changes |
+| `2` | Only `--check` returns this for pending changes. Review, write and commit locally |
+
+`--json` prints one version 1 report. Inspect `status` (`listed`, `clean`, `pending`, `written` or `blocked`), `pages` for operations and changes, `files` for paths and before/after digests, and `diagnostics` for warnings and errors. The `selected` flag identifies included pages and operations. In text output, `+` marks selected operations, `-` marks unselected operations and `*` marks required fields. The `planHash` is `null` for discovery or when no plan could be formed.
+
+When `requiresConfirmation` is true, review the change and supply that `planHash` to `netbaui openapi --write --expect HASH` with the same inputs and options. Changes to document digests, batch settings, project configuration, saved mappings or planned file digests invalidate the hash. Avoid automatically confirming behavior changes in CI.
+
+## Safeguards and limits
+
+- The CLI and Studio share native Rust code for parsing, mapping, reconciliation and generation. Studio saves presentation edits in the project. Only the CLI reads the batch file. Sync custom response envelopes that require explicit paths with the same batch.
+- The CLI reads each document once, deduplicates shared files and checks proposed changes together in a staging directory. It rechecks settings and targets before writing, rejecting paths outside the project, symlinks and stale plans. If a write or the final check fails, rollback restores only files that still match the attempted writes, preserving concurrent edits.
+- [Studio limits](dev-studio.md#limits-and-safeguards) apply. Allow up to 4 MiB and 500 parsed operations per document, 64 operations per page and 4 MiB of saved settings. Local references and flat JSON forms are supported. External references, complex unions and uploads require manual integration. Unsupported operations produce warnings. Selecting one explicitly is an error.
+- HTTP(S) requests use Studio timeouts, proxies and direct loopback reads. The CLI ignores server declarations and refuses redirects or URLs containing user information, queries or fragments. Use local copies of protected documents. Keep secrets out of paths, fields and enums.

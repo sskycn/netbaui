@@ -125,8 +125,8 @@ const initialization = {
 const { definitions } = await import(pathToFileURL(resolve(root, 'compiler/src/components.mjs')));
 const compiler = {
   definitions, examples: 'compiler/tests/mappings.json',
-  commands: ['init','compile','build','check','analyze','watch','dev','dist'],
-  options: matches(read('compiler/rust/src/main.rs'), /--([a-z][a-z-]*)/g)
+  commands: ['init','compile','build','check','analyze','watch','dev','dist','openapi'],
+  options: matches(read('compiler/rust/src/main.rs') + '\n' + read('compiler/rust/src/dev/studio/openapi.rs'), /--([a-z][a-z-]*)/g)
 };
 const data = { compiler, version: pkg.version, metrics, initialization, packageExports, components, classes, properties, tokens,
   attributes: [...attributes].sort(), exports, graph, listeners, utilities, development };

@@ -20,7 +20,7 @@ pub struct Draft {
     pub menu: bool,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Theme {
     mode: String,
@@ -184,61 +184,61 @@ pub fn theme(ws: &mut Workspace, plan: &mut Plan, t: &Theme, attach: bool) -> Re
     Ok(())
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Page {
     pub slug: String,
     #[serde(default)]
-    theme: Option<Theme>,
-    title: String,
-    source: String,
+    pub(super) theme: Option<Theme>,
+    pub(super) title: String,
+    pub(super) source: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_url: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    originals: BTreeMap<String, String>,
+    pub(super) originals: BTreeMap<String, String>,
     pub digest: String,
-    base: String,
-    row_key: String,
-    rows: String,
-    total: String,
-    page_key: String,
-    size_key: String,
-    columns: Vec<Field>,
-    operations: Vec<Operation>,
+    pub(super) base: String,
+    pub(super) row_key: String,
+    pub(super) rows: String,
+    pub(super) total: String,
+    pub(super) page_key: String,
+    pub(super) size_key: String,
+    pub(super) columns: Vec<Field>,
+    pub(super) operations: Vec<Operation>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Field {
-    name: String,
-    label: String,
-    kind: String,
-    place: String,
-    required: bool,
-    nullable: bool,
-    write_only: bool,
-    visible: bool,
-    options: Vec<Value>,
-    min: Option<f64>,
-    max: Option<f64>,
-    min_length: Option<u32>,
-    max_length: Option<u32>,
+pub(super) struct Field {
+    pub(super) name: String,
+    pub(super) label: String,
+    pub(super) kind: String,
+    pub(super) place: String,
+    pub(super) required: bool,
+    pub(super) nullable: bool,
+    pub(super) write_only: bool,
+    pub(super) visible: bool,
+    pub(super) options: Vec<Value>,
+    pub(super) min: Option<f64>,
+    pub(super) max: Option<f64>,
+    pub(super) min_length: Option<u32>,
+    pub(super) max_length: Option<u32>,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Operation {
-    id: String,
-    kind: String,
-    method: String,
-    path: String,
-    label: String,
-    confirm: String,
-    after: String,
-    result: String,
-    fields: Vec<Field>,
+pub(super) struct Operation {
+    pub(super) id: String,
+    pub(super) kind: String,
+    pub(super) method: String,
+    pub(super) path: String,
+    pub(super) label: String,
+    pub(super) confirm: String,
+    pub(super) after: String,
+    pub(super) result: String,
+    pub(super) fields: Vec<Field>,
 }
 
-fn key(s: &str) -> bool {
+pub(super) fn key(s: &str) -> bool {
     !s.is_empty()
         && !matches!(s, "__proto__" | "constructor" | "prototype")
         && s.chars()
@@ -247,7 +247,7 @@ fn key(s: &str) -> bool {
 fn lookup(s: &str) -> bool {
     s.is_empty() || s.split('.').all(key)
 }
-fn valid_route(s: &str) -> bool {
+pub(super) fn valid_route(s: &str) -> bool {
     s.starts_with('/')
         && !s.starts_with("//")
         && s.matches('{').count() <= 1
@@ -262,7 +262,7 @@ fn valid_route(s: &str) -> bool {
             }
         })
 }
-fn valid_base(s: &str) -> bool {
+pub(super) fn valid_base(s: &str) -> bool {
     if s.is_empty() {
         return true;
     }
@@ -285,7 +285,7 @@ fn valid_base(s: &str) -> bool {
 }
 
 impl Page {
-    fn validate(&self) -> Result<()> {
+    pub(super) fn validate(&self) -> Result<()> {
         if let Some(url) = &self.source_url {
             super::document::validate_source(url)?;
         }
@@ -439,13 +439,7 @@ fn module(page: &Page) -> String {
     out
 }
 
-pub fn page(
-    ws: &mut Workspace,
-    plan: &mut Plan,
-    page: &Page,
-    menu: bool,
-    attach: bool,
-) -> Result<()> {
+pub fn page(ws: &mut Workspace, plan: &mut Plan, page: &Page, attach: bool) -> Result<()> {
     page.validate()?;
     let slug = &page.slug;
     let title = escape(&page.title);
@@ -535,24 +529,141 @@ pub fn page(
         include_str!("resource.js").into(),
     )?;
     plan.managed(ws, &format!("scripts/generated/{slug}.js"), module(page))?;
-    if menu && ws.layout.is_some() {
-        let name = format!("{}/menu.html", ws.layouts);
-        if let Some(original) = ws.source(&name)?
-            && original.contains("</nb-menu>")
-        {
-            let id = format!("data-nb-id=\"{slug}\"");
-            if !original.contains(&id) {
-                let line = format!(
-                    "  <a class=\"nb-menu-item\" {id} href=\"{}\">{title}</a>\n</nb-menu>",
-                    relative(&name, &entry)
-                );
-                let updated = original.replacen("</nb-menu>", &line, 1);
-                plan.patch(ws, &name, original, updated)?;
-            }
-        } else {
+    Ok(())
+}
+
+// Parse the fragment for identity and byte offsets, then splice only the new
+// links into the original. Keep comments, grouping and hand-edited markup.
+pub(super) fn menu(ws: &Workspace, plan: &mut Plan, pages: &[Page]) -> Result<()> {
+    use swc_html_ast::{Child, DocumentMode, Element, Namespace};
+    use swc_html_parser::{parse_file_as_document_fragment, parser::ParserConfig};
+    use url::Url;
+
+    let name = format!("{}/menu.html", ws.layouts);
+    let manual = |plan: &mut Plan| {
+        for page in pages {
             plan.notes
-                .push(format!("请手动添加导航链接 {slug}/index.html"));
+                .push(format!("请手动添加导航链接 {}/index.html", page.slug));
         }
+    };
+    let Some(original) = ws
+        .layout
+        .as_ref()
+        .map(|_| ws.source(&name))
+        .transpose()?
+        .flatten()
+    else {
+        manual(plan);
+        return Ok(());
+    };
+    let cm = swc_common::SourceMap::default();
+    let file = cm.new_source_file(
+        swc_common::FileName::Anon.into(),
+        original.trim_start_matches('\u{feff}').to_owned(),
+    );
+    let context = Element {
+        span: swc_common::DUMMY_SP,
+        tag_name: "template".into(),
+        namespace: Namespace::HTML,
+        attributes: vec![],
+        children: vec![],
+        content: None,
+        is_self_closing: false,
+    };
+    let mut errors = vec![];
+    let tree = parse_file_as_document_fragment(
+        &file,
+        &context,
+        DocumentMode::NoQuirks,
+        None,
+        ParserConfig::default(),
+        &mut errors,
+    )
+    .map_err(|_| format!("无法解析菜单 {name}"))?;
+    let mut menus = tree
+        .children
+        .iter()
+        .filter_map(|node| match node {
+            Child::Element(e) => Some(e),
+            _ => None,
+        })
+        .filter(|e| e.tag_name == "nb-menu");
+    let Some(menu) = menus.next() else {
+        manual(plan);
+        return Ok(());
+    };
+    if menus.next().is_some() || !errors.is_empty() {
+        return Err(format!("菜单结构不明确，请检查 {name}"));
+    }
+    let end = (menu.span.hi - file.start_pos).0 as usize;
+    let source = file.src.get(..end).ok_or("无效菜单位置")?;
+    let offset = source
+        .rfind("</")
+        .filter(|i| {
+            source[*i..]
+                .trim_end_matches('>')
+                .trim_end()
+                .eq_ignore_ascii_case("</nb-menu")
+        })
+        .ok_or("缺少菜单结束标签")?;
+    let offset = offset + original.len() - file.src.len();
+    let base = Url::parse("https://project.invalid/")
+        .unwrap()
+        .join(&name)
+        .map_err(|_| "无效菜单路径")?;
+    let mut links = Vec::new();
+    let mut stack: Vec<_> = menu.children.iter().collect();
+    while let Some(node) = stack.pop() {
+        let Child::Element(e) = node else { continue };
+        stack.extend(&e.children);
+        let attr = |k: &str| {
+            e.attributes
+                .iter()
+                .find(|a| a.name == k)
+                .and_then(|a| a.value.as_deref())
+        };
+        let id = attr("data-nb-id");
+        let target = if e.tag_name == "a" {
+            attr("href").and_then(|href| base.join(href).ok())
+        } else {
+            None
+        };
+        if id.is_some() || target.is_some() {
+            links.push((id, target));
+        }
+    }
+    let mut additions = String::new();
+    for page in pages {
+        let slug = &page.slug;
+        let entry = format!("{}/{slug}/index.html", ws.pages);
+        let href = relative(&name, &entry);
+        let target = base.join(&href).map_err(|_| "无效菜单链接")?;
+        let mut found = false;
+        for (id, url) in &links {
+            let same_id = *id == Some(slug.as_str());
+            let same_page = url
+                .as_ref()
+                .is_some_and(|u| u.origin() == target.origin() && u.path() == target.path());
+            if !same_id && !same_page {
+                continue;
+            }
+            if !same_id || !same_page || found {
+                return Err(format!("{name} · 菜单标识或目标冲突 {slug}"));
+            }
+            found = true;
+        }
+        if !found {
+            additions.push_str(&format!(
+                "  <a class=\"nb-menu-item\" data-nb-id=\"{slug}\" href=\"{}\">{}</a>\n",
+                escape(&href),
+                escape(&page.title)
+            ));
+        }
+    }
+    if !additions.is_empty() {
+        let mut updated = original.clone();
+        updated.insert_str(offset, &additions);
+        plan.patch(ws, &name, original, updated)?;
     }
     Ok(())
 }

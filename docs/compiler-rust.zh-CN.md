@@ -65,6 +65,8 @@ netbaui-rs dev --base /demo/
 
 终端还会打印 [NetbaUI Studio](dev-studio.zh-CN.md) 的本机地址。只需预览应用时可运行 `netbaui-rs dev --no-studio`。
 
+运行 [`netbaui-rs openapi api.yaml --menu`](openapi-cli.zh-CN.md) 预览批量生成的页面、菜单和请求。加 `--write` 同步，或加 `--check --json` 在 CI 检查变更。原生 CLI 可直接处理本地文件和 HTTP(S) 地址，无需 Node.js 或开发服务器。
+
 已有服务器时可以用 `watch` 监听并重新构建。两条命令都会跟踪源码和配置文件的变化。构建出错后，修复输入并重新保存即可。用其他进程写入同一个输出目录前，请按 Ctrl+C 停止监听。
 
 ```sh

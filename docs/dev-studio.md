@@ -14,6 +14,8 @@ For an existing project run just the last command. From a source checkout, run `
 
 Open the **NetbaUI Studio** URL printed in the terminal. Each session gets a separate loopback port. The other URL serves the application using the configured host, port and base. Studio leaves the preview HTML untouched. Run `netbaui dev --no-studio` for application preview alone, or `netbaui watch` to rebuild without either server. Stop with Ctrl+C.
 
+For batch generation and CI checks, use [`netbaui openapi`](openapi-cli.md). The editor and CLI share `.netbaui/studio.json`. Reload Studio after writing changes from the command line.
+
 ## Try the workflow
 
 1. Under **接口与操作**, try the bundled members example, choose **导入文件** or use **URL 导入**. Studio recognizes JSON and YAML by content, including URLs without extensions. It accepts OpenAPI 3.0, 3.1 and Swagger 2.0 and ignores any declared server URLs.
@@ -77,4 +79,4 @@ The adapter exports `request({ operation, method, path, query, body, signal })`.
 
 The native CLI's optional `project` feature uses `ureq` with Rustls for bounded HTTPS requests and `saphyr-parser` for streaming YAML events. Both direct dependencies offer MIT and Apache-2.0 licensing. The importer limits nesting and event count before constructing the JSON data model. These crates stay out of the browser and the standalone HTML expansion library.
 
-On macOS arm64 with Rust 1.100.0, the stripped CLI grew from 11,015,296 to 13,034,400 bytes with URL import and sync. The document reader runs in the native development server. Generated applications use the existing browser helper without a YAML parser or a background sync client.
+On macOS arm64 with Rust 1.100.0, the stripped CLI grew from 11,796,208 to 12,011,616 bytes with the OpenAPI command and shared native mapping logic. Generated applications use a browser helper without a YAML parser or a background sync client.

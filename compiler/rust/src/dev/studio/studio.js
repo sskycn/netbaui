@@ -1,4 +1,4 @@
-import { parseContract, reconcile, resourceFor, selection } from './contract.js';
+import { selection } from './contract.js';
 import { defaults, themeEditor } from './theme.js';
 import { preview, destroyPreview } from './preview.js';
 
@@ -68,7 +68,7 @@ function labelled(name, input) {
   return el;
 }
 function selectedPage() {
-  return selection(page,selected);
+  return selection(page,page.operations.filter(op => selected.has(op)).map(op => op.id));
 }
 function redraw() {
   preview(selectedPage());
@@ -213,22 +213,20 @@ function showUpdates(entries = [], related = []) {
   }
 }
 
-// Resolve an already generated page by its saved operations, even if the
-// user changed the slug or the document reordered or renamed its resources.
-function relatedPages(current, groups) {
+function relatedPages(current, matches) {
   if (!current.sourceUrl) return [];
-  const others = Object.values(project.pages).filter(old => old.slug !== current.slug &&
-    old.sourceUrl === current.sourceUrl && old.digest !== current.digest);
-  return others.map(old => {
+  const related = [];
+  for (const [old,match] of matches) {
+    if (old.slug === current.slug || old.sourceUrl !== current.sourceUrl || old.digest === current.digest) continue;
     const label = old.title + ' · ' + old.slug;
-    const notes = [];
-    try {
-      const next = structuredClone(resourceFor(groups,old));
-      const selected = reconcile(next,old,notes);
-      if (!selected.size) throw new Error('没有可同步的已选操作');
-      return { draft:selection(next,selected), label, notes:notes.length ? notes : ['仅更新文档摘要'] };
-    } catch (error) { return { label, notes:[error.message] }; }
-  });
+    if (!match.review?.enabled.length) {
+      related.push({label, notes:[match.error || '没有可同步的已选操作']});
+    } else {
+      const notes = match.review.changes;
+      related.push({label, draft:selection(match.page,match.review.enabled), notes:notes.length ? notes : ['仅更新文档摘要']});
+    }
+  }
+  return related;
 }
 
 function urlForm(open) {
@@ -263,9 +261,8 @@ async function readDocument({file,url,example = false,initial = false,sync = fal
         throw new Error('仅支持 HTTP 或 HTTPS 文档地址，请去掉用户名、密码和片段');
     }
     if (example) file = await (await fetch('./example.json',{signal:controller.signal})).blob();
-    const {document:doc,format,digest} = await post('document',remote ? {url:remote.href} : file,controller.signal);
+    const {groups,warnings,format,digest} = await post('document',remote ? {url:remote.href} : file,controller.signal);
     if (ticket !== loading) return;
-    const { groups, warnings } = parseContract(doc);
     if (!groups.length) throw new Error(['没有可生成的接口', ...warnings.slice(0,15)].join('\n'));
     const source = remote ? remote.host + remote.pathname : example ? 'team.json' : file.name;
     const temporary = remote?.href.includes('?');
@@ -275,18 +272,22 @@ async function readDocument({file,url,example = false,initial = false,sync = fal
       if (remote && !temporary) model.sourceUrl = remote.href;
     }
     const previous = sync ? selectedPage() : null;
-    const target = previous ? resourceFor(groups,previous) : groups[0];
+    const eligible = Object.values(project.pages).filter(old => !example && (old.sourceUrl
+      ? old.sourceUrl === groups[0].sourceUrl : !remote && old.source === source));
+    const originals = previous ? [previous,...eligible] : eligible;
+    const results = originals.length ? await post('reconcile',{groups,previous:originals},controller.signal) : [];
+    if (ticket !== loading) return;
+    const matches = new Map(eligible.map((old,i) => [old,results[i + (previous ? 1 : 0)]]));
+    if (previous && results[0].error) throw new Error(results[0].error);
+    const target = previous ? groups[results[0].index] : groups[0];
     function selectGroup(group, current) {
-      const model = structuredClone(group);
       const saved = Object.hasOwn(project.pages,group.slug) && project.pages[group.slug];
-      let old = current;
-      if (!old && !example && saved && saved.source === source && saved.sourceUrl === model.sourceUrl) {
-        // Identical last path segments need not describe the same resource.
-        try { if (resourceFor(groups,saved) === group) old = saved; }
-        catch { /* Require an explicit project page when matching is ambiguous. */ }
-      }
-      const changes = [];
-      const selected = reconcile(model,old,changes);
+      const match = current ? results[0] : matches.get(saved);
+      const old = current || (groups[match?.index] === group ? saved : null);
+      const model = structuredClone(old ? match.page : group);
+      if (old && !remote && !old.sourceUrl && old.source.endsWith('/' + source)) model.source = old.source;
+      const changes = old ? match.review.changes : [];
+      const selected = new Set(model.operations.filter(op => old ? match.review.enabled.includes(op.id) : op.kind !== 'delete'));
       const same = old && old.digest === digest;
       const notes = warnings.slice(0,50);
       if (!old && saved) notes.unshift('页面标识已被占用，请更改标识或在项目页面中同步。');
@@ -299,7 +300,7 @@ async function readDocument({file,url,example = false,initial = false,sync = fal
       $('warnings').textContent = notes.join('\n');
       $('import-status').textContent = same ? format + ' · 文档未变化' : old ?
         format + ' · 已载入新版，审阅后写入' : format + ' · ' + groups.length + ' 个资源';
-      showUpdates(same ? [] : changes,relatedPages(model,groups));
+      showUpdates(same ? [] : changes,relatedPages(model,matches));
       display(model,true,selected);
     }
     selectGroup(target,previous);

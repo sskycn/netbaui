@@ -38,8 +38,8 @@
       "footer": ["footer"]
     },
     "examples": "compiler/tests/mappings.json",
-    "commands": ["init","compile","build","check","analyze","watch","dev","dist"],
-    "options": ["asset-mode","base","config","css-mode","help","host","html-mode","js-mode","manifest","manual","max-compress","minify","no-manifest","no-manual","no-max-compress","no-minify","no-optimize","no-precompress","no-strict","no-studio","optimize","out-dir","output","pages","port","precompress","src","strict","template","ui-root","version"]
+    "commands": ["init","compile","build","check","analyze","watch","dev","dist","openapi"],
+    "options": ["asset-mode","base","batch","check","config","css-mode","expect","help","host","html-mode","js-mode","json","list","manifest","manual","max-compress","menu","minify","no-manifest","no-manual","no-max-compress","no-minify","no-optimize","no-precompress","no-strict","no-studio","optimize","out-dir","output","pages","port","precompress","src","strict","template","ui-root","version","write"]
   },
   "version": "0.11.1",
   "metrics": {

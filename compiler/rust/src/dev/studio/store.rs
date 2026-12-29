@@ -37,7 +37,7 @@ struct State {
 }
 
 pub struct Workspace {
-    root: PathBuf,
+    pub(super) root: PathBuf,
     pub src: String,
     pub pages: String,
     pub layouts: String,
@@ -200,10 +200,56 @@ impl Workspace {
         read(&self.root, &format!("{}/{file}", self.src))
     }
 
-    pub fn plan(mut self, draft: Draft, options: &ProjectOptions) -> Result<Plan> {
+    pub(super) fn saved(&self) -> impl Iterator<Item = &Page> {
+        self.state.pages.values()
+    }
+
+    pub fn plan(self, draft: Draft, options: &ProjectOptions) -> Result<Plan> {
         if draft.revision != self.revision {
             return Err(STALE.into());
         }
+        if draft.theme.is_none() && draft.page.is_none() {
+            return Err("请选择主题或页面".into());
+        }
+        for linked in &draft.linked {
+            let page = draft.page.as_ref().ok_or("同步关联页面需要当前页面")?;
+            let previous = self.previous(&linked.slug).ok_or("关联页面不存在")?;
+            if page.source_url.is_none()
+                || linked.source_url != page.source_url
+                || previous.source_url != page.source_url
+                || linked.digest != page.digest
+            {
+                return Err("只能同步同一文档下的已生成页面".into());
+            }
+        }
+        let pages = draft.page.into_iter().chain(draft.linked).collect();
+        self.stage(
+            pages,
+            usize::from(draft.menu),
+            draft.theme,
+            draft.attach,
+            options,
+        )
+    }
+
+    pub(super) fn batch(
+        self,
+        pages: Vec<Page>,
+        menu: bool,
+        options: &ProjectOptions,
+    ) -> Result<Plan> {
+        let links = if menu { pages.len() } else { 0 };
+        self.stage(pages, links, None, false, options)
+    }
+
+    fn stage(
+        mut self,
+        pages: Vec<Page>,
+        links: usize,
+        theme: Option<Theme>,
+        attach: bool,
+        options: &ProjectOptions,
+    ) -> Result<Plan> {
         let mut plan = Plan {
             id: nonce()?,
             revision: self.revision.clone(),
@@ -211,32 +257,22 @@ impl Workspace {
             preserved: Vec::new(),
             notes: Vec::new(),
         };
-        if draft.theme.is_none() && draft.page.is_none() {
-            return Err("请选择主题或页面".into());
-        }
-        if let Some(theme) = draft.theme {
-            generate::theme(&mut self, &mut plan, &theme, draft.attach)?;
+        if let Some(theme) = theme {
+            generate::theme(&mut self, &mut plan, &theme, attach)?;
             self.state.theme = Some(theme);
         }
-        if !draft.linked.is_empty() && draft.page.is_none() {
-            return Err("同步关联页面需要当前页面".into());
-        }
-        if let Some(page) = draft.page {
-            generate::page(&mut self, &mut plan, &page, draft.menu, draft.attach)?;
-            let mut slugs = std::collections::HashSet::from([page.slug.clone()]);
-            for linked in draft.linked {
-                let previous = self.previous(&linked.slug).ok_or("关联页面不存在")?;
-                if !slugs.insert(linked.slug.clone())
-                    || page.source_url.is_none()
-                    || linked.source_url != page.source_url
-                    || previous.source_url != page.source_url
-                    || linked.digest != page.digest
-                {
-                    return Err("只能同步同一文档下的已生成页面".into());
-                }
-                generate::page(&mut self, &mut plan, &linked, false, false)?;
-                self.state.pages.insert(linked.slug.clone(), linked);
+        let mut slugs = std::collections::HashSet::new();
+        for page in &pages {
+            if !slugs.insert(&page.slug) {
+                return Err(format!("重复的页面标识 · {}", page.slug));
             }
+            generate::page(&mut self, &mut plan, page, attach)
+                .map_err(|e| format!("{} · {e}", page.slug))?;
+        }
+        if links > 0 && !pages.is_empty() {
+            generate::menu(&self, &mut plan, &pages[..links])?;
+        }
+        for page in pages {
             self.state.pages.insert(page.slug.clone(), page);
         }
         let meta = serde_json::to_string_pretty(&self.state).map_err(|e| e.to_string())? + "\n";
@@ -300,18 +336,18 @@ fn copy_sources(from: &Path, to: &Path, budget: &mut u64) -> std::io::Result<()>
 }
 
 #[derive(Serialize)]
-struct Change {
-    file: String,
-    before: Option<String>,
-    after: String,
-    kind: &'static str,
+pub(super) struct Change {
+    pub(super) file: String,
+    pub(super) before: Option<String>,
+    pub(super) after: String,
+    pub(super) kind: &'static str,
 }
 #[derive(Serialize)]
 pub struct Plan {
     pub id: String,
     #[serde(skip)]
-    revision: String,
-    changes: Vec<Change>,
+    pub(super) revision: String,
+    pub(super) changes: Vec<Change>,
     preserved: Vec<String>,
     pub notes: Vec<String>,
 }
@@ -392,7 +428,7 @@ impl Plan {
     ) -> Result<()> {
         self.record(format!("{}/{name}", ws.src), Some(before), after, "patch")
     }
-    fn conflicts(&self) -> bool {
+    pub(super) fn conflicts(&self) -> bool {
         self.changes.iter().any(|c| c.kind == "conflict")
     }
     pub fn describe(&self) -> Value {

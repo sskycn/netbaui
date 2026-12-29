@@ -1,7 +1,10 @@
 //! Separate loopback editor. Only the dev worker owns the project and writes files.
+mod contract;
 mod document;
 mod generate;
+pub(crate) mod openapi;
 mod store;
+mod sync;
 
 use super::{Message, Preview};
 use netbaui_compiler::{BuildRequest, Project, ProjectOptions};
@@ -55,7 +58,12 @@ impl Studio {
             .name("netbaui-import".into())
             .spawn(move || {
                 for (request, body, remote) in jobs {
-                    let (status, result) = match document::import(body, remote) {
+                    let mapped = if request.url() == "/reconcile" {
+                        sync::compare(&body)
+                    } else {
+                        document::editor(body, remote)
+                    };
+                    let (status, result) = match mapped {
                         Ok(doc) => (200, doc),
                         Err(error) => (422, json!({"error":error})),
                     };
@@ -119,7 +127,10 @@ impl Studio {
                             data,
                         );
                     } else if req.method() != &Method::Post
-                        || !matches!(path.as_str(), "/state" | "/plan" | "/apply" | "/document")
+                        || !matches!(
+                            path.as_str(),
+                            "/state" | "/plan" | "/apply" | "/document" | "/reconcile"
+                        )
                     {
                         respond(req, 405, "text/plain", b"Unsupported request");
                     } else if !matches("Origin", &origin)
@@ -129,7 +140,13 @@ impl Studio {
                         respond(req, 403, "text/plain", b"Forbidden");
                     } else {
                         let mut body = Vec::new();
-                        let limit = if file { document::LIMIT } else { MAX_BODY };
+                        let limit = if file {
+                            document::LIMIT
+                        } else if path == "/reconcile" {
+                            16 * MAX_BODY
+                        } else {
+                            MAX_BODY
+                        };
                         if req.body_length().is_some_and(|n| n > limit)
                             || req
                                 .as_reader()
@@ -141,7 +158,7 @@ impl Studio {
                             respond(req, 413, "text/plain", b"Request too large");
                             continue;
                         }
-                        if path == "/document" {
+                        if matches!(path.as_str(), "/document" | "/reconcile") {
                             match imports.try_send((req, body, !file)) {
                                 Ok(()) => {}
                                 Err(mpsc::TrySendError::Full((request, _, _))) => respond(

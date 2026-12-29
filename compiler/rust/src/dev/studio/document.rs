@@ -126,6 +126,14 @@ pub fn import(bytes: Vec<u8>, remote: bool) -> Result<Value> {
     Ok(json!({"document":document,"format":format,"digest":super::store::hash(text)}))
 }
 
+pub(super) fn editor(bytes: Vec<u8>, remote: bool) -> Result<Value> {
+    let result = import(bytes, remote)?;
+    let parsed = super::contract::parse(&result["document"], &Default::default())?;
+    Ok(
+        json!({"groups":parsed.groups,"warnings":parsed.warnings,"format":result["format"],"digest":result["digest"]}),
+    )
+}
+
 // Keep only the JSON data model. In particular status codes in a mapping are
 // always keys, and quoted scalar values must retain their original type.
 fn scalar(text: &str, style: ScalarStyle) -> Value {

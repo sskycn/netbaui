@@ -65,6 +65,8 @@ Create a [blank App Shell](app-shell.md#start-with-a-blank-workbench) with `netb
 
 [NetbaUI Studio](dev-studio.md) runs at the second, loopback-only address printed by `dev`. Use `netbaui-rs dev --no-studio` for preview alone.
 
+Run [`netbaui-rs openapi api.yaml --menu`](openapi-cli.md) to preview batch page generation without starting a server. Add `--write` to sync or `--check --json` to check for drift in CI. The native CLI handles local files and HTTP(S) URLs without Node.js.
+
 `watch` rebuilds without starting a server. Both commands follow source and configuration changes. After a build error, fix the input and save again. Press Ctrl+C to stop before writing to the same output directory from another process.
 
 ```sh

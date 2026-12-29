@@ -1,20 +1,45 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { parseContract, reconcile, resourceFor, selection } from '../compiler/rust/src/dev/studio/contract.js';
+import { workspace } from './studio-workspace.mjs';
+import { selection } from '../compiler/rust/src/dev/studio/contract.js';
+
+// Run the original mapping fixtures through the native editor endpoints.
+function mapping(name, run) {
+  test(name, () => workspace(async studio => {
+    const html = await (await fetch(studio)).text();
+    const token = html.match(/name="studio-token" content="([a-f0-9]+)"/)[1];
+    async function post(path,body) {
+      const response = await fetch(studio+path, {method:'POST',headers:{
+        Origin:new URL(studio).origin, 'X-Netba-Studio':token,
+        'Content-Type':path==='document'?'application/octet-stream':'application/json'
+      },body:JSON.stringify(body)});
+      const json = await response.json();
+      if (!response.ok) throw new Error(json.error);
+      return json;
+    }
+    const parseContract = doc => post('document',doc);
+    async function reconcile(groups,old) {
+      const [match] = await post('reconcile',{groups,previous:[old]});
+      if (match.error) throw new Error(match.error);
+      return match;
+    }
+    await run(parseContract,reconcile);
+  }));
+}
 
 function example() {
   return JSON.parse(readFileSync(new URL('../compiler/rust/src/dev/studio/example.json',import.meta.url),'utf8'));
 }
 
-for (const version of ['3.0.3','3.1.0']) test('Studio reads OpenAPI ' + version + ' without acquiring data or server settings',() => {
+for (const version of ['3.0.3','3.1.0']) mapping('Studio reads OpenAPI ' + version + ' without acquiring data or server settings', async (parseContract,reconcile) => {
   const doc = example();
   doc.openapi = version;
   doc.servers = [{url:'https://example.invalid'}];
   const fields = doc.components.schemas.Member.properties;
   fields.password = { type:'string', format:'password', writeOnly:true, default:'secret', example:'private' };
   fields.note = version === '3.1.0' ? {type:['string','null']} : {type:'string',nullable:true};
-  const {groups,warnings} = parseContract(doc);
+  const {groups,warnings} = await parseContract(doc);
   assert.deepEqual(warnings,[]);
   const [page] = groups;
   assert.equal(groups.length,1);
@@ -34,7 +59,7 @@ for (const version of ['3.0.3','3.1.0']) test('Studio reads OpenAPI ' + version 
   assert.doesNotMatch(JSON.stringify(groups),/example\.invalid|private|secret/);
 });
 
-test('Swagger path parameters, query overrides, array response, allOf, body and fallback ID',() => {
+mapping('Swagger path parameters, query overrides, array response, allOf, body and fallback ID', async (parseContract,reconcile) => {
   const schema = { $ref:'#/definitions/Account' };
   const doc = {
     swagger:'2.0',
@@ -52,7 +77,7 @@ test('Swagger path parameters, query overrides, array response, allOf, body and 
       get:{responses:{200:{schema}}}
     }}
   };
-  const { groups:[page], warnings } = parseContract(doc);
+  const { groups:[page], warnings } = await parseContract(doc);
   assert.deepEqual(warnings,[]);
   assert.equal(page.rows,'');
   const [list,create,detail] = page.operations;
@@ -64,42 +89,41 @@ test('Swagger path parameters, query overrides, array response, allOf, body and 
   assert.equal(detail.fields[1].kind,'boolean');
 });
 
-test('Malformed, recursive, external and unsupported inputs are diagnosed by operation',() => {
-  assert.throws(() => parseContract({paths:{}}),/OpenAPI/);
+mapping('Malformed, recursive, external and unsupported inputs are diagnosed by operation', async (parseContract,reconcile) => {
+  await assert.rejects(parseContract({paths:{}}),/OpenAPI/);
   for (const model of [
     { $ref:'https://example.invalid/model' },{ $ref:'#/components/schemas/Member' },
     { oneOf:[{type:'integer'},{type:'string'}] }, { type:'array' }, { type:'string',format:'binary' }
   ]) {
     const doc = example();
     doc.components.schemas.Member = model;
-    const {warnings,groups} = parseContract(doc);
+    const {warnings,groups} = await parseContract(doc);
     assert(warnings.some(m=>m.startsWith('POST /members ·')));
     assert(!groups.some(g=>g.operations.some(op=>op.kind==='create')));
   }
   const other = example();
   other.paths['/members'].get.parameters.push({in:'header',name:'tenant',required:true});
-  assert.match(parseContract(other).warnings[0],/tenant/);
+  assert.match((await parseContract(other)).warnings[0],/tenant/);
 });
 
-test('Re-import preserves names and order but restores inputs that became required',() => {
-  const [old] = parseContract(example()).groups;
+mapping('Re-import preserves names and order but restores inputs that became required', async (parseContract,reconcile) => {
+  const [old] = (await parseContract(example())).groups;
   old.columns.reverse();
   old.columns[0].label = '自定义标题';
   old.operations.find(o=>o.kind==='edit').fields[0].visible = false;
   const changed = example();
   changed.paths['/members/{id}'].patch.requestBody.content['application/json'].schema.required = ['name'];
   delete changed.paths['/members/{id}'].delete;
-  const [next] = parseContract(changed).groups;
-  const changes = [];
-  reconcile(next,old,changes);
+  delete old.originals;
+  const {page:next,review:{changes}} = await reconcile((await parseContract(changed)).groups,old);
   assert.equal(next.columns[0].label,'自定义标题');
   assert.equal(next.operations.find(o=>o.kind==='edit').fields[0].visible,true);
   assert.match(changes.join(' '),/约束变化.*DELETE/);
 });
 
-test('Sync follows IDs across route changes and carries overrides into new contract defaults',()=>{
-  const [model] = parseContract(example()).groups;
-  const chosen = reconcile(model,null,[]);
+mapping('Sync follows IDs across route changes and carries overrides into new contract defaults', async (parseContract,reconcile) =>{
+  const [model] = (await parseContract(example())).groups;
+  const chosen = model.operations.filter(op=>op.kind!=='delete').map(op=>op.id);
   model.slug = 'people';
   model.title = 'Contacts';
   model.base = '/gateway';
@@ -120,9 +144,8 @@ test('Sync follows IDs across route changes and carries overrides into new contr
   const data = changed.paths['/v2/members'].get.responses[200].content['application/json'].schema.properties.data.properties;
   data.records = data.items;
   delete data.items;
-  const notes = [];
-  const next = resourceFor(parseContract(changed).groups,old);
-  const synced = selection(next,reconcile(next,old,notes));
+  const {page:next,review:{changes:notes,enabled}} = await reconcile((await parseContract(changed)).groups,old);
+  const synced = selection(next,enabled);
   assert.equal(synced.slug,'people');
   assert.equal(synced.base,'/gateway');
   assert.equal(synced.title,'Contacts');
@@ -137,16 +160,15 @@ test('Sync follows IDs across route changes and carries overrides into new contr
   assert.doesNotMatch(JSON.stringify(synced),/deleteMember/);
 });
 
-test('Route fallback, opt-in actions and ambiguous resources during sync',()=>{
-  const [old] = parseContract(example()).groups;
+mapping('Route fallback, opt-in actions and ambiguous resources during sync', async (parseContract,reconcile) =>{
+  const [old] = (await parseContract(example())).groups;
   const changed = example();
   delete changed.paths['/members'].post.operationId;
   changed.paths['/members'].put = {operationId:'newAction',responses:{204:{}}};
-  const groups = parseContract(changed).groups;
-  const page = resourceFor(groups,old);
-  const selected = reconcile(page,old,[]);
-  assert(selected.has(page.operations.find(o=>o.id==='POST /members')));
-  assert(!selected.has(page.operations.find(o=>o.id==='newAction')));
-  assert.throws(()=>resourceFor([],old),/未找到/);
-  assert.throws(()=>resourceFor([{operations:page.operations.slice(0,1)},{operations:page.operations.slice(1)}],old),/不同资源/);
+  const groups = (await parseContract(changed)).groups;
+  const {page,review:{enabled}} = await reconcile(groups,old);
+  assert(enabled.includes('POST /members'));
+  assert(!enabled.includes('newAction'));
+  await assert.rejects(reconcile([],old),/未找到/);
+  await assert.rejects(reconcile([{...page,operations:page.operations.slice(0,1)},{...page,operations:page.operations.slice(1)}],old),/不同资源/);
 });

@@ -4,6 +4,7 @@ This is the release history for the private `@netba/ui` package. Each version li
 
 ## Unreleased
 
+- [`netbaui openapi`](docs/openapi-cli.md) and `netbaui-rs openapi` generate and sync pages, menus and request modules from multiple local or remote JSON and YAML documents. Preview by default, apply with `--write` and check for drift with `--check --json`. Studio and the CLI share the saved mappings.
 - [NetbaUI Studio](docs/dev-studio.md) imports OpenAPI 3.0, 3.1 and Swagger 2.0 from HTTP(S) URLs and local JSON or YAML files. Sync a saved page and optionally other pages from the same URL. Review field, route and request changes before applying them together. Existing file mappings can switch to a URL without recreating the page.
 - Upgrade the team’s CLI before sharing updated `.netbaui/studio.json` files. Older editors reject the new optional page fields. Application builds are unaffected.
 

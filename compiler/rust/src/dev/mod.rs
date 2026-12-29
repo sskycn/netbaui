@@ -1,5 +1,6 @@
 mod preview;
 mod studio;
+pub(crate) use studio::openapi;
 
 use netbaui_compiler::{BuildRequest, Project};
 use notify::{Config, Event, RecommendedWatcher, RecursiveMode, Watcher};
