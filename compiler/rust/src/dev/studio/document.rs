@@ -42,9 +42,26 @@ pub fn validate_source(text: &str) -> Result<()> {
     Ok(())
 }
 
+fn loopback(url: &Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(host)) => {
+            let host = host.trim_end_matches('.');
+            host == "localhost" || host.ends_with(".localhost")
+        }
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => std::net::IpAddr::V6(ip).to_canonical().is_loopback(),
+        None => false,
+    }
+}
+
 fn download(url: &Url) -> Result<Vec<u8>> {
-    let agent = ureq::Agent::config_builder()
-        .proxy(None)
+    // Respect the developer's proxy and NO_PROXY settings. Never send a
+    // loopback document URL to a proxy, even when NO_PROXY is unset.
+    let mut config = ureq::Agent::config_builder();
+    if loopback(url) {
+        config = config.proxy(None);
+    }
+    let agent = config
         .max_redirects(0)
         .http_status_as_error(false)
         .timeout_global(Some(Duration::from_secs(15)))
@@ -266,6 +283,20 @@ definitions:
         assert!(import(nested.into_bytes(), false).is_err());
         assert!(import(vec![b' '; LIMIT + 1], false).is_err());
         assert!(import(vec![0xff], false).is_err());
+    }
+
+    #[test]
+    fn local_document_hosts_are_always_direct() {
+        for source in [
+            "http://localhost:9000",
+            "http://app.localhost.",
+            "http://127.0.0.1",
+            "http://[::1]",
+            "http://[::ffff:127.0.0.1]",
+        ] {
+            assert!(loopback(&address(source).unwrap()));
+        }
+        assert!(!loopback(&address("https://api.example.test").unwrap()));
     }
 
     #[test]

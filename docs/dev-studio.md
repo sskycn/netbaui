@@ -44,7 +44,9 @@ Paths group resources. Tags suggest titles. A page can have one list. Studio sup
 
 Studio matches operations by unique `operationId`, then by method and path. Fields match by location and name. Compatible label overrides, field order, visibility, page theme and API base survive a sync. New constraints take effect, including making newly required inputs visible. Reselect operations that changed kind or moved between page and row actions. If all matches disappear or the operations split across resources, reimport and review the mapping manually. A duplicate slug cannot overwrite an unrelated saved page. Missing row keys for row actions and incomplete paging mappings block generation.
 
-The native dev server fetches the HTTP(S) document directly, so browser CORS access to the document server is unnecessary. Use trusted URLs only. Studio skips redirects and sends no browser cookies or authorization headers. For authenticated services, download the document and import the file. A URL with a query string is available only in the current editor view. Re-enter it after reopening the project. Keep secrets out of hosts, paths and document fields.
+The native dev server fetches the HTTP(S) document, so browser CORS access to the document server is unnecessary. It checks `ALL_PROXY`, `HTTPS_PROXY` and `HTTP_PROXY` in that order. Set `NO_PROXY` for internal document hosts before starting the CLI. Localhost names and literal loopback addresses always connect directly.
+
+Use trusted URLs only. Studio skips redirects and sends no browser cookies or API authorization headers. For authenticated services, download the document and import the file. A URL with a query string is available only in the current editor view. Re-enter it after reopening the project. Keep secrets out of hosts, paths and document fields.
 
 ## Project ownership
 
@@ -75,4 +77,4 @@ The adapter exports `request({ operation, method, path, query, body, signal })`.
 
 The native CLI's optional `project` feature uses `ureq` with Rustls for bounded HTTPS requests and `saphyr-parser` for streaming YAML events. Both direct dependencies offer MIT and Apache-2.0 licensing. The importer limits nesting and event count before constructing the JSON data model. These crates stay out of the browser and the standalone HTML expansion library.
 
-On macOS arm64 with Rust 1.100.0, the stripped CLI grew from 11,015,296 to 13,017,840 bytes with URL import and sync. The document reader runs in the native development server. Generated applications use the existing browser helper without a YAML parser or a background sync client.
+On macOS arm64 with Rust 1.100.0, the stripped CLI grew from 11,015,296 to 13,034,400 bytes with URL import and sync. The document reader runs in the native development server. Generated applications use the existing browser helper without a YAML parser or a background sync client.

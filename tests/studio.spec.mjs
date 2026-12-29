@@ -10,7 +10,7 @@ import { binary, root } from '../compiler/src/native.mjs';
 
 test.use({ javaScriptEnabled:true });
 
-async function workspace(run,template = 'shell') {
+async function workspace(run,template = 'shell',env = {}) {
   const dir = mkdtempSync(join(tmpdir(),'netbaui-studio-'));
   const cwd = join(dir,'workspace');
   const available = createServer();
@@ -22,7 +22,7 @@ async function workspace(run,template = 'shell') {
   let dev;
   try {
     execFileSync(binary,[...args,'init','workspace','--template',template],{ cwd:dir });
-    dev = spawn(binary,[...args,'dev','--port',String(port),'--base','/console/'],{ cwd });
+    dev = spawn(binary,[...args,'dev','--port',String(port),'--base','/console/'],{ cwd, env:{...process.env,...env} });
     let log = '';
     dev.stdout.on('data',chunk => { log += chunk; });
     dev.stderr.on('data',chunk => { log += chunk; });
@@ -337,6 +337,33 @@ test('Studio imports URL YAML, syncs two saved pages from JSON and runs the new 
   } finally {
     server.closeAllConnections();
     await new Promise(resolve=>server.close(resolve));
+  }
+});
+
+test('Studio honors the dev proxy for remote documents and keeps loopback addresses local',async ({page})=>{
+  const requests = [];
+  const proxy = http((req,res)=>{
+    requests.push(req.url);
+    res.end(yaml);
+  });
+  proxy.listen(0,'127.0.0.1');
+  await once(proxy,'listening');
+  try {
+    const remote = 'http://docs.example.test:8080/openapi.yaml';
+    await workspace(async studio=>{
+      await page.goto(studio);
+      await expect(page.locator('#source')).toHaveText('team.json');
+      for (const address of [remote,studio+'example.json']) {
+        await page.locator('#from-url').click();
+        await page.locator('#doc-url').fill(address);
+        await page.locator('#read-url').click();
+        await expect(page.locator('#source')).toHaveText(address.slice('http://'.length));
+      }
+      expect(requests).toEqual([remote]);
+    },'shell',{ALL_PROXY:'http://127.0.0.1:'+proxy.address().port,NO_PROXY:'',no_proxy:''});
+  } finally {
+    proxy.closeAllConnections();
+    await new Promise(resolve=>proxy.close(resolve));
   }
 });
 
