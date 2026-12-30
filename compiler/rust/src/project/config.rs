@@ -419,6 +419,13 @@ impl Config {
     pub fn library(&self, name: &str, at: &Location) -> CompileResult<String> {
         let key = format!("./{name}");
         let entry = self.exports.get(&key).cloned().or_else(|| {
+            // The package also exports modular JS through ./dist/*.
+            if let Some(module) = name.strip_prefix("dist/") {
+                if !module.ends_with(".js") || !paths::safe_name(module) || module.contains('*') {
+                    return None;
+                }
+                return Some(self.exports.get("./dist/*")?.replace('*', module));
+            }
             let component = name.strip_prefix("components/")?;
             if !identifier(component) {
                 return None;

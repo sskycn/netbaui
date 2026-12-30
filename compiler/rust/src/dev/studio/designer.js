@@ -294,12 +294,14 @@ export function designPage(root, page, changed, selected, endpoints=[]) {
     text('detail','详情链接参数','例如 id');
     const options=Object.fromEntries(all.filter(op=>op.kind==='delete' && !op.fields.length).map(op=>[op.id,op.label+' · '+op.id]));
     more.append(labelled('批量删除接口',choose('批量删除接口',{'':'关闭',...options},opts.bulk || '',v=>set('bulk',v))));
+    text('bulkPath','后端批量路径','可选 · POST /products/batch-delete');
+    more.append(labelled('回退并发数',choose('回退并发数',{'':'顺序',2:'2',3:'3',4:'4',5:'5',6:'6'},opts.workers || '',v=>set('workers',v))));
     const strings=all.filter(op=>['create','edit'].includes(op.kind)).flatMap(op=>op.fields).filter(f=>f.place==='body' && ['string','textarea'].includes(f.kind) && !f.writeOnly && !f.options.length && !f.dictionary);
     more.append(labelled('图片地址字段',choose('图片地址字段',{'':'关闭',...Object.fromEntries(strings.map(f=>[f.name,f.label+' · '+f.name]))},opts.field || '',v=>set('field',v))));
     text('upload','上传接口','/uploads · POST');
     text('name','文件参数','file');
     text('result','上传响应路径','例如 data.url');
-    more.append(muted('批量操作逐条提交。图片使用 FormData，已有请求适配器需支持 multipart。预览只使用模拟数据。'));
+    more.append(muted('批量接口接收 {ids}，可返回 {failed} 失败键数组。未配置时逐条提交。图片使用 FormData，已有请求适配器需支持 multipart。预览只使用模拟数据。'));
     panels.columns.prepend(more);
     const filters=node('div','design-fields');
     panels.queries.append(filters);

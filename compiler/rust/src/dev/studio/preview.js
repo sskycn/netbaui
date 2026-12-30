@@ -136,7 +136,7 @@ export function simulate(page,root,trace,failControl,emptyControl) {
       } : undefined }));
     const sizes=list?.fields.find(f=>f.name===sizeKey)?.pageSizes;
     const pagination=sizes?.length ? {pageSize:sizes[0],pageSizes:sizes.length>1?sizes:[]} : undefined;
-    const bulk=tools.bulk ? bulkDelete(tools.bulk,createTable) : null;
+    const bulk=tools.bulk ? bulkDelete(tools.bulk,createTable,Number(tools.workers) || 1) : null;
     return mountResource(root, bulk?.create || createTable, { ...page, columns, pagination, bulk,
       order:tools.sort && tools.direction ? sortable(tools.sort,tools.direction) : null,
       upload:tools.field && tools.upload ? imageUpload(tools.field,tools.name,tools.upload,tools.result,async()=>put(Object.create(null),tools.result,'/example.jpg')) : null,

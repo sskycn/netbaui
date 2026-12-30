@@ -154,4 +154,46 @@ try{
     if(process.argv.includes('--check') && (times.p95>100 || scans!==start))throw new Error('Sustained editing exceeded budget');
     await page.close();
   },'minimal');
+
+  // Measure view updates in a real generated page, independently of the
+  // editor. Search and sorting are local and must never refetch the ledger.
+  await workspace(async(studio,app,cwd)=>{
+    const {inventory}=await import('../tests/fixtures/inventory.mjs');
+    inventory(cwd);
+    const page=await browser.newPage();
+    const cdp=await page.context().newCDPSession(page);
+    const rows=Array.from({length:12000},(_,i)=>({id:i+1,name:'Batch '+i,qty:12000-i,price:'0.10',value:'0.20'}));
+    const data=JSON.stringify({items:rows});
+    let reads=0;
+    await page.route('**/api/stock',r=>{reads++;return r.fulfill({contentType:'application/json',body:data});});
+    await page.goto(studio+'workbench');
+    await expect(page.locator('#data-center')).toBeEnabled();
+    await page.locator('#build').click();
+    await expect(page.locator('#log')).toContainText('构建完成',{timeout:15000});
+    await page.goto(app+'stock.html');
+    await expect(page.locator('#stock tbody')).toContainText('Batch 11999');
+    const before=await retained(cdp);
+    const stats=await page.evaluate(async()=>{
+      const field=document.getElementById('search');
+      const samples=[];
+      for(let i=0;i<42;i++){
+        const start=performance.now();
+        field.value=i%2?'':'Batch 42';
+        field.dispatchEvent(new Event('input',{bubbles:true}));
+        const expected=i%2?'Batch 11999':'Batch 4299';
+        do{
+          await new Promise(requestAnimationFrame);
+          if(performance.now()-start>5000)throw new Error('Ledger render timeout');
+        }while(!document.querySelector('#stock tbody').textContent.includes(expected));
+        if(i>=2)samples.push(performance.now()-start);
+      }
+      samples.sort((a,b)=>a-b);
+      return {p50:samples[19],p95:samples[37],max:samples.at(-1)};
+    });
+    const after=await retained(cdp);
+    console.log(JSON.stringify({rows:rows.length,reads,...stats,before,after}));
+    budget(before,after);
+    if(reads!==1)throw new Error('Filtering repeated the ledger request');
+    await page.close();
+  },'minimal');
 }finally{await browser.close();}

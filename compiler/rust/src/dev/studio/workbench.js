@@ -840,10 +840,14 @@ async function dataEditor(n,initial){
     const {editData}=await import('./data.js');
     const doc=t.parsed?.text===before?t.parsed.data:await post('work/scan',{entry:t.entry,text:before});
     if(t!==current || t.text!==before || n && !doc.nodes.includes(n))return;
-    await editData({tab:t,doc,n,tree,tabs,project,ask,initial,commit({entry,file,html,text}){
+    await editData({tab:t,doc,n,tree,tabs,project,ask,initial,relative,commit({entry,file,html,text,shared}){
       if(t!==current || busy || t.text!==before || t.conflict || file?.conflict)throw new Error('请重新核对当前文件');
-      const linked=tabs.get(entry) || createTab(entry,file);
-      editsHistory.commit([{t,text:html,pos:n?.start},{t:linked,text,create:!file}]);
+      const files=[{entry,file,text}];
+      if(shared)files.push(shared);
+      if(tabs.size+files.filter(f=>!tabs.has(f.entry)).length>48)throw new Error('请先关闭部分标签页');
+      if(files.some(f=>f.file?.managed || f.file?.conflict))throw new Error('关联文件只读或存在冲突');
+      const changes=files.map(f=>({t:tabs.get(f.entry) || createTab(f.entry,f.file),text:f.text,create:!f.file}));
+      editsHistory.commit([{t,text:html,pos:n?.start},...changes]);
     }});
   }catch(e){fail(e);}
 }
@@ -863,7 +867,14 @@ window.addEventListener('message',event=>{
   if(![kind,target,text].every(v=>typeof v==='string'))return;
   const page=documentTab;
   notice((kind+' · '+target+'  '+text).slice(0,2200),kind.endsWith('错误')?'error':'build');
-  $('log').firstElementChild?.append(button('定位',async()=>{
+  const row=$('log').firstElementChild;
+  if(kind==='绑定')row?.append(button('编辑绑定',async()=>{
+    if(page!==documentTab || page!==current)return;
+    switchMode('design');
+    const n=page.parsed?.data.nodes.find(item=>item.attrs.id?.value===target);
+    if(n)await dataEditor(n);
+  }));
+  row?.append(button('定位',async()=>{
     if(page!==documentTab)return;
     try{
       if(kind==='绑定' || kind==='错误'){

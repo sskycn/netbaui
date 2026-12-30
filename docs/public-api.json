@@ -53,8 +53,8 @@
     "classes": 157,
     "properties": 73,
     "tokens": 49,
-    "modules": 75,
-    "edges": 180
+    "modules": 80,
+    "edges": 183
   },
   "initialization": {
     "core": {
@@ -2148,8 +2148,13 @@
     "data/controls.js": ["button","toolbar"],
     "data/local.js": ["localPage","localProcessor"],
     "data/query.js": ["checkRows","columnsFor","cursorToken","filterValue","integer","pageOptions","pages","remotePage","snapshot","validDate"],
+    "data/response.js": ["decodeResponse","requestHttp"],
+    "data/routes.js": ["routeState","router"],
+    "data/schedule.js": ["actionRunner","scheduler"],
+    "data/values.js": ["aggregate","compareField","convert","convertParameters","formatted","sortRows"],
     "data/view.js": ["button","tableView"],
     "declarative.js": ["init"],
+    "form/binding.js": ["controlField","fillForm","groupOf","readGroup","recordOf","writeGroup"],
     "form/errors.js": ["presentation"],
     "form/fields.js": ["assign","conditions","controls","discover","enabled","extract","populate","raw","records","same","submissionGuard"],
     "form/render.js": ["render"],
@@ -2226,8 +2231,13 @@
     "data/controls.js": ["components/popover.js","core/dom.js"],
     "data/local.js": ["data/query.js"],
     "data/query.js": [],
+    "data/response.js": [],
+    "data/routes.js": ["data/values.js"],
+    "data/schedule.js": [],
+    "data/values.js": ["data/query.js"],
     "data/view.js": ["components/dropdown.js","components/loading.js","core/dom.js","data/controls.js"],
     "declarative.js": ["components/accordion.js","components/collapse.js","components/dialog.js","components/drawer.js","components/dropdown.js","components/popover.js","components/tabs.js","components/tooltip.js","core/dom.js"],
+    "form/binding.js": ["form/fields.js"],
     "form/errors.js": ["core/dom.js","form/fields.js"],
     "form/fields.js": [],
     "form/render.js": ["core/dom.js","form/fields.js"],
@@ -2303,8 +2313,13 @@
     "data/controls.js": ["'change'","'click'","'compositionend'","'compositionstart'","'input'","'keydown'"],
     "data/local.js": [],
     "data/query.js": [],
+    "data/response.js": [],
+    "data/routes.js": ["'abort'","type"],
+    "data/schedule.js": ["'abort'"],
+    "data/values.js": [],
     "data/view.js": ["'change'","'click'","'scroll'"],
     "declarative.js": ["'click'"],
+    "form/binding.js": [],
     "form/errors.js": [],
     "form/fields.js": [],
     "form/render.js": [],
@@ -2321,6 +2336,6 @@
     "resource.js": [],
     "state.js": ["'change'"]
   },
-  "utilities": ["advanced/calendar.js","advanced/choices.js","advanced/control.js","advanced/dates.js","advanced/forest.js","advanced/panel.js","advanced/select-shell.js","advanced/shared.js","advanced/time.js","advanced/upload.js","auto.js","core/dom.js","core/floating.js","core/handle.js","core/messages.js","core/overlay.js","core/position.js","data/controls.js","data/local.js","data/query.js","data/view.js","declarative.js","form/errors.js","form/fields.js","form/render.js","form/validation.js","layouts/link.js","layouts/page.js","resource.js","state.js"],
+  "utilities": ["advanced/calendar.js","advanced/choices.js","advanced/control.js","advanced/dates.js","advanced/forest.js","advanced/panel.js","advanced/select-shell.js","advanced/shared.js","advanced/time.js","advanced/upload.js","auto.js","core/dom.js","core/floating.js","core/handle.js","core/messages.js","core/overlay.js","core/position.js","data/controls.js","data/local.js","data/query.js","data/response.js","data/routes.js","data/schedule.js","data/values.js","data/view.js","declarative.js","form/binding.js","form/errors.js","form/fields.js","form/render.js","form/validation.js","layouts/link.js","layouts/page.js","resource.js","state.js"],
   "development": ["benchmark-forms.mjs","benchmark-inputs.mjs","benchmark-layout.mjs","benchmark-studio.mjs","benchmark.mjs","build.mjs","check-pack-inputs.mjs","check-release.mjs","check-types.mjs","compare-releases.mjs","compiler.mjs","lint.mjs","pack-compiler.mjs","pack-npm.mjs","release-files.mjs","review/benchmark.mjs","review/catalog.mjs","review/consumer.mjs","review/date-filter.mjs","review/inventory.mjs","review/lifecycle.mjs","review/netbaserver.mjs","review/packing.mjs","review/profile.mjs","review/query-stability.mjs","review/reload.mjs","review/restart.mjs","review/scenarios.mjs","review/upgrade.mjs","review/workflow.mjs","serve.mjs"]
 }

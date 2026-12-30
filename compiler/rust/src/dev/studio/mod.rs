@@ -270,6 +270,21 @@ impl Studio {
                             "/designer.css" => ("text/css", include_bytes!("designer.css")),
                             "/batch.css" => ("text/css", include_bytes!("batch.css")),
                             "/data.js" => ("text/javascript", include_bytes!("data.js")),
+                            "/data-code.js" => ("text/javascript", include_bytes!("data-code.js")),
+                            "/data-v1.js" => ("text/javascript", include_bytes!("data-v1.js")),
+                            "/catalog.js" => ("text/javascript", include_bytes!("catalog.js")),
+                            "/values.js" => (
+                                "text/javascript",
+                                include_bytes!("../../../../../src/data/values.js"),
+                            ),
+                            "/query.js" => (
+                                "text/javascript",
+                                include_bytes!("../../../../../src/data/query.js"),
+                            ),
+                            "/response.js" => (
+                                "text/javascript",
+                                include_bytes!("../../../../../src/data/response.js"),
+                            ),
                             "/data-source.js" => {
                                 ("text/javascript", include_bytes!("data-source.js"))
                             }

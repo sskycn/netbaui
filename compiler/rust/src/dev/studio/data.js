@@ -1,10 +1,14 @@
 import {node,labelled,choose,post} from './controls.js';
 import {debuggerCode,emit,parseModule,secret,validate} from './data-source.js';
+import {catalogFile,catalogSource,readCatalog,impact,schema} from './catalog.js';
+import {decodeResponse} from './response.js';
+import {convertParameters} from './values.js';
 import {splice,escape} from './ranges.js';
 
 const samples=new Map(),mocks=new Map();
-const testEnv=new Map();
-const sourceKinds={state:'页面变量',json:'静态 JSON',api:'API 请求',derived:'计算 / 转换',query:'查询参数',path:'路径参数',rendered:'页面初始 JSON',shared:'应用 State',resource:'项目 Resource'};
+const testEnv=new Map(),scenes=new Map();
+const types={'':'自动识别',number:'数值',decimal:'精确十进制',string:'字符串',date:'日期',boolean:'布尔值',natural:'自然排序'};
+const sourceKinds={state:'页面变量',json:'静态 JSON',api:'API 请求',derived:'计算 / 转换',route:'动态路由',query:'查询参数',path:'路径参数',rendered:'页面初始 JSON',shared:'应用 State',resource:'项目 Resource'};
 const bindingKinds={text:'文本',value:'表单双向值',form:'表单回填',repeat:'重复表单行',src:'图片',href:'链接',show:'条件显示',attr:'属性',style:'样式',list:'循环 / 菜单',options:'选择项',table:'数据表格',loading:'加载中',empty:'空数据',error:'错误',retry:'重试按钮'};
 const actionKinds={set:'设置变量',request:'调用接口',refresh:'刷新数据',cancel:'取消请求',validate:'表单校验',open:'打开弹窗',close:'关闭弹窗',message:'消息提示',navigate:'跳转页面',call:'JS / TS 函数'};
 const methods=Object.fromEntries(['GET','POST','PUT','PATCH','DELETE'].map(v=>[v,v]));
@@ -117,10 +121,10 @@ function remember(cache,key,value){
   if(!cache.has(key) && cache.size>=32)cache.delete(cache.keys().next().value);
   cache.set(key,value);
 }
-async function readResponse(response){
-  if(!response.body)return null;
-  const reader=response.body.getReader(),decoder=new TextDecoder();
-  let size=0,text='';
+async function readResponse(response,mode){
+  if(!response.body)return decodeResponse(response,mode);
+  const reader=response.body.getReader(),parts=[];
+  let size=0;
   for(;;){
     const {value,done}=await reader.read();
     if(done)break;
@@ -128,12 +132,12 @@ async function readResponse(response){
       await reader.cancel();
       throw new Error('响应超过 1 MiB');
     }
-    text+=decoder.decode(value,{stream:true});
+    parts.push(value);
   }
-  text+=decoder.decode();
-  return text?JSON.parse(text):null;
+  const data=await decodeResponse(new Response(new Blob(parts),{headers:response.headers,status:response.status}),mode);
+  return data instanceof Blob?{bytes:data.size,type:data.type}:data;
 }
-export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial}){
+export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,relative}){
   if(tab.managed || doc.blocked || doc.root==null || n?.invalid || n?.locked)throw new Error('请选择可编辑的静态页面或元素');
   const entry=dataPath(tab.entry),before=tab.text;
   if(!/^[\w.-]+$/.test(entry.split('/').pop()))throw new Error('请使用简单的页面文件名');
@@ -142,6 +146,11 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial})
   const original=file?.text;
   const {model,prefix,suffix,nl}=parseModule(original);
   const {sources,bindings,events}=model;
+  const previousCatalog=tabs.get(catalogFile);
+  const shared=previousCatalog || (tree.files.some(f=>f.entry===catalogFile)?await post('work/read',{entry:catalogFile}):null);
+  const sharedBefore=shared?.text;
+  let catalog,issue,modified=false;
+  try{catalog=readCatalog(sharedBefore);}catch(e){issue=e.message;}
   const linked=moduleTag(doc,tab.entry);
   if(file?.managed || !!linked!==!!file && (!file || bindings.length || events.length || prefix || suffix))throw new Error('同名模块与页面引用不一致，请先检查源码');
   if(!linked && doc.nodes.some(node=>node.tag==='script' && [srcFor(tab.entry),srcFor(tab.entry).slice(2)].includes(node.attrs.src?.value)))throw new Error('页面已有自定义模块引用，请在源码模式编辑');
@@ -198,6 +207,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial})
         const el=value.target===target?n:doc.nodes.find(el=>el.attrs.id?.value===value.target);
         const tags={options:['select'],table:['table'],repeat:['form'],form:['form'],src:['img','source'],href:['a','area'],value:['input','textarea','select']};
         if(!el || el.locked || tags[value.kind] && !tags[value.kind].includes(el.tag))throw new Error('元素不支持此绑定，请核对目标与类型');
+        if(value.fieldsFrom && doc.nodes.some(item=>item.start>el.start && item.end<el.end && ['input','select','textarea'].includes(item.tag)))throw new Error('动态表单需要无输入控件的表单');
         if(value.kind==='text' && !el.text)throw new Error('请在纯文本元素上绑定，避免覆盖嵌套内容');
         if(value.kind==='value' && ['file','password'].includes(el.attrs.type?.value?.toLowerCase()))throw new Error('此控件不能双向绑定');
       }
@@ -238,17 +248,50 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial})
       }else if(type==='derived'){
         const from=select(box,'依赖数据源',choices(),s.from);
         const path=input(box,'字段路径',s.path,'items');
-        const compute=select(box,'计算方式',{raw:'原值',count:'计数',sum:'求和',not:'取反'},s.compute);
+        const compute=select(box,'计算方式',{raw:'原值',count:'计数',sum:'求和',average:'平均值',min:'最小值',max:'最大值',not:'取反'},s.compute);
+        const totals=group('统计与精度');
+        const range=select(totals,'统计范围',{page:'当前页',all:'分页前 · 已读取全部行'},s.beforePage?'all':'page');
+        const precision=input(totals,'小数位数',s.precision,'自动','number');
+        precision.min=0;precision.max=30;
+        const rounding=select(totals,'舍入方式',{half:'四舍五入',even:'中点取偶',truncate:'截断'},s.rounding);
+        const exact=select(totals,'返回值',{number:'数值',decimal:'精确金额字符串'},s.exact?'decimal':'number');
+        const invalid=select(totals,'异常数值',{skip:'跳过',error:'报告错误'},s.invalid);
+        totals.append(node('p','hint','跳过空值。计数统计行数，包括空行。远程分页时全量统计需由服务端提供。'));
+        box.append(totals);
         const groupBox=group('过滤、排序、分页和投影');
         const filter=input(groupBox,'过滤字段',s.filter,'name');
         const filterValue=input(groupBox,'包含',s.filterValue,'$search');
+        const equal=select(groupBox,'过滤方式',{like:'包含',equal:'精确匹配'},s.equal?'equal':'like');
         const sort=input(groupBox,'排序字段',s.sort);
         const direction=select(groupBox,'排序方向',{asc:'升序',desc:'降序'},s.desc?'desc':'asc');
+        const sortType=select(groupBox,'排序类型',types,s.sortType);
+        const nulls=select(groupBox,'空值顺序',{last:'空值最后',first:'空值最前'},s.nulls);
+        const order=[];
+        function thenBy(rule={}){
+          const line=node('div','step-line');
+          const field=input(line,'次排序字段',rule.field);
+          const type=select(line,'次排序类型',types,rule.type);
+          const dir=select(line,'次排序方向',{asc:'升序',desc:'降序'},rule.desc?'desc':'asc');
+          const empty=select(line,'次排序空值',{last:'空值最后',first:'空值最前'},rule.nulls);
+          const read=()=>clean({field:field.value,type:type.value,desc:dir.value==='desc',nulls:empty.value});
+          order.push(read);
+          line.append(btn('移除',()=>{order.splice(order.indexOf(read),1);line.remove();}));
+          groupBox.insertBefore(line,add);
+        }
+        const add=btn('添加次排序',()=>thenBy());
+        groupBox.append(add);
+        for(const rule of s.order || [])thenBy(rule);
         const size=input(groupBox,'每页数量',s.size,'不分页','number');
         const page=input(groupBox,'页码',s.page,'$page');
         const project=input(groupBox,'提取列',s.select,'price');
         box.append(groupBox);
-        read=()=>({from:from.value,path:path.value,compute:compute.value,filter:filter.value,filterValue:filterValue.value,sort:sort.value,desc:direction.value==='desc',size:+size.value || undefined,page:page.value,select:project.value});
+        read=()=>({from:from.value,path:path.value,compute:compute.value,filter:filter.value,filterValue:filterValue.value,
+          equal:equal.value==='equal' || undefined,sort:sort.value,desc:direction.value==='desc',sortType:sortType.value,nulls:sort.value?nulls.value:undefined,
+          order:order.length?order.map(fn=>fn()):undefined,size:+size.value || undefined,page:page.value,select:project.value,
+          beforePage:range.value==='all' || undefined,precision:precision.value===''?undefined:+precision.value,
+          rounding:rounding.value==='half'?undefined:rounding.value,exact:exact.value==='decimal' || undefined,invalid:invalid.value==='error'?'error':undefined});
+      }else if(type==='route'){
+        read=routeForm(box,s);
       }else if(type==='query' || type==='path'){
         const key=input(box,type==='query'?'查询参数名':'路径段位置',type==='query'?s.key:s.index,type==='query'?'默认为变量名':'0 起，-1 表示末段');
         const value=input(box,'默认值',s.value);
@@ -266,9 +309,47 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial})
       }
     }
     draw();
-    return ()=>clean({name:name.value.trim(),type:kind.value,...read()});
+    return ()=>clean({name:name.value.trim(),type:kind.value,fields:kind.value===s.type && s.type!=='api'?s.fields:undefined,...read()});
+  }
+  function routeForm(box,s){
+    box.append(node('p','hint','静态主机可用 #/stock/:id。路径路由需要服务器映射。用 name、params.id 和菜单链接绑定视图；未匹配时 name 为 notFound。'));
+    const rows=[];
+    const add=btn('新增路由',()=>route());
+    box.append(add);
+    function route(item={}){
+      const line=group(item.path || '新路由');
+      line.open=!item.path;
+      const name=input(line,'路由名',item.name,'stock');
+      const path=input(line,'路径模板',item.path,'#/stock/:id');
+      const title=input(line,'页面标题',item.title);
+      const description=input(line,'Meta 描述',item.description);
+      const params=[];
+      function param(f={}){
+        const row=node('div','step-line');
+        const key=input(row,'参数名',f.name);
+        const kind=select(row,'参数类型',{string:'字符串',integer:'整数',number:'数值',boolean:'布尔值',date:'日期'},f.kind);
+        const value=input(row,'参数默认值',f.value);
+        const read=()=>clean({name:key.value,kind:kind.value,value:value.value});
+        params.push(read);
+        row.append(btn('移除',()=>{params.splice(params.indexOf(read),1);row.remove();}));
+        line.append(row);
+      }
+      const read=()=>clean({name:name.value,path:path.value,title:title.value,description:description.value,params:params.map(fn=>fn())});
+      rows.push(read);
+      line.append(btn('添加路径或查询参数',()=>param()),btn('移除路由',()=>{rows.splice(rows.indexOf(read),1);line.remove();}));
+      for(const f of item.params || [])param(f);
+      box.insertBefore(line,add);
+    }
+    for(const r of s.routes || [{}])route(r);
+    return ()=>({routes:rows.map(fn=>fn())});
   }
   function apiForm(box,s,name){
+    let contract=s.contract;
+    const existing=catalog?.items[contract];
+    if(contract && existing)s={...s,...existing};
+    let columns=s.fields?.slice(),category=s.group;
+    const hub=group('项目接口与公共参数');
+    box.append(hub);
     const spec=group('导入 / 同步 OpenAPI 或 Swagger');
     const file=input(spec,'接口文档','','','file');
     const address=input(spec,'文档 URL','','https://…');
@@ -283,6 +364,57 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial})
     const params=json(box,'路径和查询',s.params,'{"q":"$search","id":"$id"}');
     const body=json(box,'JSON 请求体',s.body,'{"name":"$name"}');
     const extra=group('公开 Headers 与生产请求适配器');
+    const mode=select(extra,'响应类型',{auto:'按 Content-Type',json:'JSON',text:'文本',binary:'二进制 Blob'},s.responseType);
+    const successPath=input(extra,'业务状态路径',s.successPath,'code');
+    const successValue=json(extra,'成功标志',s.successValue,'0 或 true');
+    const debounce=input(extra,'读取防抖毫秒',s.debounce || 0,'0','number');
+    const fieldsBox=group('参数映射与字段模型');
+    const mapping=node('div','');
+    const mappingFields=()=> {
+      mapping.replaceChildren();
+      for(const f of columns || []){
+        const caption=f.name+' · '+f.kind+(f.required?' *':'');
+        const line=group((f.label || f.name)+' · '+f.place+' · '+f.kind);
+        mapping.append(line);
+        select(line,f.name+' 类型',{...fieldTypes,[f.kind]:fieldTypes[f.kind] || f.kind},f.kind,kind=>{
+          columns=columns.map(item=>item===f?{...f,kind}:item);
+          mappingFields();
+        });
+        line.append(btn('移除字段',()=>{columns=columns.filter(item=>item!==f);mappingFields();}));
+        if(!['query','body','path'].includes(f.place))continue;
+        const control=f.place==='body'?body:params;
+        const current=attempt(()=>parse(control)?.[f.name]);
+        const choices={'':'手动或未设置'};
+        for(const o of sources)if(o.name!==name.value){
+          const ref='$'+o.name;
+          choices[ref]=o.name;
+          if(o.value && typeof o.value==='object' && !Array.isArray(o.value) && Object.hasOwn(o.value,f.name))choices[ref+'.'+f.name]=o.name+'.'+f.name;
+        }
+        select(line,caption,choices,Object.hasOwn(choices,current)?current:'',ref=>attempt(()=>{
+          const obj=parse(control) || {};
+          if(ref)obj[f.name]=ref;else delete obj[f.name];
+          control.value=JSON.stringify(obj,null,2);
+        }));
+      }
+    };
+    const fieldTypes={string:'文本',integer:'整数',number:'数值',decimal:'精确十进制',boolean:'布尔值',date:'日期',array:'数组',object:'对象'};
+    const addModel=group('补充字段');
+    const place=select(addModel,'字段位置',{output:'响应',query:'查询',path:'路径',body:'请求体'});
+    const prop=input(addModel,'字段名','','price');
+    const label=input(addModel,'字段标题');
+    const kind=select(addModel,'字段类型',fieldTypes);
+    const required=select(addModel,'是否必填',{off:'可选',on:'必填'});
+    addModel.append(btn('加入字段',()=>attempt(()=>{
+      const field=clean({name:prop.value.trim(),label:label.value.trim(),kind:kind.value,place:place.value,required:required.value==='on' || undefined});
+      const fields=[...columns || [],field];
+      validate({sources:[{type:'state',name:'record',fields}],bindings:[],events:[]});
+      columns=fields;
+      prop.value=label.value='';
+      mappingFields();
+    })));
+    fieldsBox.append(mapping,addModel);
+    mappingFields();
+    box.append(fieldsBox);
     const headers=json(extra,'公开标头',s.headers,'{"Accept":"application/json"}');
     const module=input(extra,'请求模块',s.module,'../scripts/api.js');
     const exported=input(extra,'请求函数',s.exported || 'request');
@@ -309,6 +441,9 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial})
         url.value=(g.base?.startsWith('/')?g.base:'')+o.path;
         path.value=o.kind==='list'?g.rows:o.result || '';
         const example=Object.fromEntries((o.kind==='list'?g.columns:o.fields.filter(f=>f.place==='output')).map(f=>[f.name,f.label]));
+        columns=schema(g,o);
+        category=g.title;
+        groupField.value=category;
         remember(samples,sampleKey(entry,name.value),shape(o.kind==='list'?[example]:example));
         for(const [el,place] of [[params,'query'],[body,'body']]){
           if(el.value.trim())continue;
@@ -317,6 +452,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial})
           if(place==='query')for(const match of o.path.matchAll(/\{([\w-]+)\}/g))keys.push(match[1]);
           if(keys.length)el.value=JSON.stringify(Object.fromEntries(keys.map(k=>[k,'$'+k])));
         }
+        mappingFields();
         spec.open=false;
       }));
       pick();
@@ -328,14 +464,76 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial})
       }catch(e){error.textContent=e.message;}
     }),imports);
     if(Object.keys(project.pages || {}).length)load(Object.values(project.pages));
-    const read=()=>clean({url:url.value.trim(),method:method.value,path:path.value.trim(),manual:timing.value==='manual',params:parse(params),headers:parse(headers),body:parse(body),maxAge:+maxAge.value,module:module.value,exported:module.value?exported.value:''});
+    const definition=()=>clean({group:groupField.value,url:url.value.trim(),method:method.value,path:path.value.trim(),
+      responseType:mode.value==='auto'?undefined:mode.value,fields:columns?.length?columns:undefined,headers:parse(headers),
+      successPath:successPath.value,successValue:successPath.value?parse(successValue):undefined});
+    const groupField=input(hub,'业务分组',category,'商品');
+    const keyField=input(hub,'共享接口名',contract || name.value,'例如 listProducts');
+    const defaults=json(hub,'公共查询参数',catalog?.defaults.params);
+    const sharedHeaders=json(hub,'公共请求标头',catalog?.defaults.headers);
+    const report=node('p','hint'),choices=node('div','row');
+    for(const [key,api] of Object.entries(catalog?.items || {})){
+      choices.append(btn((api.group || '项目')+' · '+key,()=>{
+        contract=key;
+        keyField.value=key;
+        groupField.value=api.group || '';
+        if(!name.value)name.value=key;
+        method.value=api.method;
+        url.value=api.url;
+        path.value=api.path || '';
+        headers.value=api.headers?JSON.stringify(api.headers):'';
+        mode.value=api.responseType || 'auto';
+        successPath.value=api.successPath || '';
+        successValue.value=JSON.stringify(api.successValue) || '';
+        columns=api.fields?.slice();
+        mappingFields();
+        report.textContent='引用 '+catalogFile+' · '+key;
+      }));
+    }
+    hub.prepend(choices);
+    if(issue)hub.append(node('p','hint',issue));
+    else hub.append(btn('检查影响范围',async()=>{
+      try{
+        const key=keyField.value.trim();
+        const hits=await post('work/search',{text:JSON.stringify(key)});
+        const files=new Set(hits.filter(h=>!tabs.has(h.entry)).map(h=>h.entry));
+        for(const t of tabs.values())if(t.text.includes(JSON.stringify(key)))files.add(t.entry);
+        report.textContent=[...impact(catalog.items[key],definition()),'可能引用 · '+([...files].join('、') || '无')].join('\n');
+      }catch(e){error.textContent=e.message;}
+    }),btn('保留项目接口',()=>attempt(()=>{
+      const key=keyField.value.trim(),item=definition();
+      if(!key)throw new Error('请填写共享接口名');
+      if(catalog.items[key] && catalog.items[key].method!==item.method)throw new Error('请求方法改变，请另建接口并显式迁移页面');
+      const next={...catalog,defaults:clean({params:parse(defaults),headers:parse(sharedHeaders)}),items:{...catalog.items,[key]:item}};
+      catalogSource(next);
+      catalog=next;
+      contract=key;
+      modified=true;
+      report.textContent='已加入本次审阅 · '+catalogFile+' · '+key;
+    })),btn('转为页面接口',()=>{contract=null;report.textContent='保留本页副本';}));
+    hub.append(report);
+    function sameDefinition(a,b){
+      return Object.keys(a).length===Object.keys(b).length && Object.keys(a).every(k=>JSON.stringify(a[k])===JSON.stringify(b[k]));
+    }
+    const read=(test=false)=>{
+      const current=definition();
+      if(contract && !test && (!catalog?.items[contract] || !sameDefinition(current,catalog.items[contract])))
+        throw new Error('共享定义已更改，请先保留项目接口或转为页面接口');
+      const link=contract && !test?{contract,catalog:relative(entry,catalogFile),method:method.value}:current;
+      return clean({...link,manual:timing.value==='manual',params:parse(params),body:parse(body),maxAge:+maxAge.value,debounce:+debounce.value || undefined,module:module.value,exported:module.value?exported.value:''});
+    };
     const test=group('接口测试与 Mock · 仅本窗口');
-    const base=input(test,'测试环境',testEnv.get('base'),'https://api.example.com');
+    const env=input(test,'环境名称','本地');
+    const base=input(test,'测试环境',testEnv.get('本地'),'https://api.example.com');
+    env.onchange=()=>{base.value=testEnv.get(env.value) || '';};
+    test.append(btn('记住测试地址',()=>attempt(()=>remember(testEnv,env.value,new URL(base.value).origin))));
     const vars=json(test,'测试变量',undefined,'{"id":1}');
     const auth=select(test,'测试认证',{none:'不使用',bearer:'Bearer',header:'自定义标头'});
     const key=input(test,'标头名称','','X-API-Key');
     const token=input(test,'临时凭据','','仅用于本次测试','password');
+    const scene=input(test,'Mock 场景','默认');
     const mock=json(test,'模拟响应',mocks.get(sampleKey(entry,name.value)));
+    scene.onchange=()=>{mock.value=JSON.stringify(scenes.get(sampleKey(entry,name.value)+'\n'+scene.value),null,2) || '';};
     const result=node('pre','hint'),tree=node('div','field-tree');
     const show=(data,title)=>{
       result.textContent=title+'\n'+redacted(data).slice(0,4096);
@@ -349,14 +547,18 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial})
       const data=parse(mock),k=sampleKey(entry,name.value);
       if(data===undefined){mocks.delete(k);return;}
       if(new TextEncoder().encode(mock.value).length>262144)throw new Error('模拟响应最多 256 KiB');
+      remember(scenes,k+'\n'+scene.value,data);
       remember(mocks,k,data);show(data,'仅数据调试使用');
     })),btn('发送测试请求',async()=>{
       request?.abort();
       const controller=request=new AbortController();
       try{
-        const api=read(),values=parse(vars) || {};
-        const map=obj=>Object.fromEntries(Object.entries(obj || {}).map(([k,v])=>[k,typeof v==='string' && v.startsWith('$')?values[v.slice(1)]:v]));
-        const query=map(api.params);
+        const api=read(true),values=parse(vars) || {};
+        const resolve=v=>typeof v==='string' && v.startsWith('$')?v.slice(1).split('.').reduce((obj,k)=>obj!=null && Object.hasOwn(obj,k)?obj[k]:undefined,values):v;
+        const map=obj=>Object.fromEntries(Object.entries(obj || {}).map(([k,v])=>[k,resolve(v)]));
+        const query=map({...contract && catalog?.defaults.params,...api.params});
+        const body=api.method!=='GET' && api.body?map(api.body):undefined;
+        convertParameters(api.fields,query,body);
         const host=new URL(base.value);
         if(!['http:','https:'].includes(host.protocol) || host.username || host.password || host.origin===location.origin || !/^\/(?!\/)/.test(api.url))throw new Error('请输入独立的测试环境与相对接口路径');
         const u=new URL(api.url.replace(/\{([\w-]+)\}/g,(_,k)=>{
@@ -364,16 +566,16 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial})
           const id=query[k];delete query[k];return encodeURIComponent(id);
         }),host);
         if(u.origin!==host.origin)throw new Error('非法地址');
-        for(const [k,v] of Object.entries(query))if(v!=null)u.searchParams.set(k,v);
+        for(const [k,v] of Object.entries(query))if(v!=null)for(const x of Array.isArray(v)?v:[v])u.searchParams.append(k,x);
         if(api.method!=='GET' && !confirm('向 '+u.origin+u.pathname+' 发送真实的 '+api.method+' 请求？'))return;
-        testEnv.set('base',host.origin);
-        const h=new Headers(api.headers);
+        remember(testEnv,env.value,host.origin);
+        const h=new Headers({...contract && catalog?.defaults.headers,...api.headers});
         if(auth.value==='bearer')h.set('Authorization','Bearer '+token.value);
         if(auth.value==='header')h.set(key.value,token.value);
-        if(api.body)h.set('Content-Type','application/json');
+        if(body)h.set('Content-Type','application/json');
         token.value='';
-        const r=await fetch(u,{signal:controller.signal,method:api.method,headers:h,body:api.method!=='GET' && api.body?JSON.stringify(map(api.body)):undefined,credentials:'omit',redirect:'error'});
-        const data=await readResponse(r);
+        const r=await fetch(u,{signal:controller.signal,method:api.method,headers:h,body:JSON.stringify(body),credentials:'omit',redirect:'error'});
+        const data=await readResponse(r,api.responseType);
         if(!controller.signal.aborted)show(data,'HTTP '+r.status);
       }catch(e){if(!controller.signal.aborted)result.textContent='测试失败 · '+e.message;}
     }),btn('取消请求',()=>request?.abort()),result,tree);
@@ -387,31 +589,63 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial})
     const path=input(editor,'绑定路径',b.path,'留空表示整个值');
     const types=node('div',''),tree=node('div','field-tree');
     editor.append(types,tree);
-    let key,label;
+    let key,label,selection,rowKey,equals,fieldsFrom;
     const extra=group('字典映射与关联查询');
     const dictionary=json(extra,'字典映射',b.dictionary,'{"1":"上架","0":"下架"}');
     const lookup=select(extra,'关联数据源',{'':'无',...choices()},b.lookup,draw);
-    editor.append(extra);
+    const display=group('显示格式与默认值');
+    const format=select(display,'显示格式',{'':'原值',amount:'金额',date:'日期 · UTC'},b.format);
+    const precision=input(display,'金额小数位',b.precision ?? 2,'2','number');
+    precision.min=0;precision.max=30;
+    const fallback=input(display,'空值显示',b.fallback);
+    const writeBack=select(display,'表单编辑',{off:'单向回填',on:'回写可编辑状态'},b.writeBack?'on':'off');
+    editor.append(extra,display);
     function draw(){
       tree.replaceChildren();
       types.replaceChildren();
       const s=sources.find(item=>item.name===source.value);
-      const data=s?.value ?? samples.get(sampleKey(entry,source.value));
+      const schema=s?.fields || catalog?.items[s?.contract]?.fields;
+      const cols=schema?.filter(f=>f.place==='output' || f.place==='column');
+      const data=s?.value ?? samples.get(sampleKey(entry,source.value)) ?? (cols?.length?Object.fromEntries(cols.map(f=>[f.name,f.kind])):null);
+      const preview=node('p','hint');
+      path.oninput=()=>{
+        let value=data;
+        if(path.value)for(const key of path.value.split('.'))value=value?.[key];
+        preview.textContent=data==null?'运行时取值':value===undefined?'示例中未找到此路径':(Array.isArray(value)?'数组':typeof value)+' · '+redacted(value).slice(0,128);
+      };
+      display.hidden=!['text','attr','repeat','form'].includes(type.value);
+      writeBack.parentElement.hidden=!['form','repeat'].includes(type.value);
+      fieldsFrom=type.value==='form'?select(types,'生成表单字段',{'':'保留现有控件',...Object.fromEntries(sources.filter(s=>s.type==='api').map(s=>[s.name,s.name]))},b.fieldsFrom):null;
       if(data!=null){
         tree.append(node('h3','','选择字段'));
-        fields(tree,data,p=>{path.value=p;});
+        fields(tree,data,p=>{
+          if(key && ['table','repeat'].includes(type.value)){
+            const name=p.replace(/^0\./,'');
+            key.value=[...new Set([...key.value.split(',').filter(Boolean),name])].join(',');
+          }else path.value=p;
+          path.oninput();
+        });
+        tree.append(preview);
+        path.oninput();
       }
+      selection=type.value==='table'?select(types,'主表选中行写入',{'':'无',...Object.fromEntries(sources.filter(s=>['state','shared','query'].includes(s.type)).map(s=>[s.name,s.name]))},b.selection):null;
+      rowKey=selection?input(types,'主表行键',b.rowKey || 'id'):null;
+      equals=type.value==='show'?input(types,'等于时显示',b.equals,'留空使用真值'):null;
       const collection=['list','options'].includes(type.value);
       const caption=({attr:'属性名称',style:'样式属性',table:'列字段',repeat:'重复字段',list:'链接字段',options:'值字段'})[type.value];
       key=caption || lookup.value?input(types,caption || '关联键',b.key,['table','repeat'].includes(type.value)?'id,name,price':'id'):null;
       label=collection || lookup.value?input(types,'显示字段',b.label,'name'):null;
     }
     draw();
-    return ()=>clean({source:source.value,target:b.target,kind:type.value,path:path.value.trim(),key:key?.value,label:label?.value,dictionary:parse(dictionary),lookup:lookup.value});
+    return ()=>clean({source:source.value,target:b.target,kind:type.value,path:path.value.trim(),key:key?.value,label:label?.value,dictionary:parse(dictionary),lookup:lookup.value,
+      ...(['text','attr'].includes(type.value)?{format:format.value,fallback:fallback.value,precision:format.value==='amount'?+precision.value:undefined}:{}),
+      selection:selection?.value,rowKey:selection?.value?rowKey.value:undefined,equals:equals?.value,
+      fieldsFrom:fieldsFrom?.value,writeBack:['repeat','form'].includes(type.value) && writeBack.value==='on' || undefined});
   }
   function eventForm(e){
     editor.append(node('h3','',e.target+' · 事件与动作'));
-    const on=select(editor,'触发事件',{click:'点击',input:'输入',change:'选择 / 修改',submit:'提交',load:'页面加载','nb:change':'组件变更'},e.on);
+    const on=select(editor,'触发事件',{click:'点击',input:'输入',change:'选择 / 修改',submit:'提交',load:'页面加载','nb:change':'组件变更','nb:selectionchange':'表格选择'},e.on);
+    const policy=select(editor,'并发策略',{parallel:'Parallel · 并行',latest:'Latest · 保留最新',ignore:'Ignore · 忽略重复',queue:'Queue · 排队'},e.policy || (e.on==='submit'?'ignore':'parallel'));
     const when=select(editor,'执行条件',{'':'始终执行',...choices()},e.when);
     editor.append(node('p','','按顺序等待每个动作。可输入 $input、$变量名、$result 或 $result.字段。'));
     const groups={};
@@ -441,7 +675,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial})
       holder.open=!!steps.length;
       editor.append(holder);
     }
-    return ()=>clean({target:e.target,on:on.value,when:when.value,...Object.fromEntries(Object.entries(groups).map(([k,steps])=>[k,steps.map(read=>read())]))});
+    return ()=>clean({target:e.target,on:on.value,policy:policy.value,when:when.value,...Object.fromEntries(Object.entries(groups).map(([k,steps])=>[k,steps.map(read=>read())]))});
   }
 
   const matching=items=>items.find(item=>item.target===target);
@@ -476,5 +710,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial})
   }
   if(!linked && !detach)changes.push({start:doc.root,end:doc.root,value:newline+'<script type="module" src="'+escape(srcFor(tab.entry))+'"></script>'+newline});
   const text=prefix+emit(model).replaceAll('\n',nl || newline)+suffix;
-  commit({entry,file,html:splice(before,changes),text});
+  if(modified && (tabs.get(catalogFile)!==previousCatalog || previousCatalog && previousCatalog.text!==sharedBefore))throw new Error('共享接口已更改，请重新审阅');
+  const changed=modified?catalog.prefix+catalogSource(catalog).replaceAll('\n',catalog.nl)+catalog.suffix:null;
+  commit({entry,file,html:splice(before,changes),text,shared:modified && changed!==sharedBefore?{entry:catalogFile,file:shared,text:changed}:null});
 }

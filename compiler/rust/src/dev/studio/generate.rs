@@ -285,6 +285,10 @@ pub(super) struct Interactions {
     sort: String,
     direction: String,
     bulk: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    bulk_path: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    workers: String,
     upload: String,
     field: String,
     name: String,
@@ -322,6 +326,15 @@ impl Interactions {
                 }))
         {
             return Err("批量删除需要启用仅使用行键的删除操作".into());
+        }
+        if (!self.bulk_path.is_empty()
+            && (self.bulk.is_empty()
+                || !valid_route(&self.bulk_path)
+                || self.bulk_path.contains('{')))
+            || (!self.workers.is_empty()
+                && !matches!(self.workers.as_str(), "1" | "2" | "3" | "4" | "5" | "6"))
+        {
+            return Err("请选择删除操作，填写有效的批量路径或 1 到 6 的并发数量".into());
         }
         if (!self.upload.is_empty() || !self.field.is_empty())
             && (!valid_route(&self.upload)
@@ -362,7 +375,16 @@ impl Interactions {
             v.push((
                 "bulk",
                 "bulkDelete",
-                format!("{}, createTable", json!(self.bulk)),
+                format!(
+                    "{}, createTable, {}, {}, request",
+                    json!(self.bulk),
+                    self.workers.parse::<usize>().unwrap_or(1),
+                    json!(if self.bulk_path.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{}{}", base.trim_end_matches('/'), self.bulk_path)
+                    })
+                ),
             ));
         }
         if !self.detail.is_empty() {

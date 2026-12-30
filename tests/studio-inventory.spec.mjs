@@ -1,0 +1,257 @@
+import {test,expect} from '@playwright/test';
+import {writeFileSync,readFileSync,existsSync} from 'node:fs';
+import {join} from 'node:path';
+import {workspace} from './studio-workspace.mjs';
+import {emit,parseModule} from '../compiler/rust/src/dev/studio/data-source.js';
+
+test.use({javaScriptEnabled:true});
+const minimal=fn=>workspace(fn,'minimal');
+const root=cwd=>join(cwd,'src/pages/index.html');
+const html=body=>'<!doctype html><html lang="en"><head><title>Stock</title></head><body>'+body+'</body></html>';
+const state=(name,value)=>({name,type:'state',value});
+const bind=(source,target,kind='text',options={})=>({target,kind,source,...options});
+const property=(page,name)=>page.getByLabel(name,{exact:true});
+const apply=async page=>{await page.locator('#actions .primary').click();await expect(page.locator('#modal')).not.toBeVisible();};
+async function build(page,studio,cwd,body,sources,bindings,events=[]){
+  const file=root(cwd);
+  writeFileSync(file,html(body+'<script type="module" src="./index.html.data.js"></script>'));
+  writeFileSync(file+'.data.js',emit({sources,bindings,events}));
+  await page.goto(studio+'workbench');
+  await expect(page.locator('#data-center')).toBeEnabled();
+  await page.locator('#build').click();
+  await expect(page.locator('#log')).toContainText('构建完成');
+}
+
+test('mapping preserves names, grouped values, disabled controls and repeat row identity',async({page})=>minimal(async(studio,app,cwd)=>{
+  const form='<form id="record"><input name="type" type="radio" value="A"><input name="type" type="radio" value="B">'+
+    '<input name="tag" type="checkbox" value="yes"><input name="tag" type="checkbox" value="no"><input name="flag" type="checkbox">'+
+    '<input name="names"><input name="names" value="locked" disabled><input name="names"><input name="qty" type="number" value="7">'+
+    '<select name="items" multiple><option>a</option><option>b</option><option>c</option></select>'+
+    '<input name="elements"><input name="pin" type="password" value="unchanged"></form>';
+  const controls='<form><input id="x" type="radio" name="grade" value="X"><input id="y" type="radio" name="grade" value="Y">'+
+    '<input name="sizes" id="s" type="checkbox" value="S"><input name="sizes" id="m" type="checkbox" value="M">'+
+    '<select multiple id="items"><option>a</option><option>b</option><option>c</option></select><input id="num" type="number"></form>'+
+    '<form id="lines"></form><output id="out"></output><output id="mark"></output><output id="tags"></output><output id="selected"></output><output id="total"></output>';
+  const values={type:'B',flag:true,tag:['yes'],names:['first','second'],qty:null,items:['a','c'],elements:'native',pin:'ignored'};
+  const sources=[state('record',values),state('grade','Y'),state('sizes',['M']),state('items',['b','c']),state('num',0),
+    {...state('lines',[{qty:1},{qty:2}]),fields:[{name:'qty',kind:'integer'}]},
+    {name:'total',type:'derived',from:'lines',select:'qty',compute:'sum'}];
+  const bindings=[bind('record','record','form'),bind('grade','x','value'),bind('sizes','s','value'),bind('items','items','value'),bind('num','num','value'),
+    bind('lines','lines','repeat',{key:'qty',writeBack:true}),bind('total','total'),bind('num','out'),bind('grade','mark'),bind('sizes','tags'),bind('items','selected')];
+  await build(page,studio,cwd,form+controls,sources,bindings);
+  await page.goto(app+'index.html');
+  await expect(page.locator('#total')).toHaveText('3');
+  const data=await page.locator('#record').evaluate(form=>[...new FormData(form)]);
+  expect(data).toEqual([['type','B'],['tag','yes'],['flag','on'],['names','first'],['names','second'],['qty',''],['items','a'],['items','c'],['elements','native'],['pin','unchanged']]);
+  await expect(page.locator('#record :disabled')).toHaveValue('locked');
+  await expect(page.locator('#record input').first()).toHaveValue('A');
+  await expect(page.locator('#y')).toBeChecked();
+  await page.locator('#x').check();
+  await expect(page.locator('#mark')).toHaveText('X');
+  await page.locator('#s').check();
+  await expect(page.locator('#tags')).toHaveText('S,M');
+  await expect(page.locator('#items')).toHaveValues(['b','c']);
+  await page.locator('#items').selectOption(['a','c']);
+  await expect(page.locator('#selected')).toHaveText('a,c');
+  await expect(page.locator('#num')).toHaveValue('0');
+  await page.locator('#num').fill('');
+  await expect(page.locator('#out')).toHaveText('');
+  const first=page.locator('#lines input').first();
+  const handle=await first.elementHandle();
+  await first.fill('9');
+  await expect(page.locator('#total')).toHaveText('11');
+  expect(await handle.evaluate(el=>el.isConnected)).toBe(true);
+}));
+
+test('project API shared review, grouped undo and typed import in an actual build',async({page})=>minimal(async(studio,app,cwd)=>{
+  const file=root(cwd),shared=join(cwd,'src/scripts/data-contracts.ts');
+  writeFileSync(file,html('<span id="product">Pick</span>'));
+  await page.goto(studio+'workbench');
+  await page.locator('#data-center').click();
+  await property(page,'数据类型').selectOption('api');
+  await page.getByText('导入 / 同步 OpenAPI 或 Swagger',{exact:true}).click();
+  await property(page,'接口文档').setInputFiles({name:'products.json',mimeType:'application/json',buffer:readFileSync(new URL('./fixtures/products.json',import.meta.url))});
+  await page.getByText('解析接口文档',{exact:true}).click();
+  await page.getByText('使用接口映射',{exact:true}).click();
+  await page.getByText('项目接口与公共参数',{exact:true}).click();
+  await property(page,'共享接口名').fill('products');
+  await property(page,'公共查询参数').fill('{"locale":"zh"}');
+  await page.getByText('保留项目接口',{exact:true}).click();
+  await expect(page.locator('#content')).toContainText('已加入本次审阅');
+  await apply(page);
+  await expect(page.locator('#tabs')).toContainText('data-contracts.ts');
+  await page.locator('#undo').click();
+  await expect(page.locator('#tabs')).not.toContainText('data-contracts.ts');
+  await page.locator('#redo').click();
+  await page.frameLocator('#canvas').locator('#product').click();
+  await page.locator('#inspect').getByText('数据绑定',{exact:true}).click();
+  await property(page,'绑定路径').fill('0.name');
+  await apply(page);
+  await page.locator('#save').click();
+  await apply(page);
+  await expect(page.locator('#dirty')).toHaveText('已保存');
+  expect(existsSync(shared)).toBe(true);
+  expect(readFileSync(shared,'utf8')).toMatch(/export type productsRow/);
+  expect(parseModule(readFileSync(file+'.data.js','utf8')).model.sources[0].contract).toBe('products');
+  await page.route('**/products?locale=zh',r=>r.fulfill({json:{data:{items:[{name:'Tea'}]}}}));
+  await page.goto(app+'index.html');
+  await expect(page.locator('#product')).toHaveText('Tea');
+}));
+
+test('route transitions, master selection, accurate totals and coalesced dependencies',async({page})=>minimal(async(studio,app,cwd)=>{
+  const rows=[{id:1,p:'-2.50'},{id:2,p:'-3.25'},{id:3,p:'6.05'}];
+  const routes=[{path:'#/stock/:id',name:'stock',title:'Warehouse',params:[{name:'id',kind:'integer'}]}];
+  const derived={type:'derived',from:'items',sort:'p',select:'p',compute:'sum',precision:2,exact:true,size:2};
+  const sources=[{name:'route',type:'route',routes},state('items',rows),state('picked',null),
+    {...derived,name:'all',beforePage:true},{...derived,name:'page'},
+    {type:'derived',name:'row',from:'items',filter:'id',filterValue:'$picked',equal:true},
+    {type:'api',name:'info',method:'GET',url:'/inventory',params:{id:'$route.params.id'},debounce:25}];
+  const bindings=[bind('route','err','show',{path:'name',equals:'notFound'}),bind('route','path','text',{path:'params.id'}),
+    bind('page','page'),bind('all','all'),bind('items','master','table',{key:'id,p',selection:'picked',rowKey:'id'}),bind('row','detail','text',{path:'0.p'}),bind('info','response')];
+  const requests=[];
+  await page.route(/\/inventory(\?|$)/,r=>{const id=new URL(r.request().url()).searchParams.get('id');requests.push(id);return r.fulfill({json:id});});
+  await build(page,studio,cwd,'<section id="err">404</section><span id="path"></span><span id="all"></span><span id="page"></span><table id="master"></table><p id="detail"></p><p id="response"></p>',sources,bindings);
+  await page.goto(app+'index.html#/stock/2');
+  await expect(page.locator('#response')).toHaveText('2');
+  await expect(page.locator('#err')).toBeHidden();
+  await expect(page.locator('#page')).toHaveText('-5.75');
+  await expect(page.locator('#all')).toHaveText('0.30');
+  await page.locator('#master tbody input').first().check();
+  await expect(page.locator('#detail')).toHaveText('-2.50');
+  await page.evaluate(()=>{location.hash='/stock/3';location.hash='/stock/4';});
+  await expect(page.locator('#response')).toHaveText('4');
+  expect(requests).toEqual(['2','4']);
+  await page.evaluate(()=>{location.hash='/bad';});
+  await expect(page.locator('#err')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('#err')).toBeHidden();
+  await expect(page).toHaveTitle('Warehouse');
+}));
+
+test('empty and malformed writes, business failures and stale completion cannot replay or commit',async({page})=>minimal(async(studio,app,cwd)=>{
+  const sources=[state('outcome',''),{name:'save',type:'api',method:'POST',url:'/orders',path:'data'},
+    {name:'checked',type:'api',method:'POST',url:'/business',successPath:'ok',successValue:true}];
+  const events=['save','checked'].map(target=>({target,on:'click',policy:'ignore',steps:[{kind:'request',target}],success:[{kind:'set',target:'outcome',value:'done'}],failure:[{kind:'set',target:'outcome',value:'$result'}]}));
+  events.push({target:'search',on:'input',policy:'latest',steps:[{kind:'call',target:'./hook.ts',value:'load'}],success:[{kind:'set',target:'outcome',value:'$result'}],failure:[]});
+  writeFileSync(join(cwd,'src/pages/hook.ts'),'export async function load({event,set}){ const v=event.target.value; if(v==="old") await new Promise(resolve=>document.addEventListener("release",resolve,{once:true})); set("outcome",v);return v;}');
+  await build(page,studio,cwd,'<button id="save">Submit</button><button id="checked">Check</button><input id="search"><span id="result"></span>',sources,[bind('outcome','result')],events);
+  let calls=0;
+  await page.route('**/orders',r=>r.fulfill(++calls===1?{status:201,body:''}:{status:200,contentType:'application/json',body:'{'}));
+  await page.route('**/business',r=>r.fulfill({json:{ok:false,message:'Rejected'}}));
+  await page.goto(app+'index.html');
+  const result=page.locator('#result');
+  await page.locator('#save').evaluate(el=>{el.click();el.click();});
+  await expect(result).toHaveText('done');
+  expect(calls).toBe(1);
+  await page.locator('#save').click();
+  await expect(result).not.toHaveText('done');
+  expect(calls).toBe(2);
+  await page.locator('#checked').click();
+  await expect(result).toHaveText('Rejected');
+  await page.locator('#search').fill('old');
+  await page.locator('#search').fill('new');
+  await expect(result).toHaveText('new');
+  await page.evaluate(()=>document.dispatchEvent(new Event('release')));
+  await expect(result).toHaveText('new');
+}));
+
+test('stock ledger, purchase posting and reports use the same contract across pages',async({page})=>minimal(async(studio,app,cwd)=>{
+  const {inventory}=await import('./fixtures/inventory.mjs');
+  inventory(cwd);
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  const orders=[],stock=[{id:1,name:'Tea',qty:10,price:'1.05',value:'10.50',category:'Beverage'}];
+  let sends=0;
+  await page.route('**/api/*',async route=>{
+    const r=route.request(),key=new URL(r.url()).pathname.slice(5);
+    if(r.method()==='POST'){
+      sends++;
+      const {kind,lines,supplier}=r.postDataJSON();
+      if(!lines.length)return route.fulfill({status:422,json:{message:'Missing lines'}});
+      expect(kind).toBe('purchase');
+      expect(supplier).toBe('4');
+      expect(lines[0].qty).toBe(2);
+      orders.push({id:1,kind:'采购',total:'2.10',lines:[{...lines[0],amount:'2.10'}]});
+      stock[0].qty+=2;
+      stock[0].value='12.60';
+      return route.fulfill({status:201,body:''});
+    }
+    await route.fulfill({json:{items:({stock,suppliers:[{id:4,name:'Trade'}],orders})[key]}});
+  });
+  await page.goto(studio+'workbench');
+  await expect(page.locator('#data-center')).toBeEnabled();
+  await page.locator('#build').click();
+  await expect(page.locator('#log')).toContainText('构建完成');
+  await page.goto(app+'index.html');
+  await expect(page.locator('script')).toHaveCount(0);
+  await page.goto(app+'purchase.html');
+  await page.locator('#supplier').selectOption('4');
+  await page.locator('#product').selectOption('1');
+  await page.locator('#qty').fill('2');
+  await page.locator('#add button').click();
+  await expect(page.locator('#lines')).toContainText('Tea');
+  await page.locator('#submit').click();
+  await expect(page.locator('[data-feedback]')).toHaveText('单据已过账');
+  expect(sends).toBe(1);
+  await page.goto(app+'orders.html#/order/1');
+  await expect(page.locator('#detail')).toContainText('2.10');
+  await page.goto(app+'report.html');
+  await expect(page.locator('#value')).toHaveText('12.60');
+  await expect(page.locator('#qty')).toHaveText('12');
+  await expect(page.locator('#sales')).toHaveText('0.00');
+  await expect(page.locator('#avg')).toHaveText('1.05');
+  expect(errors).toEqual([]);
+}));
+
+test('schema-driven DataForm round trips number and checkbox values',async({page})=>minimal(async(studio,app,cwd)=>{
+  const fields=[{name:'qty',label:'Quantity',kind:'integer',place:'body',required:true,min:1},
+    {name:'stocked',label:'Available',kind:'boolean',place:'body'}];
+  const sources=[state('draft',{qty:3,stocked:true}),{name:'save',type:'api',method:'POST',url:'/save',fields,
+    body:{qty:'$draft.qty',stocked:'$draft.stocked'}}];
+  const bindings=[bind('draft','entry','form',{fieldsFrom:'save',writeBack:true}),bind('draft','amount','text',{path:'qty'})];
+  const posts=[];
+  await page.route('**/save',r=>{posts.push(r.request().postDataJSON());return r.fulfill({status:201});});
+  await build(page,studio,cwd,'<form id="entry"></form><p id="amount"></p><button id="post">Save</button>',sources,bindings,
+    [{target:'post',on:'click',steps:[{kind:'request',target:'save'}],success:[],failure:[]}]);
+  await page.goto(app+'index.html');
+  await expect(page.locator('input[type=number]')).toHaveValue('3');
+  await expect(page.locator('input[type=checkbox]')).toBeChecked();
+  await page.locator('input[type=number]').fill('7');
+  await expect(page.locator('#amount')).toHaveText('7');
+  await page.locator('input[type=checkbox]').uncheck();
+  await page.locator('#post').click();
+  await expect.poll(()=>posts).toEqual([{qty:7,stocked:false}]);
+}));
+
+test('bulk adapter retries only rejected rows and accepts an empty receipt',async({page})=>minimal(async(studio,app)=>{
+  await page.goto(studio);
+  await expect(page.locator('main')).not.toHaveAttribute('aria-busy','true');
+  await page.locator('#file').setInputFiles({name:'products.json',mimeType:'application/json',buffer:readFileSync(new URL('./fixtures/products.json',import.meta.url))});
+  await expect(page.locator('#source')).toHaveText('products.json');
+  await page.locator('#designer').getByText('操作按钮',{exact:true}).click();
+  await property(page,'启用 deleteProduct').check();
+  await page.locator('#designer').getByText('表格列',{exact:true}).click();
+  await page.locator('.grid-tools summary').click();
+  await property(page,'批量删除接口').selectOption('deleteProduct');
+  await property(page,'后端批量路径').fill('/products/batch-delete');
+  await page.locator('#review').click();
+  await page.locator('#apply').click();
+  await expect(page.locator('#status')).toContainText('构建成功');
+  let items=[{id:1,name:'Tea'},{id:2,name:'Coffee'}];
+  const requests=[];
+  await page.route(/\/products\?.+$/,r=>r.fulfill({json:{data:{items,total:items.length}}}));
+  await page.route('**/products/batch-delete',r=>{
+    requests.push(r.request().postDataJSON());
+    items=items.slice(1);
+    return r.fulfill(items.length?{json:{failed:[2]}}:{status:204});
+  });
+  await page.goto(app+'products/');
+  await expect(page.locator('tbody')).toContainText('Coffee');
+  for(const check of await page.locator('tbody input[type=checkbox]').all())await check.check();
+  page.on('dialog',d=>d.accept());
+  await page.getByRole('button',{name:'批量删除',exact:true}).click();
+  await expect(page.getByRole('status').filter({hasText:'失败 1 条'})).toBeVisible();
+  await page.getByRole('button',{name:'重试失败项'}).click();
+  await expect(page.locator('tbody')).not.toContainText('Coffee');
+  expect(requests).toEqual([{ids:[1,2]},{ids:[2]}]);
+}));

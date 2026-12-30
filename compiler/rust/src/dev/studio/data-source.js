@@ -1,3 +1,5 @@
+import * as code from './data-code.js';
+import * as v1 from './data-v1.js';
 // Only static JSON declarations are edited. Runtime code is selected at
 // authoring time. Handwritten imports and hooks live outside the owned block.
 const name=/^[A-Za-z_][\w-]{0,79}$/;
@@ -44,21 +46,47 @@ export function validate(model){
     for(const object of [s.params,s.body,s.headers])if(object!==undefined)check(object && typeof object==='object' && !Array.isArray(object),'参数、标头和请求体应是 JSON 对象');
     if(s.type==='path')check(Number.isSafeInteger(s.index),'请填写有效的路径段位置');
     check(typeof s.name==='string' && name.test(s.name) && own(s.name) && !['result','input'].includes(s.name),'请使用英文名称、数字和下划线');
-    check(['state','json','api','derived','query','path','resource','shared','rendered'].includes(s.type),'不支持的数据源');
+    check(['state','json','api','derived','query','path','resource','shared','rendered','route'].includes(s.type),'不支持的数据源');
     if(s.type==='rendered')check(s.key,'请指定页面中包含初始数据的元素 ID');
     if(s.size!=null)check(Number.isSafeInteger(s.size) && s.size>0,'每页数量应为正整数');
-    if(s.type==='api'){
+    if(s.type==='api' && !s.contract){
       for(const match of String(s.url).matchAll(/\{([\w-]+)\}/g))check(Object.hasOwn(s.params || {},match[1]),'缺少路径参数 · '+match[1]);
       check(!/[{}]/.test(String(s.url).replace(/\{[\w-]+\}/g,'')),'无效的路径参数');
       check(/^\/(?!\/)[\w./{}~-]*$/.test(s.url) && !s.url.split('/').includes('..'),'请使用相对接口路径，参数单独填写');
       check(['GET','POST','PUT','PATCH','DELETE'].includes(s.method),'请求方法无效');
       for(const k of Object.keys(s.headers || {}))check(/^(Accept|Accept-Language|X-Locale|X-Client-Version)$/i.test(k),'自定义认证或非公开标头请使用项目请求适配器');
     }
-    if(s.type==='derived')check(s.from,'请选择计算依赖');
+    if(s.type==='derived'){
+      check(s.from,'请选择计算依赖');
+      check(['raw','sum','average','min','max','count','not'].includes(s.compute ?? 'raw'),'无效计算方式');
+      for(const rule of s.order || [])check(path.test(rule.field),'排序字段无效');
+    }
+    if(s.contract)check(name.test(s.contract) && !s.contract.includes('-') && /^(?:\.{1,2}\/)+scripts\/data-contracts\.ts$/.test(s.catalog),'无效的项目接口');
+    if(s.debounce!=null)check(Number.isInteger(s.debounce) && s.debounce>=0 && s.debounce<=60000,'防抖时间超出范围');
+    if(s.precision!=null)check(Number.isInteger(s.precision) && s.precision>=0 && s.precision<=30,'精度范围 0 到 30');
+    if(s.type==='route'){
+      const ids=new Set(),paths=new Set();
+      for(const route of s.routes){
+        const shape=route.path.replace(/:[\w-]+/g,':');
+        check(name.test(route.name) && !ids.has(route.name) && !paths.has(shape) && /^#?\/(?:[\w.-]+|:[\w-]+)?(?:\/(?:[\w.-]+|:[\w-]+))*\/?$/.test(route.path),'路由名称或路径无效、重复');
+        ids.add(route.name);paths.add(shape);
+        for(const f of route.params || [])check(name.test(f.name) && own(f.name),'无效路由参数');
+      }
+    }
+    if(s.type==='api' && s.contract)check(['GET','POST','PUT','PATCH','DELETE'].includes(s.method),'请求方法无效');
     if(s.maxAge!=null)check(Number.isFinite(s.maxAge) && s.maxAge>=0,'缓存时间无效');
     if(s.module)check(/^(?:\.{1,2}\/)+[\w/-]+\.(?:js|ts|mjs)$/.test(s.module) && /^[a-zA-Z_]\w*$/.test(s.exported) && own(s.exported),'指定本地 JS/TS 路径与命名导出');
     if(['shared','resource'].includes(s.type))check(s.module,'请指定项目模块');
-    for(const key of [s.path,s.filter,s.sort,s.select])if(key)check(path.test(key),'字段路径无效');
+    if(s.fields){
+      const keys=new Set();
+      for(const f of s.fields){
+        const id=f.place+'.'+f.name;
+        check(name.test(f.name) && own(f.name) && !secret.test(f.name) && !keys.has(id),'字段名称重复、无效或敏感 · '+f.name);
+        keys.add(id);
+      }
+    }
+    if(s.successPath)check(Object.hasOwn(s,'successValue') && ['string','boolean','number'].includes(typeof s.successValue),'请填写业务成功标志');
+    for(const key of [s.path,s.successPath,s.filter,s.sort,s.select])if(key)check(path.test(key),'字段路径无效');
   }
   const visibility=new Set();
   for(const b of bindings){
@@ -69,10 +97,14 @@ export function validate(model){
     const s=names.get(b.source);
     check(s && b.target,'请选择数据源和元素');
     check(!b.path || path.test(b.path),'绑定路径无效');
+    if(b.selection)check(b.kind==='table' && name.test(b.rowKey) && ['state','shared','query'].includes(names.get(b.selection)?.type) && b.selection!==b.source,'请选择用于主从联动的可写状态及行键');
+    if(b.precision!=null)check(Number.isInteger(b.precision) && b.precision>=0 && b.precision<=30,'小数位数必须在 0 到 30 之间');
+    if(b.fieldsFrom)check(b.kind==='form' && names.get(b.fieldsFrom)?.type==='api','动态表单需要请求字段模型');
+    if(b.writeBack)check(['repeat','form'].includes(b.kind) && ['state','shared'].includes(s.type) && !b.path,'重复表单双向绑定需要数组状态');
     if(b.kind==='value')check(['state','shared','query'].includes(s.type) && !b.path,'双向绑定需要可写变量');
     if(b.kind==='table' || b.kind==='repeat'){
       const keys=b.key?.split(',').map(k=>k.trim()) || [];
-      check(keys.length && new Set(keys).size===keys.length && keys.every(k=>name.test(k) && own(k)),'请设置不重复的英文列名，用逗号分隔');
+      check(keys.length && new Set(keys).size===keys.length && keys.every(k=>(b.kind==='table'?path:name).test(k) && k.split('.').every(own)),'请设置不重复的英文列名，用逗号分隔');
     }
     if(b.kind==='options')check(b.key && b.label,'选择项需要值和显示字段');
     if(b.kind==='retry')check((s.type==='api' && s.method==='GET') || s.type==='resource','仅可重试读取请求');
@@ -82,7 +114,8 @@ export function validate(model){
     if(b.lookup)check(names.has(b.lookup),'关联数据源不存在');
   }
   for(const e of events){
-    check(['click','input','change','submit','load','nb:change'].includes(e.on),'不支持此事件');
+    check(['latest','ignore','queue','parallel'].includes(e.policy ?? 'parallel'),'并发策略无效');
+    check(['click','input','change','submit','load','nb:change','nb:selectionchange'].includes(e.on),'不支持此事件');
     check(e.on==='load' || e.target,'请选择事件元素');
     if(e.when)check(names.has(e.when),'找不到条件变量');
     for(const field of ['steps','success','failure'])check(Array.isArray(e[field]) && e[field].length<=32,'每个分支最多 32 个动作');
@@ -111,12 +144,13 @@ export function parseModule(text){
   const body=text.slice(from,to+end.length+(nl.length-1)).replaceAll('\r\n','\n');
   const marker='const pageData = ',a=body.indexOf(marker)+marker.length,b=body.indexOf(';\n',a);
   const model=JSON.parse(body.slice(a,b));
-  const expected=emit(model);
+  const expected=generate(model,null,!body.startsWith(start+'// Controller 2\n'));
   check(body.slice(0,a)+declaration(model).slice(marker.length)+body.slice(b+2)===expected,'绑定逻辑已手动修改，请在源码模式维护或先移出生成区');
   return {model,prefix:text.slice(0,from),suffix:text.slice(to+end.length+(nl.length-1)),nl};
 }
 
-export function emit(model,debug){
+export function emit(model,debug){return generate(model,debug,false);}
+function generate(model,debug,legacy){
   validate(model);
   const {sources,bindings,events}=model;
   const api=sources.some(s=>s.type==='api'), remote=api || sources.some(s=>s.type==='resource');
@@ -130,9 +164,37 @@ export function emit(model,debug){
   if(api)imports.push("import { createResource } from '@netba/ui/resource';");
   if(bindings.some(b=>b.kind==='repeat'))imports.push("import { createForm } from '@netba/ui/form';","import { createRepeat } from '@netba/ui/repeat';");
   if(bindings.some(b=>b.kind==='table'))imports.push("import { createTable } from '@netba/ui/table';");
+  const kinds=new Set(bindings.map(b=>b.kind));
+  const dynamic=bindings.some(b=>b.fieldsFrom);
+  const typed=sources.some(s=>s.fields || s.contract);
+  const sorted=sources.some(s=>s.sort || s.order?.length);
+  const stats=sources.some(s=>['sum','average','min','max'].includes(s.compute));
+  const format=bindings.some(b=>b.format || b.fallback!=null);
+  const standard=sources.some(s=>s.type==='api' && !s.module);
+  const controls=kinds.has('value') || events.some(e=>[...e.steps,...e.success,...e.failure].some(a=>a.value==='$input'));
+  if(!legacy){
+    const add=(mod,names)=>{
+      const picked=names.filter(Boolean);
+      if(picked.length)imports.push("import { "+picked.join(', ')+" } from '@netba/ui/dist/"+mod+".js';");
+    };
+    add('data/schedule',['scheduler',events.length && 'actionRunner']);
+    add('data/values',[sorted && 'sortRows',stats && 'aggregate',typed && api && 'convertParameters',typed && kinds.has('table') && 'compareField',format && 'formatted']);
+    add('data/response',[standard && 'requestHttp']);
+    if(dynamic)imports.push("import { createDataForm } from '@netba/ui/data-form';");
+    add('form/binding',[dynamic && 'controlField',kinds.has('form') && 'recordOf',controls && 'groupOf',controls && 'readGroup',kinds.has('value') && 'writeGroup',kinds.has('form') && 'fillForm']);
+    add('data/routes',[sources.some(s=>s.type==='route') && 'router']);
+  }
   const trace=(kind,target,value)=>debug?'trace('+q(kind)+', '+target+', '+value+');':'';
   for(const s of order(sources)){
-    const id=q(s.name),n=sources.indexOf(s),ref='pageData.sources['+n+']',deps=dependencies(s);
+    const id=q(s.name),n=sources.indexOf(s),deps=dependencies(s);
+    let ref='pageData.sources['+n+']';
+    if(s.contract){
+      const contract=use(s.catalog,'api_'+s.contract);
+      const common=use(s.catalog,'defaults');
+      init.push('const api'+n+' = {...'+ref+', ...'+contract+', params:{...'+common+'.params, ...'+ref+'.params}, headers:{...'+common+'.headers, ...'+contract+'.headers}};',
+        'if (api'+n+'.method !== '+q(s.method)+') throw new Error("API method changed: " + '+id+');');
+      ref='api'+n;
+    }
     const hook=s.module && use(s.module,s.exported);
     const read='read'+n;
     if(s.type==='shared'){
@@ -140,6 +202,8 @@ export function emit(model,debug){
     }else{
       init.push('state('+id+', '+ref+'.value);');
     }
+    if(!legacy && s.fields)init.push('schema.set('+id+', '+ref+'.fields);');
+    if(s.type==='route')init.push('router('+ref+'.routes, route => set('+id+', route), signal);');
     if(s.type==='rendered')init.push('set('+id+', JSON.parse(element('+q(s.key)+').textContent));');
     if(['query','path'].includes(s.type)){
       const key=q(s.key || s.name);
@@ -148,23 +212,24 @@ export function emit(model,debug){
     }
     if(s.type==='derived'){
       const value='transform('+ref+', get('+q(s.from)+'))';
-      const trackStatus=remote && bindings.some(isVisibility);
+      const trackStatus=legacy?remote && bindings.some(isVisibility):true;
       const derive=trackStatus
         ? 'publish('+id+', '+value+', status.get('+q(s.from)+') || "ready");'
         : 'set('+id+', '+value+');';
-      init.push('function '+read+'() { '+derive+' }',read+'();');
+      if(legacy)init.push('function '+read+'() { '+derive+' }',read+'();');
+      else init.push('const '+read+' = compute('+ref+', () => { '+derive+' });');
       for(const dep of deps)observe.push((trackStatus && dep===s.from?'view':'watch')+'('+q(dep)+', '+read+');');
     }
     if(['api','resource'].includes(s.type)){
       const fixture=debug?.mocks?.get(s.name);
       const loader=fixture!==undefined?'async () => ('+q(fixture)+')':'async (key, {signal}) => send('+ref+', JSON.parse(key), signal'+(hook?', '+hook:'')+')';
-      init.push('connect('+ref+', '+(s.type==='resource'?hook:'createResource('+loader+', {maxAge: '+(s.method==='GET' && s.maxAge || 0)+'})')+', '+(s.type==='api')+');');
+      init.push((legacy?'':'const reload'+n+' = ')+'connect('+ref+', '+(s.type==='resource'?hook:'createResource('+loader+', {maxAge: '+(s.method==='GET' && s.maxAge || 0)+'})')+', '+(s.type==='api')+');');
       if(!s.manual && (!s.method || s.method==='GET')){
         auto.push('load('+id+').catch(ignore);');
-        for(const dep of deps)observe.push('watch('+q(dep)+', () => load('+id+').catch(ignore));');
+        for(const dep of deps)observe.push(legacy?'watch('+q(dep)+', () => load('+id+').catch(ignore));':'watch('+q(dep)+', reload'+n+');');
       }
     }
-    if(debug)observe.push('watch('+id+', value => trace("状态", '+id+', value)); trace("状态", '+id+', get('+id+'));');
+    if(debug)observe.push('trace("依赖", '+id+', '+q(deps)+'); let prev'+n+' = get('+id+'); trace("状态", '+id+', prev'+n+'); watch('+id+', value => { trace("状态", '+id+', {before:prev'+n+', after:value}); prev'+n+' = value; });');
   }
   bindings.forEach((b,i)=>{
     const id=q(b.source),ref='pageData.bindings['+i+']',target=q(b.target);
@@ -172,22 +237,22 @@ export function emit(model,debug){
     const handler={
       text:'el.textContent = String(value ?? "");',
       href:'link(el, "href", value);',src:'link(el, "src", value);',
-      show:'visible(el, !!value);',attr:'if (value == null || value === false) el.removeAttribute(b.key); else el.setAttribute(b.key, String(value));',
+      show:legacy?'visible(el, !!value);':'visible(el, b.equals == null ? !!value : String(value) === b.equals);',attr:'if (value == null || value === false) el.removeAttribute(b.key); else el.setAttribute(b.key, String(value));',
       style:'if (!/url|var|[;{}\\\\]/i.test(String(value))) el.style.setProperty(b.key, String(value ?? ""));',
-      value:'if (el.type === "checkbox") el.checked = !!value; else if (el.value !== String(value ?? "")) el.value = value ?? "";',
+      value:legacy?'if (el.type === "checkbox") el.checked = !!value; else if (el.value !== String(value ?? "")) el.value = value ?? "";':'control(el, value, b);',
       repeat:'fillRows(el, value, b);',list:'repeat(el, value, b);',options:'options(el, value, b);',table:'table(el, value, b);',
-      form:'for (const field of el.elements) if (value && field.name && Object.hasOwn(value, field.name) && !["file","password"].includes(field.type)) { if (field.type === "checkbox") field.checked = !!value[field.name]; else field.value = value[field.name] ?? ""; }',
+      form:legacy?'for (const field of el.elements) if (value && field.name && Object.hasOwn(value, field.name) && !["file","password"].includes(field.type)) { if (field.type === "checkbox") field.checked = !!value[field.name]; else field.value = value[field.name] ?? ""; }':'mapForm(el, value, b);',
       loading:'visible(el, status === "loading");',empty:'visible(el, status === "ready" && (value == null || value === "" || Array.isArray(value) && !value.length));',
       error:'visible(el, status === "error");',retry:'visible(el, status === "error");'
     }[kind];
     check(typeof handler==='string','无法识别的绑定类型');
     run.push('bind('+ref+', (el, value, status, b) => { '+handler+' });');
-    if(kind==='value')run.push('listen('+target+', "input", event => set('+id+', input(event.target)));');
+    if(legacy && kind==='value')run.push('listen('+target+', "input", event => set('+id+', input(event.target)));');
     if(kind==='retry')run.push('listen('+target+', "click", () => load('+id+', true).catch(ignore));');
   });
   function step(a,ref){
     const target=q(a.target);
-    const value='resolve('+ref+'.value, event, result)';
+    const value=!legacy && a.value==='$input'?'inputValue':'resolve('+ref+'.value, event, result)';
     const body={
       set:'set('+target+', '+value+');',
       request:'pending = '+target+'; result = await load(pending, false, event); pending = undefined;',
@@ -198,12 +263,37 @@ export function emit(model,debug){
       validate:'if (!element('+target+').reportValidity()) return;',
       navigate:'navigate('+value+');'
     }[a.kind];
-    const action=a.kind==='call'?'result = await '+use(a.target,a.value)+'({event, result, get, set, signal});':body;
+    const action=a.kind==='call'?(legacy?'':'flush(); ')+'result = await '+use(a.target,a.value)+'({event, result, get, '+(legacy?'set, signal':'set:(key,v) => { if (!signal.aborted) set(key,v); }, signal, executionId')+'});':body;
     check(typeof action==='string','无法识别的动作');
-    return [trace('动作',q(a.kind),target || '""'),action,'if (signal.aborted) return;'].filter(Boolean).join(' ');
+    let command=action;
+    if(!legacy){
+      if(['request','refresh'].includes(a.kind))command='pending = '+target+'; result = await load(pending, '+(a.kind==='refresh')+', event, signal); pending = undefined;';
+      if(a.kind==='set' && typeof a.value==='string' && sources.find(s=>s.name===reference(a.value))?.type==='derived')command='flush(); '+command;
+    }
+    return [trace('动作',q(a.kind),'{executionId, target:'+(target || '""')+'}'),command,'if (signal.aborted) return;'].filter(Boolean).join(' ');
   }
   events.forEach((e,i)=>{
     const seq=k=>e[k].map((a,j)=>step(a,'pageData.events['+i+'].'+k+'['+j+']')).join('\n    ');
+    if(!legacy){
+      const handle='handle'+i;
+      const hasInput=[...e.steps,...e.success,...e.failure].some(a=>a.value==='$input');
+      const start='const '+handle+' = actionRunner('+q(e.policy || 'parallel')+', async (event, inputValue, signal, executionId) => {';
+      run.push([start,
+        trace('执行',q(e.target || 'load'),'executionId'),
+        debug?'  signal.addEventListener("abort", () => trace("取消", '+q(e.target || 'load')+', {executionId, reason:signal.reason?.message}), {once:true});':'',
+        '  let result, pending;',
+        '  try {', '    '+seq('steps'), '    '+seq('success'), '  } catch (error) {',
+        '    if (signal.aborted || error?.name === "AbortError") return;',
+        '    result = error?.message || String(error);',
+        trace('错误',q(e.target || 'load'),'{executionId, result, kind:error?.kind}'),
+        '    '+(e.failure.length?seq('failure'):'message(result, pending);'),
+        '  }','}, signal, error => message(error.message));',
+        e.on==='load'?(e.when?'if (get('+q(e.when)+')) ':'')+handle+'();':
+        'listen('+q(e.target)+', '+q(e.on)+', event => { '+(e.on==='submit'?'event.preventDefault(); ':'')+
+          (e.when?'if (!get('+q(e.when)+')) return; ':'')+handle+'(event'+(hasInput?', readGroup(groupOf(event.target))':'')+'); });'
+      ].filter(Boolean).join('\n'));
+      return;
+    }
     run.push((e.on==='load'?'async function ready'+i+'(event) {':'listen('+q(e.target)+', '+q(e.on)+', async event => {')+`
   ${e.on==='submit'?'event.preventDefault();':''}
   ${e.when?'if (!get('+q(e.when)+')) return;':''}
@@ -219,15 +309,22 @@ export function emit(model,debug){
   }
 ${e.on==='load'?'}\nready'+i+'();':'});'}`);
   });
-  const kinds=new Set(bindings.map(b=>b.kind));
-  return start+imports.join('\n')+'\n'+declaration(model)+base+
+  const selected=legacy?v1:{
+    transform:code.derive(sorted,stats),transport:code.request(typed,standard),
+    resources:code.remote,render:()=>code.bindCode(debug,format),
+    repeatedFields:code.rows,options:code.choices(kinds.has('value')),table:code.columns(typed,bindings.some(b=>b.selection))
+  };
+  return start+(legacy?'':'// Controller 2\n')+imports.join('\n')+'\n'+declaration(model)+base+
     (debug?debuggerCode(debug):'')+
-    (sources.some(s=>s.type==='derived')?transform:'')+
-    (api?transport:'')+(remote?resources(debug):'')+
-    (bindings.length?render(debug):remote?'function redraw() {}\n':'')+
+    (legacy?'':code.scheduling(debug))+
+    (sources.some(s=>s.type==='derived')?selected.transform:'')+
+    (api?selected.transport:'')+(remote?selected.resources(debug):'')+
+    (bindings.length?selected.render(debug):legacy && remote?'function redraw() {}\n':'')+
+    (!legacy && kinds.has('value')?code.controls:'')+
+    (!legacy && kinds.has('form')?code.forms(dynamic):'')+
     (bindings.some(isVisibility)?visibility:'')+
     (kinds.has('href')||kinds.has('src')||kinds.has('list')?links:'')+
-    (kinds.has('repeat')?repeatedFields:'')+(kinds.has('list')?repeat:'')+(kinds.has('options')?options:'')+(kinds.has('table')?table:'')+
+    (kinds.has('repeat')?selected.repeatedFields:'')+(kinds.has('list')?repeat:'')+(kinds.has('options')?selected.options:'')+(kinds.has('table')?selected.table:'')+
     (events.length?actions:'')+
     [...init,...observe,...run,...auto].join('\n')+'\n'+end;
 }
@@ -292,123 +389,6 @@ function message(text, name = '') {
   out.textContent = String(text ?? '');
 }
 `;
-const transform=`
-function transform(s, data) {
-  let value = read(data, s.path);
-  if (Array.isArray(value)) {
-    if (s.filter) {
-      const match = String(resolve(s.filterValue) ?? '').toLowerCase();
-      value = value.filter(item => String(read(item, s.filter) ?? '').toLowerCase().includes(match));
-    }
-    if (s.sort) value = [...value].sort((a, b) =>
-      String(read(a, s.sort)).localeCompare(String(read(b, s.sort)), undefined, {numeric:true}) * (s.desc ? -1 : 1));
-    if (s.size) {
-      const start = Math.max(0, (Number(resolve(s.page)) || 1) - 1) * s.size;
-      value = value.slice(start, start + s.size);
-    }
-    if (s.select) value = value.map(item => read(item, s.select));
-  }
-  if (s.compute === 'count') return value?.length ?? 0;
-  if (s.compute === 'sum') return Array.isArray(value) ? value.reduce((n, v) => n + Number(v), 0) : 0;
-  if (s.compute === 'not') return !value;
-  return value;
-}
-`;
-const transport=String.raw`
-async function send(s, {query, body}, signal, adapter) {
-  const path = s.url.replace(/\{([\w-]+)\}/g, (_, key) => {
-    const id = query[key];
-    if (id == null || ['', '.', '..'].includes(String(id))) throw new Error('Missing parameter: ' + key);
-    delete query[key];
-    return encodeURIComponent(id);
-  });
-  if (adapter) return adapter({operation:s.name, method:s.method, path, query, headers:s.headers, body, signal});
-  const url = new URL(path, location.origin);
-  for (const [key, v] of Object.entries(query)) if (v != null) url.searchParams.set(key, v);
-  const headers = new Headers(s.headers);
-  if (body != null) headers.set('Content-Type','application/json');
-  const response = await fetch(url, {method:s.method, headers, body:body == null ? undefined : JSON.stringify(body), signal});
-  if (!response.ok) throw new Error(s.name + ' · HTTP ' + response.status);
-  return response.status === 204 ? null : response.json();
-}
-`;
-const resources=debug=>`
-const resources = new Map();
-const loaders = new Map();
-const ignore = () => {};
-function publish(name, value, next) {
-  const changed = status.get(name) !== next;
-  status.set(name, next);
-  if (!states.get(name).set(value) && changed) redraw(name);
-}
-async function load(name, refresh, event) {
-  return loaders.get(name)(refresh, event);
-}
-function connect(s, resource, owned) {
-  const name = s.name;
-  resources.set(name, resource);
-  status.set(name, resource.get().status);
-  loaders.set(name, (refresh, event) => {
-    const map = values => Object.fromEntries(Object.entries(values || {}).map(([key, v]) => [key, resolve(v, event)]));
-    const query = map(s.params);
-    const body = s.method === 'GET' || !s.body ? undefined : map(s.body);
-    if (s.method && s.method !== 'GET') {
-      if (resource.get().status === 'loading') return Promise.reject(new DOMException('Already submitting', 'AbortError'));
-    } else if (refresh) resource.clear();
-    ${debug?'trace("请求", name, {method:s.method, path:s.url, query});':''}
-    return resource.read(owned ? JSON.stringify({query, body}) : query.key).then(data => {
-      const value = read(data, s.path);
-      if (s.path && value === undefined) throw new Error('Missing field: ' + s.path);
-      return value;
-    });
-  });
-  const update = snapshot => {
-    const error = snapshot.status === 'error';
-    const value = snapshot.status === 'ready' ? read(snapshot.data, s.path) : undefined;
-    const missing = snapshot.status === 'ready' && s.path && value === undefined;
-    publish(name, value, missing ? 'error' : snapshot.status);
-    if (error || missing) message(error ? snapshot.error?.message || 'Request failed' : 'Missing field: ' + s.path, name);
-    else if (snapshot.status === 'ready') {
-      const out = document.querySelector('output[data-feedback]');
-      if (out?.dataset.feedback === name) out.textContent = '';
-    }
-    ${debug?'trace(error || missing ? "错误" : "响应", name, error ? snapshot.error.message : {status:status.get(name), data:snapshot.data});':''}
-  };
-  resource.subscribe(update, {signal});
-  if (!owned) update(resource.get());
-  if (owned) cleanups.push(() => resource.destroy());
-}
-`;
-const render=debug=>`
-const views = new Map();
-function redraw(name) {
-  for (const draw of views.get(name) || []) draw();
-}
-function view(name, draw) {
-  if (!views.has(name)) views.set(name, []);
-  views.get(name).push(draw);
-  watch(name, draw);
-}
-function bind(b, update) {
-  const el = element(b.target);
-  const owner = pageData.sources.find(s => s.name === b.source)?.owner;
-  if (owner && !element(owner).contains(el)) throw new Error('Binding outside component');
-  if (b.kind === 'value' && ['file','password'].includes(el.type)) throw new Error('Unsupported control');
-  function draw() {
-    let value = read(get(b.source), b.path);
-    if (b.dictionary && Object.hasOwn(b.dictionary, value)) value = b.dictionary[value];
-    if (b.lookup) {
-      const records = get(b.lookup);
-      value = Array.isArray(records) ? read(records.find(r => read(r, b.key) === value), b.label) : '';
-    }
-    update(el, value, status.get(b.source) || 'ready', b);
-    ${debug?'trace("绑定", b.target, {source:b.source, path:b.path, kind:b.kind});':''}
-  }
-  view(b.source, draw);
-  if (b.lookup) watch(b.lookup, draw);
-  draw();
-}
-`;
 // Author CSS (including inline flex/grid) can override the UA hidden rule.
 // Preserve the original value and priority across any number of redraws.
 const visibility=`
@@ -432,21 +412,6 @@ function link(el, key, value) {
   else el.removeAttribute(key);
 }
 `;
-const repeatedFields=`
-const repeats = new Map();
-function fillRows(el, data, binding) {
-  if (!repeats.has(el)) {
-    const host = document.createElement('div');
-    el.append(host);
-    const form = createForm(el);
-    const fields = binding.key.split(',').map(k => ({name:k.trim(), label:k.trim()}));
-    const rows = createRepeat(host, {form, fields});
-    repeats.set(el, rows);
-    cleanups.push(() => { rows.destroy(); form.destroy(); host.remove(); });
-  }
-  repeats.get(el).load(Array.isArray(data) ? data : []);
-}
-`;
 const repeat=`
 function repeat(el, data, binding) {
   const fragment = document.createDocumentFragment();
@@ -461,26 +426,6 @@ function repeat(el, data, binding) {
     fragment.append(row);
   }
   el.replaceChildren(fragment);
-}
-`;
-const options=`
-function options(el, data, binding) {
-  const selected = el.value;
-  const choices = Array.isArray(data) ? data.map(item => new Option(read(item, binding.label), read(item, binding.key))) : [];
-  el.replaceChildren(new Option('请选择', ''), ...choices);
-  if (choices.some(option => option.value === selected)) el.value = selected;
-}
-`;
-const table=`
-const tables = new Map();
-function table(el, data, binding) {
-  const rows = Array.isArray(data) ? data : [];
-  if (!tables.has(el)) {
-    const columns = binding.key.split(',').map(field => ({field:field.trim(), sortable:true}));
-    const controller = createTable(el, {columns, data:rows, search:true, pagination:true});
-    tables.set(el, controller);
-    cleanups.push(() => controller.destroy());
-  } else tables.get(el).setData(rows);
 }
 `;
 const actions=String.raw`

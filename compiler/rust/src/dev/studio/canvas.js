@@ -542,10 +542,27 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
     view.inert=false;
     const previous=model;
     syncSheets(data?.sheets || []);
-    // Only a style edit with unchanged UTF-8 spans shares the exact node
-    // array between two distinct snapshots. Keep tree handlers and ranges.
-    if(data && data!==previous && data.nodes===previous?.nodes && !preview && !readOnly &&
-      previous.selection.length===1 && selected && selected.start===pos){
+    // Equal-width literal edits do not move any source spans. Commit the
+    // new value only after its snapshot has won the asynchronous scan.
+    const update=localEdits.get(data);
+    localEdits.delete(data);
+    if(data && previous && data!==previous && !preview && !readOnly &&
+      previous.selection.length===1 && selected && selected.start===pos &&
+      (data.nodes===previous.nodes || update?.target===selected)){
+      if(update){
+        const {index,key}=update;
+        const next=data.nodes[index];
+        if(key){
+          selected.attrs=next.attrs;
+          selected.el.setAttribute(key,next.attrs[key].value);
+        }else{
+          selected.text=next.text;
+          data.nodes[index+1].el.data=next.text.value;
+          const label=selected.row?.querySelector('small');
+          if(label)label.textContent=next.text.value.slice(0,30);
+        }
+        data.nodes[index]=selected;
+      }
       model=data;
       raw=text;
       active=!data.blocked;
@@ -644,6 +661,7 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
 // Only changes from the inspector with a known tree shape qualify.
 // Rebase later UTF-8 offsets. Any markup, expression, multiple replacement
 // or hand-written input takes the full SWC parser path.
+const localEdits=new WeakMap();
 function incremental(doc,n,edit){
   if(!n || doc.blocked)return;
   const plain=!n.locked && n.tag!=='pre' && n.text?.value && n.text.start===edit.start &&
@@ -672,5 +690,9 @@ function incremental(doc,n,edit){
     return b;
   });
   const styles=doc.styles.map(s=>s===style?{...s,end:s.end+delta,text:splice(s.text,[{...edit,start:edit.start-s.start,end:edit.end-s.start}])}:span(s));
-  return {...doc,nodes,head:shift(doc.head),body:attrs(doc.body),root:shift(doc.root),styles,links:doc.links.map(x=>({...x,at:shift(x.at)}))};
+  const next={...doc,nodes,head:shift(doc.head),body:attrs(doc.body),root:shift(doc.root),styles,links:doc.links.map(x=>({...x,at:shift(x.at)}))};
+  if(!delta && !style && safe.has(n.tag) && (attr || plain && n.text.value.trim() && edit.value.trim())){
+    localEdits.set(next,{target:n,index:i,key:attr?.key});
+  }
+  return next;
 }

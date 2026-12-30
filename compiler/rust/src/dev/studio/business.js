@@ -14,7 +14,7 @@ export function sortable(field, direction) {
 
 // Only pages with batch actions need the selection API. Keep the Table
 // handle local to this adapter so ordinary pages can specialize their table.
-export function bulkDelete(operation, createTable) {
+export function bulkDelete(operation, createTable, workers = 1, path, request) {
   const views = new WeakMap();
   function create(target, options) {
     const labels = { ...options.labels, selected:'条已选', select:'选择', selectPage:'选择本页', clearSelection:'清除选择' };
@@ -29,34 +29,78 @@ export function bulkDelete(operation, createTable) {
     trigger.type='button';
     trigger.className='nb-button nb-button-danger';
     trigger.textContent='批量删除';
-    toolbar.append(trigger);
-    trigger.onclick=async()=>{
-      const view=views.get(target());
-      const rows=view?.getSelectedRows() || [];
+    const stop=document.createElement('button'), retry=document.createElement('button');
+    stop.type=retry.type='button';
+    stop.className=retry.className='nb-button';
+    stop.textContent='取消批量操作';
+    retry.textContent='重试失败项';
+    stop.hidden=retry.hidden=true;
+    toolbar.append(trigger,stop,retry);
+    let failed=[];
+    trigger.onclick=()=>remove(views.get(target())?.getSelectedRows() || []);
+    retry.onclick=()=>remove(failed);
+    async function remove(rows){
+      if(trigger.disabled || signal.aborted)return;
       if(!rows.length)return notify('请先选择记录');
       if(!confirm((op.confirm || '确认删除选中的记录？')+' · '+rows.length+' 条'))return;
-      trigger.disabled=true;
-      let completed=0;
-      try {
-        for(const row of rows){
-          const id=row[rowKey];
-          if(signal.aborted)return;
-          if(!can(op.id,row) || !['number','string'].includes(typeof id) || ['', '.', '..'].includes(String(id)))throw new Error('无权操作或行键无效');
-          await op.run({id,query:{},signal});
-          if(signal.aborted)return;
-          completed++;
-          op.onSuccess?.();
-        }
-        notify('已删除 '+completed+' 条');
-      } catch(e){
-        if(!signal.aborted)notify('已删除 '+completed+' 条。'+e.message);
-      } finally {
-        if(!signal.aborted){
-          trigger.disabled=false;
-          if(view===views.get(target())){view.clearSelection();await view.refresh();}
+      const view=views.get(target());
+      const controller=new AbortController();
+      const active=AbortSignal.any([signal,controller.signal]);
+      stop.onclick=()=>controller.abort();
+      trigger.disabled=retry.hidden=true;
+      stop.hidden=false;
+      let completed=0,uncertain=0,cursor=0;
+      failed=[];
+      const permitted=row=>can(op.id,row) && ['number','string'].includes(typeof row[rowKey]) && !['', '.', '..'].includes(String(row[rowKey]));
+      const progress=()=>{if(!signal.aborted)notify('已处理 '+(completed+failed.length+uncertain)+' / '+rows.length);};
+      function success(){
+        completed++;
+        if(!signal.aborted)op.onSuccess?.();
+      }
+      async function worker(){
+        while(cursor<rows.length && !active.aborted){
+          const row=rows[cursor++];
+          if(!permitted(row))failed.push(row);
+          else {
+            try{
+              await op.run({id:row[rowKey],query:{},signal:active});
+              success();
+            }catch(e){
+              // Never replay a write with an unknown outcome.
+              if(e.status>=400 && e.status<500 || e.kind==='business')failed.push(row);
+              else uncertain++;
+            }
+          }
+          progress();
         }
       }
-    };
+      try {
+        progress();
+        if(path){
+          const batch=[];
+          for(const row of rows)(permitted(row)?batch:failed).push(row);
+          if(batch.length){
+            const ids=batch.map(row=>row[rowKey]);
+            const result=await request({operation:operation+'Batch',method:'POST',path,query:{},body:{ids},signal:active});
+            const known=new Set(ids);
+            if(result!=null && (!Array.isArray(result.failed) || result.failed.some(id=>!known.has(id))))throw new Error('Unknown response');
+            const rejected=new Set(result?.failed);
+            for(const row of batch)if(rejected.has(row[rowKey]))failed.push(row);else success();
+          }
+        }else await Promise.all(Array.from({length:Math.min(workers,rows.length)},worker));
+      }catch{
+        uncertain=rows.length-completed-failed.length;
+      }finally{
+        if(!signal.aborted){
+          stop.hidden=true;
+          if(view && view===views.get(target())){view.clearSelection();await view.refresh();}
+          trigger.disabled=false;
+          retry.hidden=!failed.length;
+          notify('已删除 '+completed+' 条'+(active.aborted?' · 已取消':'')+(failed.length?' · 失败 '+failed.length+' 条':'')+
+            (uncertain?' · '+uncertain+' 条结果不明，请核对服务端':''));
+        }
+      }
+    }
   }
   return {create, mount};
 }
