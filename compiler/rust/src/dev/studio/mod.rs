@@ -4,8 +4,11 @@ mod contract;
 mod dictionary;
 mod document;
 mod generate;
+mod links;
+mod media;
 pub(crate) mod openapi;
 pub(crate) mod projects;
+mod sheet;
 mod source;
 mod store;
 mod work;
@@ -57,6 +60,8 @@ fn edit(
     options: &ProjectOptions,
     tx: &Sender<Message>,
     pending: &mut Option<Review>,
+    draft: &mut Option<(Preview, tempfile::TempDir)>,
+    index: &mut links::Index,
     path: &str,
     body: &[u8],
 ) -> Result<Value> {
@@ -67,14 +72,19 @@ fn edit(
     ) {
         *pending = None;
     }
+    if matches!(path, "/work/scan" | "/work/css") {
+        return work::scan(path, body);
+    }
     let workspace = store::Workspace::open(options)?;
     match path {
         "/source" | "/source/scan" => source::inspect(&workspace, body, path == "/source/scan"),
-        "/work/tree" | "/work/read" | "/work/scan" => work::inspect(&workspace, path, body),
+        "/work/tree" | "/work/read" | "/work/search" => work::inspect(&workspace, path, body),
+        "/work/uses" => Ok(json!(index.analyze(&workspace, None)?)),
+        "/work/preview" => work::preview(&workspace, options, body, draft),
         "/work/build" => dispatch(tx, None, true),
         "/source/plan" | "/work/plan" => {
             let plan = if path == "/work/plan" {
-                work::review(&workspace, options, body)?
+                work::review(&workspace, options, body, index)?
             } else {
                 source::review(&workspace, options, body)?
             };
@@ -108,10 +118,13 @@ fn edit(
         }
         "/apply" => {
             let request: Value = serde_json::from_slice(body).map_err(|e| e.to_string())?;
-            let review = pending
-                .take()
-                .filter(|p| request["id"].as_str() == Some(&p.plan.id))
-                .ok_or("变更预览已过期，请重新检查")?;
+            if pending
+                .as_ref()
+                .is_none_or(|p| request["id"].as_str() != Some(&p.plan.id))
+            {
+                return Err("变更预览已过期，请重新检查".into());
+            }
+            let review = pending.take().unwrap();
             if let Some(batch) = &review.batch {
                 batch.verify(&workspace, request["confirmed"] == true)?;
             }
@@ -145,7 +158,15 @@ impl Studio {
         tx: Sender<Message>,
         manager: Option<String>,
     ) -> Result<Self> {
-        let server = Arc::new(Server::http(("127.0.0.1", 0)).map_err(|e| e.to_string())?);
+        // IndexedDB is origin scoped. Prefer the same loopback port for a
+        // reopened project, falling back to a free port on collision.
+        let key = store::hash(&project.config().src.to_string_lossy());
+        let port = 20000 + u16::from_str_radix(&key[..4], 16).unwrap() % 20000;
+        let server = Arc::new(
+            Server::http(("127.0.0.1", port))
+                .or_else(|_| Server::http(("127.0.0.1", 0)))
+                .map_err(|e| e.to_string())?,
+        );
         let host = server.server_addr().to_string();
         let origin = format!("http://{host}");
         let csrf = nonce()?;
@@ -164,13 +185,23 @@ impl Studio {
             .name("netbaui-import".into())
             .spawn(move || {
                 let mut pending = None;
+                let mut draft = None;
+                let mut index = links::Index::default();
                 for (request, body, remote) in jobs {
                     let (error_status, result) = match request.url() {
                         "/document" => (422, document::editor(body, remote)),
                         "/reconcile" => (422, sync::compare(&body)),
                         path => (
                             409,
-                            edit(&worker_options, &worker_tx, &mut pending, path, &body),
+                            edit(
+                                &worker_options,
+                                &worker_tx,
+                                &mut pending,
+                                &mut draft,
+                                &mut index,
+                                path,
+                                &body,
+                            ),
                         ),
                     };
                     let (status, result) = match result {
@@ -203,6 +234,11 @@ impl Studio {
                             "/workbench" => ("text/html", bench.as_bytes()),
                             "/workbench.css" => ("text/css", include_bytes!("workbench.css")),
                             "/workbench.js" => ("text/javascript", include_bytes!("workbench.js")),
+                            "/drafts.js" => ("text/javascript", include_bytes!("drafts.js")),
+                            "/styles.js" => ("text/javascript", include_bytes!("styles.js")),
+                            "/editor.js" => ("text/javascript", include_bytes!("editor.js")),
+                            "/handles.js" => ("text/javascript", include_bytes!("handles.js")),
+                            "/media.js" => ("text/javascript", include_bytes!("media.js")),
                             "/canvas.js" => ("text/javascript", include_bytes!("canvas.js")),
                             "/library.js" => ("text/javascript", include_bytes!("library.js")),
                             "/inspector.js" => ("text/javascript", include_bytes!("inspector.js")),
@@ -257,8 +293,12 @@ impl Studio {
                             "/state"
                                 | "/work/tree"
                                 | "/work/read"
+                                | "/work/search"
+                                | "/work/css"
                                 | "/work/scan"
                                 | "/work/build"
+                                | "/work/preview"
+                                | "/work/uses"
                                 | "/work/plan"
                                 | "/source"
                                 | "/source/scan"
@@ -352,7 +392,7 @@ impl Studio {
             .map(|page| {
                 json!({
                     "entry":page.entry, "html":page.html, "render":page.render,
-                    "scriptFree":page.script_free
+                    "scriptFree":page.script_free,"dependencies":page.dependencies
                 })
             })
             .collect();
@@ -429,7 +469,7 @@ fn respond(request: Request, status: u16, mime: &str, body: &[u8]) {
         ("Referrer-Policy","no-referrer".into()),
         ("X-Content-Type-Options","nosniff".into()),
         ("Cross-Origin-Resource-Policy","same-origin".into()),
-        ("Content-Security-Policy","default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'".into())
+        ("Content-Security-Policy","default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-src 'self' http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'".into())
     ] {
         response.add_header(Header::from_bytes(key,value).unwrap());
     }

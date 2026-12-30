@@ -1,9 +1,9 @@
 //! Source tree and transactions for the workbench. No arbitrary filesystem API.
 use super::{
-    Result, canvas,
+    Preview, Result, canvas, media,
     store::{Plan, Workspace, hash, target},
 };
-use netbaui_compiler::ProjectOptions;
+use netbaui_compiler::{BuildRequest, Project, ProjectOptions};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
@@ -20,7 +20,7 @@ fn valid(entry: &str) -> bool {
             .all(|p| !p.is_empty() && !p.starts_with('.') && !p.ends_with([' ', '.']))
 }
 
-fn source_file(entry: &str) -> bool {
+pub(super) fn source_file(entry: &str) -> bool {
     entry.rsplit_once('.').is_some_and(|(_, ext)| {
         matches!(
             ext.to_ascii_lowercase().as_str(),
@@ -44,9 +44,9 @@ fn path(ws: &Workspace, entry: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn source(ws: &Workspace, entry: &str) -> Result<Option<String>> {
+pub(super) fn source(ws: &Workspace, entry: &str) -> Result<Option<String>> {
     path(ws, entry)?;
-    if !source_file(entry) {
+    if !source_file(entry) && media::mime(entry).is_none() {
         return Err("仅支持 HTML、CSS、JS、TS 源码".into());
     }
     ws.source(entry)
@@ -54,7 +54,7 @@ fn source(ws: &Workspace, entry: &str) -> Result<Option<String>> {
 
 // A directory transfer must account for every child, including empty folders.
 // The tree can omit inaccessible items, but a transfer must fail closed.
-fn walk(ws: &Workspace, root: &str, strict: bool) -> Result<Vec<(String, bool)>> {
+pub(super) fn walk(ws: &Workspace, root: &str, strict: bool) -> Result<Vec<(String, bool)>> {
     let mut items = Vec::new();
     let mut pending = vec![root.to_owned()];
     while let Some(entry) = pending.pop() {
@@ -92,8 +92,47 @@ fn walk(ws: &Workspace, root: &str, strict: bool) -> Result<Vec<(String, bool)>>
     Ok(items)
 }
 
+// Draft parsing does not need to reopen the project or read its metadata.
+pub(super) fn scan(endpoint: &str, body: &[u8]) -> Result<Value> {
+    let req: Value = serde_json::from_slice(body).map_err(|e| e.to_string())?;
+    if endpoint == "/work/css" {
+        return super::sheet::inspect(req["text"].as_str().ok_or("缺少样式")?);
+    }
+    let entry = req["entry"].as_str().ok_or("请选择文件")?;
+    let text = req["text"]
+        .as_str()
+        .filter(|s| s.len() <= LIMIT)
+        .ok_or("页面超过 4 MiB")?;
+    canvas::scan(text, entry.to_ascii_lowercase().ends_with(".nbhtml"))
+}
+
 pub(super) fn inspect(ws: &Workspace, endpoint: &str, body: &[u8]) -> Result<Value> {
     let req: Value = serde_json::from_slice(body).map_err(|e| e.to_string())?;
+    if endpoint == "/work/search" {
+        let needle = req["text"]
+            .as_str()
+            .filter(|s| !s.is_empty() && s.len() <= 4096)
+            .ok_or("请输入搜索内容")?;
+        let mut matches = vec![];
+        let mut budget = 128 * 1024 * 1024usize;
+        for (entry, dir) in walk(ws, "", false)? {
+            if dir || !source_file(&entry) {
+                continue;
+            }
+            let Some(text) = source(ws, &entry)? else {
+                continue;
+            };
+            budget = budget.checked_sub(text.len()).ok_or("源码超过 128 MiB")?;
+            if let Some(i) = text.find(needle) {
+                matches.push(json!({
+                    "entry": entry, "count": text.matches(needle).count(),
+                    "line": 1 + text[..i].matches('\n').count(),
+                    "digest":hash(&text), "managed":ws.managed(&entry)
+                }));
+            }
+        }
+        return Ok(json!(matches));
+    }
     if endpoint == "/work/tree" {
         let mut files = vec![];
         let watch = req["watch"]
@@ -109,32 +148,23 @@ pub(super) fn inspect(ws: &Workspace, endpoint: &str, body: &[u8]) -> Result<Val
             } else {
                 None
             };
-            files.push(json!({"entry":entry,"dir":dir,"editable":source_file(&entry),"managed":ws.managed(&entry),"digest":digest}));
+            let mime = if dir { None } else { media::mime(&entry) };
+            let size = mime
+                .and_then(|_| ws.root.join(&ws.src).join(&entry).metadata().ok())
+                .map(|m| m.len());
+            files.push(json!({
+                "entry":entry, "dir":dir, "editable":!dir && source_file(&entry),
+                "mime":mime, "size":size, "managed":ws.managed(&entry), "digest":digest
+            }));
         }
         return Ok(
-            json!({"files":files,"pages":ws.pages,"revision":ws.revision,"key":hash(&ws.root.to_string_lossy())}),
+            json!({"files":files,"pages":ws.pages,"assets":ws.assets,"revision":ws.revision,"key":hash(&ws.root.to_string_lossy())}),
         );
     }
     let entry = req["entry"].as_str().ok_or("请选择文件")?;
-    if endpoint == "/work/scan" {
-        let text = req["text"]
-            .as_str()
-            .filter(|s| s.len() <= LIMIT)
-            .ok_or("页面超过 4 MiB")?;
-        return canvas::scan(text, entry.to_ascii_lowercase().ends_with(".nbhtml"));
-    }
-    if let Some((_, ext)) = entry.rsplit_once('.')
-        && matches!(ext, "png" | "jpg" | "jpeg" | "webp" | "gif" | "avif")
-    {
-        use base64::{Engine, engine::general_purpose::STANDARD};
-        let path = path(ws, entry)?;
-        if fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= LIMIT as u64) {
-            let bytes = fs::read(path).map_err(|e| e.to_string())?;
-            let mime = if ext == "jpg" { "jpeg" } else { ext };
-            return Ok(
-                json!({"image":format!("data:image/{mime};base64,{}",STANDARD.encode(bytes))}),
-            );
-        }
+    if let Some(mime) = media::mime(entry) {
+        let data = source(ws, entry)?.ok_or("找不到资源")?;
+        return Ok(json!({"image":format!("data:{mime};base64,{data}"),"digest":hash(&data)}));
     }
     let text = source(ws, entry)?.ok_or("文件不存在")?;
     Ok(json!({"digest":hash(&text),"text":text,"managed":ws.managed(entry)}))
@@ -158,9 +188,22 @@ struct Edit {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 enum Operation {
-    Mkdir { to: String },
-    Copy { from: String, to: String },
-    Move { from: String, to: String },
+    Asset {
+        to: String,
+        digest: Option<String>,
+        data: String,
+    },
+    Mkdir {
+        to: String,
+    },
+    Copy {
+        from: String,
+        to: String,
+    },
+    Move {
+        from: String,
+        to: String,
+    },
 }
 
 fn vacant(ws: &Workspace, to: &str) -> Result<String> {
@@ -194,7 +237,10 @@ fn transfer(ws: &Workspace, plan: &mut Plan, from: &str, to: &str, moving: bool)
                 plan.folders.push((old, false));
             }
         } else {
-            if !source_file(&name) || ws.managed(&entry) {
+            if (!source_file(&name) && media::mime(&name).is_none())
+                || media::mime(&entry) != media::mime(&name)
+                || ws.managed(&entry)
+            {
                 return Err("不能转移托管文件或非源码文件".into());
             }
             let text = source(ws, &entry)?.ok_or(CONFLICT)?;
@@ -212,7 +258,20 @@ fn transfer(ws: &Workspace, plan: &mut Plan, from: &str, to: &str, moving: bool)
     Ok(())
 }
 
-pub(super) fn review(ws: &Workspace, options: &ProjectOptions, body: &[u8]) -> Result<Plan> {
+pub(super) fn review(
+    ws: &Workspace,
+    options: &ProjectOptions,
+    body: &[u8],
+    index: &mut super::links::Index,
+) -> Result<Plan> {
+    let plan = candidate(ws, body, Some(index))?;
+    if !plan.changes.is_empty() {
+        ws.check_staged(&plan, options)?;
+    }
+    Ok(plan)
+}
+
+fn candidate(ws: &Workspace, body: &[u8], index: Option<&mut super::links::Index>) -> Result<Plan> {
     let req: Request = serde_json::from_slice(body).map_err(|e| e.to_string())?;
     if req.revision != ws.revision {
         return Err("项目配置已变化，请刷新后重新审阅".into());
@@ -223,8 +282,24 @@ pub(super) fn review(ws: &Workspace, options: &ProjectOptions, body: &[u8]) -> R
             return Err("请先保存已修改的文件".into());
         }
         match op {
+            Operation::Asset { to, digest, data } => {
+                if media::mime(&to).is_none() || ws.managed(&to) {
+                    return Err("请选择受支持的资源".into());
+                }
+                media::validate(&to, &data)?;
+                let before = source(ws, &to)?;
+                if before.as_deref().map(hash) != digest {
+                    return Err(CONFLICT.into());
+                }
+                plan.record(format!("{}/{to}", ws.src), before, data, "asset")?;
+            }
             Operation::Mkdir { to } => plan.folders.push((vacant(ws, &to)?, true)),
-            Operation::Move { from, to } => transfer(ws, &mut plan, &from, &to, true)?,
+            Operation::Move { from, to } => {
+                transfer(ws, &mut plan, &from, &to, true)?;
+                index
+                    .ok_or("预览不支持移动")?
+                    .analyze(ws, Some((&from, &to, &mut plan)))?;
+            }
             Operation::Copy { from, to } => transfer(ws, &mut plan, &from, &to, false)?,
         }
     }
@@ -234,7 +309,7 @@ pub(super) fn review(ws: &Workspace, options: &ProjectOptions, body: &[u8]) -> R
         text,
     } in req.edits
     {
-        if ws.managed(&entry) || text.contains('\0') {
+        if !source_file(&entry) || ws.managed(&entry) || text.contains('\0') {
             return Err("不能修改托管文件或写入无效字符".into());
         }
         let before = source(ws, &entry)?;
@@ -250,8 +325,30 @@ pub(super) fn review(ws: &Workspace, options: &ProjectOptions, body: &[u8]) -> R
             plan.record(vacant(ws, &entry)?, None, text, "create")?;
         }
     }
-    if !plan.changes.is_empty() {
-        ws.check_staged(&plan, options)?;
-    }
     Ok(plan)
+}
+pub(super) fn preview(
+    ws: &Workspace,
+    options: &ProjectOptions,
+    body: &[u8],
+    slot: &mut Option<(Preview, tempfile::TempDir)>,
+) -> Result<Value> {
+    let plan = candidate(ws, body, None)?;
+    let (dir, mut options) = ws.staged(&plan, options)?;
+    options.overrides.insert("host".into(), json!("127.0.0.1"));
+    let mut project = Project::open(options).map_err(|e| e.to_string())?;
+    let report = project
+        .build(BuildRequest::Full)
+        .map_err(|e| e.to_string())?;
+    let mut cfg = project.config();
+    cfg.port = 0;
+    let server = Preview::start(&cfg, false)?;
+    server.published(&cfg, &report.manifest);
+    let url = format!(
+        "http://127.0.0.1:{}{}/",
+        server.port(),
+        cfg.base.trim_end_matches('/')
+    );
+    *slot = Some((server, dir));
+    Ok(json!({"url":url,"pages":report.manifest.pages,"warnings":report.warnings}))
 }

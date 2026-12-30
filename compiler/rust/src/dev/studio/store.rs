@@ -76,6 +76,11 @@ pub(super) fn target(root: &Path, file: &str) -> Result<PathBuf> {
 pub(super) fn read(root: &Path, file: &str) -> Result<Option<String>> {
     let path = target(root, file)?;
     match fs::metadata(&path) {
+        Ok(meta) if meta.is_file() && meta.len() <= LIMIT && super::media::mime(file).is_some() => {
+            fs::read(path)
+                .map(|bytes| Some(super::media::encode(&bytes)))
+                .map_err(|e| e.to_string())
+        }
         Ok(meta) if meta.is_file() && meta.len() <= LIMIT => fs::read_to_string(path)
             .map(Some)
             .map_err(|e| e.to_string()),
@@ -368,6 +373,18 @@ impl Workspace {
     // Compile a complete, isolated source tree. Validation must never write
     // into the live preview or use an unreviewed file from the output cache.
     pub(super) fn check_staged(&self, plan: &Plan, options: &ProjectOptions) -> Result<()> {
+        let (_stage, candidate) = self.staged(plan, options)?;
+        Project::open(candidate)
+            .and_then(|p| p.build_once(BuildRequest::Check))
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub(super) fn staged(
+        &self,
+        plan: &Plan,
+        options: &ProjectOptions,
+    ) -> Result<(tempfile::TempDir, ProjectOptions)> {
         let stage = tempdir().map_err(|e| e.to_string())?;
         let stage_root = fs::canonicalize(stage.path()).map_err(|e| e.to_string())?;
         let src = stage_root.join("src");
@@ -389,8 +406,9 @@ impl Workspace {
         .map_err(|e| format!("暂存失败 · {e}"))?;
         for (path, text) in replacements {
             let Some(text) = text else { continue };
+            let bytes = super::media::bytes(&path.to_string_lossy(), text)?;
             fs::create_dir_all(path.parent().unwrap())
-                .and_then(|()| fs::write(path, text))
+                .and_then(|()| fs::write(path, bytes))
                 .map_err(|e| e.to_string())?;
         }
         let mut candidate = options.clone();
@@ -398,10 +416,7 @@ impl Workspace {
         candidate
             .overrides
             .insert("outDir".into(), json!(stage_root.join("dist")));
-        Project::open(candidate)
-            .and_then(|p| p.build_once(BuildRequest::Check))
-            .map_err(|e| e.to_string())?;
-        Ok(())
+        Ok((stage, candidate))
     }
 }
 
@@ -474,7 +489,12 @@ impl Plan {
         if kind != "remove" && before.as_ref() == Some(&after) {
             return Ok(());
         }
-        if after.len() > LIMIT as usize
+        if after.len()
+            > if super::media::mime(&file).is_some() {
+                6 * 1024 * 1024
+            } else {
+                LIMIT as usize
+            }
             || self
                 .changes
                 .iter()
@@ -661,7 +681,7 @@ fn replace(root: &Path, file: &str, before: Option<&str>, after: Option<&str>) -
     };
     let mut stage = NamedTempFile::new_in(path.parent().unwrap()).map_err(|e| e.to_string())?;
     stage
-        .write_all(after.as_bytes())
+        .write_all(&super::media::bytes(file, after)?)
         .map_err(|e| e.to_string())?;
     if read(root, file)?.as_deref() != before {
         return Err(STALE.into());

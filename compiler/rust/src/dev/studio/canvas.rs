@@ -42,6 +42,7 @@ pub(super) fn scan(raw: &str, template: bool) -> Result<Value> {
         .map(|n| (n, None::<usize>, false))
         .collect();
     let mut nodes: Vec<Value> = vec![];
+    let mut ids = vec![];
     let mut styles = vec![];
     let mut links = vec![];
     let mut head = None;
@@ -116,6 +117,9 @@ pub(super) fn scan(raw: &str, template: bool) -> Result<Value> {
                 unsafe_open = true;
             }
         }
+        if let Some(id) = attrs["id"]["value"].as_str().filter(|v| !v.is_empty()) {
+            ids.push(id.to_owned());
+        }
         let mut stop = raw.get(..end).and_then(|s| close(s, tag));
         if tag == "body" && literal && stop.is_none() {
             stop = close(&raw[..close(raw, "html").unwrap_or(raw.len())], "body");
@@ -139,14 +143,18 @@ pub(super) fn scan(raw: &str, template: bool) -> Result<Value> {
                 }
             }
         } else if tag == "link" && attrs["rel"]["value"] == "stylesheet" {
-            links.push(attrs["href"]["value"].clone());
+            if let Some(href) = attrs["href"]["value"].as_str()
+                && attrs.get("disabled").is_none()
+            {
+                links.push(json!({"href":href,"at":start,"media":attrs["media"]["value"]}));
+            }
             continue;
         } else if tag == "style" {
             if let (Some(lo), Some(hi)) = (inner, stop)
                 && let Some(css) = raw.get(lo..hi)
             {
                 styles
-                    .push(json!({"start":lo,"end":hi,"text":css,"plain":el.attributes.is_empty()}));
+                    .push(json!({"start":lo,"end":hi,"text":css,"plain":el.attributes.is_empty(),"media":attrs["media"]["value"]}));
             }
             if let Some(p) = parent {
                 nodes[p]["locked"] = json!(true);
@@ -225,6 +233,23 @@ pub(super) fn scan(raw: &str, template: bool) -> Result<Value> {
             nodes.push(json!({"tag":tag,"parent":parent,"start":start,"at":at,"end":end,
                 "inner":inner,"close":stop,"attrs":attrs,"text":text,"locked":locked,"invalid":invalid}));
             if opaque {
+                // Descendants cannot be edited, but their IDs still occupy
+                // the document namespace (e.g. a gradient inside an SVG).
+                let mut hidden = el.children.iter().collect::<Vec<_>>();
+                while let Some(descendant) = hidden.pop() {
+                    let Child::Element(child) = descendant else {
+                        continue;
+                    };
+                    for a in &child.attributes {
+                        if a.name == "id"
+                            && let Some(v) = &a.value
+                            && !v.is_empty()
+                        {
+                            ids.push(v.to_string());
+                        }
+                    }
+                    hidden.extend(child.children.iter());
+                }
                 continue;
             }
         }
@@ -277,7 +302,7 @@ pub(super) fn scan(raw: &str, template: bool) -> Result<Value> {
         };
     }
     Ok(
-        json!({"nodes":nodes,"html":html,"head":head,"root":root,"body":body,"links":links,"styles":styles,"blocked":blocked}),
+        json!({"nodes":nodes,"ids":ids,"html":html,"head":head,"root":root,"body":body,"links":links,"styles":styles,"blocked":blocked}),
     )
 }
 

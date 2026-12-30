@@ -1,7 +1,9 @@
-import {node, action} from './controls.js';
+import {node, action, post} from './controls.js';
 import {encoder, decoder, escape, splice} from './ranges.js';
-import {definitions, accepts, sectionStyles} from './library.js';
-import {inspect} from './inspector.js';
+import {definitions, accepts, sectionStyles, library, controller} from './library.js';
+import {handles} from './handles.js';
+import {writeStyle} from './styles.js';
+import {inspect,attribute} from './inspector.js';
 
 const $=id=>document.getElementById(id);
 const safe=new Set(('div header footer main aside address blockquote section article nav h1 h2 h3 h4 h5 h6 p br strong em small span i u s b a ul ol li details summary form label input select textarea option button output fieldset legend table tr th td tbody thead tfoot caption code pre figure figcaption img hr time mark sub sup progress meter dl dt dd video dialog').split(' '));
@@ -68,6 +70,36 @@ function element(doc,n,asset){
   return el;
 }
 
+const idRefs=new Set('for form list headers popovertarget commandfor aria-labelledby aria-describedby aria-controls aria-owns aria-activedescendant aria-details aria-errormessage aria-flowto'.split(' '));
+export function uniqueFragment(source,fragment,occupied,names=new Map()){
+  const known=new Set(occupied),used=new Set([...occupied,...fragment.ids]);
+  if(new Set(fragment.ids).size!==fragment.ids.length)throw new Error('片段内存在重复 ID，请在源码中消除歧义');
+  for(const id of fragment.ids){
+    if(!known.has(id))continue;
+    let i=2;
+    while(used.has(id+'-'+i))i++;
+    const next=id+'-'+i;
+    names.set(id,next);
+    used.add(next);
+  }
+  if(!names.size)return source;
+  const edits=[];
+  for(const n of fragment.nodes){
+    for(const [key,{value}] of Object.entries(n.attrs || {})){
+      let next=value;
+      if(key==='id' || (key==='open' && n.tag==='nb-button'))next=names.get(value) || value;
+      else if(idRefs.has(key))next=value.replace(/\S+/g,id=>names.get(id) || id);
+      else if(['href','data-nb-target'].includes(key) && value.startsWith('#') && names.has(value.slice(1))) next='#'+names.get(value.slice(1));
+      if(value!==next){
+        if(n.invalid)throw new Error('引用含动态表达式，请在源码中复制');
+        edits.push(attribute(n,key,next,source));
+      }
+    }
+  }
+  if([...names.keys()].some(id=>!fragment.nodes.some(n=>n.attrs?.id?.value===id)))throw new Error('无法可靠识别片段 ID');
+  return splice(source,edits);
+}
+
 export function previewExample(frame,model){
   const doc=frame.contentDocument;
   const sheet=doc.createElement('link');
@@ -85,7 +117,7 @@ export function previewExample(frame,model){
   }
 }
 
-export function canvas({edit,select,openCode,notice,asset,keyboard,icon}){
+export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract}){
   const frame=$('canvas'), tree=$('tree'), view=$('inspect'), crumbs=$('crumbs');
   const doc=frame.contentDocument;
   const sheet=doc.createElement('link');
@@ -101,35 +133,100 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon}){
   const value=n=>decoder.decode(encoder.encode(raw).subarray(n.start,n.end));
   const find=target=>model?.nodes[target.closest?.('[data-node]')?.dataset.node];
   const style=()=>{doc.documentElement.className=(preview?'':'design')+($('edges').classList.contains('active')?' edges':'');};
-  function patch(changes,pos=selected?.start){
+  function patch(changes,pos=selected?.start,files=[]){
     if(!active || preview || model.blocked) return notice('请等待源码解析完成，或切换到源码模式');
     if(pos!=null) pos+=changes.reduce((sum,c)=>sum+(c.start<pos && c.end<=pos?length(c.value)-(c.end-c.start):0),0);
     const text=splice(raw,changes);
-    if(text!==raw){
+    if(text!==raw || files.length){
       active=false;
-      edit(text,pos);
+      edit(text,pos,files);
     }
   }
-  function pick(n,scroll=false){
-    selected?.el.removeAttribute('data-selected');
-    selected?.row.classList.remove('active');
+  const grips=handles(frame,props=>{
+    if(selected && active && !preview)writeStyle(selected,model,raw,props,patch,notice);
+  });
+  const overflow=node('span','overflow');
+  function measure(){
+    const root=doc.documentElement,extra=root.scrollWidth-root.clientWidth;
+    overflow.textContent=extra>1?'横向溢出 '+extra+'px':'';
+    overflow.hidden=extra<2;
+  }
+  new ResizeObserver(measure).observe(doc.body);
+  doc.addEventListener('load',measure,true);
+  function pick(n,scroll=false,extend=false){
+    const list=model?.selection || [];
+    let group=n?[n]:[];
+    if(extend && n && !n.invalid && !list.some(item=>item.invalid)){
+      group=list.includes(n)?list.filter(item=>item!==n):[...list,n];
+      n=group.at(-1);
+    }
+    for(const item of list){
+      item.el.removeAttribute('data-selected');
+      item.row?.classList.remove('active');
+    }
     selected=n;
+    if(model)model.selection=group;
     select(n?.start);
     if(n && !preview){
-      n.el.setAttribute('data-selected','');
-      n.row.classList.add('active');
-      if(scroll) n.el.scrollIntoView({block:'nearest'});
-      n.row.scrollIntoView({block:'nearest'});
+      if(!n.row){tree.scrollTop=n.order*28;drawRows();}
+      for(const item of group){
+        item.el.setAttribute('data-selected','');
+        item.row?.classList.add('active');
+      }
+      if(scroll)n.el.scrollIntoView({block:'nearest'});
+      n.row?.scrollIntoView({block:'nearest'});
     }
     const path=[];
-    for(let p=n;p;p=p.owner) path.unshift(p);
+    for(let p=n;p;p=p.owner)path.unshift(p);
     crumbs.replaceChildren(action('body',()=>pick(null)));
-    for(const p of path) crumbs.append('›',action(name(p),()=>pick(p,true)));
-    if(preview) view.replaceChildren(node('p','','静态预览不运行项目脚本。点击「运行」可打开已保存的应用。'));
+    for(const p of path)crumbs.append('›',action(name(p),()=>pick(p,true)));
+    crumbs.append(overflow);
+    const tools=node('div','tools');
+    crumbs.append(tools);
+    grips(!preview && !n?.invalid && !model?.blocked?n?.el:null,tools);
+    measure();
+    if(preview)view.replaceChildren(node('p','','当前文件为只读，切回页面标签可编辑。'));
     else inspect(view,n,model,raw,patch,command,notice);
   }
-  function move(item,target,place){
+  let rows=[],visible=[],first=-1;
+  function drawRows(){
+    const at=rows.length>180?Math.max(0,Math.floor(tree.scrollTop/28)-12):0;
+    if(at===first)return;
+    first=at;
+    for(const n of visible)n.row=null;
+    visible=rows.length>180?rows.slice(at,at+Math.ceil(tree.clientHeight/28)+24):rows;
+    const spacer=count=>{
+      const el=node('div','');
+      el.style.height=count*28+'px';
+      return el;
+    };
+    const content=document.createDocumentFragment();
+    content.append(spacer(at));
+    for(const n of visible){
+      const row=n.row=action(name(n),e=>pick(n,true,e.shiftKey || e.metaKey || e.ctrlKey));
+      row.prepend(icon(definitions.get(n.tag)?.icon || 'box'));
+      if(n.text?.value || n.locked)row.append(node('small','',n.locked?'只读':n.text.value.slice(0,30)));
+      row.style.setProperty('--level',n.depth);
+      row.dataset.index=n.el.dataset.node;
+      if(model.selection?.includes(n))row.classList.add('active');
+      draggable(row,n);
+      row.ondragover=e=>over(e,n,row);
+      row.ondrop=perform;
+      content.append(row);
+    }
+    content.append(spacer(Math.max(0,rows.length-at-visible.length)));
+    tree.replaceChildren(content);
+  }
+  tree.onscroll=drawRows;
+  new ResizeObserver(()=>{if(rows.length>180){first=-1;drawRows();}}).observe(tree);
+  async function move(item,target,place){
     if(!item || !active || preview) return;
+    if(item.font){
+      if(!target || target.invalid || model.head==null || !/^[\w./-]+$/.test(item.url))return notice('请选择可编辑的元素，或在源码中引入字体');
+      pick(target);
+      const font=raw.includes(item.url)?'':'@font-face { font-family: "'+item.font+'"; src: url("'+item.url+'"); font-display: swap; }';
+      return writeStyle(target,model,raw,{'font-family':'"'+item.font+'"'},patch,notice,font);
+    }
     const p=place==='inside'?target:target?.owner;
     const tag=item.tag || item.source?.match(/^<([\w-]+)/)?.[1];
     if(p?.invalid || (target?.locked && place!=='inside') || !accepts(p?.tag,tag)) return notice('此处不允许嵌套该元素');
@@ -140,11 +237,23 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon}){
     const at=!target?model.root:place==='inside'?target.close:place==='before'?target.start:target.end;
     if(at==null) return notice('缺少可靠的插入点，请使用源码模式');
     const nl=raw.includes('\r\n')?'\r\n':'\n';
-    const source=item.group?item.source.replace(/\r?\n/g,nl):item.source ?? value(item);
-    if(!item.el && nodes().some(n=>n.attrs.id?.value && source.includes('id="'+n.attrs.id.value+'"'))){
-      return notice('页面已有同名 ID，请先调整原元素的 ID','warning');
+    let source=item.group?item.source.replace(/\r?\n/g,nl):item.source ?? value(item);
+    const names=new Map();
+    if(!item.el){
+      const expected=model;
+      try{
+        const fragment=await post('work/scan',{entry:'fragment.html',text:source});
+        if(model!==expected || !active || preview)return;
+        if(fragment.blocked || !fragment.nodes.some(n=>n.tag===tag))throw new Error('无法可靠识别片段，请切换到源码模式');
+        source=uniqueFragment(source,fragment,model.ids,names);
+      }catch(e){return notice(e.message,'warning');}
     }
-    if(item.script)notice('已添加原生宿主。请通过组件「预览示例」查看配套 JS 代码。');
+    if(item.script){
+      const id=item.host || 'example-'+item.key;
+      const tail=item.endId || 'range-end';
+      const script=controller(item,names.get(id) || id,names.get(tail) || tail);
+      source+=nl+script.replaceAll('\n',nl);
+    }
     const changes=[];
     if(item.el){
       if(item.locked || (at>item.start && at<item.end)) return;
@@ -171,6 +280,19 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon}){
     const tag=d.source.match(/^<([\w-]+)/)?.[1];
     move(d,selected,!selected || accepts(selected.tag,tag)?'inside':'after');
   }
+  function paired(n){
+    const id=n.attrs.id?.value;
+    if(!id)return;
+    const item=library.find(d=>d.script && (id==='example-'+d.key || id.replace(/-\d+$/,'')==='example-'+d.key));
+    if(!item)return;
+    const end=item.key==='date-range-picker'?model.nodes.find(d=>d.tag==='input' && d.start>=n.end):null;
+    if(end && (end.owner!==n.owner || end.start!==n.end || end.locked || !/^range-end(-\d+)?$/.test(end.attrs.id?.value)))return;
+    const code=controller(item,id,end?.attrs.id?.value);
+    if(!code)return;
+    const module=model.nodes.find(d=>d.tag==='script' && value(d).replaceAll('\r\n','\n')===code);
+    if(!module)return;
+    return {module,item,end};
+  }
   function command(cmd){
     const n=selected;
     if(cmd==='paste') return clipboard?insert(clipboard):notice('请先复制元素');
@@ -179,11 +301,36 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon}){
     if(cmd==='child') return pick(children(n)[0] || n,true);
     if(cmd==='source') return openCode(n);
     if(n.locked) return notice('此元素包含受保护的源码');
+    if(cmd==='extract')return extract(n,value(n),model);
     if(cmd==='copy'){
+      const link=paired(n);
       clipboard={source:value(n)};
+      if(link){
+        if(link.end)clipboard.source+=value(link.end);
+        Object.assign(clipboard,{script:link.item.script,key:link.item.key,host:n.attrs.id.value,endId:link.end?.attrs.id.value});
+      }
       return notice('已复制 '+name(n));
     }
-    if(cmd==='delete') return patch([{start:n.start,end:n.end,value:''}],n.owner?.start ?? null);
+    if(cmd==='delete'){
+      const edits=[{start:n.start,end:n.end,value:''}];
+      const link=paired(n);
+      if(link){
+        const id=n.attrs.id.value;
+        const {start,end}=link.module;
+        if(link.end){
+          const expected=link.item.source.slice(link.item.source.indexOf('<input',1)).replace('range-end',link.end.attrs.id.value);
+          if(value(link.end)!==expected)return notice('日期范围的结束字段已修改，请在源码中检查','warning');
+          edits.push({start:link.end.start,end:link.end.end,value:''});
+        }
+        const others=splice(raw,[...edits,{start,end,value:''}]);
+        const ids=[id,link.end?.attrs.id.value].filter(Boolean);
+        if(ids.some(name=>new RegExp('(^|[^\\w-])'+name+'(?![\\w-])').test(others)))return notice('仍有关联引用，请在源码中检查并删除','warning');
+        edits.push({start,end,value:''});
+      }else if(n.attrs.id && model.nodes.some(d=>d.tag==='script' && value(d).includes(n.attrs.id.value))){
+        return notice('项目脚本可能依赖此元素，请在源码中确认','warning');
+      }
+      return patch(edits,n.owner?.start ?? null);
+    }
     if(cmd==='wrap'){
       if(!accepts(n.owner?.tag,'div') || !accepts('div',n.tag)) return notice('此处不能包裹容器');
       return patch([{start:n.start,end:n.end,value:'<div>'+value(n)+'</div>'}]);
@@ -252,7 +399,7 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon}){
   }
   function clear(){
     if(drop){
-      drop.target?.row.classList.remove('over-'+drop.place);
+      drop.target?.row?.classList.remove('over-'+drop.place);
       drop.el.removeAttribute('data-drop');
       drop.guides.forEach(g=>g.remove());
       drop=null;
@@ -270,7 +417,7 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon}){
     clear();
     const dest=n?.el || doc.body;
     dest.dataset.drop=place;
-    n?.row.classList.add('over-'+place);
+    n?.row?.classList.add('over-'+place);
     const guides=[];
     const r=dest.getBoundingClientRect();
     for(const x of [r.left,r.right]){
@@ -295,7 +442,7 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon}){
   doc.addEventListener('drop',perform);
   doc.addEventListener('submit',e=>e.preventDefault());
   doc.addEventListener('click',e=>{
-    if(!preview && !editing){e.preventDefault();pick(find(e.target));}
+    if(!preview && !editing){e.preventDefault();pick(find(e.target),false,e.shiftKey || e.ctrlKey || e.metaKey);}
   },true);
   doc.addEventListener('mouseover',e=>{
     hover?.el.removeAttribute('data-hover');
@@ -329,17 +476,28 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon}){
     end();
     editing=null;
     view.inert=false;
+    const previous=model;
+    const group=previous?.entry===data?.entry && previous?.selection?.length>1?previous.selection.map(item=>item.order):[];
+    const reuse=data?.nodes.length>0 && previous?.nodes.length===data.nodes.length && preview===readOnly &&
+      data.nodes.every((n,i)=>n.tag===previous.nodes[i].tag && n.parent===previous.nodes[i].parent);
+    for(const item of previous?.selection || [])item.el.removeAttribute('data-selected');
+    hover?.el.removeAttribute('data-hover');
+    hover=selected=null;
+    grips(null);
     model=data;
+    rows=[];
+    first=-1;
+    if(data)data.selection=[];
     raw=text;
     preview=readOnly;
     active=!!data && !data.blocked;
     style();
-    tree.replaceChildren();
-    doc.body.replaceChildren();
+    if(!reuse)doc.body.replaceChildren();
     for(const a of Array.from(doc.body.attributes)) doc.body.removeAttribute(a.name);
     for(const el of doc.head.querySelectorAll('style')) el.remove();
     rules.remove();
     if(!model){
+      drawRows();
       view.replaceChildren(node('p','','打开 HTML 页面以使用设计工具。'));
       crumbs.replaceChildren();
       return;
@@ -350,14 +508,10 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon}){
       else doc.documentElement.removeAttribute(key);
     }
     applyAttrs(doc.body,model.body);
-    for(const href of model.links){
-      if(typeof href!=='string') continue;
+    model.batch=(changes,files)=>patch(changes,selected?.start,files);
+    for(const {text,media} of model.sheets){
       const el=doc.createElement('style');
-      doc.head.append(el);
-      asset(href,'css').then(css=>{el.textContent=css || '';});
-    }
-    for(const {text} of model.styles){
-      const el=doc.createElement('style');
+      if(media)el.media=media;
       el.textContent=text;
       doc.head.append(el);
     }
@@ -366,21 +520,29 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon}){
     model.nodes.forEach((n,i)=>{
       n.owner=model.nodes[n.parent] || null;
       const dest=n.owner?.el || doc.body;
-      if(!n.tag){dest.append(doc.createTextNode(n.value));return;}
-      const el=n.el=element(doc,n,asset);
+      const old=reuse && previous.nodes[i];
+      if(!n.tag){
+        if(old && old.el.parentNode===dest){
+          n.el=old.el;
+          if(n.el.data!==n.value)n.el.data=n.value;
+        }else{
+          if(n.owner?.text)dest.replaceChildren();
+          n.el=doc.createTextNode(n.value);
+          dest.append(n.el);
+        }
+        return;
+      }
+      const same=old && n.invalid===old.invalid && Object.keys(n.attrs).length===Object.keys(old.attrs).length &&
+        Object.entries(n.attrs).every(([k,a])=>a.value===old.attrs[k]?.value);
+      const el=n.el=same?old.el:element(doc,n,asset);
+      if(!same && old && old.el.parentNode===dest)old.el.replaceWith(el);
+      if(el.parentNode!==dest)dest.append(el);
+      if(same)delete el.dataset.empty;
       el.dataset.node=i;
-      if(!preview) el.draggable=!n.locked;
-      dest.append(el);
-      const row=n.row=action(name(n),()=>pick(n,true));
-      row.prepend(icon(definitions.get(n.tag)?.icon || 'box'));
-      if(n.text?.value || n.locked) row.append(node('small','',n.locked?'只读':n.text.value.slice(0,30)));
+      if(!preview)el.draggable=!n.locked;
       n.depth=(n.owner?.depth ?? -1)+1;
-      row.style.setProperty('--level',n.depth);
-      row.dataset.index=i;
-      draggable(row,n);
-      row.ondragover=e=>over(e,n,row);
-      row.ondrop=perform;
-      tree.append(row);
+      n.order=rows.length;
+      rows.push(n);
     });
     if(!preview){
       for(const n of nodes()){
@@ -396,7 +558,12 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon}){
         doc.body.append(empty);
       }
     }
-    pick(nodes().find(n=>n.start===pos));
+    drawRows();
+    const target=rows.find(n=>n.start===pos);
+    if(reuse && group.at(-1)===target?.order && group.length>1 && group.every(i=>!rows[i].invalid)){
+      model.selection=group.slice(0,-1).map(i=>rows[i]);
+      pick(target,false,true);
+    }else pick(target);
     doc.documentElement.scrollTop=scroll;
   }
   return {show,insert,command,draggable,style,finish,invalidate(){active=false;view.inert=true;},locate(pos){

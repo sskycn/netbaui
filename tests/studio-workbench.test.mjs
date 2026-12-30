@@ -100,3 +100,90 @@ test('file and folder changes are reviewed, scoped to source and checked again a
     await review({operation:{kind:'mkdir',to:'linked/unsafe'}},409);
   }
 },'minimal'));
+
+test('moving an asset or a module updates static links in one checked transaction',()=>workspace(async(studio,app,cwd)=>{
+  const headers={...await studioHeaders(studio),'Content-Type':'application/json'};
+  const call=async(path,body={},expected=200)=>{
+    const response=await fetch(studio+path,{method:'POST',headers,body:JSON.stringify(body)});
+    const data=await response.json();
+    assert.equal(response.status,expected,JSON.stringify(data).slice(0,400));
+    return data;
+  };
+  const file=name=>join(cwd,'src',name);
+  const {revision,assets}=await call('work/tree');
+  const plan=(operation,status)=>call('work/plan',{operation,revision},status);
+  const apply=({id},status)=>call('apply',{id},status);
+  const icon=assets+'/icon.svg';
+  const svg='<svg xmlns="http://www.w3.org/2000/svg"><circle r="6"/></svg>';
+  const upload={kind:'asset',to:icon,data:Buffer.from(svg).toString('base64')};
+  await apply(await plan(upload));
+  assert.equal(readFileSync(file(icon),'utf8'),svg);
+  await plan(upload,409);
+  const data=await call('work/read',{entry:icon});
+  assert.equal(data.image,'data:image/svg+xml;base64,'+upload.data);
+  const replacement=await plan({...upload,digest:data.digest,data:Buffer.from(svg.replace('6','8')).toString('base64')});
+  writeFileSync(file(icon),svg+'\n');
+  await apply(replacement,409);
+  assert.equal(readFileSync(file(icon),'utf8'),svg+'\n');
+  await plan({...upload,to:assets+'/a.png'},409);
+  const files={
+    'ui.html':`<!-- ${icon} --><img src="./${icon}"><a href="#fixed">x</a>`,
+    'a.css':`/* keep */ .card { background-image: url("./${icon}"); }`,
+    'a.ts':`import { foo } from './impl.ts'; const s: string = './impl.ts';`,
+    'b.js':`export {foo} from './impl.ts';`,
+    'impl.ts':`export const foo: number = 1;`,
+    'card.html':`<nb-use src="./ui.html"></nb-use>`
+  };
+  for(const [name,text] of Object.entries(files))writeFileSync(file(name),text);
+  const uses=await call('work/uses');
+  assert.deepEqual(uses[icon],['a.css','ui.html']);
+  assert.deepEqual(uses['impl.ts'],['a.ts','b.js']);
+  assert.deepEqual(uses['ui.html'],['card.html']);
+  const moved=assets+'/next.svg';
+  const proposed=await plan({kind:'move',from:icon,to:moved});
+  assert.equal(proposed.changes.length,4);
+  await apply(proposed);
+  assert.equal(readFileSync(file('ui.html'),'utf8'),files['ui.html'].replace('./'+icon,'./'+moved));
+  assert.equal(readFileSync(file('a.css'),'utf8'),files['a.css'].replace(icon,moved));
+  const move={kind:'move',from:'impl.ts',to:'lib/base.ts'};
+  const p=await plan(move);
+  writeFileSync(file('b.js'),files['b.js']+'\n');
+  await apply(p,409);
+  assert.equal(readFileSync(file('a.ts'),'utf8'),files['a.ts']);
+  assert.ok(!existsSync(file('lib/base.ts')));
+  assert.ok(existsSync(file('impl.ts')));
+  await apply(await plan(move));
+  assert.equal(readFileSync(file('a.ts'),'utf8'),files['a.ts'].replace('./impl.ts','./lib/base.ts'));
+  assert.equal(readFileSync(file('b.js'),'utf8'),files['b.js'].replace('./impl.ts','./lib/base.ts')+'\n');
+  await apply(await plan({kind:'move',from:'ui.html',to:'lib/ui.html'}));
+  assert.equal(readFileSync(file('card.html'),'utf8'),files['card.html'].replace('./ui.html','./lib/ui.html'));
+  assert.equal(readFileSync(file('lib/ui.html'),'utf8'),files['ui.html'].replace('./'+icon,'../'+moved));
+},'minimal'));
+
+test('independent edits merge and history refuses partial replay across tabs',async()=>{
+  const {changes,mergeText}=await import('../compiler/rust/src/dev/studio/drafts.js');
+  assert.equal(mergeText('abc','Abc','abC'),'AbC');
+  assert.equal(mergeText('abc','aBc','aXC'),null);
+  assert.equal(mergeText('abc','0abc','1abc'),null);
+  const undo={},redo={},warnings=[];
+  const [a,b]=['page','style'].map(entry=>({entry,past:[],future:[],text:entry}));
+  let active=a;
+  const tabs=new Map([[a.entry,a],[b.entry,b]]);
+  const h=changes(undo,redo,tabs,()=>active,()=>{},msg=>warnings.push(msg));
+  h.commit([{t:a,text:'pageX'},{t:b,text:'styleX'}]);
+  active=b;
+  h.commit([{t:b,text:'styleY'}]);
+  active=a;
+  undo.onclick();
+  assert.deepEqual([a.text,b.text,warnings.length],['pageX','styleY',1]);
+  active=b;
+  undo.onclick();
+  undo.onclick();
+  assert.deepEqual([a.text,b.text],['page','style']);
+  redo.onclick();
+  assert.deepEqual([a.text,b.text],['pageX','styleX']);
+  tabs.delete('page');
+  undo.onclick();
+  assert.equal(warnings.length,2);
+  assert.deepEqual([a.text,b.text],['pageX','styleX']);
+});

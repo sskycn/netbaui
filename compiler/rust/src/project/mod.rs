@@ -191,6 +191,34 @@ impl Project {
         }
     }
 
+    /// Literal URL byte offsets for Studio. Use the same resolver and
+    /// visitors as project linking, but never emit or execute user code.
+    #[doc(hidden)]
+    pub fn editor_links(entry: &str, text: &str) -> Result<Vec<(usize, String)>, Diagnostic> {
+        let at = transform::location(entry, text);
+        let mut links = vec![];
+        if entry.ends_with(".css") {
+            transform::stylesheet(
+                &at,
+                Some(&mut |value, offset| {
+                    links.push((offset, value.to_owned()));
+                    Ok(value.to_owned())
+                }),
+                None,
+            )
+            .map_err(|e| *e)?;
+        } else {
+            transform::inspect_script(&at, &mut |value, offset, module| {
+                if !module || value.starts_with(['.', '/']) {
+                    links.push((offset, value.to_owned()));
+                }
+                Ok(value.to_owned())
+            })
+            .map_err(|e| *e)?;
+        }
+        Ok(links)
+    }
+
     /// Source and resolved directory settings from one read for Studio revisions.
     #[doc(hidden)]
     pub fn editor_settings(&self) -> (&str, [&str; 3]) {

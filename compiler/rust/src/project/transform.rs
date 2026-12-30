@@ -197,9 +197,14 @@ pub(super) fn inspect_script(source: &Location, link: &mut ScriptLink<'_>) -> Co
         let cm = SourceMap::default();
         let file = cm.new_source_file(FileName::Anon.into(), source.origin.input.to_string());
         let mut errors = vec![];
+        let ts = source.origin.file.ends_with(".ts") || source.origin.file.ends_with(".mts");
         let mut program = swc_ecma_parser::parse_file_as_program(
             &file,
-            Default::default(),
+            if ts {
+                swc_ecma_parser::Syntax::Typescript(Default::default())
+            } else {
+                Default::default()
+            },
             TARGET,
             None,
             &mut errors,
@@ -209,7 +214,7 @@ pub(super) fn inspect_script(source: &Location, link: &mut ScriptLink<'_>) -> Co
             return Err(problem(source, e, e.kind().msg()));
         }
         let unresolved = Mark::new();
-        program.mutate(resolver(unresolved, Mark::new(), false));
+        program.mutate(resolver(unresolved, Mark::new(), ts));
         let mut imports = Imports {
             source,
             link,

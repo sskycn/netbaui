@@ -19,6 +19,7 @@
     <div class="tools">
       <button id="new" data-icon="add" title="新建文件">新建</button>
       <button id="save" data-icon="save" title="审阅并保存全部文件 (⌘ / Ctrl + S)">保存</button>
+      <button id="versions" data-icon="layers" aria-label="草稿版本" title="草稿版本"></button>
       <button id="undo" data-icon="undo" aria-label="撤销" title="撤销" disabled></button>
       <button id="redo" data-icon="redo" aria-label="重做" title="重做" disabled></button>
     </div>
@@ -38,6 +39,7 @@
       <button data-pane="files" data-icon="files">文件</button>
       <button data-pane="pages" data-icon="page">页面</button>
       <button data-pane="library" data-icon="blocks">组件</button>
+      <button data-pane="assets" data-icon="image">素材</button>
       <button data-pane="tree" data-icon="layers">结构</button>
       <div class="push"></div>
       <a href="/" data-icon="settings" title="主题、OpenAPI、CRUD 与静态页面">工具</a>
@@ -62,14 +64,24 @@
         <button data-mode="code" data-icon="code">源码</button>
         <button data-mode="split" data-icon="split">分屏</button>
         <div class="push"></div>
+        <button id="fold" hidden title="折叠选区或缩进块">折叠</button>
+        <button id="find" title="全局搜索替换 (Ctrl + Shift + F)">查找</button>
+        <button id="devices-preview" data-icon="desktop" title="同步预览桌面、平板、手机">多屏</button>
         <button id="edges" data-icon="edges" aria-label="布局边界" title="显示布局边界"></button>
         <a id="live" data-icon="open" target="_blank" rel="noopener" title="在新标签中运行已保存的应用">运行</a>
         <button id="properties" data-icon="right" aria-label="切换属性面板" title="切换属性面板"></button>
       </div>
       <div id="conflict" hidden></div>
       <div id="editors">
-        <textarea id="code" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off" aria-label="项目源码"></textarea>
+        <div id="source-pane" hidden>
+          <pre id="numbers" aria-hidden="true"></pre>
+          <div class="source-text">
+            <pre id="highlight" aria-hidden="true"></pre>
+            <textarea id="code" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off" aria-label="项目源码"></textarea>
+          </div>
+        </div>
         <div id="stage">
+          <div id="runtime" hidden></div>
           <div id="surface"><iframe id="canvas" title="页面画布" srcdoc="&lt;!doctype html&gt;&lt;meta http-equiv=&quot;Content-Security-Policy&quot; content=&quot;default-src 'none'; style-src 'self' 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'&quot;&gt;&lt;body&gt;"></iframe></div>
           <div id="welcome" hidden><strong>开始设计页面</strong><p>从空白页面开始，或打开项目文件。</p><button class="primary" id="start">新建页面</button></div>
         </div>

@@ -131,8 +131,8 @@ ${home?sections.map(row=>row[5]).join('\n')+'\n':''}</body>
 </html>
 `;
 
-// Optional controllers stay in the user's JS/TS module. Inserting the host
-// never adds a runtime, starts a request, or rewrites the module's lifecycle.
+// Optional examples own a short module next to their host. No existing
+// application module or lifecycle callback is rewritten.
 const pairs="[{ id: 'north', label: '北区' }, { id: 'south', label: '南区' }]";
 const fields="[{ name: 'name', label: '名称', required: true }]";
 const actions={
@@ -194,4 +194,21 @@ const control = ${init}('#${id}', ${options});`;
   const d=definitions.get(tag);
   library.push({key,name,icon,source,script,native:tag,fields:d?.fields || [],events:d?.events || ['click'],
     group:script?'交互与数据':'原生样式与布局'});
+}
+
+// Match the full generated module on removal. A user's edited script is
+// project source and must never be reclaimed as an unused controller.
+export function controller(item,id,endId){
+  if(!item?.script || !/^[a-zA-Z][\w-]*$/.test(id))return '';
+  const script=item.script.replaceAll('example-'+item.key,id).replaceAll('#range-end','#'+(endId || 'range-end'));
+  let destroy='control.destroy();';
+  if(item.key==='repeat')destroy='rows.destroy(); form.destroy();';
+  else if(Object.hasOwn(actions,item.key))destroy='lifetime.abort();';
+  const body=destroy==='lifetime.abort();'?script.replace('host.addEventListener','const lifetime = new AbortController();\nhost.addEventListener').replace(/ }\);$/,' }, { signal: lifetime.signal });'):script;
+  return `<script type="module">
+${body}
+window.addEventListener('pagehide', event => {
+  if (!event.persisted) { ${destroy} }
+});
+</script>`;
 }
