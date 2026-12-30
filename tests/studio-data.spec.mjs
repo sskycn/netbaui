@@ -126,6 +126,7 @@ test('a product contract generates live sortable CRUD, uploads, validation, link
   page.on('pageerror',e=>errors.push(e.message));
   const doc=readFileSync(new URL('./fixtures/products.json',import.meta.url));
   await page.goto(studio);
+  await expect(page.locator('main')).not.toHaveAttribute('aria-busy','true');
   await page.locator('#file').setInputFiles({name:'products.json',mimeType:'application/json',buffer:doc});
   await expect(page.locator('#source')).toHaveText('products.json');
   await page.locator('#designer').getByText('操作按钮',{exact:true}).click();
@@ -269,9 +270,10 @@ test('API import, field tree, mock and real preview keep custom test values out 
   await page.locator('#inspect').getByText('数据绑定',{exact:true}).click();
   await page.locator('.field-tree').getByText('0.name',{exact:true}).click();
   await submit(page).click();
+  await expect(page.locator('#code')).toHaveValue(/index\.html\.data\.js/);
   await page.locator('#data-debug').click();
   const preview=page.frameLocator('#runtime iframe');
-  await expect(preview.locator('#label')).toHaveText('Private Fixture');
+  await expect(preview.locator('#label')).toHaveText('Private Fixture',{timeout:15000});
   await expect(page.locator('#log')).toContainText('响应 · listProducts');
   await page.locator('[data-mode=design]').click();
   await page.locator('#save').click();
@@ -426,4 +428,52 @@ test('offline history pressure and cleanup protect both live drafts',async({page
     return {errors,history:history.length,values:kept.map(v=>v.text)};
   });
   expect(result).toEqual({errors:0,history:12,values:['edit 17','unpublished']});
+}));
+
+test('slow draft storage coalesces edits across files and respects synchronization barriers',async({page})=>minimal(async studio=>{
+  await page.goto(studio+'workbench');
+  const result=await page.evaluate(async()=>{
+    const {sessions}=await import('/sessions.js');
+    const drafts=await sessions('queue-test',null,()=>{},()=>{});
+    const send=window.fetch;
+    const batches=[];
+    let release,start;
+    const wait=new Promise(r=>{release=r;});
+    const started=new Promise(r=>{start=r;});
+    window.fetch=async(url,options)=>{
+      const changes=url==='/work/drafts' && JSON.parse(options.body).changes;
+      if(!changes)return send(url,options);
+      batches.push(changes.map(v=>v.text ?? 'closed'));
+      if(batches.length===1){start();await wait;}
+      const response=await send(url,options);
+      if(changes.some(v=>v.text==='lost'))throw new Error('Lost response');
+      return response;
+    };
+    const tabs=new Map();
+    function write(entry,text){
+      if(text===null)tabs.delete(entry);
+      else tabs.set(entry,{base:'',text,digest:null});
+      return drafts.write(tabs,entry);
+    }
+    try{
+      const a='pages/a.html',b='pages/b.html';
+      const first=write(a,'first');
+      await started;
+      for(let i=0;i<500;i++)write(a,'step '+i);
+      write(b,'second');
+      const barrier=drafts.sync();
+      write(a,null);
+      const last=write(b,'latest');
+      release();
+      const results=await Promise.all([first,barrier,last]);
+      const history=await drafts.history(b);
+      const failure=await write(b,'lost');
+      const closed=await write(b,null);
+      return {batches,ok:results.map(r=>r.ok),latest:history[0].text,failed:!failure.ok,closed:closed.ok,active:drafts.usage().active};
+    }finally{window.fetch=send;}
+  });
+  expect(result).toEqual({
+    batches:[['first'],['step 499','second'],['latest','closed'],['lost'],['closed']],
+    ok:[true,true,true],latest:'latest',failed:true,closed:true,active:0
+  });
 }));

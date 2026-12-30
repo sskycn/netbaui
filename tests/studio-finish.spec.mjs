@@ -77,6 +77,7 @@ test('track edits, four-sided spacing, themes, grouping and atomic undo preserve
   await page.locator('#inspect').getByText('设计系统',{exact:true}).click();
   await property(page,'变量 圆角','1.5rem');
   await expect(code).toHaveValue(/--nb-radius-md: 1.5rem;/);
+  await expect(page.locator('#inspect')).not.toHaveAttribute('inert','');
   await frame.locator('p').first().click();
   await frame.locator('p').last().click({modifiers:['Shift']});
   await page.locator('#inspect').getByText('组合',{exact:true}).click();

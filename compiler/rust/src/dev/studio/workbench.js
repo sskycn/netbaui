@@ -432,14 +432,13 @@ async function closeTab(t){
 const editsHistory=changes($('undo'),$('redo'),tabs,()=>current,(typing,primary)=>{
   if(!tabs.has(current?.entry) && primary)activate(primary);
   if(!typing)code.value=current.text;
-  if(typing && !draftTimer)persist();
+  // Persist the first edit immediately. drawTabs schedules the trailing
+  // snapshot for both canvas gestures and typing. Save and close flush it.
+  if(!draftTimer)persist();
   paintSource();
   drawTabs();
   scan(typing?150:0);
-  if(!typing){
-    persist();
-    if(primary && ['library','files'].includes(pane))explorer();
-  }
+  if(!typing && primary && ['library','files'].includes(pane))explorer();
 },notice);
 function modify(text,pos,typing=false){
   if(!current || current.managed)return;
@@ -755,7 +754,10 @@ async function review(operation){
   }catch(e){fail(e);}finally{
     busy=false;
     drawTabs();
-    await refresh(true);
+    // A regular save publishes the already displayed buffers. Replacing
+    // their handles after the next click would cancel a drag in progress.
+    await refresh(!!operation);
+    if(!operation)explorer();
     updateLive();
   }
 }

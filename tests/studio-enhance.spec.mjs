@@ -101,7 +101,9 @@ test('external CSS edits preserve trivia and undo together with the page',async(
   await view.getByLabel('样式状态').selectOption('');
   await frame.locator('p').last().click({modifiers:['Shift']});
   await expect(view).toContainText('批量调整 2');
-  const rect=await page.locator('[data-handle=padding]').boundingBox();
+  const handle=page.locator('[data-handle=padding]');
+  await handle.hover();
+  const rect=await handle.boundingBox();
   await page.mouse.move(rect.x+4,rect.y+5);
   await page.mouse.down();
   await page.mouse.move(rect.x+30,rect.y+5,{steps:4});

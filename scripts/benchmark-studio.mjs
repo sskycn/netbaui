@@ -4,6 +4,8 @@ import {workspace} from '../tests/studio-workspace.mjs';
 import {join} from 'node:path';
 import {writeFileSync,mkdirSync} from 'node:fs';
 
+const edits=Number(process.env.STUDIO_BENCH_EDITS ?? 300);
+if(!Number.isSafeInteger(edits) || edits<1)throw new Error('Expected a positive STUDIO_BENCH_EDITS');
 const browser=await chromium.launch();
 async function retained(cdp){
   await cdp.send('HeapProfiler.collectGarbage');
@@ -105,8 +107,11 @@ try{
     writeFileSync(join(dir,'index.html'),skeleton.replace('</head>','<link href="./list.css" rel="stylesheet"></head>')+'<p class="catalog">编辑</p>'+cards+'</body></html>');
     const page=await browser.newPage({viewport:{width:1440,height:900}});
     const cdp=await page.context().newCDPSession(page);
-    let scans=0;
-    page.on('request',r=>{if(r.url().endsWith('/work/scan'))scans++;});
+    let scans=0,writes=0;
+    page.on('request',r=>{
+      if(r.url().endsWith('/work/scan'))scans++;
+      if(r.url().endsWith('/work/drafts') && r.postDataJSON().changes?.length)writes++;
+    });
     await page.goto(studio+'workbench');
     const frame=page.frameLocator('#canvas');
     await expect(frame.locator('article')).toHaveCount(410,{timeout:15000});
@@ -117,11 +122,11 @@ try{
     await expect(page.locator('#tabs')).toContainText('list.css');
     await expect(page.locator('#inspect')).not.toHaveAttribute('inert','');
     const before=await retained(cdp);
-    const start=scans;
-    const times=await page.evaluate(async()=>{
+    const start=scans,initialWrites=writes;
+    const times=await page.evaluate(async edits=>{
       const samples=[];
       const doc=document.querySelector('#canvas').contentDocument;
-      for(let i=0;i<300;i++){
+      for(let i=0;i<edits;i++){
         const field=document.querySelector('#inspect input[aria-label="标题"]');
         const value='Title 中文 '+i;
         const start=performance.now();
@@ -135,13 +140,16 @@ try{
         samples.push(performance.now()-start);
       }
       samples.sort((a,b)=>a-b);
-      return {p50:samples[149],p95:samples[284],max:samples.at(-1)};
-    });
+      const quantile=p=>samples[Math.ceil(edits*p)-1];
+      return {p50:quantile(.5),p95:quantile(.95),max:samples.at(-1)};
+    },edits);
+    const flush=performance.now();
     await page.locator('#versions').click();
     await expect(page.locator('#content select')).toBeVisible({timeout:15000});
+    const flushMs=performance.now()-flush;
     await page.keyboard.press('Escape');
     const after=await retained(cdp);
-    console.log(JSON.stringify({pages:33,forms:410,edits:300,scans:scans-start,...times,before,after}));
+    console.log(JSON.stringify({pages:33,forms:410,edits,writes:writes-initialWrites,flushMs,scans:scans-start,...times,before,after}));
     budget(before,after);
     if(process.argv.includes('--check') && (times.p95>100 || scans!==start))throw new Error('Sustained editing exceeded budget');
     await page.close();

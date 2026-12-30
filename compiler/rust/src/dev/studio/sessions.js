@@ -6,7 +6,7 @@ export async function sessions(project,browser,notify,onChange){
   const session=crypto.randomUUID().replaceAll('-','');
   const channel=typeof BroadcastChannel==='function'?new BroadcastChannel(project):null;
   const parents=new Map(),last=new Map(),ack=new Map();
-  let warned=false;
+  let warned=false,pendingWrite;
   let index={records:[],revision:0},queue=Promise.resolve(),retry=false,failed=false;
   const heads=()=>index.records.filter(v=>v.active);
   const read=async v=>({...v,...await post('work/drafts',{version:v.version,key:v.key})});
@@ -55,6 +55,7 @@ export async function sessions(project,browser,notify,onChange){
     }
   }catch(e){failure(e);}
   function sync(){
+    pendingWrite=null;
     queue=queue.then(async()=>{
       try{accept(await post('work/drafts'));return {ok:true,stamp:index.stamp};}
       catch(e){failure(e);return {ok:false};}
@@ -75,6 +76,22 @@ export async function sessions(project,browser,notify,onChange){
     for(const [entry,t] of tabs){
       if(!t.managed && (t.text!==t.base || t.digest===null))contents.set(entry,{entry,base:t.base,digest:t.digest,text:t.text,time});
     }
+    // One in-flight write and the newest complete snapshot. Compute the
+    // delta only at dispatch, so a coalesced close/reopen or failed write
+    // cannot drop an entry. Reads and pruning are ordering barriers.
+    if(pendingWrite){
+      pendingWrite.contents=contents;
+      pendingWrite.time=time;
+      return queue;
+    }
+    const pending=pendingWrite={contents,time};
+    queue=queue.then(()=>{
+      if(pendingWrite===pending)pendingWrite=null;
+      return flush(pending.contents,pending.time);
+    });
+    return queue;
+  }
+  async function flush(contents,time){
     const updates=[];
     for(const [entry,t] of contents){
       const old=last.get(entry);
@@ -82,26 +99,30 @@ export async function sessions(project,browser,notify,onChange){
     }
     for(const entry of last.keys())if(!contents.has(entry))updates.push({entry,time});
     if(retry)for(const entry of parents.keys())if(!contents.has(entry) && !last.has(entry))updates.push({entry,time});
-    if(!updates.length)return queue.then(()=>({ok:!retry}));
-    last.clear();
-    for(const [entry,t] of contents)last.set(entry,t);
-    retry=false;
-    queue=queue.then(async()=>{
-      try{
-        const changes=updates.map(t=>({...t,parent:parents.get(t.entry)}));
-        const next=await post('work/drafts',{session,changes});
-        accept(next);
-        for(const {entry} of changes){
-          const record=heads().find(v=>v.session===session && v.entry===entry);
-          if(record)parents.set(entry,record.version);
-          else parents.delete(entry);
-        }
-        channel?.postMessage({session,revision:index.revision});
-        onChange(false);
-        return {ok:true,stamp:index.stamp};
-      }catch(e){retry=true;failure(e);return {ok:false};}
-    });
-    return queue;
+    if(!updates.length)return {ok:!retry};
+    try{
+      const changes=updates.map(t=>({...t,parent:parents.get(t.entry)}));
+      const next=await post('work/drafts',{session,changes});
+      accept(next);
+      last.clear();
+      for(const [entry,t] of contents)last.set(entry,t);
+      retry=false;
+      for(const {entry} of changes){
+        const record=heads().find(v=>v.session===session && v.entry===entry);
+        if(record)parents.set(entry,record.version);
+        else parents.delete(entry);
+      }
+      channel?.postMessage({session,revision:index.revision});
+      onChange(false);
+      return {ok:true,stamp:index.stamp};
+    }catch(e){
+      // A lost response may hide a successful write. Remember both the
+      // prior and attempted entries until a complete snapshot is accepted.
+      for(const [entry,t] of contents)last.set(entry,t);
+      retry=true;
+      failure(e);
+      return {ok:false};
+    }
   }
   function peer(entry){
     if(failed)return;
@@ -121,6 +142,7 @@ export async function sessions(project,browser,notify,onChange){
     return all.sort((a,b)=>b.time-a.time);
   }
   function prune(entry,stamp){
+    pendingWrite=null;
     queue=queue.then(async()=>{
       try{
         accept(await post('work/drafts',{session,prune:entry,stamp}));

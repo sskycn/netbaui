@@ -164,6 +164,7 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
       item.el.removeAttribute('data-selected');
       item.row?.classList.remove('active');
     }
+    if(selected && n!==selected)view.scrollTop=0;
     selected=n;
     if(model)model.selection=group;
     select(n?.start);
