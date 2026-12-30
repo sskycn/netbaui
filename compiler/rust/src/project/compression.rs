@@ -75,6 +75,9 @@ fn variants(result: std::io::Result<Pair<Vec<u8>>>) -> CompileResult<Pair<Rc<Fil
 
 // Limit concurrency to short inputs.
 pub(super) const SMALL: usize = 16 * 1024;
+// Keep the second encoder's workspace small. Medium inputs can still
+// overlap the tail of short scripts without two large search tables.
+const WORKER: usize = 8 * 1024;
 
 pub(super) fn batch<'a>(
     inputs: impl Iterator<Item = &'a File>,
@@ -103,7 +106,7 @@ pub(super) fn batch<'a>(
             next.active.insert(hash.into(), variants(encode(data))?);
             continue;
         }
-        let i = usize::from(bytes[0] > bytes[1]);
+        let i = usize::from(data.len() <= WORKER && bytes[0] > bytes[1]);
         bytes[i] += data.len();
         jobs[i].push((hash, data, None));
     }

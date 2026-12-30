@@ -6,8 +6,10 @@ pub use bridge::run_bridge;
 mod chunks;
 mod compression;
 mod config;
+mod constants;
 mod controllers;
 mod distribution;
+mod verify;
 pub use distribution::build_distribution;
 mod graph;
 mod restart;
@@ -19,6 +21,7 @@ mod markup;
 mod output;
 mod pack;
 mod paths;
+mod private_names;
 pub(crate) mod ssr;
 pub use ssr::{RenderPlan, SsrManifest, SsrTemplate};
 mod styles;
@@ -228,6 +231,12 @@ impl Project {
         self.build_once(BuildRequest::Check)
     }
 
+    /// Compare a fresh plan with the published project without writing files.
+    pub fn verify(mut self) -> Result<BuildReport, Diagnostic> {
+        self.full = true;
+        self.run(true, false, true).map_err(|e| *e)
+    }
+
     /// Finish a project without keeping an incremental graph for another build.
     pub fn build_once(mut self, request: BuildRequest) -> Result<BuildReport, Diagnostic> {
         self.update(request, false)
@@ -254,7 +263,7 @@ impl Project {
             self.full = true;
         }
         let check = request == BuildRequest::Check;
-        self.run(check, retain && !check).map_err(|e| *e)
+        self.run(check, retain && !check, false).map_err(|e| *e)
     }
 
     fn entries(&self) -> CompileResult<IndexMap<String, String>> {
@@ -404,6 +413,14 @@ impl Project {
             &compiled,
             &mut page,
         )?;
+        if bounded
+            && entries.len() == 1
+            && source.is_none()
+            && compiled.actions.is_empty()
+            && compiled.options.is_empty()
+        {
+            private_names::optimize(&mut root, &mut generated);
+        }
         if audit_ssg && let Some(input) = &mut source {
             input.map_elements(&mut root)?;
         }
@@ -444,12 +461,12 @@ impl Project {
         })
     }
 
-    fn run(&mut self, check: bool, retain: bool) -> CompileResult<BuildReport> {
+    fn run(&mut self, check: bool, retain: bool, deep: bool) -> CompileResult<BuildReport> {
         let cfg = &self.config;
         let entries = self.entries()?;
         // Audits need the expanded tree and source locations. Watchers own
         // their richer in-memory graph and must subscribe before compiling.
-        let persistent = !retain && !self.audit && cfg.single.is_none();
+        let persistent = !deep && !retain && !self.audit && cfg.single.is_none();
         let disk = persistent.then(|| output::saved(cfg)).flatten();
         if let Some(report) = disk.as_ref().and_then(|s| s.unchanged(cfg, &entries)) {
             return Ok(report);
@@ -588,7 +605,7 @@ impl Project {
                 }
             }
         }
-        if self.full && cfg.single.is_none() && cfg.settings.precompress {
+        if !deep && self.full && cfg.single.is_none() && cfg.settings.precompress {
             next.compressed.published = output::Encoded::open(cfg);
         }
         pack::finish(cfg, &mut pages, &mut files, &self.graph, &mut next, retain)?;
@@ -634,7 +651,13 @@ impl Project {
             gzip,
             ssr,
         };
-        if cfg.settings.manifest {
+        let managed = if deep { output::managed(cfg)? } else { None };
+        if cfg.settings.manifest
+            || managed.as_ref().is_some_and(|m| {
+                m.contains_key("netbaui-manifest.json")
+                    && !files.contains_key("netbaui-manifest.json")
+            })
+        {
             let data = if cfg.settings.max_compress {
                 serde_json::to_vec(&manifest).unwrap()
             } else {
@@ -660,7 +683,20 @@ impl Project {
         };
         let saved = restart
             .and_then(|(inputs, bundle)| restart::save(cfg, inputs, bundle, &files, &manifest));
-        next.published = output::publish(cfg, &files, check, retain.then_some(last), saved)?;
+        if deep {
+            verify::published(cfg, &files, &manifest)?;
+            if let Some(managed) = managed
+                && (managed.len() != files.len()
+                    || files
+                        .iter()
+                        .any(|(name, file)| managed.get(name) != Some(&file.hash)))
+            {
+                return Err(Location::project()
+                    .error("NB5001", "Managed output list differs from clean build"));
+            }
+        } else {
+            next.published = output::publish(cfg, &files, check, retain.then_some(last), saved)?;
+        }
         if retain {
             if !self.full {
                 next.verified_ui = std::mem::take(&mut self.graph.verified_ui);

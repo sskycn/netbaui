@@ -162,6 +162,14 @@ export function submissionGuard(form) {
 }
 
 export function records(fields, adapters, baseline, parse) {
+  // A null radio value cannot encode an excluded selection. Keep it private
+  // to this form and the exact record, so an explicit null still clears.
+  const excluded = new WeakMap();
+  function write(record, name, group, value, replace) {
+    const radio = value == null && excluded.get(record)?.get(name);
+    if (radio && group.includes(radio) && radio.type === 'radio' && !enabled(radio)) radio.checked = true;
+    else populate(group, value, replace);
+  }
   const parsers = new Map(Object.entries(parse ?? {}));
   function groupValue(name, group) {
     const adapter = adapters.get(name);
@@ -177,17 +185,24 @@ export function records(fields, adapters, baseline, parse) {
   }
   function values(onlyChanged = false, tolerateInvalid = false) {
     const entries = [];
+    let radios;
     for (const [name, group] of fields) {
       if (onlyChanged && !changed(group)) continue;
       try {
         const value = groupValue(name, group);
         if (value !== undefined) entries.push([name, value]);
+        if (value == null && group[0]?.type === 'radio') {
+          const selected = group.find(node => node.checked && !enabled(node));
+          if (selected && group.every(node => node.type === 'radio')) (radios ??= new Map()).set(name, selected);
+        }
       } catch (error) {
         if (!tolerateInvalid) throw error;
         entries.push([name, null]);
       }
     }
-    return Object.fromEntries(entries);
+    const result = Object.fromEntries(entries);
+    if (radios) excluded.set(result, radios);
+    return result;
   }
   function snapshot(tolerateInvalid = false) {
     const data = values(false, tolerateInvalid);
@@ -200,7 +215,7 @@ export function records(fields, adapters, baseline, parse) {
     for (const group of fields.values()) if (changed(group)) return true;
     return false;
   }
-  return { getValue, changed, values, snapshot, isDirty };
+  return { write, getValue, changed, values, snapshot, isDirty };
 }
 
 // A single pass evaluates all predicates against the same pre-change values.

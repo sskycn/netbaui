@@ -129,7 +129,7 @@ impl Visit for Tokens {
     }
 }
 
-pub(super) fn selectors(sheet: &mut Stylesheet, classes: &BTreeSet<String>) {
+pub(in crate::project) fn selectors(sheet: &mut Stylesheet, classes: &BTreeSet<String>) {
     retain_rules(sheet, |rule| {
         if let SelectorList(list) = &mut rule.prelude
             // A nested rule's specificity can depend on *all* parent selectors.

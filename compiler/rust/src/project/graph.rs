@@ -27,7 +27,7 @@ pub(super) struct Graph {
     pub(super) resources: HashMap<String, Rc<assets::Resource>>,
     pub(super) styles: HashMap<(styles::Selection, bool, Option<BTreeSet<String>>), File>,
     pub(super) bundle: Option<Rc<chunks::Bundle>>,
-    pub(super) controller_sheet: Option<controllers::Sheet>,
+    pub(super) controller_sheet: Option<Rc<controllers::Sheet>>,
     pub(super) compressed: compression::Cache,
     pub(super) rendered: HashMap<String, pack::Rendered>,
     pub(super) template_outputs: HashMap<String, ssr::Rendered>,

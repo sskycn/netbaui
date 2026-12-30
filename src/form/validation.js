@@ -51,7 +51,7 @@ export function validation(fields, config, view, snapshot, live) {
     const types = [rule.trigger ?? 'blur'].flat();
     return [trigger].flat().some(type => types.includes(type));
   }
-  async function check(name, trigger, values) {
+  async function check(name, trigger, values, fresh = live) {
     const selected = (rules.get(name) ?? []).filter(rule =>
       trigger === 'submit' || trigger === 'dependency' || matches(rule, trigger));
     if (!selected.length && trigger === 'blur' && jobs.has(name)) return false;
@@ -68,7 +68,7 @@ export function validation(fields, config, view, snapshot, live) {
     const adapter = config.controls && Object.hasOwn(config.controls, name) && config.controls[name];
     if (adapter?.validate) {
       const result = adapter.validate();
-      if (!live()) return false;
+      if (!fresh()) return false;
       if (result !== true) {
         view.show(name, result);
         return false;
@@ -99,7 +99,7 @@ export function validation(fields, config, view, snapshot, live) {
     function busy() {
       group.forEach(node => node.setAttribute('aria-busy', 'true'));
     }
-    const current = () => !signal.aborted && live() && group.every(node => node.isConnected);
+    const current = () => !signal.aborted && fresh() && group.every(node => node.isConnected);
     let error = '';
     try {
       const data = values();
@@ -151,9 +151,9 @@ export function validation(fields, config, view, snapshot, live) {
     for (const [name, reason] of targets) check(name, reason, () => data ??= snapshot());
   }
 
-  async function validate(names, values, current = live) {
+  async function validate(names, values, current = live, fresh = live) {
     const data = () => values;
-    const result = await Promise.all(names.map(name => current() && check(name, 'submit', data)));
+    const result = await Promise.all(names.map(name => current() && check(name, 'submit', data, fresh)));
     return result.every(Boolean);
   }
   return { cancel, validate, interaction, pending: () => jobs.size > 0 };

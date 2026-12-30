@@ -50,6 +50,10 @@ pub(super) fn html_file(cfg: &Config, page: &PageRecord, root: &Node) -> Compile
     Ok(File::new(format!("page:{}", page.entry), text.into_bytes()))
 }
 
+// The wire cost combines two equally weighted negotiated responses.
+// Estimate one extra HTTP exchange per representation.
+const EXCHANGE: usize = 2 * 96;
+
 // Model one cold load per page plus a tour that pays once for every
 // distinct asset. A shared sheet is the tie-breaker for a warm visitor.
 fn sheets(
@@ -83,14 +87,8 @@ fn sheets(
     }
     let path = selection.path(cfg);
     let full = files[&path].clone();
-    let mut dynamic = controllers::extract(&full, old, next).unwrap_or_else(|| full.clone());
-    // Controller analysis is the last consumer of the original script trees.
-    // Release them before the first stylesheet compression trial.
-    if !retain {
-        for page in next.pages.values_mut().filter_map(Rc::get_mut) {
-            page.assets.files.clear();
-        }
-    }
+    let mut dynamic =
+        controllers::extract(&full, old, next, retain).unwrap_or_else(|| full.clone());
     let mut split = None;
     if count > 0 {
         let key = (selection, true, Some(classes));
@@ -118,7 +116,8 @@ fn sheets(
                 cfg.settings.precompress,
             )
         };
-        let extra = (count + 1) * cost(&small, next)?;
+        // Separate sheets cost an additional cache miss on the tour.
+        let extra = (count + 1) * cost(&small, next)? + EXCHANGE;
         let interactive = cost(&dynamic, next)?;
         let mut separate = extra < count * interactive;
         if !separate
@@ -284,7 +283,7 @@ pub(super) fn finish(
                     .urls
                     .insert(url(name), images::data_url(name, &files[name].data));
                 // Include the extra HTTP exchange for both encodings.
-                saved += 2 * (files[name].data.len() + 96);
+                saved += 2 * files[name].data.len() + EXCHANGE;
             }
             let mut cost = |file| {
                 compression::cost(
@@ -295,7 +294,9 @@ pub(super) fn finish(
                 )
             };
             if let Ok(candidate) = render(cfg, page, root, &trial)
-                && cost(&candidate)? <= cost(&output)? + saved
+                // Two first visits and one repeat. An external image stays
+                // cached on the repeat, while the document is transferred again.
+                && 3 * cost(&candidate)? <= 3 * cost(&output)? + 2 * saved
             {
                 output = candidate;
                 inline = true;

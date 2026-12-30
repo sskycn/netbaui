@@ -103,3 +103,72 @@ test.describe('linked controller styles', () => {
     }
   });
 });
+
+test.describe('optimized component and private name behavior',()=>{
+  test.use({javaScriptEnabled:true});
+
+  async function versions(page,info,html,script,css) {
+    const cwd=info.outputPath('native');
+    mkdirSync(join(cwd,'src/pages'),{recursive:true});
+    writeFileSync(join(cwd,'src/pages/index.html'),html);
+    writeFileSync(join(cwd,'src/app.js'),script);
+    if(css) writeFileSync(join(cwd,'src/local.css'),css);
+    for (const outDir of ['before','after']) {
+      const app=project({cwd,outDir,maxCompress:outDir==='after',precompress:false});
+      try {await app.build();} finally {app.dispose();}
+    }
+    await page.route('https://netbaui.test/**',route=>route.fulfill({path:join(cwd,new URL(route.request().url()).pathname)}));
+    return readFileSync(join(cwd,'after/app.js'),'utf8');
+  }
+
+  test('closed table, select and form keep native interactions',async({page},info)=>{
+    const script=await versions(page,info,
+      '<!doctype html><html><body><label>Fruit<select id="c"><option>Apple</option><option>Pear</option></select></label>'+
+      '<form id="f"><label>Item<input name="x" value="Old"></label><button type="reset">Reset</button></form>'+
+      '<table id="t"></table><script type="module" src="../app.js"></script></body></html>',
+      'import {createTable as grid} from "@netba/ui/table";import {createSelect} from "@netba/ui/select";'+
+      'import {createForm} from "@netba/ui/form";createSelect("#c",{searchable:true});createForm("#f",{});'+
+      'grid("#t",{columns:[{field:"name",label:"Fruit"}],pagination:false,data:[{name:"Pear"}]});');
+    expect(script).not.toMatch(/resolveValues|Expected cursor availability|\.conditions/);
+    const errors=[];
+    page.on('pageerror',error=>errors.push(error.message));
+    const exercise=async mode=>{
+      await page.goto('https://netbaui.test/'+mode+'/index.html');
+      await expect(page.locator('tbody tr').first()).toContainText('Pear');
+      await expect(page.locator('.nb-pagination')).toHaveCount(0);
+      const input=page.getByRole('combobox');
+      await input.click();
+      await input.fill('Pear');
+      await page.getByRole('option',{name:'Pear'}).click();
+      await expect(page.locator('#c')).toHaveValue('Pear');
+      await page.getByLabel('Item').fill('New');
+      await page.getByRole('button',{name:'Reset'}).click();
+      await expect(page.getByLabel('Item')).toHaveValue('Old');
+      return page.locator('input,tbody td').evaluateAll(nodes=>nodes.map(n=>{
+        const css=getComputedStyle(n);
+        return [n.value,css.color,css.padding,css.width,css.height];
+      }));
+    };
+    expect(await exercise('after')).toEqual(await exercise('before'));
+    expect(errors).toEqual([]);
+  });
+
+  test('private styles preserve computed values, public tokens and label focus',async({page},info)=>{
+    const js=await versions(page,info,
+      '<!doctype html><html data-nb-private="local-"><head><link rel="stylesheet" href="../local.css"></head>'+
+      '<body><label for="local-long-input">Fruit</label><input id="local-long-input" class="p0 local-long-field">'+
+      '<script type="module" src="../app.js"></script></body></html>',
+      'document.getElementById("local-long-input").classList.add("local-ready");',
+      '.local-long-field{--local-accent-color:#235;padding:11px}#local-long-input.local-ready{color:var(--local-accent-color)}.p0{width:129px}');
+    expect(js).not.toContain('local-');
+    for(const mode of ['after','before']){
+      await page.goto('https://netbaui.test/'+mode+'/index.html');
+      await page.locator('label').click();
+      const field=page.getByLabel('Fruit');
+      await expect(field).toBeFocused();
+      await expect(field).toHaveCSS('color','rgb(34, 51, 85)');
+      await expect(field).toHaveCSS('width','129px');
+      await expect(field).toHaveCSS('padding','11px');
+    }
+  });
+});

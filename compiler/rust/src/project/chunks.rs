@@ -1,6 +1,6 @@
 //! A closed-world linker for the native ES modules used by NetbaUI. There is no
 //! runtime loader. Unsupported graphs retain their original browser boundaries.
-use super::{File, Files, PageRecord, paths, transform};
+use super::{File, Files, PageRecord, constants, paths, transform};
 use crate::{CompileResult, html::Location};
 use indexmap::{IndexMap, IndexSet};
 use std::{
@@ -257,6 +257,7 @@ fn inert(module: &Module) -> bool {
     fn literal(e: &Expr) -> bool {
         match e {
             Expr::Lit(_) | Expr::Arrow(_) | Expr::Fn(_) => true,
+            Expr::Tpl(_)|Expr::Bin(_)|Expr::Cond(_)|Expr::Unary(_)=> constants::value(e,&HashMap::new()).is_some(),
             Expr::Array(a) => a.elems.iter().flatten().all(|v| v.spread.is_none() && literal(&v.expr)),
             Expr::Object(o) => o.props.iter().all(|p| matches!(p, PropOrSpread::Prop(p)
                 if matches!(p.as_ref(),Prop::KeyValue(kv) if !matches!(kv.key, PropName::Computed(_)) && literal(&kv.value)))),
@@ -633,8 +634,9 @@ impl Plan {
         Ok(id)
     }
 
-    fn link(&mut self, files: &Files) -> CompileResult<bool> {
+    fn link(&mut self, files: &Files, optimize: bool) -> CompileResult<bool> {
         let unresolved = Mark::new();
+        let mut values = HashMap::new();
         for group in 0..self.chunks.len() {
             for i in self.chunks[group].members.clone() {
                 let (_, file) = files.get_index(i).unwrap();
@@ -671,6 +673,22 @@ impl Plan {
                     if aliases.keys().any(|id| writes.targets.contains(id)) {
                         return Ok(false);
                     }
+                }
+                if optimize && file.ui_input.is_none() {
+                    // The plan is acyclic and ordered. Substitute only imported
+                    // reads after resolving bindings and checking write targets.
+                    if !values.is_empty() && !aliases.is_empty() {
+                        let known = aliases
+                            .iter()
+                            .filter_map(|(local, original)| {
+                                Some((local.clone(), values.get(original).cloned()?))
+                            })
+                            .collect::<HashMap<Id, Lit>>();
+                        if !known.is_empty() {
+                            tree.visit_mut_with(&mut constants::Substitute(&known));
+                        }
+                    }
+                    values.extend(constants::exports(&tree));
                 }
                 let mut body = vec![];
                 let mut exports = IndexMap::new();
@@ -808,7 +826,54 @@ impl Plan {
                 self.chunks[group].exports = self.units[last].exports.clone();
             }
         }
+        if !values.is_empty() {
+            self.prune_constants(files, &values);
+        }
         Ok(true)
+    }
+
+    // An otherwise dead import can still evaluate a dependency. Only a
+    // private leaf with inert declarations may lose its last request.
+    fn prune_constants(&mut self, files: &Files, values: &HashMap<Id, Lit>) {
+        #[derive(Default)]
+        struct Reads(HashSet<Id>);
+        impl Visit for Reads {
+            fn visit_ident(&mut self, ident: &Ident) {
+                self.0.insert(ident.to_id());
+            }
+        }
+        let candidates: HashSet<_> = self
+            .chunks
+            .iter()
+            .enumerate()
+            .filter_map(|(i, chunk)| {
+                (!chunk.root
+                    && chunk.imports.is_empty()
+                    && !chunk.exports.is_empty()
+                    && chunk.exports.values().all(|id| values.contains_key(id))
+                    && chunk
+                        .members
+                        .iter()
+                        .all(|&m| files[m].module.as_ref().is_some_and(|s| inert(&s.tree))))
+                .then_some(i)
+            })
+            .collect();
+        if candidates.is_empty() {
+            return;
+        }
+        for chunk in &mut self.chunks {
+            if !chunk.imports.keys().any(|d| candidates.contains(d)) {
+                continue;
+            }
+            let mut reads = Reads::default();
+            for body in &chunk.body {
+                body.visit_with(&mut reads);
+            }
+            reads.0.extend(chunk.exports.values().cloned());
+            chunk.imports.retain(|i, names| {
+                !candidates.contains(i) || names.keys().any(|n| reads.0.contains(n))
+            });
+        }
     }
 }
 
@@ -1265,15 +1330,18 @@ pub(super) fn split(
                 .map(|(name, file)| (name.clone(), file.clone()))
                 .collect();
             if minify {
-                super::controllers::forms::specialize(&mut sources, &inputs.entries);
+                super::controllers::features::specialize(&mut sources, &inputs.entries);
             }
             let Some(mut plan) = Plan::new(&sources, &inputs.entries, &inputs.pages) else {
                 return Ok(None);
             };
             let bundle = GLOBALS.set(&Globals::new(), || {
-                if !plan.link(&sources)? {
+                if !plan.link(&sources, inputs.minify)? {
                     return Ok(None);
                 }
+                // Specialized trees only live in this temporary link graph.
+                // Release them before parallel SWC emission.
+                drop(sources);
                 plan.render(inputs, previous.map(Rc::as_ref), retain)
             })?;
             let Some(bundle) = bundle else {
@@ -1390,7 +1458,7 @@ pub(super) fn distribution_entry(
         .cloned()
         .collect();
     GLOBALS.set(&Globals::new(), || {
-        if plan.chunks.len() != 1 || !plan.link(&files).map_err(|e| e.to_string())? {
+        if plan.chunks.len() != 1 || !plan.link(&files, false).map_err(|e| e.to_string())? {
             return Err("Unsupported standalone UI entry".into());
         }
         let tree = plan.assemble(0, &[], "ui.js");

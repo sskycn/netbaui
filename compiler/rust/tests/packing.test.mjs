@@ -793,3 +793,163 @@ test('URL constructors respect lexical bindings, origin, and opaque data',t=>{
     assert.ok(existsSync(f.path(path)));
   }
 });
+
+test('deep check traces final assets and independently validates disk bytes and encodings',t=>{
+  const f=fixture(t);
+  f.config({base:'/app/',manifest:true});
+  f.src('pages/sub/page.html','<link rel="stylesheet" href="../../a.css"><img alt="" srcset="../../asset%20one.svg 1x">'+
+    '<style>div{background:url("../../asset%20one.svg")}</style>'+
+    '<script type="module" src="../../app.js"></script><p>'+ 'details '.repeat(60)+'</p>');
+  f.src('a.css','body { background:url("./asset%20one.svg#flower") }');
+  f.src('app.js','import("./late.js").then(m=>m.run())');
+  f.src('late.js','export function run(){ console.log(new URL("./asset%20one.svg",import.meta.url)) }');
+  f.src('asset one.svg','<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+  const m=f.build();
+  const verify=['check','--deep'];
+  assert.deepEqual(JSON.parse(f.run([...verify,'--json'])).manifest,m);
+  for (const name of [m.pages[0].html, 'a.css', 'asset one.svg', 'late.js',
+    'netbaui-manifest.json', m.brotli[0].path, m.gzip[0].path]) {
+    const path=f.path(name);
+    const good=readFileSync(path);
+    const bad=Buffer.from(good);
+    bad[bad.length-1]^=1;
+    writeFileSync(path,bad);
+    f.run(verify,/NB5001/);
+    assert.deepEqual(readFileSync(path), bad);
+    writeFileSync(path,good);
+  }
+  rmSync(f.path('asset one.svg'));
+  f.run(verify,/missing|Missing/);
+  f.run(['build','--deep'],/NB5002/);
+});
+
+test('deep check also inspects untracked static references with no public manifest',t=>{
+  const f=fixture(t);
+  f.src('pages/index.html','<script src="../classic.js"></script>');
+  f.src('classic.js','void import("./missing.js")');
+  f.run(['build']);
+  f.run(['check','--deep'],/classic\.js.*missing\.js/);
+  f.src('classic.js','void import("https://example.org/site.js")');
+  f.run(['build']);
+  f.run(['check','--deep']);
+});
+
+test('feature packing follows closed controller bindings, API escapes and alternate consumers',t=>{
+  const f=fixture(t);
+  f.src('pages/index.html','<select id="crop"></select><form id="edit"></form><table id="rows"></table><script type="module" src="../main.js"></script>');
+  const bundle=code=>{
+    f.src('main.js',code);
+    const m=f.build('--no-precompress');
+    return m.files.filter(x=>x.path.endsWith('.js')).map(x=>f.read(x.path)).join('');
+  };
+  const select='import {createSelect as start} from "@netba/ui/select";';
+  const local=select+'const field=start("#crop",{searchable:true});field.open();';
+  assert.doesNotMatch(bundle(local),/resolveValues|dataSource/);
+  for (const use of ['field.update(options);','export {field};','consume(field);','start("#crop",opts);',
+    'start("#crop",{...opts});','const another=start;another("#crop",{});','start("#crop",{get dataSource(){return remote}});',
+    'import {createSelect as second} from "@netba/ui/select";second("#other",opts);']) {
+    assert.match(bundle(local+use),/resolveValues/,use);
+  }
+  const table='import {createTable as grid} from "@netba/ui/table";';
+  const rows='const list=grid("#rows",{pagination:false,columns:[{field:"id"}],data:[]});list.refresh();';
+  assert.doesNotMatch(bundle(table+rows),/Expected cursor availability|Invalid actions/);
+  assert.match(bundle(table+rows+'list.setDataSource(remote);'),/Expected cursor availability/);
+  assert.match(bundle(table+rows+'grid("#other",opts);'),/Expected cursor availability/);
+  const form='import {createForm as attach} from "@netba/ui/form";attach("#edit",{});';
+  assert.doesNotMatch(bundle(form),/\.conditions/);
+  assert.match(bundle(form+'attach("#other",{conditions:conditions});'),/\.conditions/);
+});
+
+test('an imported finite class and boolean cross entry boundaries without removing effects',async t=>{
+  const f=fixture(t);
+  f.src('pages/index.html','<button id="x">ok</button><script type="module" src="../main.js"></script>');
+  f.src('pages/b.html','<script type="module" src="../theme.js"></script>');
+  const source=flag=>'export const enabled='+flag+';export const prefix="nb-"+"button";';
+  f.src('theme.js',source('false'));
+  f.src('main.js','import {prefix as p,enabled as flag} from "./theme.js";const el=document.getElementById("x");'+
+    'el.className=`${p} ${p}-primary`;if(flag) el.classList.add("nb-calendar-nav");');
+  const app=project({cwd:f.cwd,maxCompress:true,precompress:false,manifest:true});
+  t.after(()=>app.dispose());
+  const check=async(first,visible)=>{
+    const {manifest}=await app.build(first ? {} : {changes:['theme.js']});
+    const css=manifest.files.filter(x=>x.path.endsWith('.css')).map(x=>f.read(x.path)).join('');
+    assert.match(css,/\.nb-button-primary/);
+    assert.equal(css.includes('.nb-calendar-nav'),visible);
+    assert.equal(f.read('main.js').includes('nb-calendar-nav'),visible);
+    f.run(['check','--deep','--no-precompress','--manifest']);
+  };
+  await check(true,false);
+  f.src('theme.js',source('true'));
+  await check(false,true);
+  f.src('theme.js',source('false'));
+  await check(false,false);
+  f.src('theme.js','globalThis.effect=1;export const enabled=false;');
+  f.src('main.js','import {enabled as e} from "./theme.js";if(e)globalThis.effect=2;export function test(e){return e}');
+  f.build('--no-precompress');
+  const entry=await import(pathToFileURL(f.path('main.js')));
+  assert.equal(entry.test('shadow'),'shadow');
+  assert.equal(globalThis.effect,1);
+  delete globalThis.effect;
+});
+
+test('private names move together in closed markup, CSS and literal DOM operations',async t=>{
+  const f=fixture(t);
+  const html='<!doctype html><html data-nb-private="local-"><head><link rel="stylesheet" href="../site.css"></head>'+
+    '<body><label for="local-input-long" id="label">Label</label><input id="local-input-long" class="public local-long-control" aria-labelledby="label">'+
+    '<script type="module" src="../app.js"></script></body></html>';
+  const css='.local-long-control{--local-accent-color:#235;color:var(--local-accent-color)}'+
+    '#local-input-long{padding:1em}.local-active-long{color:red}.local-dead-long{border:1px solid}';
+  const code='document.getElementById("local-input-long").classList.add("local-active-long");';
+  f.src('pages/index.html',html);
+  f.src('site.css',css);
+  f.src('app.js',code);
+  const app=project({cwd:f.cwd,maxCompress:true,manifest:true});
+  t.after(()=>app.dispose());
+  async function build(changes) {
+    await app.build(changes?{changes}:{});
+    f.run(['check','--deep','--manifest']);
+    return ['index.html','site.css','app.js'].map(f.read);
+  }
+  const [page,sheet,js]=await build();
+  assert.doesNotMatch(page+sheet+js,/local-/);
+  assert.match(page,/public/);
+  assert.match(page,/aria-labelledby=["']?label/);
+  const id=page.match(/<input[^>]*\bid=["']?([a-z0-9]+)/)[1];
+  assert.ok(page.includes('for='+id)||page.includes('for="'+id+'"'));
+  assert.ok(sheet.includes('#'+id)&&js.includes('"'+id+'"'));
+  assert.match(sheet,/--([a-z0-9]+):.*var\(--\1\)/);
+  assert.doesNotMatch(sheet,/border/);
+  for (const extra of ['[class*=local]{color:red}','[id]{color:blue}','@media screen{.local-unused{display:none}}']) {
+    f.src('site.css',css+extra);
+    assert.match((await build(['site.css']))[0],/local-input-long/);
+  }
+  f.src('site.css',css);
+  f.src('app.js',code+'console.log(location.hash)');
+  assert.match((await build(['site.css','app.js']))[0],/local-input-long/);
+  f.src('app.js',code);
+  assert.deepEqual(await build(['app.js']),[page,sheet,js]);
+  f.src('pages/index.html',html.replace('data-nb-private','data-own'));
+  assert.match((await build(['pages/index.html']))[0],/local-input-long/);
+});
+
+test('eliminate constant-only shared requests and preserve observable initialization and shorthands',async t=>{
+  const f=fixture(t);
+  for(const name of ['one','two']){
+    f.src('pages/'+name+'.html','<script type="module" src="../'+name+'.js"></script>');
+    f.src(name+'.js','import {flag} from "./flags.js";export const result=flag?"debug":"release"');
+  }
+  f.src('flags.js','export const flag="prod"==="test";');
+  const chunks=()=>f.build().files.filter(f=>f.path.startsWith('_netba/c/'));
+  assert.equal(chunks().length,0);
+  assert.doesNotMatch(f.read('one.js'),/import|debug/);
+  f.src('two.js','import {flag} from "./flags.js";export const value={flag};');
+  chunks();
+  const two=await import(pathToFileURL(f.path('two.js')));
+  assert.deepEqual(two.value,{flag:false});
+  f.src('flags.js','globalThis.exampleEffect=42;export const flag=false;');
+  assert.equal(chunks().length,1);
+  const one=await import(pathToFileURL(f.path('one.js')));
+  assert.equal(one.result,'release');
+  assert.equal(globalThis.exampleEffect,42);
+  delete globalThis.exampleEffect;
+});

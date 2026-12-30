@@ -2,7 +2,7 @@
 use super::transform;
 use crate::{CompileResult, html::Location};
 
-pub(super) fn srcset(
+pub(in crate::project) fn srcset(
     value: &str,
     mut rewrite: impl FnMut(&str) -> CompileResult<String>,
 ) -> CompileResult<String> {
@@ -25,7 +25,7 @@ pub(super) fn srcset(
 
 // Resolve inline URLs at the layout or fragment where they were authored.
 // Keep unrelated text verbatim until the HTML optimization pass.
-pub(super) fn inline(
+pub(in crate::project) fn inline(
     text: &mut String,
     module: bool,
     attribute: bool,

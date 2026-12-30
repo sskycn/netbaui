@@ -1,6 +1,6 @@
 import { handle } from '../core/handle.js';
 import { emit, remember } from '../core/dom.js';
-import { assign, conditions, controls, discover, enabled, populate, raw, records, same, submissionGuard } from '../form/fields.js';
+import { assign, conditions, controls, discover, enabled, raw, records, same, submissionGuard } from '../form/fields.js';
 import { presentation } from '../form/errors.js';
 import { nativeError, validation } from '../form/validation.js';
 
@@ -18,10 +18,11 @@ function setup(form, config, signal) {
   for (const [name, adapter] of adapters) {
     if (adapter.element?.form !== form || adapter.element.name !== name) throw new TypeError('Control name or owner mismatch');
   }
-  const { getValue, changed, values, snapshot, isDirty } = records(fields, adapters, baseline, config.parse);
+  const { write, getValue, changed, values, snapshot, isDirty } = records(fields, adapters, baseline, config.parse);
   const view = presentation(form, fields, config.summary, messages, adapters);
   const checks = validation(fields, config, view, snapshot, live);
-  const conditional = conditions(fields, config.conditions, () => snapshot(true));
+  const predicates = config.conditions;
+  const conditional = predicates ? conditions(fields, predicates, () => snapshot(true)) : null;
   let dirty = false;
   let submitted = false;
   let submission;
@@ -61,7 +62,7 @@ function setup(form, config, signal) {
   }
   function refreshFields() {
     invalidate();
-    conditional.reset();
+    conditional?.reset();
     const next = discover(form);
     for (const [name, group] of fields) {
       if (!same(group, next.get(name))) {
@@ -73,7 +74,7 @@ function setup(form, config, signal) {
     fields.clear();
     observed.clear();
     for (const [name, group] of next) fields.set(name, group);
-    conditional.update();
+    conditional?.update();
     sync();
     observe();
     for (const node of baseline.keys()) if (!observed.has(node)) baseline.delete(node);
@@ -81,7 +82,7 @@ function setup(form, config, signal) {
   }
   function edit(names, trigger) {
     for (const name of names) pendingLoads.delete(name);
-    const conditionalNames = conditional.update();
+    const conditionalNames = conditional?.update() ?? [];
     if (conditionalNames.length || trigger === 'api') sync();
     const affected = [...new Set([...names, ...conditionalNames])];
     invalidate(affected);
@@ -121,16 +122,16 @@ function setup(form, config, signal) {
             if (!ok) return;
             accepted.set(name, adapter.getValue());
             observeGroup(group, true);
-            conditional.update();
+            conditional?.update();
             sync();
             notify();
           }));
         }
       } else if (reset) {
         for (const node of group) assign(node, baseline.get(node), true);
-      } else populate(group, value, true);
+      } else write(record, name, group, value, true);
     }
-    conditional.update();
+    conditional?.update();
     sync();
     observe(true);
     notify();
@@ -152,7 +153,7 @@ function setup(form, config, signal) {
           view.clear([name]);
           continue;
         }
-      } else populate(fields.get(name), record[name]);
+      } else write(record, name, fields.get(name), record[name]);
       names.push(name);
     }
     if (names.length) edit(names, 'api');
@@ -237,7 +238,9 @@ function setup(form, config, signal) {
     submission = task;
     submitted = false;
     form.setAttribute('aria-busy', 'true');
-    const current = () => submission === task && live();
+    let unchanged;
+    const active = () => submission === task && live();
+    const current = () => active() && (!unchanged || unchanged());
     function finish() {
       if (submission !== task) return;
       submission = null;
@@ -255,7 +258,7 @@ function setup(form, config, signal) {
       const data = validatedSnapshot();
       if (!data || !current()) return false;
       // Direct DOM edits may happen without input or change events.
-      const unchanged = submissionGuard(form);
+      unchanged = submissionGuard(form);
       const formData = callback ? new FormData(form, submitter ?? undefined) : null;
       if (!current()) return false;
       const items = controls(form);
@@ -265,7 +268,7 @@ function setup(form, config, signal) {
         button.disabled = true;
       }
       if (!bypass) {
-        const valid = await checks.validate([...fields.keys()], data, current);
+        const valid = await checks.validate([...fields.keys()], data, active, current);
         if (!current()) return false;
         const other = items.find(node => !node.name && node.willValidate && !node.validity.valid);
         if (other) {
@@ -273,8 +276,7 @@ function setup(form, config, signal) {
           return false;
         }
         if (!valid || !view.valid()) return false;
-      }
-      if (!unchanged()) return false;
+      } else if (!current()) return false;
       if (!callback) {
         finish();
         replayEvent = null;
@@ -288,10 +290,10 @@ function setup(form, config, signal) {
       }
       const context = {
         form, submitter, formData, signal: task.signal,
-        setErrors(mapping, message) { if (current() && unchanged()) setErrors(mapping, message); }
+        setErrors(mapping, message) { if (current()) setErrors(mapping, message); }
       };
       const saved = await Promise.race([callback(data, context), stopped]);
-      if (!current() || !unchanged() || saved === false || !view.valid()) return false;
+      if (!current() || saved === false || !view.valid()) return false;
       observe(true);
       submitted = true;
       notify();
@@ -301,10 +303,12 @@ function setup(form, config, signal) {
       return false;
     } finally {
       if (submission === task) {
+        const report = current();
+        const version = revision;
         finish();
-        if (live()) {
+        if (report) {
           if (!submitted) view.report(true);
-          if (live() && !submission) emit(form, submitted ? 'submitsuccess' : 'submiterror');
+          if (live() && !submission && revision === version && (submitted || !unchanged || unchanged())) emit(form, submitted ? 'submitsuccess' : 'submiterror');
         }
       }
     }
@@ -334,7 +338,7 @@ function setup(form, config, signal) {
     refreshFields();
     for (const adapter of adapters.values()) adapter.own?.(interact);
   } catch (error) {
-    conditional.reset();
+    conditional?.reset();
     throw error;
   }
   if (callback) form.setAttribute('novalidate', '');
@@ -352,7 +356,7 @@ function setup(form, config, signal) {
     accept() {
       pendingLoads.clear();
       invalidate();
-      conditional.update();
+      conditional?.update();
       sync({ cancelPending: true });
       observe(true);
       notify();
@@ -373,7 +377,7 @@ function setup(form, config, signal) {
     destroy() {
       clearTimeout(resetTimer);
       invalidate();
-      conditional.reset();
+      conditional?.reset();
       view.clear();
       if (callback) restore();
       for (const adapter of adapters.values()) adapter.destroy();

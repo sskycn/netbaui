@@ -707,3 +707,63 @@ test('a selected disabled placeholder and duplicate selections survive patch and
     return [original,Array.from(field('tags').options,o=>o.selected),api.isDirty()];
   })).toEqual([[false,0,false,['A','B']],[false,true,true],false]);
 });
+
+test('disabled radios survive record replay but explicit null clears the group', async ({ page }) => {
+  await fixture(page, '<fieldset disabled><input type="radio" name="r" checked value="a">' +
+    '<input type="radio" name="only" checked></fieldset></form><input type="radio" name="r" form="subject" value="a">');
+  expect(await page.evaluate(() => {
+    const api = createForm(host);
+    const state = () => [field('r').checked, field('only').checked, api.isDirty(), api.getFormData().has('r')];
+    const record = api.getValues();
+    api.setValues(record);
+    const patched = state();
+    api.load(record);
+    const loaded = state();
+    api.setValues({ r: null });
+    const explicit = state();
+    api.reset();
+    api.setValue('r', null);
+    const cleared = state();
+    api.clear();
+    return [record, patched, loaded, explicit, cleared, state()];
+  })).toEqual([{ r: null }, [true,true,false,false], [true,true,false,false],
+    [false,true,true,false], [false,true,true,false], [false,false,false,false]]);
+});
+
+test('silent edits suppress stale completion, failure, rejection and error mapping', async ({ page }) => {
+  await fixture(page);
+  expect(await page.evaluate(async () => {
+    const events = [];
+    for (const name of ['submiterror', 'submitsuccess']) host.addEventListener('nb:' + name, () => events.push(name));
+    const api = createForm(host, { onSubmit: (data, context) => defer(null, data, context) });
+    const results = [];
+    for (const result of [true, false, null]) {
+      const save = api.submit();
+      while (!pending.length) await new Promise(resolve => setTimeout(resolve, 0));
+      const request = pending.shift();
+      field('x').value += '!';
+      request.context.setErrors({ x: 'obsolete' });
+      if (result === null) request.reject(Error('old'));
+      else request.resolve(result);
+      results.push([await save, api.getErrors(), api.getFormErrors(), api.isDirty(), api.isSubmitting(),
+        host.hasAttribute('aria-busy'), host.querySelector('button').disabled]);
+    }
+    return [events, results];
+  })).toEqual([[], Array(3).fill([false, {}, [], true, false, false, false])]);
+});
+
+test('silent edits suppress stale submit validation errors', async ({ page }) => {
+  await fixture(page, '<input name="x"><input id="other"><button>Submit</button>');
+  expect(await page.evaluate(async () => {
+    let invalid = 0;
+    const other = document.querySelector('#other');
+    other.addEventListener('invalid', () => invalid++);
+    const api = createForm(host, { rules: { x: [{ validate: defer }] } });
+    const result = api.submit();
+    while (!pending.length) await new Promise(resolve => setTimeout(resolve, 0));
+    field('x').value = 'new';
+    other.required = true;
+    pending.shift().reject(Error('old'));
+    return [await result, api.getErrors(), api.isValidating(), api.isSubmitting(), invalid];
+  })).toEqual([false, {}, false, false, 0]);
+});

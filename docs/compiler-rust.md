@@ -167,6 +167,24 @@ Maximum compression can add `<link rel="modulepreload">` to the end of an explic
 
 For a shared, minified `createFormPage` entry using an existing HTML form, the linker can omit the schema renderer. Every caller must use inspectable literal options without `form.fields` and the reviewed UI modules must be private to that use. Dynamic imports, re-exports, computed options, custom UI builds and other consumers keep the general implementation. Standalone component imports still support both modes.
 
+### Feature and name optimization
+
+The shared linker resolves named imports and lexical bindings before checking direct calls and immutable handles. With closed options it can remove pagination from a Table with `pagination: false`, condition handling from a Form without predicates, and remote loading and value resolution from a local Select. An exported handle, `update`, `setDataSource`, unknown access or a second incompatible caller retains the general path. Native form pages match both factory bindings and the arguments forwarded to each branch.
+
+Across acyclic modules the linker can propagate exported constant booleans and short strings (up to 128 UTF-8 bytes). It understands string addition, templates with known string parts, boolean negation, strict comparisons and conditional expressions. The same facts inform class discovery. Side effects, mutable exports, public namespaces and observed shorthands keep their evaluation and binding semantics. A private leaf containing only inert declarations can lose its last request.
+
+To qualify private identifiers in a single-page application, put `data-nb-private="local-"` on the HTML element of a standards-mode document. Choose a lowercase prefix ending in a hyphen, distinct from `nb-`. Treat matching classes, IDs and custom properties as implementation details. Keep public fragment targets outside this prefix. This opt-in needs maximum compression, automatic styles, one local author sheet and a closed document. The page may use a single module with literal `document.getElementById(...).classList` operations. Other scripts, extra consumers, attribute selectors, protected markup, templates, imports and unknown uses can prevent renaming. The optimizer updates matching label and ARIA references, retains public names and can remove unreachable rules.
+
+```html
+<!doctype html>
+<html data-nb-private="local-">
+<head><title>Search</title><link rel="stylesheet" href="../search.css"></head>
+<body><label for="local-query">Search</label><input class="local-field" id="local-query"></body>
+</html>
+```
+
+In `src/search.css` use `.local-field { --local-accent: #235; color: var(--local-accent) }`. Keep the document in `src/pages/index.html`. A second entry disables the single-page rewrite.
+
 ### Static assets and HTTP delivery
 
 Relative HTML resource URLs resolve from the file that declares them, including layouts and fragments. The compiler follows supported `srcset` candidates, linked CSS `@import` and `url()` references, images and fonts. It also follows `<link imagesrcset>`, `<object data>` and relative asset literals such as `new URL("../images/icon.png", import.meta.url)` in ES modules. Queries and fragments survive. This requires the global `URL` constructor, a non-script resource with an extension and the exact module base. List computed URLs and worker entry files in `extra` when they cannot be discovered statically. External and root-relative URLs remain external to the graph.
@@ -183,9 +201,20 @@ Set `"inlineAssets": true` in JSON only when the server's CSP permits `data:` im
 
 The compiler writes a `.br` or `.gz` sibling only if that encoding saves bytes. Eligible files include HTML, CSS, JS, JSON, SVG, text, XML, web manifests and Wasm. Use `--no-precompress` when the server handles encoding or to reduce build time and disk use. In that case the packer compares plans with a fast Gzip estimate and writes no encoded variants.
 
-On a multicore host the compiler can use one extra thread for independent JS chunks or a large batch of uncached encodings. JS dependencies receive their final URLs before the compiler processes their consumers. Only inputs up to 16 KiB are encoded in parallel. Larger encoders run one at a time to limit peak memory. Small sites and single-core hosts can run the same passes sequentially.
+On a multicore host the compiler can use one extra thread for independent JS chunks or a large batch of uncached encodings. JS dependencies receive their final URLs before the compiler processes their consumers. Only inputs up to 16 KiB are encoded in parallel, with a limit of 8 KiB on the second worker. Larger encoders run one at a time to limit peak memory. Small sites and single-core hosts can run the same passes sequentially.
 
 A new process can also reuse complete Brotli and Gzip pairs from the previous multi-page build. The optional `encoder` field in the existing ownership file fingerprints the target, locked dependencies and encoder implementation. Reuse requires the same owner and source content hash, two matching output hashes, and a bounded decode of both files equal to the new input. The compiler still checks every published destination for conflicts. Old or missing records trigger fresh compression. Single-document builds and `--no-precompress` bypass this cache. The cache stores no syntax trees, model data or additional files on disk.
+
+The cost model weights Gzip and Brotli equally and estimates 96 bytes per extra HTTP exchange. It charges split sheets for another cache miss during a cross-page visit. Image inlining compares two initial views and a repeat with a cached external image. These are planning assumptions, independent of actual server headers.
+
+### Verify a publication
+
+```sh
+netbaui-rs build --manifest
+netbaui-rs check --deep --manifest --json
+```
+
+Use the same project, UI distribution and build options. This read-only command bypasses restart reuse, builds a fresh plan, compares managed files byte for byte and decodes each published encoding. It checks the output list against the ownership journal when present. It parses the verified final HTML, inline styles and scripts, CSS and JS again and checks static edges against page manifests. The command also works without a public manifest. Unknown runtime paths, external origins and server responses need separate tests. Missing or mismatched output fails without repairing or deleting it. Ordinary `check` still works before a first build. Rust callers can use `Project::production(options)?.verify()?`.
 
 ### Reuse a dependency graph after a restart
 

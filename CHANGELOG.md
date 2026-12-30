@@ -4,6 +4,10 @@ This is the release history for the private `@netba/ui` package. Each version li
 
 ## Unreleased
 
+- The native [deep publication check](docs/compiler-rust.md#verify-a-publication) verifies final static edges, managed bytes and individual compressed variants without modifying output.
+- The shared linker tracks primitive exports and direct controller handles. Closed Table, Select and Form configurations can omit unused features. Single-page projects can explicitly [mark private identifiers](docs/compiler-rust.md#feature-and-name-optimization). See [measurements and tradeoffs](docs/feature-packing.md).
+- [Form records](docs/forms.md) preserve disabled radio selections on direct replay. Obsolete submit callbacks and validators release locks without raising errors against newer data.
+
 - The [project packer](docs/compiler-rust.md#static-assets-and-http-delivery) keeps shared URLs reachable through CSS, modules, preloads and markup. It verifies planned outputs, detects animated image formats from container structures and reuses contextual input fingerprints after restart.
 - SWC tracks bounded class expressions and can omit the schema renderer for verified native form pages. See the [native build and transfer comparison](docs/packing-review.md).
 - [Forms](docs/forms.md) replay compact records across disabled positions, preserve duplicate selections and reject stale asynchronous results. Tables recheck the active request after reading a remote page, before correcting the current query.

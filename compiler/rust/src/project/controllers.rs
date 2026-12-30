@@ -1,7 +1,7 @@
 //! Class sets for native controller pages. Require the entire graph to consist
 //! of reviewed UI code, compiler bindings and simple, inspectable setup code.
 //! Any unknown operation keeps the normal dynamic sheet for the whole site.
-use super::{File, Files, Graph, paths, transform};
+use super::{File, Files, Graph, constants, paths, transform};
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     rc::Rc,
@@ -12,6 +12,7 @@ use swc_ecma_visit::{Visit, VisitWith};
 const INPUTS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/controllers.rs"));
 type Classes = BTreeSet<String>;
 
+#[derive(Clone)]
 pub(super) struct Sheet {
     input: String,
     scripts: Classes,
@@ -20,16 +21,37 @@ pub(super) struct Sheet {
     union: Option<(Classes, File)>,
 }
 
-pub(super) fn extract(full: &File, old: &Graph, next: &mut Graph) -> Option<File> {
-    if full.owner != "css:*" || next.bundle.is_none() {
-        return None;
-    }
+pub(super) fn extract(full: &File, old: &Graph, next: &mut Graph, retain: bool) -> Option<File> {
     let scripts = match (&old.bundle, &next.bundle, &old.controller_sheet) {
-        (Some(before), Some(now), Some(cached)) if Rc::ptr_eq(before, now) && old.ui == next.ui => {
-            cached.scripts.clone()
+        (Some(before), Some(now), Some(cached))
+            if full.owner == "css:*" && Rc::ptr_eq(before, now) && old.ui == next.ui =>
+        {
+            if cached.input == full.hash
+                && old.pages.len() == next.pages.len()
+                && next.pages.iter().all(|(entry, page)| {
+                    old.pages.get(entry).is_some_and(|before| {
+                        Rc::ptr_eq(before, page)
+                            || before.controller_classes == page.controller_classes
+                                && before.classes.is_some() == page.classes.is_some()
+                    })
+                })
+            {
+                next.controller_sheet = Some(cached.clone());
+                return Some(cached.file.clone());
+            }
+            Some(cached.scripts.clone())
         }
-        _ => inventory(next)?,
+        _ if full.owner == "css:*" && next.bundle.is_some() => inventory(next),
+        _ => None,
     };
+    // Class discovery consumes the last script trees. Avoid overlapping
+    // those allocations with the full SWC stylesheet and encoder workspace.
+    if !retain {
+        for page in next.pages.values_mut().filter_map(Rc::get_mut) {
+            page.assets.files.clear();
+        }
+    }
+    let scripts = scripts?;
     let mut classes = scripts.clone();
     // Do not invalidate the interactive asset on a static-only edit.
     for page in next.pages.values().filter(|p| p.classes.is_none()) {
@@ -45,13 +67,13 @@ pub(super) fn extract(full: &File, old: &Graph, next: &mut Graph) -> Option<File
         let bytes = transform::controller_css(&classes, &full.data)?;
         File::new("css:controllers".into(), bytes)
     };
-    next.controller_sheet = Some(Sheet {
+    next.controller_sheet = Some(Rc::new(Sheet {
         input: full.hash.clone(),
         scripts,
         classes,
         file: file.clone(),
         union: None,
-    });
+    }));
     Some(file)
 }
 
@@ -77,7 +99,13 @@ pub(super) fn union(full: &File, extra: &Classes, old: &Graph, next: &mut Graph)
             transform::controller_css(&classes, &full.data)?,
         )
     };
-    sheet.union = Some((classes, file.clone()));
+    if sheet
+        .union
+        .as_ref()
+        .is_none_or(|(names, _)| *names != classes)
+    {
+        Rc::make_mut(sheet).union = Some((classes, file.clone()));
+    }
     Some(file)
 }
 
@@ -152,12 +180,13 @@ impl Visit for Literals<'_> {
 // never executable bindings. Reject indirect calls, dynamic imports, computed
 // properties, HTML insertion and unbounded class construction.
 mod classes;
-pub(super) mod forms;
+pub(super) mod features;
+mod forms;
 
 struct Setup<'a> {
     classes: &'a mut Classes,
-    controllers: HashMap<String, String>,
-    native_forms: bool,
+    controllers: HashSet<String>,
+    known: HashMap<Id, Lit>,
     bindings: HashSet<String>,
     anchors: HashSet<String>,
     elements: HashSet<String>,
@@ -225,8 +254,8 @@ impl<'a> Setup<'a> {
     ) -> Option<Self> {
         let mut setup = Self {
             classes,
-            controllers: HashMap::new(),
-            native_forms: true,
+            controllers: HashSet::new(),
+            known: HashMap::new(),
             bindings: HashSet::new(),
             anchors: HashSet::new(),
             elements: HashSet::new(),
@@ -253,6 +282,13 @@ impl<'a> Setup<'a> {
                     if ui && !target.starts_with("_netba/components/") {
                         return false;
                     }
+                    let constants = (!ui)
+                        .then(|| {
+                            dep.module
+                                .as_ref()
+                                .map(|script| constants::exports(&script.tree))
+                        })
+                        .flatten();
                     import.specifiers.iter().all(|s| {
                         let ImportSpecifier::Named(n) = s else {
                             return false;
@@ -266,11 +302,20 @@ impl<'a> Setup<'a> {
                                     | "JSON"
                                     | "URLSearchParams"
                                     | "sessionStorage"
-                            ) && setup
-                                .controllers
-                                .insert(n.local.sym.to_string(), target.clone())
-                                .is_none()
+                            ) && setup.controllers.insert(n.local.sym.to_string())
                         } else {
+                            if let Some(values) = &constants
+                                && let Some(name) = features::symbol(n)
+                                && let Some(v) = values.get(&(name.into(), Default::default()))
+                            {
+                                setup.known.insert(n.local.to_id(), v.clone());
+                                if let Lit::Str(s) = v {
+                                    setup.strings.insert(
+                                        n.local.sym.to_string(),
+                                        vec![s.value.to_string_lossy().into_owned()],
+                                    );
+                                }
+                            }
                             setup.data.insert(n.local.sym.to_string());
                             setup.bindings.insert(n.local.sym.to_string())
                         }
@@ -280,7 +325,11 @@ impl<'a> Setup<'a> {
                     let Decl::Var(v) = &export.decl else {
                         return false;
                     };
-                    v.decls.iter().all(|d| d.init.as_deref().is_some_and(plain)) && setup.vars(v)
+                    v.decls.iter().all(|d| {
+                        d.init.as_deref().is_some_and(|e| {
+                            plain(e) || constants::value(e, &setup.known).is_some()
+                        })
+                    }) && setup.vars(v)
                 }
                 ModuleItem::Stmt(stmt) => setup.stmt(stmt),
                 _ => false,
@@ -306,6 +355,9 @@ impl<'a> Setup<'a> {
                 } else if !self.expr(expr) {
                     return false;
                 }
+                if let Some(value) = constants::value(expr, &self.known) {
+                    self.known.insert(name.to_id(), value);
+                }
                 if self.element(expr) {
                     self.elements.insert(name.sym.to_string());
                 } else if let Some(values) = classes::values(expr, &self.strings) {
@@ -320,6 +372,13 @@ impl<'a> Setup<'a> {
             Stmt::Decl(Decl::Var(v)) => self.vars(v),
             Stmt::Return(r) => r.arg.as_ref().is_none_or(|e| self.expr(e)),
             Stmt::If(i) => {
+                if let Some(Lit::Bool(flag)) = constants::value(&i.test, &self.known) {
+                    return if flag.value {
+                        self.stmt(&i.cons)
+                    } else {
+                        i.alt.as_ref().is_none_or(|s| self.stmt(s))
+                    };
+                }
                 self.expr(&i.test)
                     && self.stmt(&i.cons)
                     && i.alt.as_ref().is_none_or(|s| self.stmt(s))
@@ -365,6 +424,7 @@ impl<'a> Setup<'a> {
         body: impl FnOnce(&mut Self) -> bool,
     ) -> bool {
         let outer = self.bindings.clone();
+        let known = self.known.clone();
         let anchors = self.anchors.clone();
         let elements = self.elements.clone();
         let strings = self.strings.clone();
@@ -373,10 +433,11 @@ impl<'a> Setup<'a> {
             !matches!(
                 i.sym.as_ref(),
                 "Number" | "document" | "sessionStorage" | "URLSearchParams" | "location" | "JSON"
-            ) && !self.controllers.contains_key(i.sym.as_ref())
+            ) && !self.controllers.contains(i.sym.as_ref())
                 && self.bindings.insert(i.sym.to_string())
         }) && body(self);
         self.bindings = outer;
+        self.known = known;
         self.anchors = anchors;
         self.elements = elements;
         self.strings = strings;
@@ -449,16 +510,6 @@ impl<'a> Setup<'a> {
                 {
                     return self.element(target) && self.class_list(method, &call.args);
                 }
-                if callee
-                    .as_ident()
-                    .and_then(|i| self.controllers.get(i.sym.as_ref()))
-                    .is_some_and(|path| path == forms::PAGE)
-                {
-                    self.native_forms &= call
-                        .args
-                        .get(1)
-                        .is_none_or(|a| forms::native_options(&a.expr));
-                }
                 let known = match member(callee) {
                     Some((obj, "querySelector" | "querySelectorAll" | "getElementById")) => {
                         ident(obj, "document")
@@ -484,7 +535,7 @@ impl<'a> Setup<'a> {
                         ident(callee, "Number")
                             || (callee
                                 .as_ident()
-                                .is_some_and(|i| self.controllers.contains_key(i.sym.as_ref()))
+                                .is_some_and(|i| self.controllers.contains(i.sym.as_ref()))
                                 && matches!(call.args.len(), 1 | 2)
                                 && (matches!(&*call.args[0].expr, Expr::Lit(Lit::Str(_)))
                                     || self.element(&call.args[0].expr))

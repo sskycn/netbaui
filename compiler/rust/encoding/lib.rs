@@ -98,6 +98,11 @@ pub fn encode(data: &[u8]) -> io::Result<[Option<Vec<u8>>; 2]> {
 // Verify previously published bytes against the current uncompressed input.
 // Never allocate an output buffer based on a persisted size or archive header.
 pub fn matches(source: &[u8], br: &[u8], gz: &[u8]) -> bool {
+    matches_variant(source, gz, false) && matches_variant(source, br, true)
+}
+
+/// Verify each optional representation separately, including single-codec outputs.
+pub fn matches_variant(source: &[u8], bytes: &[u8], brotli: bool) -> bool {
     fn equal(mut decoded: impl std::io::Read, source: &[u8]) -> bool {
         let mut scratch = [0u8; 8192];
         for chunk in source.chunks(scratch.len()) {
@@ -108,10 +113,12 @@ pub fn matches(source: &[u8], br: &[u8], gz: &[u8]) -> bool {
         }
         matches!(decoded.read(&mut scratch), Ok(0))
     }
-    let mut gzip = flate2::bufread::GzDecoder::new(gz);
-    equal(&mut gzip, source)
-        && gzip.into_inner().is_empty()
-        && equal(brotli::Decompressor::new(br, 4096), source)
+    if brotli {
+        equal(brotli::Decompressor::new(bytes, 4096), source)
+    } else {
+        let mut gzip = flate2::bufread::GzDecoder::new(bytes);
+        equal(&mut gzip, source) && gzip.into_inner().is_empty()
+    }
 }
 
 #[test]

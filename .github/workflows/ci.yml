@@ -186,6 +186,16 @@ jobs:
           export NETBAUI_RS="$PWD/../netbaui-rs"
           cargo run --locked --offline -- index.html > embedded.html
           grep -q nb-dialog embedded.html
+      - name: Measure native builds and verify clean and incremental publications
+        run: |
+          node scripts/review/packing.mjs --ci artifacts/netbaui-rs-*-linux-x64 > test-results/packing.json
+          node -e 'for (const [name, data] of Object.entries(require("./test-results/packing.json").sites)) console.log(name, data.bytes[0], data.cleanMs.medians, data.restartMs.medians, data.editMs.medians, data.peakMiB.medians)'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-packing-measurements
+          path: test-results/packing.json
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
           name: native-compiler-linux-x64

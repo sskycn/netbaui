@@ -30,6 +30,7 @@ const HELP: &str = "NetbaUI front-end toolkit · Rust compiler and native Web
   netbaui-rs embed (Cargo build script, writes to OUT_DIR)
   netbaui-rs compile src/index.html -o dist/index.html
   netbaui-rs build | check | test | analyze | watch | dev [--reload]
+    check --deep compares published output with a clean build and traces static references.
     test checks accessibility and obsolete markup without writing.
     dev --reload refreshes local CSS and reloads on other changes.
   netbaui-rs release DIRECTORY [--ssr FILE]  (build and verify a new directory)
@@ -130,6 +131,7 @@ fn run() -> Result<ExitCode, String> {
     let mut reload = false;
     let mut ssr = None;
     let mut check = false;
+    let mut deep = false;
     let mut upgrade = dev::upgrade::Options::default();
     let mut json = false;
     let mut seen = HashSet::new();
@@ -193,6 +195,13 @@ fn run() -> Result<ExitCode, String> {
                 upgrade.rollback = Some(value()?)
             }
             "--ssr" => ssr = Some(value()?.into()),
+            "--deep"
+                if inline.is_none()
+                    && !deep
+                    && positional.first().is_some_and(|v| v == "check") =>
+            {
+                deep = true
+            }
             "--check" if inline.is_none() => check = true,
             "--template" => {
                 if template.is_some() {
@@ -393,7 +402,9 @@ fn run() -> Result<ExitCode, String> {
         _ => return Err(format!("NB5002 Unsupported command or arguments\n{HELP}")),
     };
     let result = Project::production(options).and_then(|project| {
-        if command == "test" {
+        if deep {
+            project.verify()
+        } else if command == "test" {
             project.test()
         } else {
             project.build_once(request)

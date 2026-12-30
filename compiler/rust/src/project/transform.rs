@@ -58,6 +58,7 @@ struct Imports<'a> {
     unresolved: Mark,
     lazy: Vec<String>,
     preserve: bool,
+    verify: bool,
     edits: Vec<(swc_common::Span, String)>,
     error: Option<Box<Diagnostic>>,
 }
@@ -120,7 +121,11 @@ impl VisitMut for Imports<'_> {
         self.rewrite(&mut node.src, true)
     }
     fn visit_mut_ident(&mut self, id: &mut Ident) {
-        if id.sym == "require" && id.ctxt.has_mark(self.unresolved) && self.error.is_none() {
+        if !self.verify
+            && id.sym == "require"
+            && id.ctxt.has_mark(self.unresolved)
+            && self.error.is_none()
+        {
             self.error = Some(self.source.error("NB2005", "Expected a native ES module"));
         }
     }
@@ -142,14 +147,14 @@ impl VisitMut for Imports<'_> {
             && matches!(m.obj.unwrap_parens(), Expr::MetaProp(p) if p.kind == MetaPropKind::ImportMeta)
             && let Some(literal) = literal_url(&mut path.expr)
             && let Some(raw) = literal.value.as_str()
-            && !super::paths::external(raw)
+            && (self.verify || !super::paths::external(raw))
             && let (name, _) = super::paths::split_url(raw)
             && !name.ends_with('/')
-            && !super::paths::is_html(name)
+            && (self.verify || !super::paths::is_html(name))
             && let Some(ext) = std::path::Path::new(name)
                 .extension()
                 .and_then(|s| s.to_str())
-            && !matches!(ext, "js" | "ts" | "cjs" | "mjs" | "mts")
+            && (self.verify || !matches!(ext, "js" | "ts" | "cjs" | "mjs" | "mts"))
         {
             self.rewrite(literal, false);
         }
@@ -180,6 +185,44 @@ impl VisitMut for Imports<'_> {
 }
 
 const TARGET: EsVersion = EsVersion::Es2022;
+
+// Published scripts can include classic code. Inspect their resolved
+// bindings without emitting code or imposing the source-module dialect.
+pub(super) fn inspect_script(source: &Location, link: &mut ScriptLink<'_>) -> CompileResult<()> {
+    if !source.origin.input.contains("import") && !source.origin.input.contains("export") {
+        return Ok(());
+    }
+    GLOBALS.set(&Globals::new(), || {
+        let cm = SourceMap::default();
+        let file = cm.new_source_file(FileName::Anon.into(), source.origin.input.to_string());
+        let mut errors = vec![];
+        let mut program = swc_ecma_parser::parse_file_as_program(
+            &file,
+            Default::default(),
+            TARGET,
+            None,
+            &mut errors,
+        )
+        .map_err(|e| problem(source, &e, e.kind().msg()))?;
+        if let Some(e) = errors.first() {
+            return Err(problem(source, e, e.kind().msg()));
+        }
+        let unresolved = Mark::new();
+        program.mutate(resolver(unresolved, Mark::new(), false));
+        let mut imports = Imports {
+            source,
+            link,
+            unresolved,
+            verify: true,
+            error: None,
+            edits: vec![],
+            lazy: vec![],
+            preserve: false,
+        };
+        program.visit_mut_with(&mut imports);
+        imports.error.map_or(Ok(()), Err)
+    })
+}
 
 pub(super) fn javascript(
     source: &Location,
@@ -212,6 +255,7 @@ pub(super) fn javascript(
             program = program.apply(swc_ecma_transforms_typescript::strip(unresolved, top));
         }
         let mut imports = Imports {
+            verify: false,
             source,
             link,
             unresolved,
@@ -512,7 +556,7 @@ fn parse_sheet(
     Ok((sheet, visitor.observes_images))
 }
 
-mod closed_css;
+pub(super) mod closed_css;
 
 // Keep every public token for author styles and JS (including dynamically
 // inherited themes). Only selectors with impossible class tests can go.

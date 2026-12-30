@@ -238,6 +238,18 @@ fn read_state(bytes: &[u8], path: &Path, owner: &str) -> CompileResult<State> {
     Ok(old)
 }
 
+// Verification can run on a copied deployment without a journal. If it
+// exists, also check the exact managed set. Never open a path from it.
+pub(super) fn managed(cfg: &Config) -> CompileResult<Option<IndexMap<String, String>>> {
+    let path = state_path(&cfg.out);
+    if inspect(&path, &mut HashSet::new())?.is_none() {
+        return Ok(None);
+    }
+    let owner = paths::relative(cfg.out.parent().unwrap(), &cfg.src)?;
+    let bytes = fs::read(&path).map_err(|_| conflict(path.display()))?;
+    Ok(Some(read_state(&bytes, &path, &owner)?.files))
+}
+
 pub(super) fn saved(cfg: &Config) -> Option<super::restart::Saved> {
     let path = state_path(&cfg.out);
     inspect(&path, &mut HashSet::new()).ok()??;

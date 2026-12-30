@@ -1,5 +1,5 @@
 mod bindings;
-mod inline;
+pub(super) mod inline;
 use super::{Config, File, Files, PageRecord, output, paths, styles::Selection, transform};
 use crate::{
     CompileResult, CompiledHtml,
@@ -9,6 +9,22 @@ use bindings::{generated, initializer};
 use indexmap::{IndexMap, IndexSet};
 use inline::{inline, srcset};
 use std::{collections::HashMap, fmt::Write, rc::Rc};
+
+pub(super) fn attribute(
+    tag: &str,
+    key: &str,
+    value: &mut String,
+    rewrite: &mut impl FnMut(&str) -> CompileResult<String>,
+) -> CompileResult<()> {
+    match key {
+        "srcset" => *value = srcset(value, rewrite)?,
+        "imagesrcset" if tag == "link" => *value = srcset(value, rewrite)?,
+        "data" if tag == "object" => *value = rewrite(value)?,
+        "href" | "src" | "poster" | "xlink:href" => *value = rewrite(value)?,
+        _ => (),
+    }
+    Ok(())
+}
 
 #[derive(Clone)]
 struct Task {
@@ -546,13 +562,7 @@ pub(super) fn generate(
                 }
                 Ok(paths::url(out, &dest, &s.base) + tail)
             };
-            match key.as_str() {
-                "srcset" => *value = srcset(value, rewrite)?,
-                "imagesrcset" if node.tag == "link" => *value = srcset(value, rewrite)?,
-                "data" if node.tag == "object" => *value = rewrite(value)?,
-                "href" | "src" | "poster" | "xlink:href" => *value = rewrite(value)?,
-                _ => (),
-            }
+            attribute(&node.tag, key, value, &mut rewrite)?;
         }
         Ok(())
     })?;

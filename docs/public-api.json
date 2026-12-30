@@ -39,7 +39,7 @@
     },
     "examples": "compiler/tests/mappings.json",
     "commands": ["init","compile","build","check","test","analyze","watch","dev","serve","preview","release","dist","embed","openapi","studio","deploy","rollback","upgrade"],
-    "options": ["asset-mode","base","batch","check","config","css-mode","expect","help","host","html-mode","js-mode","json","list","manifest","manual","max-compress","menu","minify","no-manifest","no-manual","no-max-compress","no-minify","no-optimize","no-precompress","no-strict","no-studio","optimize","out-dir","output","pages","port","precompress","reload","rollback","src","ssr","strict","template","ui-root","version","write"]
+    "options": ["asset-mode","base","batch","check","config","css-mode","deep","expect","help","host","html-mode","js-mode","json","list","manifest","manual","max-compress","menu","minify","no-manifest","no-manual","no-max-compress","no-minify","no-optimize","no-precompress","no-strict","no-studio","optimize","out-dir","output","pages","port","precompress","reload","rollback","src","ssr","strict","template","ui-root","version","write"]
   },
   "version": "0.13.0",
   "metrics": {
@@ -1112,11 +1112,11 @@
       "dependencies": ["core/dom.js","core/handle.js","form/errors.js","form/fields.js","form/validation.js"],
       "destroy": true,
       "init": "createForm",
-      "transitiveBytes": 38744,
-      "minBundle": 16605,
-      "brotliBundle": 5895,
-      "directBytes": 14501,
-      "gzipBundle": 6481,
+      "transitiveBytes": 39876,
+      "minBundle": 16978,
+      "brotliBundle": 6036,
+      "directBytes": 14776,
+      "gzipBundle": 6625,
       "errors": "Invalid configuration throws. Validation and submission resolve boolean."
     },
     {
@@ -1147,11 +1147,11 @@
       "dependencies": ["components/form.js","core/dom.js","core/handle.js","form/errors.js","form/fields.js","form/render.js","form/validation.js"],
       "destroy": true,
       "init": "createDataForm",
-      "transitiveBytes": 42591,
-      "minBundle": 18868,
-      "brotliBundle": 6586,
+      "transitiveBytes": 43723,
+      "minBundle": 19240,
+      "brotliBundle": 6727,
       "directBytes": 1544,
-      "gzipBundle": 7241,
+      "gzipBundle": 7396,
       "errors": "Invalid configuration throws. Validation and submission resolve boolean."
     },
     {
@@ -1182,7 +1182,7 @@
       "dependencies": ["core/dom.js","core/handle.js","form/fields.js","form/render.js"],
       "destroy": true,
       "init": "createRepeat",
-      "transitiveBytes": 19150,
+      "transitiveBytes": 19970,
       "minBundle": 4646,
       "brotliBundle": 1830,
       "directBytes": 1967,
@@ -1974,11 +1974,11 @@
       "dependencies": ["components/data-form.js","components/form.js","core/dom.js","core/handle.js","form/errors.js","form/fields.js","form/render.js","form/validation.js","layouts/link.js","layouts/page.js"],
       "destroy": true,
       "init": "createFormPage",
-      "transitiveBytes": 47207,
-      "minBundle": 21345,
-      "brotliBundle": 7391,
+      "transitiveBytes": 48339,
+      "minBundle": 21717,
+      "brotliBundle": 7547,
       "directBytes": 1875,
-      "gzipBundle": 8161,
+      "gzipBundle": 8308,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
