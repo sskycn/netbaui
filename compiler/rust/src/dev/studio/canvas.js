@@ -125,14 +125,30 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
   sheet.href=location.origin+'/netbaui.css';
   doc.head.append(sheet);
   const rules=doc.createElement('style');
+  rules.textContent=baseStyle;
   doc.head.append(rules);
+  // Keep the base sheet and untouched project styles attached. Replacing
+  // the entire cascade makes even a text change restyle the whole iframe.
+  const sheets=[];
+  function syncSheets(next){
+    while(sheets.length>next.length)sheets.pop().remove();
+    next.forEach(({text,media},i)=>{
+      if(!sheets[i])sheets.push(doc.head.insertBefore(doc.createElement('style'),rules));
+      const el=sheets[i];
+      if(el.media!==(media || ''))el.media=media || '';
+      if(el.textContent!==text)el.textContent=text;
+    });
+  }
   let model,raw,selected,preview,drag,clipboard,hover,drop,editing,active;
   const nodes=()=>model.nodes.filter(n=>n.tag);
   const children=p=>nodes().filter(n=>n.owner===p);
   const name=n=>n.tag+(n.attrs.id?.value?'#'+n.attrs.id.value:'');
   const value=n=>decoder.decode(encoder.encode(raw).subarray(n.start,n.end));
   const find=target=>model?.nodes[target.closest?.('[data-node]')?.dataset.node];
-  const style=()=>{doc.documentElement.className=(preview?'':'design')+($('edges').classList.contains('active')?' edges':'');};
+  const style=()=>{
+    const value=(preview?'':'design')+($('edges').classList.contains('active')?' edges':'');
+    if(doc.documentElement.className!==value)doc.documentElement.className=value;
+  };
   function patch(changes,pos=selected?.start,files=[]){
     if(!active || preview || model.blocked) return notice('请等待源码解析完成，或切换到源码模式');
     if(pos!=null) pos+=changes.reduce((sum,c)=>sum+(c.start<pos && c.end<=pos?length(c.value)-(c.end-c.start):0),0);
@@ -525,6 +541,18 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
     editing=null;
     view.inert=false;
     const previous=model;
+    syncSheets(data?.sheets || []);
+    // Only a style edit with unchanged UTF-8 spans shares the exact node
+    // array between two distinct snapshots. Keep tree handlers and ranges.
+    if(data && data!==previous && data.nodes===previous?.nodes && !preview && !readOnly &&
+      previous.selection.length===1 && selected && selected.start===pos){
+      model=data;
+      raw=text;
+      active=!data.blocked;
+      pick(selected);
+      doc.documentElement.scrollTop=scroll;
+      return;
+    }
     const group=previous?.entry===data?.entry && previous?.selection?.length>1?previous.selection.map(item=>item.order):[];
     const reuse=data?.entry===previous?.entry && data?.nodes.length>0 && previous?.nodes.length===data.nodes.length && preview===readOnly &&
       data.nodes.every((n,i)=>n.tag===previous.nodes[i].tag && n.parent===previous.nodes[i].parent);
@@ -543,8 +571,6 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
     style();
     if(!reuse)doc.body.replaceChildren();
     for(const a of Array.from(doc.body.attributes)) doc.body.removeAttribute(a.name);
-    for(const el of doc.head.querySelectorAll('style')) el.remove();
-    rules.remove();
     if(!model){
       drawRows();
       view.replaceChildren(node('p','','打开 HTML 页面以使用设计工具。'));
@@ -559,14 +585,6 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
     if(model.appearance)doc.documentElement.dataset.nbTheme=model.appearance;
     applyAttrs(doc.body,model.body);
     model.batch=batch;
-    for(const {text,media} of model.sheets){
-      const el=doc.createElement('style');
-      if(media)el.media=media;
-      el.textContent=text;
-      doc.head.append(el);
-    }
-    rules.textContent=baseStyle;
-    doc.head.append(rules);
     model.nodes.forEach((n,i)=>{
       n.owner=model.nodes[n.parent] || null;
       const dest=n.owner?.el || doc.body;
@@ -641,9 +659,9 @@ function incremental(doc,n,edit){
   const shift=p=>p!=null && p>=edit.end?p+delta:p;
   const span=x=>({...x,start:shift(x.start),end:shift(x.end)});
   const attrs=fields=>Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,span(v)]));
-  const nodes=doc.nodes.map((a,j)=>{
+  const nodes=style && !delta?doc.nodes:doc.nodes.map((a,j)=>{
     if(plain && j===i+1)return {...a,value:edit.value};
-    if(!a.tag || a.end<edit.end)return a;
+    if(!a.tag || a.end<edit.end || (!delta && a!==n))return a;
     const b={...span(a),at:attr && a===n?a.at:shift(a.at),inner:shift(a.inner),close:shift(a.close)};
     if(a.text)b.text={...span(a.text),value:plain && a===n?edit.value:a.text.value};
     if(attr && a===n){

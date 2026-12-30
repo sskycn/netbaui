@@ -227,8 +227,14 @@ test('incremental title, style and text edits rebase UTF-8 ranges and fall back 
   page.on('request',r=>{if(r.url().endsWith('/work/scan'))scans++;});
   await property(page,'标题','山间 🚃');
   await expect(first).toHaveAttribute('title','山间 🚃');
+  await property(page,'外边距','2.75rem');
+  await expect(first).toHaveCSS('margin-left','44px');
+  const row=await page.locator('#tree button.active').elementHandle();
+  const sheet=await frame.locator('head style').first().elementHandle();
   await property(page,'外边距','2.25rem');
   await expect(first).toHaveCSS('margin-left','36px');
+  expect(await row.evaluate(el=>el.isConnected)).toBe(true);
+  expect(await sheet.evaluate(el=>el.isConnected && el.textContent.includes('2.25rem'))).toBe(true);
   await property(page,'无障碍名称','一');
   await expect(first).toHaveAttribute('aria-label','一');
   await property(page,'文本','春季');
