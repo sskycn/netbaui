@@ -1,14 +1,20 @@
 const token = document.querySelector('[name="studio-token"]').content;
 export const kinds = { list:'列表', detail:'详情', edit:'编辑', delete:'删除', create:'新增', action:'自定义操作' };
 
-export async function post(path, payload = {}, signal) {
+export async function post(path, payload = {}, signal, retries = 3) {
   const file = payload instanceof Blob;
   const response = await fetch('/' + path, {
     method:'POST', signal, headers:{ 'Content-Type':file ? 'application/octet-stream' : 'application/json', 'X-Netba-Studio':token },
     body:file ? payload : JSON.stringify(payload)
   });
+  // A 429 means the bounded queue rejected the request before dispatch.
+  // Never retry a write after a network failure or an ambiguous response.
+  if (response.status === 429 && retries && !signal?.aborted) {
+    await new Promise(resolve=>setTimeout(resolve,80*(4-retries)));
+    return post(path,payload,signal,retries-1);
+  }
   if (!response.headers.get('Content-Type')?.includes('application/json')) {
-    throw new Error(response.status === 413 ? path.startsWith('source/') ? '源码请求过大，请缩小页面' : file || path.startsWith('batch/') ? '文档或批次超过 4 MiB' : '配置超过 1 MiB，请减少操作或列' : 'Studio 会话已结束，请重新打开开发地址');
+    throw new Error(response.status === 413 ? (path.startsWith('source/') || path.startsWith('work/')) ? '源码请求过大，请缩小页面' : file || path.startsWith('batch/') ? '文档或批次超过 4 MiB' : '配置超过 1 MiB，请减少操作或列' : 'Studio 会话已结束，请重新打开开发地址');
   }
   const value = await response.json();
   if (!response.ok) throw Object.assign(new Error(value.error),{diagnostic:value.diagnostic});
@@ -66,10 +72,14 @@ export function editHistory(undo, redo, snapshot, restore, limit = 60) {
     update();
     if (focused && button.disabled) other.focus();
   }
-  undo.onclick = () => move(past, future, undo, redo);
-  redo.onclick = () => move(future, past, redo, undo);
-  update();
+  function connect() {
+    undo.onclick = () => move(past, future, undo, redo);
+    redo.onclick = () => move(future, past, redo, undo);
+    update();
+  }
+  connect();
   return {
+    connect,
     remember() {
       if (past.length >= limit) past.shift();
       past.push(snapshot());

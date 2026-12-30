@@ -16,6 +16,26 @@ Open the **NetbaUI Studio** URL printed in the terminal. Each session gets a sep
 
 For batch generation and CI checks, use [`netbaui openapi`](openapi-cli.md). The editor and CLI share `.netbaui/studio.json`. Reload Studio after writing changes from the command line.
 
+## Visual workbench
+
+Choose **可视化工作台** from Studio or a running project in the launcher. The workbench loads at `/workbench` on the Studio port. **工具** opens the existing theme, OpenAPI, CRUD and static page editors. Use the project button to return to the launcher when working in a multi-project session.
+
+### Build a home page
+
+1. Choose **新建**, enter `pages/home.html` relative to your configured source directory and select **空白页面**. Use **响应式首页** to start with all five sections. To work on an existing home page, open it in **页面** and review its contents before editing.
+2. Drag **导航栏**, **图文区域**, **卡片列表**, **联系表单** and **页脚** onto the canvas. Drop on an edge to reorder or in the middle of a container to nest. To append a section, click **根节点** then the component. The DOM tree accepts the same gestures. Use **预览示例** to inspect the default source. Components with an optional JS controller show a module example. Inserting those examples adds the native host. Integrate the controller and its cleanup in your module when needed.
+3. Double-click a leaf to edit text. Select an element to edit properties, reuse a Class or choose normal flow, Flex or Grid. The style inspector adds reusable class rules in the page head. **生效范围** selects the base, 900 px or 600 px breakpoint. Existing inline styles retain their priority. Use the source editor for arbitrary CSS, fragments without a head, event handlers and dynamic templates.
+4. Check desktop, tablet, phone or a custom viewport. **分屏** synchronizes the editor and static canvas. The canvas approximates component markup, loads local linked CSS and supported raster images, and never runs project scripts. **预览** hides editing overlays. **运行** opens the saved development build on its own origin for testing scripts, layouts, themes and form behavior. Supply your own form handling before deployment.
+5. **保存** stages all changed tabs, checks the candidate build, then shows the original and proposed files. Confirm to write and rebuild. **构建** performs a full development build of saved files. Use `netbaui-rs build --max-compress` in the project for optimized distribution. The editor, component catalog and selection markers stay out of the site.
+
+Use Ctrl or Command with S to review, Z to undo, Shift+Z to redo and C/V to copy and paste elements. Escape selects the parent, Enter selects the first child, Alt+Up/Down reorders siblings and Delete removes an element. The toolbar and inspector provide equivalent buttons. Drag the side dividers or focus a divider and use the arrow keys.
+
+### Source and draft safety
+
+**文件** filters by path and supports creating, copying, moving and renaming source files and directories. Edit HTML, NBHTML, CSS, JS and TS under the configured source root. Managed documents stay read-only. Moves preserve source contents and leave import paths unchanged. A broken reference detected by the staged build blocks publication. The editor rejects hidden paths, links, overwrites during creation and directory transfers containing unsupported files. Limits include 4 MiB per text file, 16 MiB per review request, 48 open tabs and 5,000 canvas nodes.
+
+The editor patches verified byte ranges in the current source. Comments, dynamic expressions and unsupported constructs can restrict structural edits. Use **源码** to edit them directly. Save the project before closing the tab or stopping the server. Browser session storage can recover unsaved tabs on reload at the same address, subject to the browser's storage limit. Layout preferences use local storage. Keep secrets out of project source. Focus, refresh and save check for external changes. **比较与合并** lets you reload or edit a merged draft for another review. Disk contents are checked again at apply time.
+
 ## Manage local projects
 
 Run `netbaui-rs studio DIRECTORY` with an existing, trusted workspace directory. Open the printed **NetbaUI Projects** URL. The launcher lists immediate child directories containing `netbaui.config.json`. Names start with a letter or digit and contain only letters, digits, `-` and `_` (128 UTF-8 bytes maximum). Symbolic links are excluded. **创建项目** uses `init` and requires a new directory. **启动** starts the same development tools as `dev --reload`. Each editor opens in a separate tab. Keep the tab open to retain its unsaved draft. Refreshing the manager leaves those tabs running.
@@ -35,7 +55,7 @@ Choose **项目页面** to search the last successful build by title, source, pa
 3. Drag adjacent text-only headings, paragraphs, buttons, badges, tags or alerts to swap them. Alternatively select an item and activate **上移** or **下移** with Enter. Moves stop at comments, expressions and unrecognized markup. Undo and redo share a tab-local history, up to 60 changes depending on file size.
 4. Choose **审阅源码** to compile a temporary copy and inspect the proposed change. Follow the line link for an error in this file. Only **应用到项目** writes the reviewed change. An external edit invalidates the review. Copy your draft before reopening and merging manually.
 
-The editor patches UTF-8 ranges without serializing the document tree. It preserves unedited content including the BOM, line endings, unknown markup, scripts and front matter. Edit dynamic expressions, custom behavior and unlisted elements directly in the text. New lines use the first line ending in the file. Files are limited to 4 MiB and the outline to 1,000 entries. Keep one writer per page. The source module loads on demand (13,924 bytes, 5,106 with Node 24 gzip level 9) and stays outside site bundles.
+The editor patches UTF-8 ranges without serializing the document tree. It preserves unedited content including the BOM, line endings, unknown markup, scripts and front matter. Edit dynamic expressions, custom behavior and unlisted elements directly in the text. New lines use the first line ending in the file. Files are limited to 4 MiB and the outline to 1,000 entries. Keep one writer per page. The source editor and its shared range helpers load on demand and stay outside site bundles.
 
 The **清空筛选** button resets filters, dependent options and paging. Required filters clear the table until the next valid search. Field errors use visible text and native validity feedback.
 

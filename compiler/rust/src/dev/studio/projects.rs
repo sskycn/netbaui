@@ -54,6 +54,7 @@ fn launch(
     tx: mpsc::Sender<Message>,
     rx: mpsc::Receiver<Message>,
     ready: mpsc::Sender<Result<String>>,
+    manager: String,
 ) -> Result<()> {
     let project = Project::open(options.clone()).map_err(|e| e.to_string())?;
     let mut config = project.config();
@@ -81,12 +82,12 @@ fn launch(
     drop(project);
     let project = Project::open(options.clone()).map_err(|e| e.to_string())?;
     store::Workspace::from_project(&project)?;
-    let editor = Studio::start(options, &project, tx.clone())?;
+    let editor = Studio::start(options, &project, tx.clone(), Some(manager))?;
     worker(project, Some(preview), Some(editor), tx, rx, Some(ready))
 }
 
 impl Session {
-    fn start(dir: PathBuf, ui_root: Option<PathBuf>) -> Result<Self> {
+    fn start(dir: PathBuf, ui_root: Option<PathBuf>, manager: String) -> Result<Self> {
         let options = ProjectOptions {
             cwd: dir,
             ui_root,
@@ -99,7 +100,7 @@ impl Session {
         let worker = thread::Builder::new()
             .name("netbaui-project".into())
             .spawn(move || {
-                if let Err(error) = launch(options, tx, rx, ready.clone()) {
+                if let Err(error) = launch(options, tx, rx, ready.clone(), manager) {
                     eprintln!("NetbaUI Studio: {error}");
                     let _ = ready.send(Err(error));
                 }
@@ -124,6 +125,7 @@ enum Action {
 }
 
 struct Manager {
+    url: String,
     root: PathBuf,
     ui_root: Option<PathBuf>,
     sessions: BTreeMap<String, Session>,
@@ -156,7 +158,7 @@ impl Manager {
                 if self.sessions.len() >= 4 {
                     return Err("请先停止一个项目，最多同时运行四个项目".into());
                 }
-                let session = Session::start(dir, self.ui_root.clone())?;
+                let session = Session::start(dir, self.ui_root.clone(), self.url.clone())?;
                 self.sessions.insert(name, session);
             }
             Action::Stop { name } => {
@@ -183,6 +185,7 @@ impl Manager {
 
 pub(crate) fn run(root: &Path, ui_root: Option<PathBuf>) -> Result<()> {
     let mut manager = Manager {
+        url: String::new(),
         root: root
             .canonicalize()
             .ok()
@@ -197,6 +200,7 @@ pub(crate) fn run(root: &Path, ui_root: Option<PathBuf>) -> Result<()> {
     let server = Arc::new(Server::http(("127.0.0.1", 0)).map_err(|e| e.to_string())?);
     let host = server.server_addr().to_string();
     let origin = format!("http://{host}");
+    manager.url = format!("{origin}/");
     let token = nonce()?;
     let index = include_str!("projects.html").replace("SESSION_TOKEN", &token);
     let stop = server.clone();

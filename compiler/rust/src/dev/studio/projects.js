@@ -14,7 +14,10 @@ function row([name, url]) {
     link.target = '_blank';
     link.rel = 'noopener';
     link.textContent = '进入编辑器';
-    li.append(link);
+    const bench = link.cloneNode();
+    bench.href = url+'workbench';
+    bench.textContent = '可视化工作台';
+    li.append(bench,link);
   }
   const button = document.createElement('button');
   button.textContent = url ? '停止' : '启动';

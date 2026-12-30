@@ -86,6 +86,18 @@ pub(super) fn read(root: &Path, file: &str) -> Result<Option<String>> {
     }
 }
 impl Workspace {
+    pub(super) fn managed(&self, entry: &str) -> bool {
+        self.state
+            .hashes
+            .keys()
+            .any(|key| key.eq_ignore_ascii_case(entry))
+            || self
+                .state
+                .documents
+                .keys()
+                .any(|slug| entry.eq_ignore_ascii_case(&format!("{}/{slug}.html", self.pages)))
+    }
+
     pub(super) fn handwritten(&self, entry: &str) -> Result<String> {
         let relative = entry
             .strip_prefix(&self.pages)
@@ -103,13 +115,7 @@ impl Workspace {
         {
             return Err("请选择 HTML 或 nbhtml 页面".into());
         }
-        if self.state.hashes.contains_key(entry)
-            || self
-                .state
-                .documents
-                .keys()
-                .any(|slug| relative == format!("{slug}.html"))
-        {
+        if self.managed(entry) {
             return Err("请在对应的托管编辑器中修改页面".into());
         }
         let path = target(&self.root, &format!("{}/{entry}", self.src))?;
@@ -301,6 +307,8 @@ impl Workspace {
             id: nonce()?,
             revision: self.revision.clone(),
             changes: Vec::new(),
+            folders: vec![],
+            copies: vec![],
             preserved: Vec::new(),
             notes: Vec::new(),
         })
@@ -447,6 +455,10 @@ pub struct Plan {
     #[serde(skip)]
     pub(super) revision: String,
     pub(super) changes: Vec<Change>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) folders: Vec<(String, bool)>,
+    #[serde(skip)]
+    pub(super) copies: Vec<(String, String)>,
     preserved: Vec<String>,
     pub notes: Vec<String>,
 }
@@ -543,7 +555,10 @@ impl Plan {
     }
 
     pub fn apply(self, ws: &Workspace, build: impl FnOnce() -> Result<()>) -> Result<()> {
-        if ws.revision != self.revision || self.conflicts() || self.changes.is_empty() {
+        if ws.revision != self.revision
+            || self.conflicts()
+            || (self.changes.is_empty() && self.folders.is_empty())
+        {
             return Err(STALE.into());
         }
         for change in &self.changes {
@@ -551,9 +566,22 @@ impl Plan {
                 return Err(STALE.into());
             }
         }
+        for (source, digest) in &self.copies {
+            if hash(&read(&ws.root, source)?.ok_or(STALE)?) != *digest {
+                return Err(STALE.into());
+            }
+        }
+        let mut removed = vec![];
         let mut completed = 0;
         let mut dirs = Vec::new();
         let result = (|| {
+            for (name, create) in &self.folders {
+                if *create {
+                    let dir = target(&ws.root, name)?;
+                    fs::create_dir(&dir).map_err(|e| e.to_string())?;
+                    dirs.push(dir);
+                }
+            }
             for change in &self.changes {
                 let path = target(&ws.root, &change.file)?;
                 let mut parent = path.parent().unwrap();
@@ -574,10 +602,27 @@ impl Plan {
                 )?;
                 completed += 1;
             }
+            // Only empty directories can be removed. Concurrent additions
+            // abort the move and are never recursively deleted.
+            for (name, create) in self.folders.iter().rev() {
+                if !create {
+                    let dir = target(&ws.root, name)?;
+                    fs::remove_dir(&dir).map_err(|e| e.to_string())?;
+                    removed.push(name);
+                }
+            }
             build()
         })();
         if result.is_err() {
             let mut conflicts = Vec::new();
+            for name in removed.into_iter().rev() {
+                if target(&ws.root, name)
+                    .and_then(|dir| fs::create_dir(dir).map_err(|e| e.to_string()))
+                    .is_err()
+                {
+                    conflicts.push(name.clone());
+                }
+            }
             for change in self.changes[..completed].iter().rev() {
                 let rollback = replace(
                     &ws.root,
@@ -669,6 +714,8 @@ mod tests {
             id: "plan".into(),
             revision: ws.revision.clone(),
             changes: Vec::new(),
+            folders: vec![],
+            copies: vec![],
             preserved: Vec::new(),
             notes: Vec::new(),
         };

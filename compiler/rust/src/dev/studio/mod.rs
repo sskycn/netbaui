@@ -1,4 +1,5 @@
 //! Separate loopback editor. Only the dev worker owns the project and writes files.
+mod canvas;
 mod contract;
 mod dictionary;
 mod document;
@@ -7,6 +8,7 @@ pub(crate) mod openapi;
 pub(crate) mod projects;
 mod source;
 mod store;
+mod work;
 pub(crate) use store::upgrade;
 mod sync;
 
@@ -33,14 +35,16 @@ struct Review {
 }
 
 pub(super) struct Call {
+    build: bool,
     review: Option<Box<Review>>,
     reply: Sender<Result<Value>>,
 }
 
-fn dispatch(tx: &Sender<Message>, review: Option<Review>) -> Result<Value> {
+fn dispatch(tx: &Sender<Message>, review: Option<Review>, build: bool) -> Result<Value> {
     let (reply, rx) = mpsc::channel();
     tx.send(Message::Studio(Call {
         review: review.map(Box::new),
+        build,
         reply,
     }))
     .map_err(|_| "请重新启动开发服务")?;
@@ -57,14 +61,23 @@ fn edit(
     body: &[u8],
 ) -> Result<Value> {
     use openapi::editor;
-    if matches!(path, "/plan" | "/batch/plan" | "/source/plan") {
+    if matches!(
+        path,
+        "/plan" | "/batch/plan" | "/source/plan" | "/work/plan"
+    ) {
         *pending = None;
     }
     let workspace = store::Workspace::open(options)?;
     match path {
         "/source" | "/source/scan" => source::inspect(&workspace, body, path == "/source/scan"),
-        "/source/plan" => {
-            let plan = source::review(&workspace, options, body)?;
+        "/work/tree" | "/work/read" | "/work/scan" => work::inspect(&workspace, path, body),
+        "/work/build" => dispatch(tx, None, true),
+        "/source/plan" | "/work/plan" => {
+            let plan = if path == "/work/plan" {
+                work::review(&workspace, options, body)?
+            } else {
+                source::review(&workspace, options, body)?
+            };
             let result = plan.describe();
             *pending = Some(Review { plan, batch: None });
             Ok(result)
@@ -102,7 +115,7 @@ fn edit(
             if let Some(batch) = &review.batch {
                 batch.verify(&workspace, request["confirmed"] == true)?;
             }
-            dispatch(tx, Some(review))
+            dispatch(tx, Some(review), false)
         }
         _ => Err("Unsupported request".into()),
     }
@@ -126,12 +139,20 @@ impl Studio {
         format!("http://{}/", self.server.server_addr())
     }
 
-    pub fn start(options: ProjectOptions, project: &Project, tx: Sender<Message>) -> Result<Self> {
+    pub fn start(
+        options: ProjectOptions,
+        project: &Project,
+        tx: Sender<Message>,
+        manager: Option<String>,
+    ) -> Result<Self> {
         let server = Arc::new(Server::http(("127.0.0.1", 0)).map_err(|e| e.to_string())?);
         let host = server.server_addr().to_string();
         let origin = format!("http://{host}");
         let csrf = nonce()?;
         let index = include_str!("index.html").replace("SESSION_TOKEN", &csrf);
+        let bench = include_str!("workbench.html")
+            .replace("SESSION_TOKEN", &csrf)
+            .replace("MANAGER_URL", manager.as_deref().unwrap_or(""));
         let ui = project.ui_dist().to_owned();
         let listener = server.clone();
         // Keep slow network reads off the editor listener and the build worker.
@@ -179,6 +200,13 @@ impl Studio {
                     } else if req.method() == &Method::Get {
                         let (mime, data): (&str, &[u8]) = match path.as_str() {
                             "/" => ("text/html", index.as_bytes()),
+                            "/workbench" => ("text/html", bench.as_bytes()),
+                            "/workbench.css" => ("text/css", include_bytes!("workbench.css")),
+                            "/workbench.js" => ("text/javascript", include_bytes!("workbench.js")),
+                            "/canvas.js" => ("text/javascript", include_bytes!("canvas.js")),
+                            "/library.js" => ("text/javascript", include_bytes!("library.js")),
+                            "/inspector.js" => ("text/javascript", include_bytes!("inspector.js")),
+                            "/ranges.js" => ("text/javascript", include_bytes!("ranges.js")),
                             "/studio.css" => ("text/css", include_bytes!("studio.css")),
                             "/studio.js" => ("text/javascript", include_bytes!("studio.js")),
                             "/source.js" => ("text/javascript", include_bytes!("source.js")),
@@ -227,6 +255,11 @@ impl Studio {
                         || !matches!(
                             path.as_str(),
                             "/state"
+                                | "/work/tree"
+                                | "/work/read"
+                                | "/work/scan"
+                                | "/work/build"
+                                | "/work/plan"
                                 | "/source"
                                 | "/source/scan"
                                 | "/source/plan"
@@ -251,7 +284,10 @@ impl Studio {
                         let mut body = Vec::new();
                         let limit = if file || path.starts_with("/batch/") {
                             document::LIMIT
-                        } else if path == "/reconcile" || path.starts_with("/source/") {
+                        } else if path == "/reconcile"
+                            || path.starts_with("/source/")
+                            || path.starts_with("/work/")
+                        {
                             16 * MAX_BODY
                         } else {
                             MAX_BODY
@@ -285,7 +321,7 @@ impl Studio {
                             }
                             continue;
                         }
-                        let (code, response) = match dispatch(&tx, None) {
+                        let (code, response) = match dispatch(&tx, None, false) {
                             Ok(value) => (200, value),
                             Err(error) => (409, crate::diagnostic::editor_error(error)),
                         };
@@ -325,6 +361,21 @@ impl Studio {
 
     pub fn handle(&mut self, call: Call, project: &mut Project, preview: &Preview) {
         let result = store::Workspace::open(&self.options).and_then(|workspace| {
+            let mut publish = |request| {
+                let start = std::time::Instant::now();
+                let report = project.build(request).map_err(|e| e.to_string())?;
+                preview.published(&project.config(), &report.manifest);
+                self.published(&report.manifest);
+                crate::report(&report);
+                Ok(json!({
+                    "ok":true, "ms":start.elapsed().as_millis(),
+                    "totals":report.manifest.totals, "rebuilt":report.rebuilt,
+                    "warnings":report.warnings
+                }))
+            };
+            if call.build {
+                return publish(BuildRequest::Full);
+            }
             let Some(review) = call.review else {
                 let mut state =
                     workspace.describe(self.diagnostic.as_ref().map(|e| e.message.as_str()));
@@ -340,16 +391,20 @@ impl Studio {
                     return Ok(json!({"ok":true}));
                 }
             }
+            let changes = &review.plan.changes;
+            let request =
+                if review.plan.folders.is_empty() && changes.iter().all(|c| c.kind == "patch") {
+                    let paths = changes.iter().map(|c| workspace.root.join(&c.file));
+                    BuildRequest::Changed(paths.collect())
+                } else {
+                    BuildRequest::Full
+                };
+            let mut result = Value::Null;
             review.plan.apply(&workspace, || {
-                let report = project
-                    .build(BuildRequest::Full)
-                    .map_err(|e| e.to_string())?;
-                preview.published(&project.config(), &report.manifest);
-                self.published(&report.manifest);
-                crate::report(&report);
+                result = publish(request)?;
                 Ok(())
             })?;
-            Ok(json!({"ok":true}))
+            Ok(result)
         });
         let _ = call.reply.send(result);
     }

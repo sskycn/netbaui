@@ -20,6 +20,8 @@ NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具，覆�
 
 ## 可选 HTML 编译器
 
+在[可视化工作台](docs/dev-studio.zh-CN.md#可视化工作台)中拖拽组件制作响应式页面、编辑源码，并在保存前审阅改动。
+
 运行 `netbaui dev`，打开终端中的 [NetbaUI Studio](docs/dev-studio.zh-CN.md) 地址，即可调整主题、从文件或 URL 导入 OpenAPI 或 Swagger 文档（JSON、YAML），在[页面设计](docs/dev-studio.zh-CN.md#设计生成页面)中配置表格列、查询条件、表单字段和操作按钮，用模拟数据实时预览。通过[数据字典和关联接口](docs/dev-studio.zh-CN.md#数据字典和关联接口)配置枚举名称、远程下拉和多级联动。接口变更后可同步页面和请求逻辑，审阅差异后写入项目。仅需应用预览时使用 `netbaui dev --no-studio`。
 
 用 [`netbaui-rs upgrade`](docs/compiler-rust.zh-CN.md#离线升级生成项目) 离线预览接口页升级，写入前核对计划，需要时可按备份回滚。

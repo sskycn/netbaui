@@ -148,7 +148,7 @@ pub fn run(
     let config = project.config();
     let preview = serve.then(|| Preview::start(&config, reload)).transpose()?;
     let studio = editor
-        .map(|options| studio::Studio::start(options, &project, tx.clone()))
+        .map(|options| studio::Studio::start(options, &project, tx.clone(), None))
         .transpose()?;
     worker(project, preview, studio, tx, rx, None)
 }

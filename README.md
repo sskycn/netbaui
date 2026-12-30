@@ -20,6 +20,8 @@ Standard table filters accept `filter: 'boolean'`, `'text'`, `'number'` or `'dat
 
 ## Optional HTML compiler
 
+Open the [visual workbench](docs/dev-studio.md#visual-workbench) to design responsive pages, edit source files and review changes before saving.
+
 Run `netbaui dev` and open the local [NetbaUI Studio](docs/dev-studio.md) address printed in the terminal. Adjust themes, import OpenAPI or Swagger from a file or URL (JSON or YAML), and [design columns, filters, forms and action buttons](docs/dev-studio.md#design-generated-pages) with a simulated preview. Use [dictionaries and related APIs](docs/dev-studio.md#dictionaries-and-related-apis) for enum labels, remote options and cascading selects. Sync generated pages and requests when the API changes, then review and apply the source changes. Use `netbaui dev --no-studio` for the application preview alone.
 
 Use the [Studio batch editor](docs/dev-studio.md#edit-a-batch-visually) to edit `netbaui.openapi.json`, select operations by resource, configure pages and menus and review incremental changes. Run [`netbaui openapi api.yaml --menu`](docs/openapi-cli.md) to preview pages, navigation and requests. Add `--write` to apply. Use a [batch file](docs/openapi-example/netbaui.openapi.json) to select multiple sources and run `netbaui openapi --check --json` in CI.

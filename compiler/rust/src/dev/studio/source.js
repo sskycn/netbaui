@@ -1,11 +1,8 @@
 // The textarea normalizes line ends. Keep the original string separately
 // and apply only the range which actually changed in its displayed value.
 import { action, choose, editHistory, labelled, node, post } from './controls.js';
-
+import { escape, encoder, decoder, splice, typed } from './ranges.js';
 const $ = name => document.getElementById('source-'+name);
-const encoder = new TextEncoder();
-const decoder = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
-const normalize = text => text.replace(/\r\n?/g,'\n');
 const components = {
   'nb-button':['按钮','<nb-button variant="primary">按钮</nb-button>'],
   'nb-card':['卡片','<nb-card title="卡片"><p>正文</p></nb-card>'],
@@ -25,37 +22,6 @@ const components = {
   'nb-dialog':['对话框','<nb-dialog id="info" title="详情"><nb-button close>关闭</nb-button></nb-dialog>'],
   'p':['正文','<p>正文</p>']
 };
-function splice(text, changes) {
-  const bytes=encoder.encode(text);
-  const parts=[];
-  let cursor=0;
-  for (const {start,end,value} of changes.sort((a,b)=>a.start-b.start || a.end-b.end)) {
-    if (start<cursor || end<start || end>bytes.length) throw new Error('元素位置已改变，请重新选择');
-    parts.push(decoder.decode(bytes.subarray(cursor,start)),value);
-    cursor=end;
-  }
-  return parts.join('')+decoder.decode(bytes.subarray(cursor));
-}
-function typed(raw, value, newline) {
-  const old=normalize(raw);
-  let lo=0, tail=0;
-  while (lo<old.length && old[lo]===value[lo]) lo++;
-  while (tail<Math.min(old.length,value.length)-lo && old.at(-1-tail)===value.at(-1-tail)) tail++;
-  const offset=i=>{
-    let p=0;
-    while (i-->0) {
-      if (raw[p]==='\r' && raw[p+1]==='\n') p++;
-      p++;
-    }
-    return p;
-  };
-  return raw.slice(0,offset(lo))+value.slice(lo,value.length-tail).replaceAll('\n',newline)+raw.slice(offset(old.length-tail));
-}
-function escape(value) {
-  const entities={'&':'amp','<':'lt','>':'gt','"':'quot','{':'#123','}':'#125','@':'#64'};
-  return value.replace(/[&<>"{}@]/g,c=>'&'+entities[c]+';');
-}
-
 export function openSource(entry,initial,review) {
   const dialog=$('editor'), code=$('code'), fields=$('fields'), list=$('blocks'), sample=$('sample');
   const {revision,digest}=initial;

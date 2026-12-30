@@ -68,7 +68,13 @@ pub(super) fn inspect(ws: &Workspace, body: &[u8], scan: bool) -> Result<Value> 
     Ok(value)
 }
 
-fn outline(raw: &str, template: bool) -> Result<Value> {
+pub(super) fn parse(
+    raw: &str,
+    template: bool,
+) -> Result<(
+    swc_html_ast::Document,
+    impl Fn(swc_common::BytePos) -> usize,
+)> {
     let mut html = raw.trim_start_matches('\u{feff}');
     if template && html.lines().next() == Some("---") {
         let mut lines = html.split_inclusive('\n');
@@ -81,9 +87,14 @@ fn outline(raw: &str, template: bool) -> Result<Value> {
     let file = cm.new_source_file(swc_common::FileName::Anon.into(), html.to_owned());
     let tree = parse_file_as_document(&file, ParserConfig::default(), &mut vec![])
         .map_err(|_| "无法定位页面元素")?;
-    let offset = |pos: swc_common::BytePos| {
-        raw.len() - file.src.len() + pos.0.saturating_sub(file.start_pos.0) as usize
-    };
+    let base = raw.len() - file.src.len();
+    let offset =
+        move |pos: swc_common::BytePos| base + pos.0.saturating_sub(file.start_pos.0) as usize;
+    Ok((tree, offset))
+}
+
+fn outline(raw: &str, template: bool) -> Result<Value> {
+    let (tree, offset) = parse(raw, template)?;
     let mut pending: Vec<_> = tree
         .children
         .iter()

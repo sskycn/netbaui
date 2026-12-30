@@ -49,6 +49,15 @@ test('the local project manager isolates projects, live previews and unsaved dra
       return editor;
     };
     const first=await edit('existing');
+    const bench=row('existing').getByRole('link',{name:'可视化工作台'});
+    await expect(bench).toHaveAttribute('href',first.url()+'workbench');
+    const work=context.waitForEvent('page');
+    await bench.click();
+    const panel=await work;
+    await expect(panel.locator('#tabs')).toContainText('index.html');
+    await panel.locator('#project').click();
+    await expect(panel.getByRole('link',{name:'新建、打开或停止项目 ↗'})).toHaveAttribute('href',home);
+    await panel.close();
     const field=first.locator('#columns').getByLabel('name 显示名称');
     await field.fill('Pending draft');
     await page.getByLabel('项目名称').fill('second');
@@ -64,7 +73,7 @@ test('the local project manager isolates projects, live previews and unsaved dra
     expect(readFileSync(join(cwd,'second/src/pages/index.nbhtml'),'utf8')).toContain('render: ssg');
     expect((await request.post(second.url()+'state',{headers:await studioHeaders(first.url()),data:{}})).status()).toBe(403);
     await page.reload();
-    await expect(row('existing').getByRole('link')).toHaveAttribute('href',first.url());
+    await expect(row('existing').getByRole('link',{name:'进入编辑器'})).toHaveAttribute('href',first.url());
     await second.close();
     page.once('dialog',prompt=>prompt.accept());
     await row('second').getByRole('button',{name:'停止'}).click();
