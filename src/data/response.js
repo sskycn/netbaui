@@ -26,21 +26,25 @@ export async function decodeResponse(response, mode = 'auto', operation = '') {
   return data;
 }
 
-export async function requestHttp({ operation, method, path, query, headers, body, signal, responseType }) {
-  const url = new URL(path, location.origin);
-  for (const [key, value] of Object.entries(query || {})) {
-    if (value != null) for (const entry of Array.isArray(value) ? value : [value]) url.searchParams.append(key, entry);
-  }
-  const fields = new Headers(headers);
-  const json = body != null && !(body instanceof FormData);
-  if (json) fields.set('Content-Type', 'application/json');
-  const payload = json ? JSON.stringify(body) : body;
-  let response;
-  try {
-    response = await fetch(url, { method, signal, headers:fields, body:payload });
-  } catch (cause) {
-    if (signal?.aborted || cause.name === 'AbortError') throw cause;
-    throw failure('network', operation + ' · ' + cause.message, undefined, undefined, cause);
-  }
-  return decodeResponse(response, responseType, operation);
+// The host supplies its transport and URL base. Importing a UI module
+// must never select a network implementation on behalf of the project.
+export function createRequest(transport, origin) {
+  return async function request({ operation, method, path, query, headers, body, signal, responseType }) {
+    const url = new URL(path, origin);
+    for (const [key, value] of Object.entries(query || {})) {
+      if (value != null) for (const entry of Array.isArray(value) ? value : [value]) url.searchParams.append(key, entry);
+    }
+    const fields = new Headers(headers);
+    const json = body != null && !(body instanceof FormData);
+    if (json) fields.set('Content-Type', 'application/json');
+    const payload = json ? JSON.stringify(body) : body;
+    let response;
+    try {
+      response = await transport(url, { method, signal, headers:fields, body:payload });
+    } catch (cause) {
+      if (signal?.aborted || cause.name === 'AbortError') throw cause;
+      throw failure('network', operation + ' · ' + cause.message, undefined, undefined, cause);
+    }
+    return decodeResponse(response, responseType, operation);
+  };
 }

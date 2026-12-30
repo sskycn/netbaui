@@ -2148,7 +2148,7 @@
     "data/controls.js": ["button","toolbar"],
     "data/local.js": ["localPage","localProcessor"],
     "data/query.js": ["checkRows","columnsFor","cursorToken","filterValue","integer","pageOptions","pages","remotePage","snapshot","validDate"],
-    "data/response.js": ["decodeResponse","requestHttp"],
+    "data/response.js": ["createRequest","decodeResponse"],
     "data/routes.js": ["routeState","router"],
     "data/schedule.js": ["actionRunner","scheduler"],
     "data/values.js": ["aggregate","compareField","convert","convertParameters","formatted","sortRows"],

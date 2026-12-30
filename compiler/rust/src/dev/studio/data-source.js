@@ -179,7 +179,7 @@ function generate(model,debug,legacy){
     };
     add('data/schedule',['scheduler',events.length && 'actionRunner']);
     add('data/values',[sorted && 'sortRows',stats && 'aggregate',typed && api && 'convertParameters',typed && kinds.has('table') && 'compareField',format && 'formatted']);
-    add('data/response',[standard && 'requestHttp']);
+    add('data/response',[standard && 'createRequest']);
     if(dynamic)imports.push("import { createDataForm } from '@netba/ui/data-form';");
     add('form/binding',[dynamic && 'controlField',kinds.has('form') && 'recordOf',controls && 'groupOf',controls && 'readGroup',kinds.has('value') && 'writeGroup',kinds.has('form') && 'fillForm']);
     add('data/routes',[sources.some(s=>s.type==='route') && 'router']);

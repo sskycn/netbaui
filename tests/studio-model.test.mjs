@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {aggregate,formatted,sortRows,convert} from '../src/data/values.js';
-import {decodeResponse,requestHttp} from '../src/data/response.js';
+import {decodeResponse,createRequest} from '../src/data/response.js';
 import {actionRunner,scheduler} from '../src/data/schedule.js';
 import {routeState} from '../src/data/routes.js';
 import {catalogSource,impact,readCatalog} from '../compiler/rust/src/dev/studio/catalog.js';
@@ -54,14 +54,10 @@ test('all empty 2xx writes succeed, HTTP and invalid JSON failures stay distingu
   await assert.rejects(decodeResponse(new Response('not json'),'json'),{kind:'parse',status:200});
   await assert.rejects(decodeResponse(new Response('<html>',{status:503})),{kind:'http',status:503});
   await assert.rejects(decodeResponse(new Response('{"errors":{"q":"wrong"}}',{status:422})),{kind:'http',fields:{q:'wrong'}});
-  const prev=globalThis.fetch;
   let calls=0;
-  try{
-    globalThis.location=new URL('https://example.invalid/');
-    globalThis.fetch=async()=>{calls++;throw new TypeError('offline');};
-    await assert.rejects(requestHttp({path:'/post',method:'POST',body:{a:1}}),{kind:'network'});
-    assert.equal(calls,1);
-  }finally{globalThis.fetch=prev;delete globalThis.location;}
+  const request=createRequest(async()=>{calls++;throw new TypeError('offline');},'https://example.invalid/');
+  await assert.rejects(request({path:'/post',method:'POST',body:{a:1}}),{kind:'network'});
+  assert.equal(calls,1);
 });
 
 test('topological scheduling batches a diamond and drops work on disposal',async()=>{

@@ -30,6 +30,7 @@ function transform(s, data) {
 `;
 
 export const request=(typed,defaultRequest)=>String.raw`
+${defaultRequest?'const requestHttp = createRequest(fetch, location.origin);':''}
 async function send(s, {query, body}, signal, adapter${defaultRequest?' = requestHttp':''}) {
   ${typed?'convertParameters(s.fields, query, body);':''}
   const path = s.url.replace(/\{([\w-]+)\}/g, (_, key) => {
