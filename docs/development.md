@@ -154,6 +154,8 @@ The shared measurement bundles all exports from the five `src/core/*.js` files i
 
 ## Review
 
+Run `node scripts/review/packing.mjs BASELINE_KIT CANDIDATE_KIT` from this checkout with unpacked native kits. The [packing review](packing-review.md) explains the edit, restart, peak memory and transfer measurements. Use `scripts/review/restart.mjs` for comparisons that require identical output across both kits.
+
 The browser suites use production files at 360, 768, 1280 and 1920 CSS pixels. The native suite disables page JavaScript except for showcase controls. The interaction and lifecycle suites enable it. Chromium alone emulates forced colors and 2× visual viewport scaling. Inspect the screenshots under `test-results/` for clipping, contrast, focus, wrapping, alignment, stacking and table overflow. Each run replaces its own results.
 
 The [lifecycle test](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/tests/lifecycle.spec.mjs) instruments 1,000 dialog, loading and pending tooltip cycles, 100 anchored popovers and toasts, then 12 concurrent confirmations. It checks callback counts, unsettled work, DOM balance, handlers, timers, animation frames, observers and scroll restoration. This measures resource ownership, without proving heap reachability or OS accessibility behavior.

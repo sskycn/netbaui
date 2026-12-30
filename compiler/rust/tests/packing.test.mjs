@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { crc32 } from 'node:zlib';
 import { project } from '../../src/index.mjs';
 import { binary, root } from '../../src/native.mjs';
 
@@ -393,7 +394,7 @@ test('reviewed controllers keep runtime classes, public tokens and author styles
   assert.equal(sheet(),full);
   for (const unknown of [
     'document.querySelector("body").className=location.hash;',
-    'document.querySelector("body").classList.add("nb-calendar");',
+    'document.querySelector("body").classList.add(location.hash);',
     'const a=document.createElement("a"); a.className="nb-"+location.hash;',
     'const elem=document.querySelector("main"); elem["innerHTML"]="";',
     'const f=setup; f("#other");',
@@ -567,5 +568,228 @@ test('a write nested in a property receiver or key still protects read-only impo
     const mod=await import(pathToFileURL(f.path('main.js')));
     assert.throws(()=>mod.run(),TypeError,write);
     assert.equal(mod.count,1);
+  }
+});
+
+test('CSS edges keep images alive through alias removal, inlining, edits and failed builds',async t=>{
+  const f=fixture(t);
+  f.config({inlineAssets:true});
+  f.src('pages/index.html','<link rel="stylesheet" href="../main.css"><img src="../copy.png" alt="copy">');
+  f.src('main.css','@import "./nested/theme.css";');
+  const theme='p{background:url("../copy.png?v=2#icon")}';
+  f.src('nested/theme.css',theme);
+  f.src('copy.png',black);
+  const app=project({cwd:f.cwd,maxCompress:true,manifest:true});
+  t.after(()=>app.dispose());
+  const verify=m=>{
+    for (const page of m.pages) for (const name of [page.html,...Object.keys(page.assets)]) {
+      assert.ok(existsSync(f.path(name)),name);
+      assert.equal(m.files.find(x=>x.path===name)?.hash,createHash('sha256').update(readFileSync(f.path(name))).digest('hex'));
+    }
+    assert.ok('copy.png' in m.pages.find(p=>p.html==='index.html').assets);
+    assert.deepEqual(readFileSync(f.path('copy.png')),black);
+    assert.match(f.read('nested/theme.css'),/copy\.png\?v=2#icon/);
+  };
+  verify((await app.build()).manifest);
+  f.src('a.png',black);
+  f.src('pages/other.html','<img src="../a.png" alt="other">');
+  verify((await app.build({changes:['a.png','pages/other.html']})).manifest);
+  f.src('nested/theme.css','p{background:url(../missing.png)}');
+  await assert.rejects(app.build({changes:['nested/theme.css']}));
+  verify(JSON.parse(f.read('netbaui-manifest.json')));
+  f.src('nested/theme.css','p{color:blue}');
+  const changed=await app.build({changes:['nested/theme.css']});
+  assert.deepEqual(changed.rebuilt,['pages/index.html']);
+  assert.ok(!existsSync(f.path('copy.png')));
+  f.src('nested/theme.css',theme);
+  const current=(await app.build({changes:['nested/theme.css']})).manifest;
+  verify(current);
+  f.run(['build','--manifest','--out-dir','clean']);
+  assert.deepEqual(current,JSON.parse(readFileSync(join(f.cwd,'clean/netbaui-manifest.json'),'utf8')));
+});
+
+test('literal module URLs and responsive preloads retain non-module assets across a restart',t=>{
+  const f=fixture(t);
+  f.src('pages/a.html','<script type="module" src="../code/a.ts"></script>');
+  f.src('code/a.ts','export const icon=new URL(`../art/pixel.png?v=1#mark`,import.meta.url);');
+  f.src('pages/b.html','<link rel="preload" as="image" imagesrcset="../art/b.png 2x"><img src="../art/pixel.png" alt="same">');
+  f.src('art/pixel.png',black);
+  f.src('art/b.png',white);
+  f.config({inlineAssets:true});
+  const first=f.build();
+  const a=first.pages.find(p=>p.html==='a.html');
+  assert.ok(a.dependencies.includes('art/pixel.png'));
+  assert.ok('art/pixel.png' in a.assets);
+  assert.match(f.read('code/a.js'),/pixel\.png\?v=1#mark/);
+  assert.match(f.read('b.html'),/imagesrcset=["']?art\/b\.png 2x/);
+  assert.deepEqual(readFileSync(f.path('art/b.png')),white);
+  assert.deepEqual(readFileSync(f.path('art/pixel.png')),black);
+  assert.deepEqual(f.build(),first);
+  f.src('art/pixel.png',white);
+  assert.notDeepEqual(f.build(),first);
+  assert.deepEqual(readFileSync(f.path('art/pixel.png')),white);
+  f.src('code/a.ts','export const icon=new URL("../missing.png", import.meta.url);');
+  f.run(['build'],/missing\.png/);
+  assert.deepEqual(readFileSync(f.path('art/pixel.png')),white);
+});
+
+test('image metadata is identified at chunk boundaries and repeated URLs stay external',async t=>{
+  const f=fixture(t);
+  f.config({inlineAssets:true});
+  const image='<img src="../pixel.png" alt="Pixel">';
+  const chunk=(name,data)=>{
+    const header=Buffer.alloc(4),checksum=Buffer.alloc(4);
+    header.writeUInt32BE(data.length);
+    const body=Buffer.concat([Buffer.from(name),data]);
+    checksum.writeUInt32BE(crc32(body));
+    return Buffer.concat([header,body,checksum]);
+  };
+  const png=part=>Buffer.concat([black.subarray(0,33),part,black.subarray(33)]);
+  f.src('pages/index.html',image);
+  f.src('pixel.png',png(chunk('tEXt',Buffer.from('example\0acTL'))));
+  const app=project({cwd:f.cwd,maxCompress:true,manifest:true});
+  t.after(()=>app.dispose());
+  await app.build();
+  assert.match(f.read('index.html'),/data:image\/png/);
+  for (const bytes of [png(chunk('acTL',Buffer.alloc(8))),black.subarray(0,29),black]) {
+    f.src('pixel.png',bytes);
+    await app.build({changes:['pixel.png']});
+    assert.equal(f.read('index.html').includes('data:image/png'),bytes===black);
+  }
+  f.src('pages/index.html',image.repeat(10));
+  await app.build({changes:['pages/index.html']});
+  assert.doesNotMatch(f.read('index.html'),/data:image/);
+});
+
+test('finite DOM class expressions shrink CSS and unconstrained scripts fall back',t=>{
+  const f=fixture(t);
+  f.src('pages/a.html','<div id="target"></div><script type="module" src="../main.ts"></script>');
+  const full=readFileSync(join(root,'dist/netbaui.min.css'),'utf8');
+  const check=source=>{
+    f.src('main.ts',source);
+    f.build();
+    return f.read('_netba/styles-shared.min.css');
+  };
+  const setup='const el=document.getElementById("target");';
+  const finite=setup+'const tone=location.hash?"danger":"primary";el.className=`nb-button nb-button-${tone}`;'+
+    'el.classList.add("nb-card","nb-stack");el.classList.toggle("nb-divider",!!location.hash);'+
+    'el.classList.replace("nb-stack","nb-flex");el.classList.remove("nb-badge");';
+  const sheet=check(finite);
+  for(const name of ['button-primary','button-danger','card','stack','divider','flex','badge']) assert.ok(sheet.includes('.nb-'+name),name);
+  assert.doesNotMatch(sheet,/\.nb-calendar-nav/);
+  const assigned=check('const family="nb-";document.body.setAttribute("class",family+"card");');
+  assert.match(assigned,/\.nb-card/);
+  assert.doesNotMatch(assigned,/\.nb-calendar-nav/);
+  const many='const x=location.hash?"a":"b";'+setup+'el.className="nb-"+x+x+x+x+x+x;';
+  assert.equal(check(many),full);
+  const controller=check('import {createSelect as select} from "@netba/ui/select";'+setup+'select(el,{searchable:true});el.classList.add("nb-card");');
+  assert.match(controller,/\.nb-choice-panel/);
+  assert.match(controller,/\.nb-card/);
+  assert.doesNotMatch(controller,/\.nb-calendar-nav/);
+  for (const expr of ['el.className=location.hash','el.classList.add("nb-"+location.hash)',
+    'el.className=`nb-${location.search}`','el.classList.add(...location.hash.split(" "))',
+    'el.classList.add(make())','el.innerHTML=location.hash','el[location.hash]="nb-card"']) {
+    assert.equal(check(finite+expr+';'),full,expr);
+  }
+});
+
+test('a native form page omits schema rendering only with closed direct calls and exclusive imports',async t=>{
+  const f=fixture(t);
+  f.src('pages/index.html','<form id="form"></form><script type="module" src="../main.js"></script>');
+  const header='import {createFormPage as openForm} from "@netba/ui/form-page";';
+  const native=header+'openForm("#form",{form:{onSubmit(){}}});';
+  const schema='openForm("#form",{form:{fields:[{name:"farm"}]}});';
+  const app=project({cwd:f.cwd,maxCompress:true,manifest:true,precompress:false});
+  t.after(()=>app.dispose());
+  const build=async (source,first=false)=>{
+    f.src('main.js',source);
+    const {manifest}=await app.build(first?{}:{changes:['main.js']});
+    const js=manifest.files.filter(file=>file.path.endsWith('.js')).map(file=>f.read(file.path)).join('');
+    assert.match(js,/Control name or owner mismatch/);
+    return js.includes('Expected a detached native control');
+  };
+  assert.equal(await build(native,true),false);
+  for (const call of [schema,'export {openForm};','const init=openForm;init("#form",options);',
+    'openForm("#form",{form:{...options}});','openForm("#form",options);',
+    'openForm("#form",{["form"]:options});','openForm("#form",{get form(){return options}});',
+    'import {createDataForm} from "@netba/ui/data-form";createDataForm("#form",options);',
+    'import("@netba/ui/form-page");']) {
+    assert.equal(await build(native+call),true,call);
+  }
+  assert.equal(await build(native),false);
+});
+
+test('an unchanged image page reconsiders inlining as shared references appear and disappear',async t=>{
+  const f=fixture(t);
+  f.config({inlineAssets:true});
+  f.src('pages/a.html','<img alt="A" src="../pixel.png">');
+  f.src('pages/b.html','B');
+  f.src('pixel.png',black);
+  const app=project({cwd:f.cwd,maxCompress:true,manifest:true});
+  t.after(()=>app.dispose());
+  const initial=await app.build();
+  assert.match(f.read('a.html'),/data:image\/png/);
+  for(const [html,shared] of [['B2',false],['<style>div{background:url(../pixel.png)}</style>',true],['B',false]]){
+    f.src('pages/b.html',html);
+    const {manifest,rebuilt}=await app.build({changes:['pages/b.html']});
+    assert.deepEqual(rebuilt,['pages/b.html']);
+    assert.equal(f.read('a.html').includes('data:image/png'),!shared);
+    assert.equal(existsSync(f.path('pixel.png')),shared);
+    if(html==='B')assert.deepEqual(manifest,initial.manifest);
+    f.run(['build','--manifest','--out-dir','clean']);
+    assert.deepEqual(manifest,JSON.parse(readFileSync(join(f.cwd,'clean/netbaui-manifest.json'),'utf8')));
+  }
+});
+
+test('author styles that observe source URLs keep original image names',t=>{
+  const f=fixture(t);
+  f.config({inlineAssets:true});
+  f.src('pages/a.html','<link rel="stylesheet" href="../app.css"><img alt="A" src="../pixel.png">');
+  f.src('app.css','@import "./theme.css";');
+  f.src('theme.css','img[src$="pixel.png"]{border:1px solid}');
+  f.src('pixel.png',black);
+  f.build();
+  assert.match(f.read('a.html'),/pixel\.png/);
+  assert.deepEqual(readFileSync(f.path('pixel.png')),black);
+});
+
+test('restart fingerprints contextual source without sharing page options or retaining data',t=>{
+  const f=fixture(t);
+  const markup='<nb-select searchable></nb-select><script type="module" src="../app.js"></script>';
+  const source='import {nb_1Options} from "@netba/options";console.log(nb_1Options);';
+  f.src('pages/a.html',markup);
+  f.src('app.js',source);
+  const build=()=>f.run(['build','--manifest','--json']);
+  const first=JSON.parse(build());
+  assert.deepEqual(first.rebuilt,['pages/a.html']);
+  assert.deepEqual(JSON.parse(build()).rebuilt,[]);
+  const state=readFileSync(join(f.cwd,'.dist.netbaui-state.json'),'utf8');
+  assert.ok(!state.includes('console.log'));
+  f.src('app.js',source.replace('log','dir'));
+  assert.deepEqual(JSON.parse(build()).rebuilt,['pages/a.html']);
+  assert.match(f.read('app.js'),/console\.dir/);
+  f.src('pages/b.html',markup);
+  f.run(['build','--manifest'],/NB5001.*Two outputs/);
+  assert.match(f.read('app.js'),/console\.dir/);
+  assert.ok(!existsSync(f.path('b.html')));
+});
+
+test('URL constructors respect lexical bindings, origin, and opaque data',t=>{
+  const f=fixture(t);
+  f.src('pages/a.html','<script type="module" src="../app.js"></script>'+
+    '<object data="../art/pixel.png"></object>');
+  f.src('pages/b.html','<script type="module">const url=new URL("../art/a.png",import.meta.url);console.log(url)</script>');
+  f.src('app.js','export function make(URL){return new URL("ignored.png",import.meta.url)}'+
+    'export const remote=new URL("remote.png","https://example.org/");'+
+    'export const data=new URL("data:image/png,hi",import.meta.url);');
+  f.src('art/pixel.png',black);
+  f.src('art/a.png',white);
+  const manifest=f.build();
+  assert.match(f.read('a.html'),/data=["']?art\/pixel\.png/);
+  assert.match(f.read('b.html'),/["']art\/a\.png["']/);
+  assert.match(f.read('app.js'),/ignored\.png/);
+  for(const [i,path] of ['art/pixel.png','art/a.png'].entries()) {
+    assert.ok(manifest.pages[i].dependencies.includes(path));
+    assert.ok(existsSync(f.path(path)));
   }
 });

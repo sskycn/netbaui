@@ -14,6 +14,8 @@ use swc_ecma_minifier::option::{CompressOptions, ExtraOptions, MangleOptions, Mi
 use swc_ecma_transforms_base::{fixer::fixer, hygiene::hygiene, resolver};
 use swc_ecma_visit::{VisitMut, VisitMutWith};
 
+// Module specifiers can be linked. URL assets must keep their browser identity.
+pub(super) type ScriptLink<'a> = dyn FnMut(&str, usize, bool) -> CompileResult<String> + 'a;
 pub(super) type Link<'a> = dyn FnMut(&str, usize) -> CompileResult<String> + 'a;
 
 pub(super) fn location(file: &str, input: &str) -> Location {
@@ -52,7 +54,7 @@ pub(super) struct Script {
 
 struct Imports<'a> {
     source: &'a Location,
-    link: &'a mut Link<'a>,
+    link: &'a mut ScriptLink<'a>,
     unresolved: Mark,
     lazy: Vec<String>,
     preserve: bool,
@@ -61,7 +63,7 @@ struct Imports<'a> {
 }
 
 impl Imports<'_> {
-    fn rewrite(&mut self, literal: &mut Str) {
+    fn rewrite(&mut self, literal: &mut Str, module: bool) {
         if self.error.is_some() {
             return;
         }
@@ -76,6 +78,7 @@ impl Imports<'_> {
         match (self.link)(
             value,
             source_offset(self.source, literal.span.lo.0 as usize),
+            module,
         ) {
             Ok(name) if name != value => {
                 self.edits
@@ -89,17 +92,32 @@ impl Imports<'_> {
     }
 }
 
+fn literal_url(expr: &mut Expr) -> Option<&mut Str> {
+    let expr = expr.unwrap_parens_mut();
+    if let Expr::Tpl(t) = expr
+        && t.exprs.is_empty()
+        && let Some(value) = t.quasis[0].cooked.clone()
+    {
+        *expr = Expr::Lit(Lit::Str(Str {
+            span: t.span,
+            value,
+            raw: None,
+        }));
+    }
+    expr.as_mut_lit()?.as_mut_str()
+}
+
 impl VisitMut for Imports<'_> {
     fn visit_mut_import_decl(&mut self, node: &mut ImportDecl) {
-        self.rewrite(&mut node.src)
+        self.rewrite(&mut node.src, true)
     }
     fn visit_mut_named_export(&mut self, node: &mut NamedExport) {
         if let Some(s) = &mut node.src {
-            self.rewrite(s)
+            self.rewrite(s, true)
         }
     }
     fn visit_mut_export_all(&mut self, node: &mut ExportAll) {
-        self.rewrite(&mut node.src)
+        self.rewrite(&mut node.src, true)
     }
     fn visit_mut_ident(&mut self, id: &mut Ident) {
         if id.sym == "require" && id.ctxt.has_mark(self.unresolved) && self.error.is_none() {
@@ -110,6 +128,34 @@ impl VisitMut for Imports<'_> {
         self.preserve |= prop.kind == MetaPropKind::ImportMeta;
     }
 
+    fn visit_mut_new_expr(&mut self, node: &mut NewExpr) {
+        // Only the global constructor and an exact import.meta.url base have
+        // a known resolution context. Leave arbitrary URLs and workers alone.
+        if let Expr::Ident(id) = node.callee.unwrap_parens()
+            && id.sym == "URL"
+            && id.ctxt.has_mark(self.unresolved)
+            && let Some([path, base]) = node.args.as_deref_mut()
+            && path.spread.is_none()
+            && base.spread.is_none()
+            && let Expr::Member(m) = base.expr.unwrap_parens()
+            && m.prop.is_ident_with("url")
+            && matches!(m.obj.unwrap_parens(), Expr::MetaProp(p) if p.kind == MetaPropKind::ImportMeta)
+            && let Some(literal) = literal_url(&mut path.expr)
+            && let Some(raw) = literal.value.as_str()
+            && !super::paths::external(raw)
+            && let (name, _) = super::paths::split_url(raw)
+            && !name.ends_with('/')
+            && !super::paths::is_html(name)
+            && let Some(ext) = std::path::Path::new(name)
+                .extension()
+                .and_then(|s| s.to_str())
+            && !matches!(ext, "js" | "ts" | "cjs" | "mjs" | "mts")
+        {
+            self.rewrite(literal, false);
+        }
+        node.visit_mut_children_with(self);
+    }
+
     fn visit_mut_call_expr(&mut self, node: &mut CallExpr) {
         if matches!(&node.callee, Callee::Expr(expr) if matches!(expr.unwrap_parens(), Expr::Ident(id) if id.sym == "eval"))
         {
@@ -118,19 +164,8 @@ impl VisitMut for Imports<'_> {
         if matches!(node.callee, Callee::Import(_))
             && let Some(arg) = node.args.first_mut()
         {
-            let expr = arg.expr.unwrap_parens_mut();
-            if let Expr::Tpl(t) = expr
-                && t.exprs.is_empty()
-                && let Some(value) = t.quasis[0].cooked.clone()
-            {
-                *expr = Expr::Lit(Lit::Str(Str {
-                    span: t.span,
-                    value,
-                    raw: None,
-                }));
-            }
-            if let Expr::Lit(Lit::Str(lit)) = expr {
-                self.rewrite(lit);
+            if let Some(lit) = literal_url(&mut arg.expr) {
+                self.rewrite(lit, true);
                 if let Some(raw) = lit.value.as_str()
                     && !super::paths::external(raw)
                 {
@@ -151,7 +186,7 @@ pub(super) fn javascript(
     owner: String,
     minify: bool,
     shared: bool,
-    link: &mut Link<'_>,
+    link: &mut ScriptLink<'_>,
 ) -> CompileResult<super::File> {
     GLOBALS.set(&Globals::new(), || {
         let cm: Lrc<SourceMap> = Default::default();
@@ -339,6 +374,7 @@ fn print(
 struct CssLinks<'a> {
     link: &'a mut Link<'a>,
     classes: Option<&'a mut Vec<String>>,
+    observes_images: bool,
     error: Option<Box<Diagnostic>>,
 }
 impl CssLinks<'_> {
@@ -365,12 +401,25 @@ impl CssLinks<'_> {
     }
 }
 impl CssVisit for CssLinks<'_> {
+    fn visit_mut_attribute_selector(&mut self, selector: &mut swc_css_ast::AttributeSelector) {
+        self.observes_images |= selector.name.value.value.eq_ignore_ascii_case("src");
+    }
+
     fn visit_mut_class_selector(&mut self, selector: &mut ClassSelector) {
         if let Some(classes) = &mut self.classes {
             classes.push(selector.text.value.to_string())
         }
     }
     fn visit_mut_import_href(&mut self, href: &mut ImportHref) {
+        let target = match href {
+            ImportHref::Str(s) => Some(s.value.as_ref()),
+            ImportHref::Url(url) => match url.value.as_deref() {
+                Some(UrlValue::Str(s)) => Some(s.value.as_ref()),
+                Some(UrlValue::Raw(s)) => Some(s.value.as_ref()),
+                None => None,
+            },
+        };
+        self.observes_images |= target.is_none_or(super::paths::external);
         match href {
             ImportHref::Str(s) => self.string(s),
             ImportHref::Url(url) => self.visit_mut_url(url),
@@ -378,6 +427,8 @@ impl CssVisit for CssLinks<'_> {
     }
     fn visit_mut_function(&mut self, func: &mut swc_css_ast::Function) {
         use swc_css_ast::{ComponentValue, FunctionName, Token};
+        self.observes_images |=
+            matches!(&func.name, FunctionName::Ident(n) if n.value.eq_ignore_ascii_case("attr"));
         // Custom properties keep their token stream. Only image-set() and
         // url() expose string URLs, never arbitrary strings or type("...").
         if let FunctionName::Ident(name) = &func.name
@@ -426,6 +477,14 @@ pub(super) fn stylesheet(
     link: Option<&mut Link<'_>>,
     classes: Option<&mut Vec<String>>,
 ) -> CompileResult<Stylesheet> {
+    Ok(parse_sheet(source, link, classes)?.0)
+}
+
+fn parse_sheet(
+    source: &Location,
+    link: Option<&mut Link<'_>>,
+    classes: Option<&mut Vec<String>>,
+) -> CompileResult<(Stylesheet, bool)> {
     let cm = SourceMap::default();
     let file = cm.new_source_file(FileName::Anon.into(), source.origin.input.to_string());
     let mut errors = vec![];
@@ -443,13 +502,14 @@ pub(super) fn stylesheet(
     let mut visitor = CssLinks {
         link: &mut resolve,
         classes,
+        observes_images: false,
         error: None,
     };
     sheet.visit_mut_with(&mut visitor);
     if let Some(e) = visitor.error {
         return Err(e);
     }
-    Ok(sheet)
+    Ok((sheet, visitor.observes_images))
 }
 
 mod closed_css;
@@ -526,12 +586,12 @@ pub fn css(
     minify: bool,
     link: Option<&mut Link<'_>>,
     classes: Option<&BTreeSet<String>>,
-) -> CompileResult<Vec<u8>> {
-    let mut sheet = stylesheet(source, link, None)?;
+) -> CompileResult<(Vec<u8>, bool)> {
+    let (mut sheet, observes_images) = parse_sheet(source, link, None)?;
     if minify {
         reduce_rules(&mut sheet, classes);
     }
-    Ok(print_css(&mut sheet, minify).into_bytes())
+    Ok((print_css(&mut sheet, minify).into_bytes(), observes_images))
 }
 
 pub(super) fn distribution_css(source: &Location, lint: bool) -> CompileResult<serde_json::Value> {
@@ -560,7 +620,7 @@ fn css_links_are_syntax_aware() {
     let text = r#"@import url("d.css") layer(base) screen;
 .a { --x:url("./one.svg"); --y:url(two.svg); background:image-set("b.png" 1x,url(c.png) 2x);content:"url(fake)"; }"#;
     let mut links = vec![];
-    let bytes = css(
+    let (bytes, _) = css(
         &location("style.css", text),
         true,
         Some(&mut |url, _| {
@@ -583,7 +643,7 @@ fn css_links_are_syntax_aware() {
 
 #[test]
 fn merge_adjacent_simple_rules_only() {
-    let css = css(
+    let (css, _) = css(
         &location(
             "site.css",
             ".a{color:red}.a{color:red}.b{color:red}.x{color:blue}.a{color:red}",

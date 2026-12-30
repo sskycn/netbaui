@@ -6,16 +6,22 @@ use crate::{
     CompileResult, HtmlMode,
     html::{self, Location, Node},
 };
-use base64::prelude::*;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     rc::Rc,
 };
 
 #[derive(Clone, Default, PartialEq)]
-pub(super) struct Rewrites {
+struct Rewrites {
+    candidates: BTreeMap<String, String>,
     urls: BTreeMap<String, String>,
     hints: Vec<String>,
+}
+
+pub(super) struct Rendered {
+    plan: Rewrites,
+    output: File,
+    inline: bool,
 }
 
 pub(super) fn html_file(cfg: &Config, page: &PageRecord, root: &Node) -> CompileResult<File> {
@@ -149,63 +155,21 @@ fn sheets(
     Ok(split)
 }
 
-fn mime(name: &str) -> Option<&'static str> {
-    Some(match name.rsplit_once('.')?.1 {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "webp" => "image/webp",
-        "avif" => "image/avif",
-        "gif" => "image/gif",
-        "svg" => "image/svg+xml",
-        _ => return None,
-    })
-}
+mod images;
 
-// Only regular eager images. A second reference from a download, responsive
-// source, fragment or other attribute must keep its original URL.
-fn images(root: &Node, urls: &mut HashSet<String>) -> bool {
-    for (key, value) in &root.attrs {
-        match key.as_str() {
-            "src"
-                if root.tag == "img"
-                    && root.attrs.iter().all(|(key, _)| {
-                        matches!(
-                            key.as_str(),
-                            "src"
-                                | "class"
-                                | "alt"
-                                | "width"
-                                | "height"
-                                | "title"
-                                | "id"
-                                | "role"
-                                | "aria-hidden"
-                        )
-                    })
-                    && !value.contains(['#', '?']) =>
-            {
-                urls.insert(value.clone());
-            }
-            "src" | "srcset" | "poster" | "xlink:href" => return false,
-            "href" if root.tag != "link" && !value.starts_with('#') => return false,
-            _ => {}
-        }
-    }
-    root.children.iter().all(|n| images(n, urls))
-}
-
-fn update(root: &mut Node, changes: &Rewrites) {
+fn update<'a>(root: &mut Node, changes: &'a Rewrites, applied: &mut HashSet<&'a str>) {
     for (key, value) in &mut root.attrs {
         if matches!(
             (root.tag.as_str(), key.as_str()),
             ("link", "href") | ("img", "src")
-        ) && let Some(new) = changes.urls.get(value)
+        ) && let Some((old, new)) = changes.urls.get_key_value(value)
         {
+            applied.insert(old);
             value.clone_from(new);
         }
     }
     for child in &mut root.children {
-        update(child, changes);
+        update(child, changes, applied);
     }
 }
 
@@ -229,7 +193,18 @@ fn render(cfg: &Config, page: &PageRecord, root: &Node, changes: &Rewrites) -> C
         return html_file(cfg, page, root);
     }
     let mut tree = root.clone();
-    update(&mut tree, changes);
+    let mut applied = HashSet::with_capacity(changes.urls.len());
+    update(&mut tree, changes, &mut applied);
+    if let Some(missing) = changes
+        .urls
+        .keys()
+        .find(|name| !applied.contains(name.as_str()))
+    {
+        return Err(root.at.error(
+            "NB5001",
+            format!("Missing rewrite target {missing} in {}", page.html),
+        ));
+    }
     html_file(cfg, page, &tree)
 }
 
@@ -245,63 +220,7 @@ pub(super) fn finish(
     if !next.pages.values().any(|p| p.pending.is_some()) {
         return Ok(());
     }
-    let mut images_by_hash = HashMap::<_, Vec<String>>::new();
-    let mut occurrences = HashMap::<&str, usize>::new();
-    let can_pack_images =
-        cfg.settings.styles.is_empty() && next.pages.values().any(|p| p.classes.is_some());
-    for page in pages.iter().filter(|_| can_pack_images) {
-        for name in page.assets.keys() {
-            if let Some(kind) = mime(name) {
-                let count = occurrences.entry(name).or_default();
-                *count += 1;
-                if *count > 1 {
-                    continue;
-                }
-                let file = &files[name];
-                // SVG may contain relative URLs. Keep its directory and never
-                // replace it with a data URL. Animated images retain identity.
-                let animated = match kind {
-                    "image/gif" => true,
-                    "image/png" => file.data.windows(4).any(|b| b == b"acTL"),
-                    "image/webp" => file.data.windows(4).any(|b| b == b"ANIM"),
-                    "image/avif" => file.data.windows(4).any(|b| b == b"avis"),
-                    _ => false,
-                };
-                if animated {
-                    continue;
-                }
-                let dir = if kind == "image/svg+xml" {
-                    name.rsplit_once('/').map(|p| p.0.to_owned())
-                } else {
-                    None
-                };
-                images_by_hash
-                    .entry((file.hash.clone(), kind, dir))
-                    .or_default()
-                    .push(name.clone());
-            }
-        }
-    }
-    let mut choices = HashMap::new();
-    for ((_, kind, _), mut names) in images_by_hash {
-        let shared = names.len() > 1 || occurrences[names[0].as_str()] > 1;
-        names.sort_by(|a, b| a.len().cmp(&b.len()).then(a.cmp(b)));
-        for name in &names {
-            let data = &files[name].data;
-            if shared && name != &names[0] {
-                choices.insert(name.clone(), names[0].clone());
-            } else if !shared
-                && cfg.settings.inline_assets
-                && kind != "image/svg+xml"
-                && data.len() <= 4096
-            {
-                choices.insert(
-                    name.clone(),
-                    format!("data:{kind};base64,{}", BASE64_STANDARD.encode(data)),
-                );
-            }
-        }
-    }
+    let choices = images::choices(cfg, pages, files, old, next);
     let mut obsolete = HashSet::new();
     for page in pages.iter_mut() {
         let built = &next.pages[&page.entry];
@@ -322,16 +241,21 @@ pub(super) fn finish(
             page.assets
                 .insert(to.clone(), built.assets.styles.unwrap().reason());
         }
-        let mut inline = vec![];
-        let mut urls = HashSet::new();
-        if built.classes.is_some() && !choices.is_empty() && images(root, &mut urls) {
-            for name in built.record.assets.keys() {
-                if let Some(to) = choices.get(name)
-                    && urls.contains(&url(name))
-                {
-                    if to.starts_with("data:") {
-                        inline.push((name, to));
-                    } else {
+        if built.classes.is_some() && !choices.is_empty() {
+            for name in built
+                .record
+                .assets
+                .keys()
+                .filter(|n| built.assets.usage.images.contains_key(*n))
+            {
+                match choices.get(name) {
+                    None => continue,
+                    Some(images::Choice::Inline) => {
+                        changes
+                            .candidates
+                            .insert(name.clone(), files[name].hash.clone());
+                    }
+                    Some(images::Choice::Alias(to)) => {
                         changes.urls.insert(url(name), url(to));
                         obsolete.insert(name.clone());
                         let reason = page.assets.shift_remove(name).unwrap();
@@ -345,19 +269,22 @@ pub(super) fn finish(
             .get(&page.entry)
             .filter(|p| Rc::ptr_eq(p, built))
             .and_then(|_| old.rendered.get(&page.entry))
-            .filter(|(plan, _)| *plan == changes);
-        let mut output = match cached {
-            Some((_, file)) => file.clone(),
-            None => render(cfg, page, root, &changes)?,
+            .filter(|cache| cache.plan == changes);
+        // Remember both accepted and rejected trials. An unrelated edit can
+        // introduce a second consumer without changing this page's source.
+        let (mut output, mut inline) = match cached {
+            Some(cache) => (cache.output.clone(), cache.inline),
+            None => (render(cfg, page, root, &changes)?, false),
         };
-        // Test one batch against the actual compressed HTML. A small request
-        // allowance per encoding accounts for an additional HTTP exchange.
-        if !inline.is_empty() {
+        if cached.is_none() && !changes.candidates.is_empty() {
             let mut trial = changes.clone();
             let mut saved = 0;
-            for (name, data) in &inline {
-                trial.urls.insert(url(name), (*data).clone());
-                saved += 2 * (files[*name].data.len() + 96);
+            for name in changes.candidates.keys() {
+                trial
+                    .urls
+                    .insert(url(name), images::data_url(name, &files[name].data));
+                // Include the extra HTTP exchange for both encodings.
+                saved += 2 * (files[name].data.len() + 96);
             }
             let mut cost = |file| {
                 compression::cost(
@@ -371,19 +298,27 @@ pub(super) fn finish(
                 && cost(&candidate)? <= cost(&output)? + saved
             {
                 output = candidate;
-                changes = trial;
-                for (name, _) in inline {
-                    obsolete.insert(name.clone());
-                    page.assets.shift_remove(name);
-                }
+                inline = true;
+            }
+        }
+        if inline {
+            for name in changes.candidates.keys() {
+                obsolete.insert(name.clone());
+                page.assets.shift_remove(name);
             }
         }
         if !built.assets.hints {
             page.assets.sort_by(|a, _, b, _| paths::order(a, b));
         }
         if retain {
-            next.rendered
-                .insert(page.entry.clone(), (changes, output.clone()));
+            next.rendered.insert(
+                page.entry.clone(),
+                Rendered {
+                    plan: changes,
+                    output: output.clone(),
+                    inline,
+                },
+            );
         }
         if files.insert(page.html.clone(), output).is_some() {
             return Err(root

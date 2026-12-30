@@ -1040,7 +1040,7 @@
       "dependencies": ["core/dom.js","data/query.js"],
       "destroy": true,
       "init": "createPagination",
-      "transitiveBytes": 17044,
+      "transitiveBytes": 17872,
       "minBundle": 5793,
       "brotliBundle": 2387,
       "directBytes": 7714,
@@ -1077,11 +1077,11 @@
       "dependencies": ["components/dropdown.js","components/loading.js","components/pagination.js","components/popover.js","core/dom.js","core/floating.js","core/handle.js","core/overlay.js","core/position.js","data/controls.js","data/local.js","data/query.js","data/view.js"],
       "destroy": true,
       "init": "createTable",
-      "transitiveBytes": 68873,
-      "minBundle": 34847,
-      "brotliBundle": 11741,
-      "directBytes": 18755,
-      "gzipBundle": 12975,
+      "transitiveBytes": 68955,
+      "minBundle": 34769,
+      "brotliBundle": 11738,
+      "directBytes": 18009,
+      "gzipBundle": 12965,
       "errors": "Invalid data or options throw. Query and column rendering errors use the error row and optional retry."
     },
     {
@@ -1112,11 +1112,11 @@
       "dependencies": ["core/dom.js","core/handle.js","form/errors.js","form/fields.js","form/validation.js"],
       "destroy": true,
       "init": "createForm",
-      "transitiveBytes": 35881,
-      "minBundle": 15504,
-      "brotliBundle": 5530,
-      "directBytes": 15786,
-      "gzipBundle": 6095,
+      "transitiveBytes": 38744,
+      "minBundle": 16605,
+      "brotliBundle": 5895,
+      "directBytes": 14501,
+      "gzipBundle": 6481,
       "errors": "Invalid configuration throws. Validation and submission resolve boolean."
     },
     {
@@ -1147,11 +1147,11 @@
       "dependencies": ["components/form.js","core/dom.js","core/handle.js","form/errors.js","form/fields.js","form/render.js","form/validation.js"],
       "destroy": true,
       "init": "createDataForm",
-      "transitiveBytes": 39728,
-      "minBundle": 17766,
-      "brotliBundle": 6224,
+      "transitiveBytes": 42591,
+      "minBundle": 18868,
+      "brotliBundle": 6586,
       "directBytes": 1544,
-      "gzipBundle": 6868,
+      "gzipBundle": 7241,
       "errors": "Invalid configuration throws. Validation and submission resolve boolean."
     },
     {
@@ -1182,11 +1182,11 @@
       "dependencies": ["core/dom.js","core/handle.js","form/fields.js","form/render.js"],
       "destroy": true,
       "init": "createRepeat",
-      "transitiveBytes": 15002,
-      "minBundle": 4026,
-      "brotliBundle": 1585,
+      "transitiveBytes": 19150,
+      "minBundle": 4646,
+      "brotliBundle": 1830,
       "directBytes": 1967,
-      "gzipBundle": 1797,
+      "gzipBundle": 2053,
       "errors": "Duplicate fields throw. Removing an unknown group returns false."
     },
     {
@@ -1904,11 +1904,11 @@
       "dependencies": ["components/dropdown.js","components/loading.js","components/pagination.js","components/popover.js","components/table.js","core/dom.js","core/floating.js","core/handle.js","core/overlay.js","core/position.js","data/controls.js","data/local.js","data/query.js","data/view.js","layouts/link.js","layouts/page.js"],
       "destroy": true,
       "init": "createListPage",
-      "transitiveBytes": 72303,
-      "minBundle": 36447,
-      "brotliBundle": 12231,
+      "transitiveBytes": 72385,
+      "minBundle": 36369,
+      "brotliBundle": 12214,
       "directBytes": 689,
-      "gzipBundle": 13523,
+      "gzipBundle": 13508,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1974,11 +1974,11 @@
       "dependencies": ["components/data-form.js","components/form.js","core/dom.js","core/handle.js","form/errors.js","form/fields.js","form/render.js","form/validation.js","layouts/link.js","layouts/page.js"],
       "destroy": true,
       "init": "createFormPage",
-      "transitiveBytes": 44344,
-      "minBundle": 20243,
-      "brotliBundle": 7039,
+      "transitiveBytes": 47207,
+      "minBundle": 21345,
+      "brotliBundle": 7391,
       "directBytes": 1875,
-      "gzipBundle": 7774,
+      "gzipBundle": 8161,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -2147,11 +2147,11 @@
     "core/position.js": ["placement","position"],
     "data/controls.js": ["button","toolbar"],
     "data/local.js": ["localPage","localProcessor"],
-    "data/query.js": ["checkRows","columnsFor","cursorToken","filterValue","integer","pageOptions","pages","snapshot","validDate"],
+    "data/query.js": ["checkRows","columnsFor","cursorToken","filterValue","integer","pageOptions","pages","remotePage","snapshot","validDate"],
     "data/view.js": ["button","tableView"],
     "declarative.js": ["init"],
     "form/errors.js": ["presentation"],
-    "form/fields.js": ["assign","conditions","controls","discover","enabled","extract","populate","raw","same"],
+    "form/fields.js": ["assign","conditions","controls","discover","enabled","extract","populate","raw","records","same","submissionGuard"],
     "form/render.js": ["render"],
     "form/validation.js": ["nativeError","validation"],
     "layouts/link.js": ["href","link"],
@@ -2322,5 +2322,5 @@
     "state.js": ["'change'"]
   },
   "utilities": ["advanced/calendar.js","advanced/choices.js","advanced/control.js","advanced/dates.js","advanced/forest.js","advanced/panel.js","advanced/select-shell.js","advanced/shared.js","advanced/time.js","advanced/upload.js","auto.js","core/dom.js","core/floating.js","core/handle.js","core/messages.js","core/overlay.js","core/position.js","data/controls.js","data/local.js","data/query.js","data/view.js","declarative.js","form/errors.js","form/fields.js","form/render.js","form/validation.js","layouts/link.js","layouts/page.js","resource.js","state.js"],
-  "development": ["benchmark-forms.mjs","benchmark-inputs.mjs","benchmark-layout.mjs","benchmark.mjs","build.mjs","check-pack-inputs.mjs","check-release.mjs","check-types.mjs","compare-releases.mjs","compiler.mjs","lint.mjs","pack-compiler.mjs","pack-npm.mjs","release-files.mjs","review/benchmark.mjs","review/catalog.mjs","review/consumer.mjs","review/date-filter.mjs","review/inventory.mjs","review/lifecycle.mjs","review/netbaserver.mjs","review/profile.mjs","review/query-stability.mjs","review/reload.mjs","review/restart.mjs","review/scenarios.mjs","review/upgrade.mjs","review/workflow.mjs","serve.mjs"]
+  "development": ["benchmark-forms.mjs","benchmark-inputs.mjs","benchmark-layout.mjs","benchmark.mjs","build.mjs","check-pack-inputs.mjs","check-release.mjs","check-types.mjs","compare-releases.mjs","compiler.mjs","lint.mjs","pack-compiler.mjs","pack-npm.mjs","release-files.mjs","review/benchmark.mjs","review/catalog.mjs","review/consumer.mjs","review/date-filter.mjs","review/inventory.mjs","review/lifecycle.mjs","review/netbaserver.mjs","review/packing.mjs","review/profile.mjs","review/query-stability.mjs","review/reload.mjs","review/restart.mjs","review/scenarios.mjs","review/upgrade.mjs","review/workflow.mjs","serve.mjs"]
 }

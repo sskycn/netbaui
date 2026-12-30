@@ -612,3 +612,98 @@ test('Repeat reads numeric native fields and validates static constraints throug
     return result;
   })).toEqual([false, true, [{ qty: 2 }]]);
 });
+
+test('repeated controls round-trip enabled values without shifting disabled slots', async ({page})=>{
+  await fixture(page,'<input name="row" disabled value="a"><input name="row" value="b">'+
+    '<fieldset disabled><legend><input name="row" value="c"></legend><input name="row" value="d"></fieldset>'+
+    '<input type="number" name="qty" value="8" disabled><input type="number" name="qty" value="0">'+
+    '<input name="pair" value="yes"><input name="pair" type="checkbox" checked>'+
+    '</form><input form="subject" name="row" value="e">');
+  const result=await page.evaluate(async()=>{
+    const api=createForm(host);
+    const original=api.getValues();
+    api.setValues(structuredClone(original));
+    const same=[api.getValues(),api.isDirty()];
+    api.setValues({row:['B','C','E'],qty:[9]});
+    const changed=api.getChangedValues();
+    const positions=()=>Array.from(document.getElementsByName('row'),n=>n.value);
+    const patched=positions();
+    api.load(original);
+    const loaded=[positions(),api.getFormData().getAll('row'),api.isDirty()];
+    api.setValue('row',['1','2','3','4','5']);
+    const explicit=positions();
+    api.reset();
+    return [original,same,changed,patched,loaded,explicit,positions()];
+  });
+  const original={row:['b','c','e'],qty:[0],pair:['yes',true]};
+  const positions=['a','b','c','d','e'];
+  expect(result).toEqual([original,[original,false],{row:['B','C','E'],qty:[9]},
+    ['a','B','C','d','E'],[positions,original.row,false],['1','2','3','4','5'],positions]);
+});
+
+test('choice groups round-trip duplicate values, disabled members and optgroups',async({page})=>{
+  await fixture(page,'<input name="x" type="checkbox" value="a"><input name="x" type="checkbox" value="a" checked>'+
+    '<input name="x" type="checkbox" value="b" disabled checked><input name="x" type="checkbox" value="b">'+
+    '<input name="r" type="radio" value="a" checked><input name="r" type="radio" value="a" disabled>'+
+    '<select name="s"><optgroup disabled><option value="a">disabled</option></optgroup><option selected value="a">A</option></select>'+
+    '<select multiple name="m"><option selected disabled>hidden</option><option selected>a</option><option>a</option></select>');
+  expect(await page.evaluate(()=>{
+    const form=createForm(host);
+    const record=form.getValues();
+    form.setValues(record);
+    const stable=[form.getValues(),form.isDirty(),field('m').options[0].selected];
+    form.setValues({x:['b','a'],m:['a','a']});
+    const changed=form.getValues();
+    form.reset();
+    return [stable,changed,form.getValues(),form.isDirty()];
+  })).toEqual([[{x:['a'],r:'a',s:'a',m:['a']},false,true],
+    {x:['a','b'],r:'a',s:'a',m:['a','a']},{x:['a'],r:'a',s:'a',m:['a']},false]);
+});
+
+test('changing field eligibility while a submit is pending prevents stale acceptance',async({page})=>{
+  await fixture(page,'<input name="x" value="first"><input name="x" value="last">');
+  expect(await page.evaluate(async()=>{
+    const form=createForm(host,{onSubmit:defer});
+    form.setValue('x',['edited','last']);
+    const save=form.submit();
+    while (!pending.length) await new Promise(r=>setTimeout(r,0));
+    field('x').disabled=true;
+    pending[0].resolve(true);
+    return [await save,form.isDirty(),form.getValues(),host.hasAttribute('aria-busy')];
+  })).toEqual([false,true,{x:['last']},false]);
+});
+
+test('silent changes to choice values and field membership invalidate pending submissions',async({page})=>{
+  await fixture(page,'<input name="x" type="checkbox" checked value="a">'+
+    '<input name="x" type="checkbox" value="b"><select name="s"><option selected>S</option></select>');
+  expect(await page.evaluate(async()=>{
+    const api=createForm(host,{onSubmit:defer});
+    const results=[];
+    for (const edit of [
+      ()=>field('x').value='other',
+      ()=>field('s').options[0].disabled=true,
+      ()=>host.append(Object.assign(document.createElement('input'),{name:'x',value:'extra'}))
+    ]) {
+      const save=api.submit();
+      while(!pending.length) await new Promise(resolve=>setTimeout(resolve,0));
+      edit();
+      pending.shift().resolve(true);
+      results.push(await save);
+    }
+    return results;
+  })).toEqual([false,false,false]);
+});
+
+test('a selected disabled placeholder and duplicate selections survive patch and reset',async({page})=>{
+  await fixture(page,'<select name="hint"><option disabled selected value="placeholder">Choose</option><option value="">None</option></select>'+
+    '<select name="tags" multiple><option>A</option><option selected>A</option><option selected>B</option></select>');
+  expect(await page.evaluate(async()=>{
+    const {raw}=await import('/dist/form/fields.js');
+    const api=createForm(host);
+    api.setValues(api.getValues());
+    const original=[api.isDirty(),field('hint').selectedIndex,api.getFormData().has('hint'),raw(field('tags'))];
+    api.setValue('tags',['B']);
+    api.reset();
+    return [original,Array.from(field('tags').options,o=>o.selected),api.isDirty()];
+  })).toEqual([[false,0,false,['A','B']],[false,true,true],false]);
+});

@@ -4,6 +4,10 @@ This is the release history for the private `@netba/ui` package. Each version li
 
 ## Unreleased
 
+- The [project packer](docs/compiler-rust.md#static-assets-and-http-delivery) keeps shared URLs reachable through CSS, modules, preloads and markup. It verifies planned outputs, detects animated image formats from container structures and reuses contextual input fingerprints after restart.
+- SWC tracks bounded class expressions and can omit the schema renderer for verified native form pages. See the [native build and transfer comparison](docs/packing-review.md).
+- [Forms](docs/forms.md) replay compact records across disabled positions, preserve duplicate selections and reject stale asynchronous results. Tables recheck the active request after reading a remote page, before correcting the current query.
+
 - [Offline project upgrades](docs/compiler-rust.md#upgrade-a-generated-project-offline) use saved API page mappings, reviewed hashes and local rollback snapshots. Existing projects should ignore `.netbaui/upgrades/`. Keep old native kits and project backups.
 - [Studio](docs/dev-studio.md) adds nested component insertion and form properties in handwritten pages. Single and batch API designs gain drag ordering, keyboard controls and independent undo histories. Optional namespaced success events carry only the operation ID.
 - Generated lists now respect positive integer page sizes from supported OpenAPI limits, enumerations and defaults. Regenerate using a matching CLI before sharing new Studio metadata. The UI library API stays unchanged.

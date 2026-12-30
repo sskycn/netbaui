@@ -3,7 +3,7 @@
 //! Any unknown operation keeps the normal dynamic sheet for the whole site.
 use super::{File, Files, Graph, paths, transform};
 use std::{
-    collections::{BTreeSet, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     rc::Rc,
 };
 use swc_ecma_ast::*;
@@ -97,12 +97,13 @@ fn inventory(graph: &Graph) -> Option<Classes> {
                 }
                 ui = true;
                 script.tree.visit_with(&mut Literals(&mut classes));
-            } else if !Setup::accepts(path, &page.assets.files, &script.tree, &mut classes) {
+            } else if Setup::analyze(path, &page.assets.files, &script.tree, &mut classes).is_none()
+            {
                 return None;
             }
         }
     }
-    ui.then_some(classes)
+    (ui || !classes.is_empty()).then_some(classes)
 }
 
 // Reviewed UI sources use literal class lists, with three constructed families.
@@ -150,11 +151,17 @@ impl Visit for Literals<'_> {
 // Positive grammar for native setup modules. Local modules may export data,
 // never executable bindings. Reject indirect calls, dynamic imports, computed
 // properties, HTML insertion and unbounded class construction.
+mod classes;
+pub(super) mod forms;
+
 struct Setup<'a> {
     classes: &'a mut Classes,
-    controllers: HashSet<String>,
+    controllers: HashMap<String, String>,
+    native_forms: bool,
     bindings: HashSet<String>,
     anchors: HashSet<String>,
+    elements: HashSet<String>,
+    strings: HashMap<String, Vec<String>>,
     data: HashSet<String>,
 }
 
@@ -210,51 +217,75 @@ fn ident(expr: &Expr, name: &str) -> bool {
 }
 
 impl<'a> Setup<'a> {
-    fn accepts(path: &str, files: &Files, module: &Module, classes: &'a mut Classes) -> bool {
+    fn analyze(
+        path: &str,
+        files: &Files,
+        module: &Module,
+        classes: &'a mut Classes,
+    ) -> Option<Self> {
         let mut setup = Self {
             classes,
-            controllers: HashSet::new(),
+            controllers: HashMap::new(),
+            native_forms: true,
             bindings: HashSet::new(),
             anchors: HashSet::new(),
+            elements: HashSet::new(),
+            strings: HashMap::new(),
             data: HashSet::new(),
         };
-        module.body.iter().all(|item| match item {
-            ModuleItem::ModuleDecl(ModuleDecl::Import(import)) => {
-                let Some(raw) = import.src.value.as_str().filter(|s| s.starts_with('.')) else {
-                    return false;
-                };
-                let Ok(target) = paths::dependency(path, raw, &crate::html::Location::project())
-                else {
-                    return false;
-                };
-                let Some(dep) = files.get(&target) else {
-                    return false;
-                };
-                let ui = dep.ui_input.is_some();
-                if ui && !target.starts_with("_netba/components/") {
-                    return false;
-                }
-                import.specifiers.iter().all(|s| {
-                    let ImportSpecifier::Named(n) = s else {
+        module
+            .body
+            .iter()
+            .all(|item| match item {
+                ModuleItem::ModuleDecl(ModuleDecl::Import(import)) => {
+                    let Some(raw) = import.src.value.as_str().filter(|s| s.starts_with('.')) else {
                         return false;
                     };
-                    if ui {
-                        setup.controllers.insert(n.local.sym.to_string())
-                    } else {
-                        setup.data.insert(n.local.sym.to_string());
-                        setup.bindings.insert(n.local.sym.to_string())
+                    let Ok(target) =
+                        paths::dependency(path, raw, &crate::html::Location::project())
+                    else {
+                        return false;
+                    };
+                    let Some(dep) = files.get(&target) else {
+                        return false;
+                    };
+                    let ui = dep.ui_input.is_some();
+                    if ui && !target.starts_with("_netba/components/") {
+                        return false;
                     }
-                })
-            }
-            ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(export)) => {
-                let Decl::Var(v) = &export.decl else {
-                    return false;
-                };
-                v.decls.iter().all(|d| d.init.as_deref().is_some_and(plain)) && setup.vars(v)
-            }
-            ModuleItem::Stmt(stmt) => setup.stmt(stmt),
-            _ => false,
-        })
+                    import.specifiers.iter().all(|s| {
+                        let ImportSpecifier::Named(n) = s else {
+                            return false;
+                        };
+                        if ui {
+                            !matches!(
+                                n.local.sym.as_ref(),
+                                "Number"
+                                    | "document"
+                                    | "location"
+                                    | "JSON"
+                                    | "URLSearchParams"
+                                    | "sessionStorage"
+                            ) && setup
+                                .controllers
+                                .insert(n.local.sym.to_string(), target.clone())
+                                .is_none()
+                        } else {
+                            setup.data.insert(n.local.sym.to_string());
+                            setup.bindings.insert(n.local.sym.to_string())
+                        }
+                    })
+                }
+                ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(export)) => {
+                    let Decl::Var(v) = &export.decl else {
+                        return false;
+                    };
+                    v.decls.iter().all(|d| d.init.as_deref().is_some_and(plain)) && setup.vars(v)
+                }
+                ModuleItem::Stmt(stmt) => setup.stmt(stmt),
+                _ => false,
+            })
+            .then_some(setup)
     }
 
     fn vars(&mut self, v: &VarDecl) -> bool {
@@ -274,6 +305,11 @@ impl<'a> Setup<'a> {
                     self.anchors.insert(name.sym.to_string());
                 } else if !self.expr(expr) {
                     return false;
+                }
+                if self.element(expr) {
+                    self.elements.insert(name.sym.to_string());
+                } else if let Some(values) = classes::values(expr, &self.strings) {
+                    self.strings.insert(name.sym.to_string(), values);
                 }
                 self.bindings.insert(name.sym.to_string())
             })
@@ -305,6 +341,9 @@ impl<'a> Setup<'a> {
                     if prop.sym == "textContent" {
                         return self.expr(&a.right);
                     }
+                    if prop.sym == "className" {
+                        return self.element(&m.obj) && self.tokens(&a.right);
+                    }
                     if !m
                         .obj
                         .as_ident()
@@ -312,22 +351,7 @@ impl<'a> Setup<'a> {
                     {
                         return false;
                     }
-                    match prop.sym.as_ref() {
-                        "className" => {
-                            let Expr::Lit(Lit::Str(s)) = &*a.right else {
-                                return false;
-                            };
-                            let Some(names) = s.value.as_str() else {
-                                return false;
-                            };
-                            self.classes.extend(
-                                names.split_ascii_whitespace().map(str::to_ascii_lowercase),
-                            );
-                            true
-                        }
-                        "href" => relative(&a.right) && self.expr(&a.right),
-                        _ => false,
-                    }
+                    prop.sym == "href" && relative(&a.right) && self.expr(&a.right)
                 }
                 expr => self.expr(expr),
             },
@@ -342,16 +366,20 @@ impl<'a> Setup<'a> {
     ) -> bool {
         let outer = self.bindings.clone();
         let anchors = self.anchors.clone();
+        let elements = self.elements.clone();
+        let strings = self.strings.clone();
         let ok = params.all(|p| {
             let Pat::Ident(i) = p else { return false };
             !matches!(
                 i.sym.as_ref(),
                 "Number" | "document" | "sessionStorage" | "URLSearchParams" | "location" | "JSON"
-            ) && !self.controllers.contains(i.sym.as_ref())
+            ) && !self.controllers.contains_key(i.sym.as_ref())
                 && self.bindings.insert(i.sym.to_string())
         }) && body(self);
         self.bindings = outer;
         self.anchors = anchors;
+        self.elements = elements;
+        self.strings = strings;
         ok
     }
 
@@ -399,9 +427,11 @@ impl<'a> Setup<'a> {
                 |this| matches!(&*a.body, ArrowFunctionBody::Expr(e) if this.expr(e)),
             ),
             Expr::Paren(p) => self.expr(&p.expr),
+            Expr::Unary(u) if u.op == UnaryOp::Bang => self.expr(&u.arg),
+            Expr::Tpl(t) => t.exprs.iter().all(|e| self.expr(e)),
             Expr::Bin(b) => self.expr(&b.left) && self.expr(&b.right),
             Expr::Cond(c) => self.expr(&c.test) && self.expr(&c.cons) && self.expr(&c.alt),
-            Expr::Member(m) => self.read(m),
+            Expr::Member(m) => self.element(e) || self.read(m),
             Expr::OptChain(c) => matches!(&*c.base, OptChainBase::Member(m) if self.read(m)),
             Expr::New(n) => {
                 ident(&n.callee, "URLSearchParams")
@@ -414,8 +444,31 @@ impl<'a> Setup<'a> {
                 let Callee::Expr(callee) = &call.callee else {
                     return false;
                 };
+                if let Some((obj, method)) = member(callee)
+                    && let Some((target, "classList")) = member(obj)
+                {
+                    return self.element(target) && self.class_list(method, &call.args);
+                }
+                if callee
+                    .as_ident()
+                    .and_then(|i| self.controllers.get(i.sym.as_ref()))
+                    .is_some_and(|path| path == forms::PAGE)
+                {
+                    self.native_forms &= call
+                        .args
+                        .get(1)
+                        .is_none_or(|a| forms::native_options(&a.expr));
+                }
                 let known = match member(callee) {
-                    Some((obj, "querySelector" | "querySelectorAll")) => ident(obj, "document"),
+                    Some((obj, "querySelector" | "querySelectorAll" | "getElementById")) => {
+                        ident(obj, "document")
+                    }
+                    Some((obj, "createElement")) => ident(obj, "document") && self.element(e),
+                    Some((obj, "setAttribute")) if self.element(obj) => {
+                        return matches!(&call.args[..], [key, value] if key.spread.is_none() && value.spread.is_none()
+                            && key.expr.as_lit().and_then(Lit::as_str).is_some_and(|s| s.value == "class")
+                            && self.tokens(&value.expr));
+                    }
                     Some((obj, "stringify")) => ident(obj, "JSON"),
                     Some((obj, "getItem" | "setItem")) => ident(obj, "sessionStorage"),
                     Some((obj, "find" | "reduce")) => {
@@ -431,9 +484,10 @@ impl<'a> Setup<'a> {
                         ident(callee, "Number")
                             || (callee
                                 .as_ident()
-                                .is_some_and(|i| self.controllers.contains(i.sym.as_ref()))
+                                .is_some_and(|i| self.controllers.contains_key(i.sym.as_ref()))
                                 && matches!(call.args.len(), 1 | 2)
-                                && matches!(&*call.args[0].expr, Expr::Lit(Lit::Str(_)))
+                                && (matches!(&*call.args[0].expr, Expr::Lit(Lit::Str(_)))
+                                    || self.element(&call.args[0].expr))
                                 && call.args.get(1).is_none_or(|arg| match &*arg.expr {
                                     Expr::Object(_) => true,
                                     Expr::Ident(i) => self.data.contains(i.sym.as_ref()),

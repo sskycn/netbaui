@@ -315,7 +315,7 @@ impl Selection {
                 chain: vec![],
             }),
         };
-        let bytes = transform::css(&source, minify, None, classes)?;
+        let (bytes, _) = transform::css(&source, minify, None, classes)?;
         Ok(File::new(format!("css:{}", self.0), bytes))
     }
 }

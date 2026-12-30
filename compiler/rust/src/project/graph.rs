@@ -23,12 +23,13 @@ pub(super) struct Graph {
     pub(super) users: HashMap<PathBuf, HashSet<String>>,
     pub(super) ui: HashMap<String, String>,
     pub(super) verified_ui: output::Verified,
+    pub(super) still_images: HashMap<(String, &'static str), bool>,
     pub(super) resources: HashMap<String, Rc<assets::Resource>>,
     pub(super) styles: HashMap<(styles::Selection, bool, Option<BTreeSet<String>>), File>,
     pub(super) bundle: Option<Rc<chunks::Bundle>>,
     pub(super) controller_sheet: Option<controllers::Sheet>,
     pub(super) compressed: compression::Cache,
-    pub(super) rendered: HashMap<String, (pack::Rewrites, File)>,
+    pub(super) rendered: HashMap<String, pack::Rendered>,
     pub(super) template_outputs: HashMap<String, ssr::Rendered>,
     pub(super) published: output::Publication,
 }
@@ -122,5 +123,70 @@ impl Graph {
         self.pages
             .get(entry)
             .filter(|_| self.dirty.get(entry) != Some(&Change::Source))
+    }
+}
+
+// A page can reach the same URL from several producers. A CSS import,
+// script URL, download or other fixed use wins over every editable image.
+// Keep this next to the page, independent of which URL wins a packing trial.
+#[derive(Default)]
+pub(super) struct Usage {
+    fixed: HashSet<String>,
+    pub images: HashMap<String, usize>,
+}
+
+impl Usage {
+    pub fn pin_images(&mut self) {
+        self.fixed.extend(self.images.drain().map(|(path, _)| path));
+    }
+
+    pub fn fixed(&mut self, path: &str) {
+        self.images.remove(path);
+        self.fixed.insert(path.to_owned());
+    }
+
+    pub fn image(&mut self, path: &str) {
+        if !self.fixed.contains(path) {
+            *self.images.entry(path.to_owned()).or_default() += 1;
+        }
+    }
+}
+
+impl Graph {
+    // Check the resolved graph after linking, rewrites and template emission.
+    // This also runs for check-only builds, before staging or retiring files.
+    pub(super) fn verify(
+        &self,
+        pages: &[super::PageRecord],
+        files: &super::Files,
+    ) -> crate::CompileResult<()> {
+        for page in pages {
+            let assets = &self.pages[&page.entry].assets;
+            let missing = |path: &str| {
+                crate::html::Location::project().error(
+                    "NB5001",
+                    format!("Incomplete build: {} references missing {path}", page.entry),
+                )
+            };
+            if !files.contains_key(&page.html) {
+                return Err(missing(&page.html));
+            }
+            for name in page.assets.keys() {
+                if !files.contains_key(name) {
+                    return Err(missing(name));
+                }
+            }
+            for name in assets.usage.fixed.iter().chain(&assets.scripts) {
+                if !page.assets.contains_key(name) {
+                    return Err(missing(name));
+                }
+            }
+            for link in &page.links {
+                if !self.pages.contains_key(link) {
+                    return Err(missing(link));
+                }
+            }
+        }
+        Ok(())
     }
 }

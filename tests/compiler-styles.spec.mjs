@@ -56,3 +56,50 @@ test('closed page pruning preserves native controls, focus, layout and theme', a
     expect(await snapshot('page')).toEqual(await snapshot('full'));
   }
 });
+
+test.describe('linked controller styles', () => {
+  test.use({ javaScriptEnabled: true });
+
+  test('finite class combinations match full CSS and the native form remains interactive', async ({page}, info) => {
+    const cwd=info.outputPath('controllers');
+    mkdirSync(join(cwd,'src/pages'),{recursive:true});
+    writeFileSync(join(cwd,'src/pages/index.html'),'<!doctype html><html lang="en"><head><title>Farm</title></head>'+
+      '<body><button id="status">Update</button><form id="farm"><label>Farm<input name="row" disabled value="A"></label>'+
+      '<label>Plot<input class="nb-input" name="row" value="B"></label></form><output id="message"></output>'+
+      '<script type="module" src="../start.ts"></script></body></html>');
+    writeFileSync(join(cwd,'src/start.ts'),'import {createFormPage} from "@netba/ui/form-page";'+
+      'const node=document.getElementById("status");const tone=location.hash?"danger":"primary";'+
+      'node.className=`nb-button nb-button-${tone}`;node.classList.toggle("nb-button-block",!!location.hash);'+
+      'createFormPage("#farm",{form:{onSubmit(values){document.getElementById("message").textContent=values.row[0];}}});');
+    for(const mode of ['auto','full']) {
+      const app=project({cwd,outDir:mode,maxCompress:true,precompress:false,...(mode==='full'?{cssMode:'full'}:{})});
+      try {
+        const {manifest}=await app.build();
+        const js=manifest.files.filter(f=>f.path.endsWith('.js')).map(f=>readFileSync(join(cwd,mode,f.path),'utf8')).join('');
+        expect(js).not.toContain('Expected a detached native control');
+        const css=manifest.files.filter(f=>f.path.endsWith('.css')).map(f=>readFileSync(join(cwd,mode,f.path),'utf8')).join('');
+        expect(css.includes('.nb-calendar-nav')).toBe(mode==='full');
+      } finally {app.dispose();}
+    }
+    await page.route('https://netbaui.test/**',route=>{
+      const path=new URL(route.request().url()).pathname;
+      return route.fulfill({path:join(cwd,path)});
+    });
+    for(const [hash,colorScheme] of [['','light'],['#danger','dark']]) {
+      await page.emulateMedia({colorScheme,reducedMotion:'reduce'});
+      const snapshot=async mode=>{
+        await page.goto('https://netbaui.test/'+mode+'/index.html'+hash);
+        const button=page.locator('#status');
+        await expect(button).toHaveClass(new RegExp(hash?'nb-button-danger':'nb-button-primary'));
+        await page.getByLabel('Plot').fill('South');
+        await page.getByRole('button',{name:'Save'}).click();
+        await expect(page.locator('#message')).toHaveText('South');
+        return page.locator('button, input, form').evaluateAll(nodes=>nodes.map(node=>{
+          const css=getComputedStyle(node);
+          return [node.className,css.color,css.backgroundColor,css.border,css.padding,css.width,css.height];
+        }));
+      };
+      expect(await snapshot('auto')).toEqual(await snapshot('full'));
+    }
+  });
+});

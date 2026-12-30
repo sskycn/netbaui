@@ -242,7 +242,7 @@ fn specifier(s: &Str) -> &str {
     s.value.as_str().expect("checked Unicode import")
 }
 
-fn source(decl: &ModuleDecl) -> Option<&Str> {
+pub(super) fn source(decl: &ModuleDecl) -> Option<&Str> {
     match decl {
         ModuleDecl::Import(i) => Some(&i.src),
         ModuleDecl::ExportNamed(e) => e.src.as_deref(),
@@ -1259,11 +1259,14 @@ pub(super) fn split(
     let bundle = match previous.or(restored.as_ref()) {
         Some(last) if last.inputs == inputs => last.clone(),
         _ => {
-            let sources: Files = files
+            let mut sources: Files = files
                 .iter()
                 .filter(|(_, f)| f.module.is_some())
                 .map(|(name, file)| (name.clone(), file.clone()))
                 .collect();
+            if minify {
+                super::controllers::forms::specialize(&mut sources, &inputs.entries);
+            }
             let Some(mut plan) = Plan::new(&sources, &inputs.entries, &inputs.pages) else {
                 return Ok(None);
             };
@@ -1366,8 +1369,8 @@ pub(super) fn distribution_entry(
             name.clone(),
             false,
             true,
-            &mut |raw, _| {
-                if !raw.starts_with('.') {
+            &mut |raw, _, module| {
+                if !module || !raw.starts_with('.') {
                     return Err(at.error("NB2003", format!("Expected relative UI import {raw}")));
                 }
                 pending.push(paths::dependency(&name, raw, &at)?);

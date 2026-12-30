@@ -1,9 +1,13 @@
+mod bindings;
+mod inline;
 use super::{Config, File, Files, PageRecord, output, paths, styles::Selection, transform};
 use crate::{
-    Action, CompileResult, CompiledHtml,
+    CompileResult, CompiledHtml,
     html::{Location, Node, Origin},
 };
+use bindings::{generated, initializer};
 use indexmap::{IndexMap, IndexSet};
+use inline::{inline, srcset};
 use std::{collections::HashMap, fmt::Write, rc::Rc};
 
 #[derive(Clone)]
@@ -70,156 +74,9 @@ impl Queue {
     }
 }
 
-// Use a counter only if it reproduces every ID exactly. Custom IDs, leading
-// zeros and gaps must survive the same way as a single explicit lookup.
-fn hosts(group: &[Action]) -> (String, String) {
-    if group.len() == 1 {
-        return (String::new(), serde_json::to_string(&group[0].id).unwrap());
-    }
-    if let Some(start) = group[0]
-        .id
-        .strip_prefix("nb-")
-        .and_then(|s| s.parse::<u32>().ok())
-        && let Ok(count) = u32::try_from(group.len())
-        && let Some(end) = start.checked_add(count)
-        && group
-            .iter()
-            .zip(start..end)
-            .all(|(action, i)| action.id == format!("nb-{i}"))
-    {
-        return (
-            format!("for (let i = {start}; i < {end}; i++) "),
-            r#""nb-" + i"#.into(),
-        );
-    }
-    let ids: Vec<_> = group.iter().map(|a| &a.id).collect();
-    let ids = serde_json::to_string(&ids).unwrap();
-    (format!("for (const id of {ids}) "), "id".to_owned())
-}
-
-fn initializer(
-    cfg: &Config,
-    page: &CompiledHtml,
-    queue: &mut Queue,
-    at: &Location,
-    file: &str,
-) -> CompileResult<String> {
-    let mut imports = IndexMap::new();
-    let mut calls = vec![];
-    let mut scan = false;
-    let mut import =
-        |module: &str, symbol: &str, imports: &mut IndexMap<String, String>| -> CompileResult<()> {
-            let dest = queue.request(module, true, true, "native interaction", at)?;
-            let path = paths::module_path(file, &dest);
-            imports.insert(
-                module.into(),
-                format!(r#"import {{ {symbol} }} from "{path}";"#),
-            );
-            Ok(())
-        };
-    let toggle = |kind: &str| matches!(kind, "dialog" | "drawer" | "collapse");
-    // Only combine adjacent identical operations. Each lookup must still run
-    // after the previous initializer, which may have changed the DOM.
-    let groups = || {
-        page.actions
-            .chunk_by(|a, b| cfg.settings.minify && a.kind == b.kind && a.target == b.target)
-    };
-    let repeated = groups()
-        .filter(|group| toggle(&group[0].kind))
-        .nth(1)
-        .is_some();
-    let lookup =
-        if cfg.settings.minify && cfg.settings.asset_mode == "auto" && groups().nth(1).is_some() {
-            calls.push("const byId = id => document.getElementById(id);".into());
-            "byId"
-        } else {
-            "document.getElementById"
-        };
-    const LISTENER: &str = ".addEventListener(\"click\", event => {\n  if (event.defaultPrevented || event.currentTarget.matches(\":disabled,[aria-disabled=true]\")) return;\n  event.preventDefault();\n  ";
-    for group in groups() {
-        let action = &group[0];
-        let kind = action.kind.as_str();
-        if cfg.settings.asset_mode == "full" && !matches!(kind, "app" | "menu") {
-            scan = true;
-            continue;
-        }
-        let (prefix, id) = hosts(group);
-        let host = format!("{lookup}({id})");
-        if matches!(kind, "app" | "menu") {
-            let (module, factory) = if kind == "app" {
-                ("components/app-layout.js", "createAppLayout")
-            } else {
-                ("components/menu.js", "createMenu")
-            };
-            import(module, factory, &mut imports)?;
-            calls.push(format!("{prefix}{factory}({host});"));
-        } else {
-            import(&format!("components/{kind}.js"), kind, &mut imports)?;
-            if toggle(kind) {
-                let target = serde_json::to_string(&action.target).unwrap();
-                if repeated {
-                    imports.entry("bind".to_owned()).or_insert_with(||format!("function bind(host, component, target) {{\n  host{LISTENER}component.init(target).toggle(event.currentTarget, \"trigger\");\n  }});\n}}"));
-                    calls.push(format!("{prefix}bind({host}, {kind}, {target});"));
-                } else {
-                    calls.push(format!("{prefix}{host}{LISTENER}{kind}.init({target}).toggle(event.currentTarget, \"trigger\");\n}});"));
-                }
-            } else {
-                calls.push(format!("{prefix}{kind}.init({host});"));
-            }
-        }
-    }
-    if scan {
-        import("declarative.js", "init", &mut imports)?;
-        calls.insert(0, "init(document);".into());
-    }
-    Ok(format!(
-        "{}\n\n{}\n",
-        imports.into_values().collect::<Vec<_>>().join("\n"),
-        calls.join("\n")
-    ))
-}
-
-fn generated(source: String, owner: String, at: &Location, cfg: &Config) -> CompileResult<File> {
-    let loc = Location {
-        offset: 0,
-        origin: Rc::new(Origin {
-            file: owner.clone(),
-            input: source.into(),
-            chain: at.origin.chain.clone(),
-        }),
-    };
-    transform::javascript(
-        &loc,
-        owner,
-        cfg.settings.minify,
-        cfg.settings.js_mode == "shared",
-        &mut |s, _| Ok(s.into()),
-    )
-}
-
-fn srcset(
-    value: &str,
-    mut rewrite: impl FnMut(&str) -> CompileResult<String>,
-) -> CompileResult<String> {
-    // A comma in a data URI is part of the URL. Descriptors end at the next comma.
-    let mut list = vec![];
-    let mut rest = value.trim();
-    while !rest.is_empty() {
-        let (token, tail) = rest.split_at(rest.find(char::is_whitespace).unwrap_or(rest.len()));
-        if let Some(raw) = token.strip_suffix(',') {
-            list.push(rewrite(raw)?);
-            rest = tail.trim_start();
-        } else {
-            let (descriptor, next) = tail.split_once(',').unwrap_or((tail, ""));
-            list.push(rewrite(token)? + descriptor);
-            rest = next.trim_start();
-        }
-    }
-    Ok(list.join(", "))
-}
-
 struct Reference {
     name: String,
+    module: bool,
     ui: bool,
     offset: usize,
 }
@@ -231,6 +88,7 @@ pub(super) struct Resource {
     text: Rc<str>,
     imports: Vec<Reference>,
     contextual: bool,
+    observes_images: bool,
 }
 
 // Borrow the verified cache without cloning every key and Rc on each edit.
@@ -250,23 +108,6 @@ impl<'a> Resources<'a> {
             previous,
             initial: initial.map(|map| (std::time::SystemTime::now(), map)),
             fresh: HashMap::new(),
-        }
-    }
-
-    // Only hashes of the original inputs leave this build. Capture them
-    // from the exact reads used for transformation, never a later stat.
-    pub(super) fn fingerprint(&self, inputs: &mut super::restart::Inputs) {
-        for resource in self.fresh.values() {
-            if let Some(name) = &resource.source {
-                let hash = if resource.file.owner.ends_with(":module")
-                    || name.extension().is_some_and(|s| s == "css")
-                {
-                    super::digest(resource.text.as_bytes())
-                } else {
-                    resource.file.hash.clone()
-                };
-                inputs.record(name.to_str().unwrap(), hash);
-            }
         }
     }
 
@@ -295,6 +136,7 @@ fn load(
             text: "".into(),
             imports,
             contextual,
+            observes_images: false,
         });
     }
     let text: Rc<str> = std::str::from_utf8(&bytes)
@@ -313,7 +155,7 @@ fn load(
         }),
         offset: 0,
     };
-    let mut link = |raw: &str, offset: usize| -> CompileResult<String> {
+    let mut link = |raw: &str, offset: usize, module: bool| -> CompileResult<String> {
         if paths::external(raw) {
             return Ok(raw.to_owned());
         }
@@ -322,32 +164,38 @@ fn load(
             origin: source.origin.clone(),
         };
         let (path, tail) = paths::split_url(raw);
-        if task.module && path == "@netba/options" {
+        if module && path == "@netba/options" {
             contextual = true;
             let config = options.ok_or_else(|| at.error("NB3002", "No options on this page"))?;
             return Ok(paths::module_path(dest, config) + tail);
         }
-        let package = path.strip_prefix("@netba/ui/").filter(|_| task.module);
+        let package = path.strip_prefix("@netba/ui/").filter(|_| module);
         let name = if let Some(pkg) = package {
             cfg.library(pkg, &at)?
         } else {
-            if task.module && !path.starts_with('.') {
+            if module && !path.starts_with('.') {
                 return Err(at.error("NB2003", "Use a relative ES module or @netba/ui entry"));
             }
             paths::dependency(&task.name, path, &at)?
         };
         let ui = task.ui || package.is_some();
-        let target = destination(&name, ui, task.module);
-        let url = if task.module {
+        let target = destination(&name, ui, module);
+        let url = if module {
             paths::module_path(dest, &target) + tail
         } else if dest == task.name && target == name {
             raw.to_owned()
         } else {
             paths::url(dest, &target, "") + tail
         };
-        imports.push(Reference { name, ui, offset });
+        imports.push(Reference {
+            name,
+            module,
+            ui,
+            offset,
+        });
         Ok(url)
     };
+    let mut observes_images = false;
     let mut file = if task.module {
         transform::javascript(
             &source,
@@ -357,10 +205,14 @@ fn load(
             &mut link,
         )?
     } else {
-        File::new(
-            owner.into(),
-            transform::css(&source, cfg.settings.minify, Some(&mut link), None)?,
-        )
+        let (css, observes) = transform::css(
+            &source,
+            cfg.settings.minify,
+            Some(&mut |raw, at| link(raw, at, false)),
+            None,
+        )?;
+        observes_images = observes;
+        File::new(owner.into(), css)
     };
     if task.ui {
         let hash = super::digest(&bytes);
@@ -377,6 +229,7 @@ fn load(
         text,
         imports,
         contextual,
+        observes_images,
     })
 }
 
@@ -408,85 +261,15 @@ pub(super) struct Generated {
     pub styles: Option<Selection>,
     pub scripts: IndexSet<String>,
     pub preserve_modules: bool,
+    pub usage: super::graph::Usage,
     pub hints: bool,
-}
-
-// Resolve inline URLs at the layout or fragment where they were authored.
-// Keep unrelated text verbatim until the HTML optimization pass.
-fn inline(
-    text: &mut String,
-    module: bool,
-    attribute: bool,
-    at: &Location,
-    link: &mut transform::Link<'_>,
-) -> CompileResult<()> {
-    if text.contains("{{") || text.contains("{%") {
-        return Ok(());
-    }
-    if module {
-        if !text.contains("import") && !text.contains("export") {
-            return Ok(());
-        }
-    } else if !text.as_bytes().contains(&b'\\')
-        && !text.to_ascii_lowercase().contains("url(")
-        && !text.contains('@')
-        && !text.to_ascii_lowercase().contains("image-set(")
-    {
-        return Ok(());
-    }
-    let css;
-    let input = if attribute {
-        css = format!("a{{{text}}}");
-        &css
-    } else {
-        &*text
-    };
-    let source = transform::location(&at.origin.file, input);
-    let mut changed = false;
-    let mut rewrite = |url: &str, offset| {
-        let replacement = link(url, offset)?;
-        changed |= replacement != url;
-        Ok(replacement)
-    };
-    let code = if module {
-        let result = transform::javascript(&source, "inline".into(), false, false, &mut rewrite)?;
-        if !changed {
-            return Ok(());
-        }
-        std::str::from_utf8(&result.data).unwrap().to_owned()
-    } else {
-        let mut sheet = transform::stylesheet(&source, Some(&mut rewrite), None)?;
-        if !changed {
-            return Ok(());
-        }
-        transform::print_css(&mut sheet, false)
-    };
-    if attribute {
-        let Some((_, block)) = code.split_once('{') else {
-            return Ok(());
-        };
-        *text = block
-            .trim_end()
-            .strip_suffix('}')
-            .unwrap_or(block)
-            .trim()
-            .to_owned();
-    } else {
-        if code
-            .to_ascii_lowercase()
-            .contains(if module { "</script" } else { "</style" })
-        {
-            return Err(at.error("NB2005", "Use an external asset for this inline reference"));
-        }
-        *text = code;
-    }
-    Ok(())
 }
 
 pub(super) fn generate(
     cfg: &Config,
     entries: &IndexMap<String, String>,
     cache: &mut Resources<'_>,
+    mut inputs: Option<&mut super::restart::Inputs>,
     root: &mut Node,
     compiled: &CompiledHtml,
     page: &mut PageRecord,
@@ -498,6 +281,7 @@ pub(super) fn generate(
     let mut entry_urls = HashMap::new();
     let mut preserve_modules = false;
     let mut pending = Queue::default();
+    let mut usage = super::graph::Usage::default();
     let mut injected = vec![];
     let out = &page.html;
     let s = &cfg.settings;
@@ -568,6 +352,8 @@ pub(super) fn generate(
         let dest = pending.request(name, false, module, "explicit asset", &root.at)?;
         if module {
             scripts.insert(dest);
+        } else {
+            usage.fixed(&dest);
         }
     }
     let selection = Selection::collect(cfg, root, compiled)?;
@@ -669,6 +455,8 @@ pub(super) fn generate(
                 };
                 if module {
                     entry(&dest, tail);
+                } else {
+                    usage.fixed(&dest);
                 }
                 Ok(if module && s.base.is_empty() {
                     paths::module_path(out, &dest)
@@ -689,17 +477,32 @@ pub(super) fn generate(
                     is_module,
                     false,
                     &node.at,
-                    &mut |raw, _| resolve(raw, is_module),
+                    &mut |raw, _, script| resolve(raw, script),
                 )?;
             }
             for (key, value) in &mut node.attrs {
                 if key == "style" {
-                    inline(value, false, true, &node.at, &mut |raw, _| {
+                    inline(value, false, true, &node.at, &mut |raw, _, _| {
                         resolve(raw, false)
                     })?;
                 }
             }
         }
+        let eager = node.tag == "img"
+            && node.attrs.iter().all(|(name, _)| {
+                matches!(
+                    name.as_str(),
+                    "src"
+                        | "class"
+                        | "alt"
+                        | "width"
+                        | "height"
+                        | "title"
+                        | "id"
+                        | "role"
+                        | "aria-hidden"
+                )
+            });
         for (key, value) in &mut node.attrs {
             let module = is_module && key == "src" || preload && key == "href";
             let mut rewrite = |raw: &str| -> CompileResult<String> {
@@ -736,11 +539,17 @@ pub(super) fn generate(
                 }
                 if module {
                     entry(&dest, tail);
+                } else if eager && key == "src" && tail.is_empty() {
+                    usage.image(&dest);
+                } else {
+                    usage.fixed(&dest);
                 }
                 Ok(paths::url(out, &dest, &s.base) + tail)
             };
             match key.as_str() {
                 "srcset" => *value = srcset(value, rewrite)?,
+                "imagesrcset" if node.tag == "link" => *value = srcset(value, rewrite)?,
+                "data" if node.tag == "object" => *value = rewrite(value)?,
                 "href" | "src" | "poster" | "xlink:href" => *value = rewrite(value)?,
                 _ => (),
             }
@@ -800,11 +609,26 @@ pub(super) fn generate(
                 has_options.then_some(options.as_str()),
                 cache.initial.as_mut(),
             )?);
+            // Record the exact input even for page-specific @netba/options
+            // imports. Only the transformed module is unsafe to share.
+            if !task.ui
+                && let Some(inputs) = inputs.as_deref_mut()
+            {
+                let hash = if task.module || task.name.ends_with(".css") {
+                    super::digest(res.text.as_bytes())
+                } else {
+                    res.file.hash.clone()
+                };
+                inputs.record(&task.name, hash);
+            }
             if !res.contextual {
                 cache.fresh.insert(owner, res.clone());
             }
             res
         };
+        if resource.observes_images {
+            usage.pin_images();
+        }
         if integrity.contains(&dest) {
             // Keep the same bytes for every consumer of a URL with subresource
             // integrity. Rewriting a TS or package import would invalidate it.
@@ -814,7 +638,7 @@ pub(super) fn generate(
                     && resource
                         .imports
                         .iter()
-                        .any(|r| r.ui || destination(&r.name, false, true) != r.name))
+                        .any(|r| r.ui || destination(&r.name, false, r.module) != r.name))
             {
                 return Err(task
                     .at
@@ -841,14 +665,15 @@ pub(super) fn generate(
                 let imported = pending.request(
                     &dep.name,
                     dep.ui,
-                    task.module,
+                    dep.module,
                     &format!("imported by {dest}"),
                     &at,
                 )?;
-                if task.module
-                    && entry_urls
-                        .get(&imported)
-                        .is_some_and(|tail| !tail.is_empty())
+                if !dep.module {
+                    usage.fixed(&imported);
+                } else if entry_urls
+                    .get(&imported)
+                    .is_some_and(|tail| !tail.is_empty())
                 {
                     preserve_modules = true;
                 }
@@ -865,6 +690,7 @@ pub(super) fn generate(
     Ok(Generated {
         files,
         originals,
+        usage,
         styles: selection,
         hints: hints && !protected && !scripts.is_empty() && !preserve_modules,
         scripts,

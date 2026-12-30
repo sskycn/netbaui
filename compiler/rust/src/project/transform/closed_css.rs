@@ -181,7 +181,7 @@ mod tests {
 
     fn optimize(source: &str, classes: &[&str]) -> String {
         let names = classes.iter().map(|s| s.to_string()).collect();
-        let bytes = css(&location("ui.css", source), true, None, Some(&names)).unwrap();
+        let (bytes, _) = css(&location("ui.css", source), true, None, Some(&names)).unwrap();
         String::from_utf8(bytes).unwrap()
     }
 

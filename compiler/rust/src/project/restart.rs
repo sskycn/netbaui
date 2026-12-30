@@ -67,8 +67,7 @@ pub(super) fn save(
     files: &Files,
     manifest: &Manifest,
 ) -> Option<serde_json::Value> {
-    // A contextual import or changing source may be absent from the reusable
-    // input map. Never treat an incomplete graph as a clean publication.
+    // Never treat missing inputs or conflicting reads as a clean publication.
     if inputs.inconsistent
         || manifest
             .pages

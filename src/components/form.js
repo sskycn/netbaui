@@ -1,6 +1,6 @@
 import { handle } from '../core/handle.js';
 import { emit, remember } from '../core/dom.js';
-import { assign, conditions, controls, discover, enabled, extract, populate, raw, same } from '../form/fields.js';
+import { assign, conditions, controls, discover, enabled, populate, raw, records, same, submissionGuard } from '../form/fields.js';
 import { presentation } from '../form/errors.js';
 import { nativeError, validation } from '../form/validation.js';
 
@@ -10,7 +10,6 @@ function setup(form, config, signal) {
   const observed = new Map();
   const touched = new Set();
   const composing = new WeakSet();
-  const parsers = new Map(Object.entries(config.parse ?? {}));
   const messages = config.messages ?? {};
   const live = () => !signal.aborted && form.isConnected;
   const adapters = new Map(Object.entries(config.controls ?? {}));
@@ -19,6 +18,7 @@ function setup(form, config, signal) {
   for (const [name, adapter] of adapters) {
     if (adapter.element?.form !== form || adapter.element.name !== name) throw new TypeError('Control name or owner mismatch');
   }
+  const { getValue, changed, values, snapshot, isDirty } = records(fields, adapters, baseline, config.parse);
   const view = presentation(form, fields, config.summary, messages, adapters);
   const checks = validation(fields, config, view, snapshot, live);
   const conditional = conditions(fields, config.conditions, () => snapshot(true));
@@ -27,41 +27,6 @@ function setup(form, config, signal) {
   let submission;
   let revision = 0;
 
-  function getValue(name) {
-    const adapter = adapters.get(name);
-    if (adapter && !adapter.range && fields.has(name)) {
-      return enabled(adapter.element) ? adapter.getValue() : undefined;
-    }
-    return extract(fields.get(name) ?? [], parsers.get(name));
-  }
-  function changed(group, previous = baseline) {
-    return group.some(node => !same(previous.get(node), raw(node)));
-  }
-  function values(onlyChanged = false, tolerateInvalid = false) {
-    const entries = [];
-    for (const [name, group] of fields) {
-      if (onlyChanged && !changed(group)) continue;
-      try {
-        const value = getValue(name);
-        if (value !== undefined) entries.push([name, value]);
-      } catch (error) {
-        if (!tolerateInvalid) throw error;
-        entries.push([name, null]);
-      }
-    }
-    return Object.fromEntries(entries);
-  }
-  function snapshot(tolerateInvalid = false) {
-    const data = values(false, tolerateInvalid);
-    for (const [key, value] of Object.entries(data)) {
-      if (Array.isArray(value)) data[key] = Object.freeze([...value]);
-    }
-    return Object.freeze(data);
-  }
-  function isDirty() {
-    for (const group of fields.values()) if (changed(group)) return true;
-    return false;
-  }
   function notify(affected) {
     // A changed group proves dirtiness. Only a possible return to pristine
     // needs to inspect other controls, including unannounced native edits.
@@ -76,7 +41,7 @@ function setup(form, config, signal) {
   }
   function observeGroup(group, accept) {
     for (const node of group) {
-      const value = raw(node);
+      const value = raw(node, true);
       observed.set(node, value);
       if (accept || !baseline.has(node)) baseline.set(node, value);
     }
@@ -162,8 +127,8 @@ function setup(form, config, signal) {
           }));
         }
       } else if (reset) {
-        for (const node of group) assign(node, baseline.get(node));
-      } else populate(group, value);
+        for (const node of group) assign(node, baseline.get(node), true);
+      } else populate(group, value, true);
     }
     conditional.update();
     sync();
@@ -290,8 +255,7 @@ function setup(form, config, signal) {
       const data = validatedSnapshot();
       if (!data || !current()) return false;
       // Direct DOM edits may happen without input or change events.
-      const sent = Array.from(observed.keys(), node => [node, raw(node)]);
-      const unchanged = () => sent.every(([node, value]) => node.form === form && same(raw(node), value));
+      const unchanged = submissionGuard(form);
       const formData = callback ? new FormData(form, submitter ?? undefined) : null;
       if (!current()) return false;
       const items = controls(form);

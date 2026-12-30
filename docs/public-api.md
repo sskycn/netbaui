@@ -83,15 +83,15 @@ Each table links to the component guide. The last column shows the measured stan
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
 | [`createPagination`](data.md) | Page controls | `./pagination` | getState, update, setPage, setPageSize, destroy | 2659 |
-| [`createTable`](data.md) | Local or remote DataTable | `./table` | getState, refresh, setData, setDataSource, setPage, setPageSize, setSearch, setFilter, clearFilters, setSort, clearSort, setColumnVisible, getSelectedKeys, getSelectedRows, clearSelection, reset, destroy | 12975 |
+| [`createTable`](data.md) | Local or remote DataTable | `./table` | getState, refresh, setData, setDataSource, setPage, setPageSize, setSearch, setFilter, clearFilters, setSort, clearSort, setColumnVisible, getSelectedKeys, getSelectedRows, clearSelection, reset, destroy | 12965 |
 
 ### Forms
 
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
-| [`createForm`](forms.md) | Enhance native form | `./form` | getValue, getValues, getChangedValues, getFormData, setValue, setValues, load, reset, clear, accept, isDirty, isSubmitting, isValidating, getState, validate, validateField, getErrors, getFormErrors, setErrors, clearErrors, submit, cancelSubmit, refreshFields, destroy | 6095 |
-| [`createDataForm`](forms.md) | Generate native form | `./data-form` | getValue, getValues, getChangedValues, getFormData, setValue, setValues, load, reset, clear, accept, isDirty, isSubmitting, isValidating, getState, validate, validateField, getErrors, getFormErrors, setErrors, clearErrors, submit, cancelSubmit, refreshFields, destroy | 6868 |
-| [`createRepeat`](forms.md) | Repeat field groups | `./repeat` | add, remove, clear, load, getValues, destroy | 1797 |
+| [`createForm`](forms.md) | Enhance native form | `./form` | getValue, getValues, getChangedValues, getFormData, setValue, setValues, load, reset, clear, accept, isDirty, isSubmitting, isValidating, getState, validate, validateField, getErrors, getFormErrors, setErrors, clearErrors, submit, cancelSubmit, refreshFields, destroy | 6481 |
+| [`createDataForm`](forms.md) | Generate native form | `./data-form` | getValue, getValues, getChangedValues, getFormData, setValue, setValues, load, reset, clear, accept, isDirty, isSubmitting, isValidating, getState, validate, validateField, getErrors, getFormErrors, setErrors, clearErrors, submit, cancelSubmit, refreshFields, destroy | 7241 |
+| [`createRepeat`](forms.md) | Repeat field groups | `./repeat` | add, remove, clear, load, getValues, destroy | 2053 |
 
 ### Advanced controls
 
@@ -128,9 +128,9 @@ Each table links to the component guide. The last column shows the measured stan
 
 | Export or pattern | Purpose | Entry | Factory helpers / instance methods | gzip |
 |---|---|---|---|---:|
-| [`createListPage`](applications.md) | Table composition | `./list-page` | refresh, getState, destroy | 13523 |
+| [`createListPage`](applications.md) | Table composition | `./list-page` | refresh, getState, destroy | 13508 |
 | [`createDetailPage`](applications.md) | Read-only descriptions | `./detail-page` | setData, destroy | 1553 |
-| [`createFormPage`](applications.md) | Editing workflow | `./form-page` | load, reset, isDirty, getState, destroy | 7774 |
+| [`createFormPage`](applications.md) | Editing workflow | `./form-page` | load, reset, isDirty, getState, destroy | 8161 |
 | [`createDashboard`](applications.md) | Metrics and statistics | `./dashboard` | update, destroy | 1728 |
 | [`settings-page`](applications.md) | Anchored sections | `.` | .nb-settings | CSS |
 | [`auth-layout`](applications.md) | Authentication presentation | `.` | .nb-auth | CSS |

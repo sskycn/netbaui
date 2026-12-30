@@ -44,6 +44,26 @@ export function checkRows(rows, key) {
   return seen;
 }
 
+// Read a remote response once. Accessors and row-key callbacks may start
+// another query, so the table checks its generation again before committing.
+export function remotePage(result, query, key, cursor) {
+  const rows = result?.rows;
+  if (!Array.isArray(rows)) return null;
+  const { page, pageSize } = query;
+  const total = cursor ? null : result.total;
+  if (cursor) {
+    if (rows.length > pageSize) return null;
+  } else {
+    const last = pages(total, pageSize);
+    if (page > last) return { page: last, total };
+    if (rows.length !== Math.min(pageSize, total - (page - 1) * pageSize)) return null;
+  }
+  checkRows(rows, key);
+  return cursor
+    ? { rows: rows.slice(), nextCursor: cursorToken(result.nextCursor), previousCursor: cursorToken(result.previousCursor) }
+    : { rows: rows.slice(), total, page };
+}
+
 const datePattern = /^(?!0000)\d{4}-\d{2}-\d{2}$/;
 const monthDays = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 

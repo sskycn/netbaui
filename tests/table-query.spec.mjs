@@ -389,3 +389,14 @@ test('local mutation, reset and replacement recover independently from query and
   expect(result.shrunk).toMatchObject({page:2,total:2,rows:['B']});
   expect(result.empty).toMatchObject({page:1,total:0,status:'empty'});
 });
+
+test('remote page correction cannot override a synchronous replacement during response access',async({page})=>{
+  expect(await page.evaluate(async()=>{
+    const api=start();
+    await api.setDataSource(async query=>query.page===1 ? {rows:[data[0]],total:3} : {
+      rows:[],get total(){ api.setData(data);return 0; }
+    });
+    const stale=await api.setPage(3);
+    return [stale,read(api)];
+  })).toMatchObject([false,{total:3,page:1,mode:'local',rows:['A'],status:'ready'}]);
+});

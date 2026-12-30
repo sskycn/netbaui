@@ -3,7 +3,7 @@ import { delay, emit } from '../core/dom.js';
 import { tableView } from '../data/view.js';
 import { toolbar } from '../data/controls.js';
 import { createPagination } from './pagination.js';
-import { checkRows, columnsFor, cursorToken, filterValue, integer, pageOptions, pages, snapshot } from '../data/query.js';
+import { checkRows, columnsFor, cursorToken, filterValue, integer, pageOptions, pages, remotePage, snapshot } from '../data/query.js';
 import { localPage, localProcessor } from '../data/local.js';
 
 const defaults = {
@@ -344,28 +344,16 @@ function setup(table, config, signal) {
         const current = snapshot(query);
         const result = await source(current, { signal: request.signal });
         if (!valid()) return false;
-        if (!result || !Array.isArray(result.rows)) throw new TypeError('Invalid result');
-        if (cursor) {
-          if (result.rows.length > current.pageSize) throw new RangeError('Oversized page');
-          checkRows(result.rows, key);
-          return show({ rows: result.rows.slice(), nextCursor: cursorToken(result.nextCursor),
-            previousCursor: cursorToken(result.previousCursor) }, origin, valid);
-        }
-        const last = pages(result.total, current.pageSize);
-        if (current.page > last) {
-          if (attempt) throw new RangeError('Total changed twice');
-          query.page = last;
-          total = result.total;
-          syncPager();
-          if (!valid()) return false;
-          notify('querychange', 'correction');
-          if (!valid()) return false;
-          continue;
-        }
-        const remaining = result.total - (current.page - 1) * current.pageSize;
-        if (result.rows.length !== Math.min(current.pageSize, remaining)) throw new RangeError('Inconsistent page');
-        checkRows(result.rows, key);
-        return show({ rows: result.rows.slice(), total: result.total, page: current.page }, origin, valid);
+        const page = remotePage(result, current, key, cursor);
+        if (!valid()) return false;
+        if (page?.rows) return show(page, origin, valid);
+        if (!page || attempt) return failure(origin, valid);
+        query.page = page.page;
+        total = page.total;
+        syncPager();
+        if (!valid()) return false;
+        notify('querychange', 'correction');
+        if (!valid()) return false;
       }
     } catch {
       return failure(origin, valid);

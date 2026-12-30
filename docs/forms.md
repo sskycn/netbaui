@@ -48,7 +48,25 @@ Use `@netba/ui/form` with package resolution or copy `netbaui-form.min.js` alone
 | other repeated names | array in enabled DOM order | element-specific | disabled members omitted |
 | buttons, unnamed controls | absent | absent | omitted |
 
-Discovery follows `form.elements`, including external controls with `form="farm"`. Native `:disabled` respects the first legend of a disabled fieldset. Read-only controls remain in both outputs. Use homogeneous repeated groups. Membership includes disabled controls when deciding between a single checkbox and a group. Patches to repeated fields use the original control positions including disabled members.
+Discovery follows `form.elements`, including external controls with `form="farm"`. Native `:disabled` respects the first legend of a disabled fieldset. Read-only controls remain in both outputs. Use homogeneous repeated groups. Membership includes disabled controls when deciding between a single checkbox and a group. Full positional arrays still address every slot, including disabled controls. When a nonempty shorter array has exactly one value per enabled control, `setValues` and `load` apply it to the enabled slots in document order. Other lengths keep positional behavior. This lets an unchanged form consume `getValues()` without moving values into disabled controls.
+
+```html
+<form id="plots">
+  <input name="plot" value="archived" disabled>
+  <input name="plot" value="north">
+  <input name="plot" value="south">
+</form>
+<script type="module">
+  import { createForm } from './dist/components/form.js';
+  const form = createForm('#plots');
+  form.setValues(form.getValues()); // Keeps archived, north and south in place.
+  form.setValue('plot', ['east', 'west']); // Updates the two active fields.
+  form.setValue('plot', ['history', 'north', 'south']); // Addresses all three.
+  form.destroy();
+</script>
+```
+
+Checkbox groups and multiple selects consume each supplied value once, preferring already selected, enabled matches when values repeat. A patch preserves unmentioned disabled choices. A replacement or explicit `null` can clear them. A single select with an excluded placeholder keeps it on an empty-string patch so it stays out of native `FormData`. Use a full record for replacement and refresh the form after changing its field structure.
 
 Identifiers stay strings. No time zone conversion occurs. Numbers use browser conversion with ordinary floating point rounding. Magnitudes above `Number.MAX_SAFE_INTEGER` raise `RangeError` during extraction. Keep long identifiers and exact decimals in text inputs, ideally with `inputmode="decimal"` for decimals. For a number input whose sanitized value must remain a string, use `parse: { area: (raw, control) => raw }`. The synchronous parser receives the raw input before numeric conversion. It also works for text, textarea and single boolean controls. Choice groups, selects and files keep native mappings. A conversion failure blocks validation and callback submission with a form message. Conditions see `null` for a failed conversion.
 
@@ -119,7 +137,7 @@ async function onSubmit(values, { setErrors, signal }) {
 }
 ```
 
-A clean resolution accepts unchanged submitted values as the baseline. Returning false, mapped errors or rejection preserves input. Rejection shows a generic retry message. Edits, record changes, destruction or `cancelSubmit()` invalidate pending work and release busy state and button locks. Aborting a client request cannot guarantee server rollback. Applications own notifications, dialog closure, retries and authoritative server validation, authorization and business constraints. Treat snapshots as sensitive. The library performs no persistence, logging or request transport.
+A clean resolution accepts unchanged submitted values as the baseline. Before accepting an asynchronous result the form rechecks field membership, order, names, types, disabled states, selected option eligibility and values. This catches direct DOM changes that emitted no event. A stale result cannot accept the new record or apply callback errors to it. Returning false, mapped errors or rejection preserves input. Rejection shows a generic retry message. Edits, record changes, destruction or `cancelSubmit()` invalidate pending work and release busy state and button locks. Aborting a client request cannot guarantee server rollback. Applications own notifications, dialog closure, retries and authoritative server validation, authorization and business constraints. Treat snapshots as sensitive. The library performs no persistence, logging or request transport.
 
 ### Events
 
