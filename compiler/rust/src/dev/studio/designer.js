@@ -292,6 +292,7 @@ export function designPage(root, page, changed, selected, endpoints=[]) {
     text('sort','排序参数','例如 sort');
     text('direction','方向参数','例如 direction · asc / desc');
     text('detail','详情链接参数','例如 id');
+    more.append(labelled('详情历史记录',choose('详情历史记录',{'':'新增记录',replace:'替换当前记录'},opts.detailHistory || '',v=>set('detailHistory',v))));
     const options=Object.fromEntries(all.filter(op=>op.kind==='delete' && !op.fields.length).map(op=>[op.id,op.label+' · '+op.id]));
     more.append(labelled('批量删除接口',choose('批量删除接口',{'':'关闭',...options},opts.bulk || '',v=>set('bulk',v))));
     text('bulkPath','后端批量路径','可选 · POST /products/batch-delete');

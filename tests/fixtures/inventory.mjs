@@ -21,7 +21,12 @@ const bind=(target,source,kind='text',options={})=>({target,source,kind,...optio
 const query=(name,extra={})=>({type:'api',name,contract:name,method:contracts[name].method,catalog:'../scripts/data-contracts.ts',...extra});
 const derive=(name,from,props)=>({type:'derived',name,from,...props});
 const sum=(name,from,select)=>derive(name,from,{select,compute:'sum',exact:true,precision:2});
-const table=(target,source,fields,settings={})=>bind(target,source,'table',{key:fields.map(f=>f.name).join(','),...settings});
+const table=(target,source,fields,settings={})=>bind(target,source,'table',{
+  key:fields.map(f=>f.name).join(','),search:false,pagination:!['lines','detail'].includes(target),
+  labels:{table:({items:'库存明细',stock:'库存台账',master:'单据记录',detail:'明细行',lines:'待过账商品'})[target],
+    empty:'暂无记录',pageSize:'每页条数',previous:'上一页',next:'下一页',page:'第',total:'共',records:'条记录',
+    select:'选择',selected:'条已选',clearSelection:'取消选择',search:'搜索',noResults:'没有匹配记录'},...settings
+});
 const step=(kind,target,value)=>({kind,target,value});
 const event=(target,steps,success=[],on='click')=>({target,on,steps,success,failure:[step('message',undefined,'$result')],policy:'ignore'});
 const header=(caption,title)=>'<p class="section">'+caption+'</p><h1>'+title+'</h1>';
@@ -101,7 +106,7 @@ main a{color:#116756}output[data-feedback]{display:block;margin:auto;max-width:9
   page('orders.html',header('单据中心','采购与销售')+panel(grid('master'))+panel('<h2>单据明细</h2><p id="empty">请在主表选择单据</p>'+grid('detail'))+'<p id="missing">找不到此页面</p>',
     [query('orders'),state('selected',null),{type:'route',name:'route',routes:[{path:'/orders.html',name:'list',title:'单据明细'},{path:'#/order/:id',name:'detail',title:'单据明细',params:[{name:'id',kind:'integer'}]}]},
       derive('matches','orders',{filter:'id',filterValue:'$route.params.id',equal:true}),derive('lines','matches',{path:'0.lines'})],
-    [table('master','orders',orderFields,{selection:'selected',rowKey:'id'}),table('detail','lines',lineFields),
+    [table('master','orders',orderFields,{selection:'selected',rowKey:'id',search:true}),table('detail','lines',lineFields),
       bind('missing','route','show',{path:'name',equals:'notFound'}),bind('empty','lines','empty')],
     [{target:'master',on:'nb:selectionchange',when:'selected',steps:[step('navigate',undefined,'#/order/{selected}')],success:[],failure:[]}]);
   page('report.html',header('经营分析','统计报表')+'<div class="metrics">'+metric('可用库存 · 件','qty')+metric('库存金额 · 元','value')+metric('销售总额 · 元','sales')+metric('平均单价 · 元','avg')+'</div>'+panel('<h2>商品明细</h2>'+grid('items')),

@@ -245,7 +245,7 @@ function table(el, data, binding) {
       const f = schema.get(binding.source)?.find(item => item.name === field);
       return {field, title:f?.label || field, sortable:true, value:row => read(row,field)${typed?', compare:f ? compareField(f.kind) : undefined':''}};
     });
-    const controller = createTable(el, {columns, data:rows, search:true, pagination:true${master?', rowKey:binding.rowKey, selection:binding.selection ? "single" : "none"':''}});
+    const controller = createTable(el, {columns, data:rows, search:binding.search !== false, pagination:binding.pagination !== false, labels:binding.labels${master?', rowKey:binding.rowKey, selection:binding.selection ? "single" : "none"':''}});
     ${master?'if (binding.selection) el.addEventListener("nb:selectionchange", () => set(binding.selection, controller.getSelectedRows()[0]?.[binding.rowKey] ?? null), {signal});':''}
     tables.set(el, controller);
     cleanups.push(() => controller.destroy());

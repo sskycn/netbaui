@@ -234,6 +234,8 @@ test('bulk adapter retries only rejected rows and accepts an empty receipt',asyn
   await page.locator('.grid-tools summary').click();
   await property(page,'批量删除接口').selectOption('deleteProduct');
   await property(page,'后端批量路径').fill('/products/batch-delete');
+  await property(page,'详情链接参数').fill('id');
+  await property(page,'详情历史记录').selectOption('replace');
   await page.locator('#review').click();
   await page.locator('#apply').click();
   await expect(page.locator('#status')).toContainText('构建成功');
@@ -247,6 +249,17 @@ test('bulk adapter retries only rejected rows and accepts an empty receipt',asyn
   });
   await page.goto(app+'products/');
   await expect(page.locator('tbody')).toContainText('Coffee');
+  await page.route('**/products/1',r=>r.fulfill({json:items[0]}));
+  const historySize=await page.evaluate(()=>history.length);
+  await page.locator('tbody tr').first().locator('button').first().click();
+  await page.getByRole('menuitem',{name:'详情',exact:true}).click();
+  await expect(page).toHaveURL(/\?id=1$/);
+  expect(await page.evaluate(()=>history.length)).toBe(historySize);
+  await page.reload();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog).toContainText('Tea');
+  await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+  await expect(page).not.toHaveURL(/\?id=1$/);
   for(const check of await page.locator('tbody input[type=checkbox]').all())await check.check();
   page.on('dialog',d=>d.accept());
   await page.getByRole('button',{name:'批量删除',exact:true}).click();
@@ -254,4 +267,6 @@ test('bulk adapter retries only rejected rows and accepts an empty receipt',asyn
   await page.getByRole('button',{name:'重试失败项'}).click();
   await expect(page.locator('tbody')).not.toContainText('Coffee');
   expect(requests).toEqual([{ids:[1,2]},{ids:[2]}]);
+  await page.goto(app+'index.html');
+  await expect(page.locator('body')).toBeVisible();
 }));

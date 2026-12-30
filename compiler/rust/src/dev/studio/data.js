@@ -589,7 +589,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
     const path=input(editor,'绑定路径',b.path,'留空表示整个值');
     const types=node('div',''),tree=node('div','field-tree');
     editor.append(types,tree);
-    let key,label,selection,rowKey,equals,fieldsFrom;
+    let key,label,selection,rowKey,equals,fieldsFrom,search,pagination;
     const extra=group('字典映射与关联查询');
     const dictionary=json(extra,'字典映射',b.dictionary,'{"1":"上架","0":"下架"}');
     const lookup=select(extra,'关联数据源',{'':'无',...choices()},b.lookup,draw);
@@ -604,7 +604,13 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
       tree.replaceChildren();
       types.replaceChildren();
       const s=sources.find(item=>item.name===source.value);
-      const schema=s?.fields || catalog?.items[s?.contract]?.fields;
+      let origin=s;
+      const visited=new Set();
+      while(origin?.type==='derived' && !origin.select && !origin.fields && !visited.has(origin)){
+        visited.add(origin);
+        origin=sources.find(item=>item.name===origin.from);
+      }
+      const schema=origin?.fields || catalog?.items[origin?.contract]?.fields;
       const cols=schema?.filter(f=>f.place==='output' || f.place==='column');
       const data=s?.value ?? samples.get(sampleKey(entry,source.value)) ?? (cols?.length?Object.fromEntries(cols.map(f=>[f.name,f.kind])):null);
       const preview=node('p','hint');
@@ -630,6 +636,13 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
       }
       selection=type.value==='table'?select(types,'主表选中行写入',{'':'无',...Object.fromEntries(sources.filter(s=>['state','shared','query'].includes(s.type)).map(s=>[s.name,s.name]))},b.selection):null;
       rowKey=selection?input(types,'主表行键',b.rowKey || 'id'):null;
+      if(selection){
+        const tools=group('表格内置工具');
+        const modes={on:'启用',off:'关闭'};
+        search=select(tools,'表内搜索',modes,b.search===false?'off':'on');
+        pagination=select(tools,'表内分页',modes,b.pagination===false?'off':'on');
+        types.append(tools);
+      }
       equals=type.value==='show'?input(types,'等于时显示',b.equals,'留空使用真值'):null;
       const collection=['list','options'].includes(type.value);
       const caption=({attr:'属性名称',style:'样式属性',table:'列字段',repeat:'重复字段',list:'链接字段',options:'值字段'})[type.value];
@@ -639,6 +652,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
     draw();
     return ()=>clean({source:source.value,target:b.target,kind:type.value,path:path.value.trim(),key:key?.value,label:label?.value,dictionary:parse(dictionary),lookup:lookup.value,
       ...(['text','attr'].includes(type.value)?{format:format.value,fallback:fallback.value,precision:format.value==='amount'?+precision.value:undefined}:{}),
+      ...(selection?{search:search.value==='off'?false:undefined,pagination:pagination.value==='off'?false:undefined,labels:b.labels}:{}),
       selection:selection?.value,rowKey:selection?.value?rowKey.value:undefined,equals:equals?.value,
       fieldsFrom:fieldsFrom?.value,writeBack:['repeat','form'].includes(type.value) && writeBack.value==='on' || undefined});
   }

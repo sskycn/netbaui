@@ -147,7 +147,7 @@ export function imageUpload(field, name, path, result, request) {
 }
 
 // Keep the URL usable on static hosting without a client router.
-export function detailRoute(key) {
+export function detailRoute(key, replace = false) {
   return ({open, operations, rowKey, dialog, signal})=>{
     const detail=operations.find(op=>op.row && op.kind==='detail');
     if(!detail)return;
@@ -173,7 +173,8 @@ export function detailRoute(key) {
       if(!showing || read()===String(id))return;
       const url=new URL(location.href);
       url.searchParams.set(key,id);
-      history.pushState(history.state,'',url);
+      if(replace)history.replaceState(history.state,'',url);
+      else history.pushState(history.state,'',url);
     };
   };
 }

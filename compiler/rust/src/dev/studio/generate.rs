@@ -294,6 +294,8 @@ pub(super) struct Interactions {
     name: String,
     result: String,
     detail: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    detail_history: String,
 }
 
 impl Interactions {
@@ -357,7 +359,10 @@ impl Interactions {
         {
             return Err("上传需要相对 API 路径、文件参数、可见的文本字段与响应路径".into());
         }
-        if !self.detail.is_empty() && (!ops("detail") || !key(&self.detail)) {
+        if (!self.detail.is_empty() && (!ops("detail") || !key(&self.detail)))
+            || (!self.detail_history.is_empty()
+                && (self.detail_history != "replace" || self.detail.is_empty()))
+        {
             return Err("详情链接需要启用详情操作和有效的查询参数".into());
         }
         Ok(())
@@ -388,7 +393,11 @@ impl Interactions {
             ));
         }
         if !self.detail.is_empty() {
-            v.push(("route", "detailRoute", json!(self.detail).to_string()));
+            let mut args = json!(self.detail).to_string();
+            if self.detail_history == "replace" {
+                args.push_str(", true");
+            }
+            v.push(("route", "detailRoute", args));
         }
         if !self.upload.is_empty() {
             v.push((
