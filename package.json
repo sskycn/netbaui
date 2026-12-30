@@ -86,6 +86,7 @@
     "review:consumer": "node scripts/review/consumer.mjs",
     "review:api": "node scripts/review/inventory.mjs",
     "review:profile": "node scripts/review/profile.mjs",
+    "benchmark:studio": "node scripts/benchmark-studio.mjs --check",
     "benchmark:workflow": "node scripts/review/workflow.mjs",
     "benchmark:review": "node scripts/review/benchmark.mjs",
     "benchmark:forms": "pnpm build && node scripts/benchmark-forms.mjs",

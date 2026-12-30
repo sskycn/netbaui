@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync, symlinkSync, mkdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync, symlinkSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { studioHeaders, workspace } from './studio-workspace.mjs';
 import { definitions, compileHTML } from '../compiler/src/index.mjs';
@@ -187,3 +187,126 @@ test('independent edits merge and history refuses partial replay across tabs',as
   assert.equal(warnings.length,2);
   assert.deepEqual([a.text,b.text],['pageX','styleX']);
 });
+
+test('branch cuts and close propagate across chained multi-file commands',async()=>{
+  const {changes,mergeText,mergeBlocks}=await import('../compiler/rust/src/dev/studio/drafts.js');
+  const [a,b,c]=['a','b','c'].map(entry=>({entry,past:[],future:[],text:entry}));
+  const undo={},redo={},tabs=new Map([a,b,c].map(t=>[t.entry,t]));
+  let active=a;
+  const h=changes(undo,redo,tabs,()=>active,()=>{},()=>{});
+  const edit=(...files)=>h.commit(files.map(t=>({t,text:t.text+'!'})));
+  edit(a,b);
+  edit(b,c);
+  assert.equal(undo.disabled,true);
+  active=b;
+  undo.onclick();
+  undo.onclick();
+  active=a;
+  edit(a);
+  active=c;
+  h.update();
+  assert.equal(redo.disabled,true);
+  assert.equal(b.future.length,0);
+  edit(a,b);
+  edit(b,c);
+  h.forget(c);
+  assert.equal(a.past.length,0);
+  assert.equal(b.past.length,0);
+  const raw='\uFEFF<!-- keep -->\r\n  <p class="a">Title</p>\n  <b>Other</b>\r\n';
+  const ours=raw.replace('"a"','"wide"').replace('Other','Other!');
+  const theirs=raw.replace('Title','Heading');
+  assert.equal(mergeText(raw,ours,theirs),ours.replace('Title','Heading'));
+  const overlap=mergeBlocks('a\nb\nc\nd\n','A\nb\nC\nD\n','1\nB\n3\nd\n');
+  assert.deepEqual(overlap.filter(p=>typeof p!=='string').map(p=>p.original),['a','c']);
+  assert.equal(overlap.map(p=>p.ours??p).join(''),'A\nB\nC\nD\n');
+});
+
+
+test('project draft transactions retain active conflicts and recover a torn manifest',()=>workspace(async(studio,app,cwd)=>{
+  const headers={...await studioHeaders(studio),'Content-Type':'application/json'};
+  async function call(data={},status=200){
+    const r=await fetch(studio+'work/drafts',{method:'POST',headers,body:JSON.stringify(data)});
+    const result=await r.json();
+    assert.equal(r.status,status,JSON.stringify(result).slice(0,200));
+    return result;
+  }
+  const entry='pages/new.html';
+  const write=(i,session='a',parent)=>({session:session.repeat(32),changes:[{entry,time:i,text:'<p>'+i+'</p>',base:'',parent}]});
+  const empty=await call();
+  assert.equal(empty.records.length,0);
+  const one=await call(write(1));
+  const version=one.records[0].version;
+  const two=await call(write(2,'b',version));
+  const three=await call(write(3,'c',version));
+  assert.equal(three.records.filter(v=>v.active).length,2);
+  const invalid=write(4);
+  invalid.changes.push({entry:'pages/other.html',time:4,text:'Unsafe',base:'',digest:'invalid'});
+  await call(invalid,409);
+  assert.deepEqual(await call(),three);
+  await call({version,key:'wrong'},409);
+  const drafts=join(cwd,'.netbaui/drafts');
+  const dir=join(drafts,readdirSync(drafts).find(f=>/^[a-f0-9]{64}$/.test(f)));
+  writeFileSync(join(dir,'index.json'),'{');
+  const recovered=await call();
+  assert.equal(recovered.recovered,true);
+  assert.deepEqual(recovered.records,two.records);
+  const old=two.records[0];
+  assert.equal((await call({version:old.version,key:old.key})).text,'<p>2</p>');
+  let next;
+  for(let i=5;i<20;i++)next=await call(write(i));
+  assert.equal(next.records.length,12);
+  assert.equal(next.records.filter(v=>v.active).length,2);
+  assert.equal((await call({version:old.version})).text,'<p>2</p>');
+  assert.ok(!existsSync(join(cwd,'src',entry)));
+  assert.ok(!existsSync(join(cwd,'dist/.netbaui')));
+},'minimal'));
+
+test('line diff handles repeated suffixes and overlapping CRLF changes without stalling',async()=>{
+  const {mergeBlocks}=await import('../compiler/rust/src/dev/studio/drafts.js');
+  const raw='\uFEFF<div>\r\n  First\r\n  Second\r\n  Third\r\n</div>';
+  const parts=mergeBlocks(raw,raw.replace('First','My').replace('Third','My third'),raw.replace('First','Your').replace('Second','Your second'));
+  assert.equal(parts.filter(p=>typeof p!=='string').length,1);
+  assert.equal(parts.map(p=>p.theirs??p).join(''),'\uFEFF<div>\r\n  Your\r\n  Your second\r\n  My third\r\n</div>');
+});
+
+test('reopening a path from an undone create does not resurrect or replace the new tab',async()=>{
+  const {changes}=await import('../compiler/rust/src/dev/studio/drafts.js');
+  const tab=(entry,text)=>({entry,text,past:[],future:[],digest:null});
+  const page=tab('index.html','A'),part=tab('part.html','');
+  const tabs=new Map([[page.entry,page],[part.entry,part]]);
+  const undo={},redo={};
+  const h=changes(undo,redo,tabs,()=>page,()=>{},()=>{});
+  h.commit([{t:page,text:'B'},{t:part,text:'New',create:true}]);
+  undo.onclick();
+  assert.equal(redo.disabled,false);
+  assert.equal(tabs.has(part.entry),false);
+  const other=tab('part.html','Independent');
+  tabs.set(part.entry,other);
+  h.reopened(part.entry);
+  assert.equal(redo.disabled,true);
+  redo.onclick();
+  assert.equal(page.future.length,0);
+  assert.equal(page.text,'A');
+  assert.equal(other.text,'Independent');
+});
+
+test('draft branch capacity rejects the entire update and keeps every active version',()=>workspace(async(studio,app,cwd)=>{
+  const headers={...await studioHeaders(studio),'Content-Type':'application/json'};
+  const send=body=>fetch(studio+'work/drafts',{method:'POST',headers,body:JSON.stringify(body)});
+  const entry='pages/pending.html';
+  let saved;
+  for(let i=0;i<13;i++){
+    const r=await send({session:i.toString(16).repeat(32),changes:[{entry,time:i,text:'v'+i,base:''}]});
+    if(i===12){assert.equal(r.status,409);break;}
+    assert.equal(r.status,200);
+    saved=await r.json();
+  }
+  assert.deepEqual(await (await send({})).json(),saved);
+  const v=saved.records.at(-1);
+  assert.equal((await (await send({version:v.version,key:v.key})).json()).text,'v0');
+  const root=join(cwd,'.netbaui/drafts');
+  const dir=join(root,readdirSync(root).find(f=>f.length===64));
+  writeFileSync(join(dir,v.key+'.draft'),'torn');
+  assert.equal((await send({version:v.version})).status,409);
+  assert.equal((await (await send({version:saved.records[0].version})).json()).text,'v11');
+},'minimal'));

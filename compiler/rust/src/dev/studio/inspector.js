@@ -1,6 +1,6 @@
 import {node, labelled, choose, action} from './controls.js';
 import {decoder,encoder,escape} from './ranges.js';
-import {definitions} from './library.js';
+import {definitions,variants} from './library.js';
 
 export function attribute(n,key,value,raw){
   const old=n.attrs[key];
@@ -87,7 +87,15 @@ export function inspect(view,n,doc,raw,change,command,notice){
     if(key==='delete') button.className='danger';
     cmds.append(button);
   }
+  if(n.tag==='div' && !n.locked && !Object.keys(n.attrs).length)cmds.append(action('解除组合',()=>command('unwrap')));
+  if(doc.selection.length>1){
+    cmds.append(action('组合',()=>command('wrap')),action('均匀分布',()=>command('distribute')),action('居中对齐',()=>command('align')));
+  }
   view.append(cmds);
+  if(n.tag==='nb-use' && n.staticTag && !doc.blocked){
+    view.append(node('p','',n.attrs.src?.value),action('编辑实例',()=>command('instance')),action('解除关联',()=>command('detach')));
+    return;
+  }
   if(n.invalid || doc.blocked){
     view.append(node('p','','此范围包含动态或不完整的源码。请使用源码模式。'));
     return;
@@ -115,7 +123,7 @@ export function inspect(view,n,doc,raw,change,command,notice){
       field.onchange=()=>set(field.checked);
       attrs.append(labelled(label,field));
     }else{
-      attrs.append(input(label,n.attrs[key]?.value || '',set,key==='class'?['nb-flex','nb-grid','nb-stack','nb-container','nb-card','nb-card nb-card-body','nb-link','nb-button','nb-button nb-button-primary']:undefined));
+      attrs.append(input(label,n.attrs[key]?.value || '',set,key==='variant'?variants(n.tag):key==='class'?['nb-flex','nb-grid','nb-stack','nb-container','nb-card','nb-card nb-card-body','nb-link','nb-button','nb-button nb-button-primary']:undefined));
     }
   }
   view.append(attrs);

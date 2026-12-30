@@ -28,7 +28,7 @@ export async function draftStore(project,onError){
   }))};
   let layout=JSON.stringify(manifest);
   let failed=false;
-  function write(tabs,active){
+  function write(tabs,active,session,now=Date.now()){
     const entries=[...tabs.keys()];
     const state={entries,active};
     const signature=JSON.stringify(state);
@@ -61,8 +61,8 @@ export async function draftStore(project,onError){
             const times=lookup.result?.times || [];
             let time=null;
             if(record){
-              time=Math.max(Date.now(),(times[0] || 0)+1);
-              versions.put({...record,time},[...id,time]);
+              time=Math.max(now,(times[0] || 0)+1);
+              versions.put({...record,time,session},[...id,time]);
               times.unshift(time);
               const count=Math.max(2,Math.min(12,Math.floor(8e6/Math.max(1,record.text.length+record.base.length))));
               for(const expired of times.splice(count))versions.delete([...id,expired]);
@@ -97,16 +97,44 @@ function replace(text,d,back){
 }
 export function changes(undo,redo,tabs,active,render,notice){
   function top(t,back){return (back?t?.past:t?.future)?.at(-1);}
+  function ready(cmd,back){
+    return !!cmd && cmd.edits.every(({t,create})=>!t.managed && top(t,back)===cmd &&
+      (tabs.get(t.entry)===t || (create && !back && t.digest===null && !tabs.has(t.entry) && tabs.size<48)));
+  }
   function update(){
-    undo.disabled=!top(active(),true);
-    redo.disabled=!top(active(),false);
+    undo.disabled=!ready(top(active(),true),true);
+    redo.disabled=!ready(top(active(),false),false);
+  }
+  // Removing a command cuts off everything beyond it in that direction.
+  // Follow the same cut through all other per-file views of the command.
+  function prune(stack,commands){
+    const queue=new Set(commands);
+    for(const cmd of queue){
+      for(const {t} of cmd.edits){
+        const index=t[stack].indexOf(cmd);
+        if(index>=0)for(const removed of t[stack].splice(0,index+1))queue.add(removed);
+      }
+    }
+  }
+  function forget(t){
+    prune('past',t.past);
+    prune('future',t.future);
+    update();
+  }
+  function reopened(entry){
+    for(const t of tabs.values()){
+      const orphan=t.future.find(cmd=>cmd.edits.some(e=>e.create && e.t.entry===entry && e.t!==tabs.get(entry)));
+      if(orphan)prune('future',[orphan]);
+    }
+    update();
   }
   function commit(edits,typing=false){
     if(!edits.some(e=>e.t.text!==e.text || e.create))return;
     if(edits.some(e=>e.t.managed || tabs.get(e.t.entry)!==e.t))throw new Error('目标文件只读或已经关闭');
     const now=Date.now(),t=edits[0].t,prev=top(t,true);
-    const group=typing && prev?.typed && now-prev.typed<550 && !t.future.length;
-    const command={edits:[],typed:typing?now:0,size:0};
+    const group=typing && edits.length===1 && prev?.typed && now-prev.typed<550 && !t.future.length;
+    prune('future',edits.flatMap(e=>e.t.future));
+    const command={edits:[],typed:typing && edits.length===1?now:0,size:0};
     for(const {t,text,pos,create} of edits){
       const previous=group?t.past.pop().edits[0]:null;
       const before=previous?replace(t.text,previous,true):t.text;
@@ -114,13 +142,15 @@ export function changes(undo,redo,tabs,active,render,notice){
       command.size+=diff.old.length+diff.next.length;
       command.edits.push({...diff,t,create,before:previous?.before ?? t.pos,after:pos});
       t.past.push(command);
-      t.future.length=0;
       t.text=text;
       t.pos=pos;
     }
     for(const {t} of edits){
       let total=t.past.reduce((sum,c)=>sum+c.size,0);
-      while(t.past.length>1 && (t.past.length>100 || total>8e6))total-=t.past.shift().size;
+      while(t.past.length>1 && (t.past.length>100 || total>8e6)){
+        total-=t.past[0].size;
+        prune('past',[t.past[0]]);
+      }
     }
     update();
     render(typing);
@@ -128,7 +158,8 @@ export function changes(undo,redo,tabs,active,render,notice){
   function step(back){
     const cmd=top(active(),back);
     if(!cmd)return;
-    if(cmd.edits.some(({t,create})=>(tabs.get(t.entry)!==t && !(create && !back && !tabs.has(t.entry))) || t.managed || top(t,back)!==cmd)){
+    if(!ready(cmd,back)){
+      update();
       return notice('请先撤销关联文件的后续修改，或使用草稿版本恢复','warning');
     }
     let texts;
@@ -150,14 +181,81 @@ export function changes(undo,redo,tabs,active,render,notice){
   }
   undo.onclick=()=>step(true);
   redo.onclick=()=>step(false);
-  return {commit,update};
+  return {commit,update,forget,reopened};
 }
 
-// Auto-merge independent hunks only. Intersecting edits stay in review.
+// Keep raw slices (including line endings) throughout the merge. Trim large
+// equal boundaries before allocating a bounded LCS table. Over-budget edits
+// stay as a single hunk for review instead of guessing anchors.
+function diff(base,text){
+  const result=[];
+  function block(a,b,at,lines){
+    if(a===b)return;
+    const parts=s=>lines?s.match(/[^\r\n]*(?:\r\n?|\n)|[^\r\n]+$/g) || []:[...s];
+    const left=parts(a),right=parts(b);
+    let start=0,n=left.length,m=right.length;
+    while(start<n && start<m && left[start]===right[start])at+=left[start++].length;
+    while(n>start && m>start && left[n-1]===right[m-1]){n--;m--;}
+    const width=m-start+1;
+    function emit(i,j,x,y,pos){
+      const old=left.slice(i,x).join(''),next=right.slice(j,y).join('');
+      if(!old && !next)return;
+      if(lines && old && next && old.length+next.length<8192)block(old,next,pos,false);
+      else result.push({i:pos,old,next});
+    }
+    if(n===start || m===start || width*(n-start+1)>500000)return emit(start,start,n,m,at);
+    const table=new Uint32Array(width*(n-start+1));
+    const key=(i,j)=>(i-start)*width+j-start;
+    for(let i=n-1;i>=start;i--)for(let j=m-1;j>=start;j--){
+      table[key(i,j)]=left[i]===right[j]?1+table[key(i+1,j+1)]:Math.max(table[key(i+1,j)],table[key(i,j+1)]);
+    }
+    let i=start,j=start;
+    while(i<n || j<m){
+      if(i<n && j<m && left[i]===right[j]){at+=left[i++].length;j++;continue;}
+      const x=i,y=j,pos=at;
+      while((i<n || j<m) && (i===n || j===m || left[i]!==right[j])){
+        if(j===m || i<n && table[key(i+1,j)]>=table[key(i,j+1)])at+=left[i++].length;
+        else j++;
+      }
+      emit(x,y,i,j,pos);
+    }
+  }
+  block(base,text,0,true);
+  return result;
+}
+
+export function mergeBlocks(base,ours,theirs){
+  const hunks=[...diff(base,ours).map(d=>({...d,side:0})),...diff(base,theirs).map(d=>({...d,side:1}))];
+  hunks.sort((a,b)=>a.i-b.i || a.old.length-b.old.length);
+  const parts=[];
+  let cursor=0;
+  for(let k=0;k<hunks.length;){
+    const start=hunks[k].i,changes=[[],[]];
+    let end=start;
+    do{
+      const h=hunks[k++];
+      changes[h.side].push(h);
+      end=Math.max(end,h.i+h.old.length);
+    }while(k<hunks.length && (hunks[k].i<end || end===start && hunks[k].i===start && !hunks[k].old));
+    parts.push(base.slice(cursor,start));
+    const original=base.slice(start,end);
+    const [a,b]=changes.map(list=>{
+      let offset=start,value='';
+      for(const h of list){
+        value+=base.slice(offset,h.i)+h.next;
+        offset=h.i+h.old.length;
+      }
+      return value+base.slice(offset,end);
+    });
+    if(a===b || b===original)parts.push(a);
+    else if(a===original)parts.push(b);
+    else parts.push({original,ours:a,theirs:b,at:start});
+    cursor=end;
+  }
+  parts.push(base.slice(cursor));
+  return parts;
+}
 export function mergeText(base,ours,theirs){
-  if(base===theirs || ours===theirs)return ours;
-  if(base===ours)return theirs;
-  const [a,b]=[delta(base,ours),delta(base,theirs)].sort((x,y)=>x.i-y.i);
-  if(a.i===b.i || a.i+a.old.length>b.i)return null;
-  return replace(replace(base,b,false),a,false);
+  const parts=mergeBlocks(base,ours,theirs);
+  return parts.some(p=>typeof p!=='string')?null:parts.join('');
 }

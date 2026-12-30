@@ -303,6 +303,7 @@ jobs:
           cmp docs/public-api.md test-results/review/public-api.md
           pnpm review:consumer
           pnpm benchmark:workflow
+          pnpm benchmark:studio
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -212,3 +212,9 @@ window.addEventListener('pagehide', event => {
 });
 </script>`;
 }
+
+export function variants(tag){
+  if(tag==='nb-button')return ['primary','secondary','outline','ghost','danger'];
+  if(tag==='nb-alert')return ['info','success','warning','danger'];
+  return ['nb-tag','nb-badge'].includes(tag)?['primary','success','warning','info','danger']:[];
+}

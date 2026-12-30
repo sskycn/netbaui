@@ -231,7 +231,7 @@ pub(super) fn scan(raw: &str, template: bool) -> Result<Value> {
             }
             next = Some(nodes.len());
             nodes.push(json!({"tag":tag,"parent":parent,"start":start,"at":at,"end":end,
-                "inner":inner,"close":stop,"attrs":attrs,"text":text,"locked":locked,"invalid":invalid}));
+                "staticTag":complete && !unsafe_open,"inner":inner,"close":stop,"attrs":attrs,"text":text,"locked":locked,"invalid":invalid}));
             if opaque {
                 // Descendants cannot be edited, but their IDs still occupy
                 // the document namespace (e.g. a gradient inside an SVG).

@@ -8,6 +8,7 @@ mod links;
 mod media;
 pub(crate) mod openapi;
 pub(crate) mod projects;
+mod recovery;
 mod sheet;
 mod source;
 mod store;
@@ -79,6 +80,9 @@ fn edit(
     match path {
         "/source" | "/source/scan" => source::inspect(&workspace, body, path == "/source/scan"),
         "/work/tree" | "/work/read" | "/work/search" => work::inspect(&workspace, path, body),
+        "/work/drafts" => recovery::handle(&workspace, body),
+        "/work/media" => work::gallery(&workspace, index),
+        "/work/diagnose" => work::diagnose(&workspace, options, body),
         "/work/uses" => Ok(json!(index.analyze(&workspace, None)?)),
         "/work/preview" => work::preview(&workspace, options, body, draft),
         "/work/build" => dispatch(tx, None, true),
@@ -234,13 +238,22 @@ impl Studio {
                             "/workbench" => ("text/html", bench.as_bytes()),
                             "/workbench.css" => ("text/css", include_bytes!("workbench.css")),
                             "/workbench.js" => ("text/javascript", include_bytes!("workbench.js")),
+                            "/sessions.js" => ("text/javascript", include_bytes!("sessions.js")),
                             "/drafts.js" => ("text/javascript", include_bytes!("drafts.js")),
                             "/styles.js" => ("text/javascript", include_bytes!("styles.js")),
                             "/editor.js" => ("text/javascript", include_bytes!("editor.js")),
+                            "/layout.js" => ("text/javascript", include_bytes!("layout.js")),
                             "/handles.js" => ("text/javascript", include_bytes!("handles.js")),
+                            "/images.js" => ("text/javascript", include_bytes!("images.js")),
+                            "/diagnostics.js" => {
+                                ("text/javascript", include_bytes!("diagnostics.js"))
+                            }
                             "/media.js" => ("text/javascript", include_bytes!("media.js")),
                             "/canvas.js" => ("text/javascript", include_bytes!("canvas.js")),
                             "/library.js" => ("text/javascript", include_bytes!("library.js")),
+                            "/components.js" => {
+                                ("text/javascript", include_bytes!("components.js"))
+                            }
                             "/inspector.js" => ("text/javascript", include_bytes!("inspector.js")),
                             "/ranges.js" => ("text/javascript", include_bytes!("ranges.js")),
                             "/studio.css" => ("text/css", include_bytes!("studio.css")),
@@ -298,7 +311,10 @@ impl Studio {
                                 | "/work/scan"
                                 | "/work/build"
                                 | "/work/preview"
+                                | "/work/drafts"
                                 | "/work/uses"
+                                | "/work/media"
+                                | "/work/diagnose"
                                 | "/work/plan"
                                 | "/source"
                                 | "/source/scan"
@@ -424,6 +440,21 @@ impl Studio {
                 state["src"] = json!(workspace.src);
                 return Ok(state);
             };
+            // Serialize the final digest checks and publication across dev processes.
+            let lock_path = store::target(&workspace.root, ".netbaui/drafts/write.lock")?;
+            std::fs::create_dir_all(lock_path.parent().unwrap()).map_err(|e| e.to_string())?;
+            let _ = std::fs::File::create_new(store::target(
+                &workspace.root,
+                ".netbaui/drafts/.gitignore",
+            )?)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, b"*\n"));
+            let lock = std::fs::File::options()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(lock_path)
+                .map_err(|e| e.to_string())?;
+            lock.lock().map_err(|e| e.to_string())?;
             if let Some(batch) = &review.batch {
                 batch.check(&workspace.root)?;
                 if batch.config_only {

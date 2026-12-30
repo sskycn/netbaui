@@ -74,7 +74,7 @@
       <div id="conflict" hidden></div>
       <div id="editors">
         <div id="source-pane" hidden>
-          <pre id="numbers" aria-hidden="true"></pre>
+          <div id="numbers" aria-label="行号和折叠"></div>
           <div class="source-text">
             <pre id="highlight" aria-hidden="true"></pre>
             <textarea id="code" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off" aria-label="项目源码"></textarea>
@@ -95,7 +95,7 @@
     </aside>
   </main>
   <section id="output" hidden><div class="heading"><h2>问题与构建信息</h2><button id="clear">清空</button><button id="hide-log" data-icon="close" aria-label="关闭信息"></button></div><div id="log"></div></section>
-  <footer><button id="console" data-icon="terminal">构建</button><button id="issues"></button><span role="status" id="status"></span><span class="push"></span><span id="cursor"></span><span id="dirty"></span><span>UTF-8</span></footer>
+  <footer><button id="console" data-icon="terminal">构建</button><button id="issues"></button><button id="diagnose" title="诊断当前草稿和构建产物">页面诊断</button><span role="status" id="status"></span><span class="push"></span><span id="cursor"></span><span id="dirty"></span><span>UTF-8</span></footer>
   <dialog id="modal"><form><div class="heading"><h2></h2><button type="button" data-icon="close" aria-label="取消"></button></div><div id="content"></div><div id="actions"></div></form></dialog>
 </body>
 </html>

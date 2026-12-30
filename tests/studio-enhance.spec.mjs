@@ -26,6 +26,8 @@ test('an aborted version write retains the last durable draft across tabs',async
       return put.apply(this,args);
     };
   });
+  // Neither backend can commit this revision. A single failure is recoverable.
+  await page.route('**/work/drafts',route=>route.abort());
   await code.fill(original.replace('Start','Undurable'));
   await expect(page.locator('#log')).toContainText('草稿存储失败');
   await expect(code).toHaveValue(/Undurable/);

@@ -1,7 +1,8 @@
+import {tracks,resized} from './layout.js';
 import {node,action} from './controls.js';
 
 // Handles live above the scaled iframe, outside project layout and styles.
-export function handles(frame,commit){
+export function handles(frame,commit,getModel,notice){
   const surface=frame.parentNode;
   const grips=node('div','grips');
   surface.append(grips);
@@ -36,19 +37,36 @@ export function handles(frame,commit){
         if(e.button || !e.isPrimary || gesture)return;
         e.preventDefault();
         b.setPointerCapture(e.pointerId);
-        const vertical=prop==='height' || prop==='grid-template-rows';
+        const model=getModel();
+        const drag=model.drag?.[prop];
+        const key=typeof drag==='string' && drag?drag:prop;
+        const vertical=/height|rows|top|bottom|row-gap/.test(key);
         const scale=frame.getBoundingClientRect().width/frame.offsetWidth;
         const start=el.getBoundingClientRect();
         const original=el.getAttribute('style');
         const grid=prop.startsWith('grid-');
-        const initial=grid?style.getPropertyValue(prop).split(' ').length:
-          parseFloat(style.getPropertyValue(prop==='margin' || prop==='padding'?prop+'-left':prop)) || 0;
+        let raw=model.declared?.(key) || '';
+        if(!raw && prop!==key && model.declared?.(prop)){
+          const source=document.createElement('div').style;
+          source.setProperty(prop,model.declared(prop));
+          raw=source.getPropertyValue(key);
+          if(!raw)return notice('简写含有表达式，请在精细布局中编辑','warning');
+        }
+        const track=grid?tracks(raw)[drag || 0]:null;
+        const metric=key==='margin' || key==='padding'?key+'-left':key;
+        const current=grid?tracks(style.getPropertyValue(prop))[drag || 0]?.value:style.getPropertyValue(metric);
+        const initial=parseFloat(current) || 0;
+        if(grid && (!track || !current) || el.style.getPropertyValue(metric) ||
+          !grid && !raw && ['padding','margin','gap'].includes(key) && /\s/.test(style.getPropertyValue(key))){
+          return notice('请在精细布局中选择独立边、轨道或直接编辑源声明','warning');
+        }
         const coords=edge?[...el.parentNode.children].filter(n=>n!==el).concat(el.parentNode).flatMap(s=>{
           const r=s.getBoundingClientRect();
           return vertical?[r.top,r.bottom]:[r.left,r.right];
         }):[];
-        let props;
+        let props,raf,pending;
         function cancel(){
+          cancelAnimationFrame(raf);
           b.onpointerup=b.onpointermove=b.onlostpointercapture=null;
           if(original==null)el.removeAttribute('style');else el.setAttribute('style',original);
           value.remove();
@@ -59,6 +77,13 @@ export function handles(frame,commit){
         gesture={cancel};
         b.onlostpointercapture=cancel;
         b.onpointermove=ev=>{
+          pending=ev;
+          if(!raf)raf=requestAnimationFrame(update);
+        };
+        function update(){
+          raf=null;
+          const ev=pending;
+          pending=null;
           const diff=(vertical?ev.clientY-e.clientY:ev.clientX-e.clientX)/scale;
           let size=Math.round(initial+diff);
           guide.remove();
@@ -72,24 +97,26 @@ export function handles(frame,commit){
             }else size=4*Math.round(size/4);
           }
           size=Math.max(prop==='margin'?-1024:0,Math.min(8192,size));
-          let next=size+'px';
+          let next=resized(track?.value || raw,size,initial,el,vertical);
           props={};
-          if(grid){
-            const tracks=Math.max(1,Math.min(24,initial+Math.round(diff/40)));
-            props.display='grid';
-            next='repeat('+tracks+', '+(vertical?'auto':'minmax(0, 1fr)')+')';
-          }else if(prop==='flex-direction'){
-            props.display='flex';
-            props['flex-wrap']='wrap';
+          if(prop==='flex-direction'){
+            if(!style.display.includes('flex'))props.display='flex';
             next=diff<0?'column':'row';
-          }else if(prop==='width')next='min(100%, '+size+'px)';
-          props[prop]=next;
+          }else if(!next){
+            cancel();
+            return notice('原值包含表达式或复合单位，请使用精细布局','warning');
+          }else if(prop==='width' && !raw)next='min(100%, '+size+'px)';
+          props[key]=grid?track.set(next):next;
           for(const [k,v] of Object.entries(props))el.style.setProperty(k,v);
           position();
-          value.textContent=label+' '+next;
+          value.textContent=(track?label+' '+((drag || 0)+1):key)+' · '+next;
+          value.style.left=Math.max(0,Math.min(el.clientWidth/2,ev.clientX-surface.getBoundingClientRect().left-grips.offsetLeft))+'px';
           grips.append(value);
-        };
+        }
         b.onpointerup=()=>{
+          cancelAnimationFrame(raf);
+          if(pending)update();
+          if(!gesture)return;
           cancel();
           if(props)commit(props);
         };

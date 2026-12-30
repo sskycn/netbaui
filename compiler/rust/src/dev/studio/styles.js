@@ -2,6 +2,9 @@ import {post,node,choose,labelled,action} from './controls.js';
 import {splice,encoder,decoder} from './ranges.js';
 import {attribute} from './inspector.js';
 
+import {variants} from './library.js';
+import {layoutPanel} from './layout.js';
+
 const cache=new Map();
 let scope='',state='',choice='';
 const states=[':hover',':focus',':active',':disabled'];
@@ -66,9 +69,10 @@ function context(n,doc,raw){
   return {selected,sheet,key,selector,name,classes,choices};
 }
 
-export function writeStyle(n,doc,raw,properties,change,notice,font){
-  const batch=doc.selection || [n];
+export function writeStyle(n,doc,raw,properties,change,notice,font,override){
+  const batch=override?[n]:doc.selection || [n];
   let {selected,sheet,selector,classes,name}=context(n,doc,raw);
+  if(override?.selector)({selected,sheet,selector}=override);
   const changes=[],edits=[];
   if(batch.length>1){
     const shared=classes.find(c=>/^page-group-\d+$/.test(c) && batch.every(item=>item.el.classList.contains(c)));
@@ -107,14 +111,14 @@ export function writeStyle(n,doc,raw,properties,change,notice,font){
       const gap=before.slice(before.lastIndexOf('{')).includes('\n')?nl+'  ':' ';
       edits.push({start:at,end:at,value:prefix+gap+extra.join(gap)+gap.trimEnd()});
     }else{
-      if(selector==='.'+name+state){
+      if(!override?.selector && selector==='.'+name+state){
         for(const item of batch){
           const old=item.attrs.class?.value || '';
           if(!old.split(/\s+/).includes(name))changes.push(attribute(item,'class',(old+' '+name).trim(),raw));
         }
       }
       const rule=selector+' { '+extra.join(' ')+' }';
-      const css=scope?media(scope)+' { '+rule+' }':rule;
+      const css=scope && !override?.selector?media(scope)+' { '+rule+' }':rule;
       if(sheet){
         const at=length(sheet.text);
         edits.push({start:at,end:at,value:nl+css+nl});
@@ -158,6 +162,8 @@ export function stylePanel(view,n,doc,raw,change,notice,groups,details,input){
   if(choices.length){
     panel.append(labelled('编辑规则',choose('编辑规则',Object.fromEntries([['local','新建独立类'],...choices.map(r=>[key(r),key(r)])]),selected?key(selected):'local',v=>{choice=v;refresh();})));
   }
+  const declared=prop=>selected?.fields.findLast(f=>f.name===prop)?.value || '';
+  doc.declared=declared;
   const count=doc.selection.length;
   panel.append(node('p','hint',count>1?'批量调整 '+count+' 个元素':selector+' · '+(selected?.sheet.entry || '页面样式')));
   const computed=n.el.ownerDocument.defaultView.getComputedStyle(n.el);
@@ -179,11 +185,14 @@ export function stylePanel(view,n,doc,raw,change,notice,groups,details,input){
   margin.append(padding);
   box.append(margin);
   panel.append(box);
+  design(panel,n,doc,raw,change,notice,details,input,bp);
   if(n.attrs.style)panel.append(node('p','hint','内联样式可能覆盖规则，请在源码中检查。'));
   if(selected)panel.append(node('p','hint','修改此规则会影响所有匹配元素。清空属性值可移除声明。'));
   const inherited=new Set(['color','line-height','font-family','font-weight','font-size','text-align']);
   const vars=doc.rules.flatMap(r=>r.fields.filter(f=>f.name.startsWith('--')).map(f=>'var('+f.name+')'));
-  const apply=(prop,value)=>writeStyle(n,doc,raw,{[prop]:value},change,notice);
+  const commit=props=>writeStyle(n,doc,raw,props,change,notice);
+  layoutPanel(panel,n,doc,computed,declared,commit,details,input,notice);
+  const apply=(prop,value)=>commit({[prop]:value});
   for(const [title,fields] of groups){
     const group=details(title);
     for(let [prop,label,values] of fields){
@@ -203,4 +212,50 @@ export function stylePanel(view,n,doc,raw,change,notice,groups,details,input){
     panel.append(group);
   }
   view.append(panel);
+}
+
+const systemTokens={
+  'color-primary':'主色','color-text':'文字','color-bg':'背景','color-surface':'表面','color-border':'边框',
+  'font-family':'字体族','font-size-md':'字号','space-2':'小间距','space-4':'标准间距','radius-md':'圆角','shadow':'阴影'
+};
+function design(panel,n,doc,raw,change,notice,details,input,bp){
+  const section=details('设计系统');
+  const root=n.el.ownerDocument.documentElement;
+  function populate(){
+    if(!section.open)return;
+    section.replaceChildren(section.firstChild);
+    const theme=doc.appearance || '';
+    const selector=theme?':root[data-nb-theme="'+theme+'"]':':root';
+    section.append(labelled('主题范围',choose('主题范围',{'':'基础','light':'浅色','dark':'深色'},theme,v=>{
+      doc.appearance=v;
+      const attr=v || doc.html['data-nb-theme']?.value;
+      if(attr)root.dataset.nbTheme=attr;else root.removeAttribute('data-nb-theme');
+      populate();
+    })));
+    const options=variants(n.tag);
+    if(options.length){
+      section.append(labelled('组件变体',choose('组件变体',Object.fromEntries(['',...options].map(v=>[v,v || '默认'])),n.attrs.variant?.value || '',
+        value=>change([attribute(n,'variant',value,raw)]))));
+    }
+    const roots=doc.rules.filter(r=>r.sheet.plain && !r.scope.length && r.selector===selector);
+    const target=roots.at(-1)?.sheet || doc.sheets.find(s=>s.entry && s.plain) || doc.sheets.findLast(s=>s.plain);
+    section.append(node('p','hint','编辑 '+(target?.entry || '页面样式')+' · '+selector+'。共享变量会影响所有引用页面。'));
+    const names=new Map(Object.entries(systemTokens).map(([k,label])=>['--nb-'+k,label]));
+    for(const r of roots)for(const f of r.fields)if(/^--[\w-]+$/.test(f.name) && !names.has(f.name))names.set(f.name,f.name);
+    const actual=getComputedStyle(root);
+    for(const [key,label] of names){
+      const selected=roots.findLast(r=>r.fields.some(f=>f.name===key)) || roots.at(-1);
+      const field=selected?.fields.findLast(f=>f.name===key);
+      const line=input('变量 '+label,field?.value || '',value=>{
+        writeStyle(n,doc,raw,{[key]:value},change,notice,null,{selected,sheet:selected?.sheet || target,selector});
+      });
+      line.title=key+' · '+(selected?.sheet.entry || target?.entry || '页面样式');
+      line.querySelector('input').placeholder=actual.getPropertyValue(key).trim();
+      section.append(line);
+    }
+    section.append(node('p','hint','断点 · '+Object.values(widths(doc)).join(' / ')),action('新建项目断点',()=>bp.click()));
+  }
+  section.addEventListener('toggle',populate);
+  populate();
+  panel.append(section);
 }

@@ -4,7 +4,8 @@ import {indexStyles} from './styles.js';
 import {canvas,previewExample} from './canvas.js';
 import {library,pageTemplate,controller} from './library.js';
 
-import {draftStore,changes,mergeText} from './drafts.js';
+import {sessions} from './sessions.js';
+import {draftStore,changes,mergeBlocks} from './drafts.js';
 
 const $=id=>document.getElementById(id);
 const code=$('code');
@@ -60,7 +61,7 @@ function paintSource(){
   if(code.hidden)return;
   if(paint)return paint();
   loading??=import('./editor.js').then(({editor})=>{
-    paint=editor(code,()=>current,notice,['section','article','header','footer','button','input','label','form','aside','main','span','div','nav',...library.map(item=>item.key)]);
+    paint=editor(code,()=>current,notice,['section','article','header','footer','button','input','label','form','aside','main','span','div','nav',...library.map(item=>item.key)],storageKey);
     paint();
   }).catch(fail);
 }
@@ -206,7 +207,7 @@ if(!$('canvas').contentDocument?.querySelector('meta[http-equiv]')){
   await new Promise(resolve=>$('canvas').addEventListener('load',resolve,{once:true}));
 }
 const art=canvas({
-  edit:(text,pos,files=[])=>{
+  edit:(text,pos,files=[],parsed)=>{
     if(current!==documentTab || current.managed)return;
     try{
       const items=[{t:current,text,pos}];
@@ -216,6 +217,7 @@ const art=canvas({
         items.push({t,text:next});
       }
       editsHistory.commit(items);
+      if(parsed && current.text===text)current.parsed={text,data:parsed};
     }catch(e){fail(e);scan();}
   },
   select:pos=>{if(documentTab) documentTab.pos=pos;},
@@ -223,10 +225,11 @@ const art=canvas({
     if(!documentTab) return;
     switchMode('split');
     const bytes=encoder.encode(documentTab.text);
+    paint?.reveal();
     code.focus();
     code.setSelectionRange(...[n.start,n.end].map(pos=>normalize(decoder.decode(bytes.subarray(0,pos))).length));
   },
-  notice,asset,keyboard,icon,extract
+  notice,asset,keyboard,icon,extract,instance:(n,cmd)=>component(n,cmd)
 });
 function scan(delay=0){
   const id=++version;
@@ -261,6 +264,10 @@ function scan(delay=0){
       if(id!==version)return;
       t.parsed={text,data};
       art.show(data,text,t.pos,mode==='preview' || current!==t || t.managed);
+      if(t.reveal!=null){
+        art.locate(t.reveal);
+        delete t.reveal;
+      }
       if(data.blocked)notice('存在不完整标签，请在源码模式中修正','warning');
     }catch(e){if(id===version) fail(e);}
   },delay);
@@ -296,7 +303,7 @@ function persist(){
   if(restoring || !drafts)return;
   clearTimeout(draftTimer);
   draftTimer=null;
-  drafts.write(tabs,current?.entry);
+  return drafts.write(tabs,current?.entry);
 }
 function storageError(){
   notice('草稿存储失败，已保留最近成功版本。请审阅保存或备份源码。','error');
@@ -305,17 +312,17 @@ $('versions').onclick=async()=>{
   if(!drafts || !current)return notice('当前没有可用的草稿存储','warning');
   const t=current;
   try{
-    persist();
+    await persist();
     const versions=(await drafts.history(t.entry)).filter(Boolean);
     if(!versions.length)return notice('当前文件没有草稿记录');
-    const list=choose('草稿版本',Object.fromEntries(versions.map((v,i)=>[i,new Date(v.time).toLocaleString()+' · '+(i+1)])),'0',()=>{});
+    const list=choose('草稿版本',Object.fromEntries(versions.map((v,i)=>[i,new Date(v.time).toLocaleString()+' · '+(v.session?.slice(0,6) || '浏览器')+' · '+(i+1)])),'0',()=>{});
     const diff=node('div','');
     list.onchange=()=>diff.replaceChildren(compare(t.text,versions[list.value].text));
     list.onchange();
     if(await ask('恢复草稿版本',[list,diff],'恢复到编辑器',[],true) && t===current)modify(versions[list.value].text);
   }catch{storageError();}
 };
-function drawTabs(){
+function drawTabs(schedule=true){
   const list=$('tabs');
   const scroll=list.scrollLeft;
   list.replaceChildren();
@@ -332,9 +339,10 @@ function drawTabs(){
   $('dirty').textContent=changed().length?changed().length+' 个文件未保存':'已保存';
   $('save').disabled=busy || !changed().length;
   const banner=$('conflict');
-  banner.hidden=!current?.conflict;
-  if(!banner.hidden) banner.replaceChildren('文件已在外部修改，草稿已保留。',button('比较与合并',()=>resolveConflict(current).catch(fail)));
-  if(!draftTimer && !restoring)draftTimer=setTimeout(persist,120);
+  const peer=current && !current.conflict && drafts?.peer(current.entry);
+  banner.hidden=!current?.conflict && !peer;
+  if(!banner.hidden)banner.replaceChildren(peer?'另一个窗口有草稿 · '+peer.session.slice(0,6)+' · v'+peer.version:'文件已在外部修改，草稿已保留。',button('比较与合并',()=>resolveConflict(current,peer).catch(fail)));
+  if(schedule && !draftTimer && !restoring)draftTimer=setTimeout(persist,120);
 }
 function activate(t){
   if(current && current!==t) current.parsed=null;
@@ -366,6 +374,7 @@ function createTab(entry,data,recovered){
     }
   }
   tabs.set(entry,t);
+  editsHistory.reopened(entry);
   return t;
 }
 async function openFile(entry){
@@ -377,6 +386,7 @@ async function openFile(entry){
 }
 async function closeTab(t){
   if(dirty(t) && !await ask('放弃未保存的更改？',[node('p','',t.entry)],'放弃草稿')) return;
+  editsHistory.forget(t);
   tabs.delete(t.entry);
   if(t===documentTab)documentTab=null;
   if(t===current || !documentTab) activate(t===current?[...tabs.values()].at(-1):current);
@@ -554,25 +564,53 @@ function compare(before,after){
   box.append(node('pre','',before??'（新文件）'),node('pre','',after??'（移除）'));
   return box;
 }
-async function resolveConflict(t){
-  const data=tree.files.some(f=>f.entry===t.entry)?await post('work/read',{entry:t.entry}):null;
-  const merge=node('textarea','');
-  const merged=data && !t.managed ? mergeText(t.base,t.text,data.text):null;
-  merge.value=merged ?? t.text;
-  merge.setAttribute('aria-label','合并结果');
-  const ok=await ask('处理冲突 · '+t.entry,[node('p','',merged==null?'左右分别为磁盘版本和草稿。请手动合并后审阅。':'已合并独立修改，请核对下方结果再保存。'),
-    compare(data?.text,t.text),merge],data?.managed?'关闭':'保留合并结果',[['reload','放弃草稿并重新载入']],true);
-  if(!ok || (data?.managed && ok==='yes')) return;
-  if(t!==current || tabs.get(t.entry)!==t)return;
-  if(ok==='reload' && !data){tabs.delete(t.entry);activate([...tabs.values()].at(-1));return;}
-  t.digest=data?.digest ?? null;
-  t.base=data?.text ?? '';
-  t.managed=!!data?.managed;
-  t.conflict=false;
-  if(ok==='reload'){
-    t.text=t.base;
-    t.past.length=t.future.length=0;
-  }else modify(typed(t.text,merge.value,t.text.match(/\r\n?|\n/)?.[0] || '\n'));
+async function resolveConflict(t,peer){
+  const before=t.text;
+  const data=peer?await drafts.read(peer):tree.files.some(f=>f.entry===t.entry)?await post('work/read',{entry:t.entry}):null;
+  if(current!==t || t.text!==before)return;
+  const parts=data && !t.managed && (!peer || data.digest===t.digest)
+    ?mergeBlocks(t.base,t.text,data.text):[{ours:t.text,theirs:data?.text || '',at:0}];
+  const conflicts=parts.filter(p=>typeof p!=='string');
+  const contents=[];
+  function region(value,label){
+    const input=node('textarea','');
+    input.value=value;
+    input.setAttribute('aria-label',label);
+    contents.push(input);
+    return input;
+  }
+  const read=(value,input)=>typed(value,input.value,t.text.match(/\r\n?|\n/)?.[0] || '\n');
+  let result;
+  if(!conflicts.length){
+    contents.push(node('p','','已合并独立修改，请核对下方结果再保存。'),compare(data?.text,t.text));
+    const text=parts.join(''),field=region(text,'合并结果');
+    result=()=>read(text,field);
+  }else{
+    contents.push(node('p','','其余更改已自动合并。左侧为当前草稿，右侧为'+(peer?'另一窗口的草稿。':'磁盘版本。')));
+    for(const [i,part] of conflicts.entries()){
+      contents.push(node('h3','','冲突 '+(i+1)+' · 原文件第 '+normalize(t.base.slice(0,part.at)).split('\n').length+' 行'),compare(part.ours,part.theirs));
+      const field=region(part.ours,'合并结果 '+(i+1));
+      let exact=part.ours;
+      contents.push(button('使用当前',()=>{field.value=exact=part.ours;}),button('使用对方',()=>{field.value=exact=part.theirs;}));
+      part.value=()=>read(exact,field);
+    }
+    result=()=>parts.map(p=>typeof p==='string'?p:p.value()).join('');
+  }
+  const ok=await ask('处理冲突 · '+t.entry,contents,data?.managed?'关闭':'保留合并结果',peer?[]:[['reload','放弃草稿并重新载入']],true);
+  if(!ok || (data?.managed && ok==='yes') || t!==current || t.text!==before || tabs.get(t.entry)!==t)return;
+  if(peer){
+    drafts.acknowledge(peer);
+    modify(result());
+  }else{
+    editsHistory.forget(t);
+    if(ok==='reload' && !data){tabs.delete(t.entry);activate([...tabs.values()].at(-1));persist();return;}
+    t.digest=data?.digest ?? null;
+    t.base=data?.text ?? '';
+    t.managed=!!data?.managed;
+    t.conflict=false;
+    if(ok==='reload')t.text=t.base;
+    else modify(result());
+  }
   activate(t);
   persist();
 }
@@ -593,6 +631,7 @@ async function refresh(redraw=false){
       t.conflict=conflict;
     }
     project=await post('state');
+    await drafts.sync();
     drawTabs();
     if(redraw){explorer();scan();}
   }catch(e){fail(e);}finally{refreshing=false;}
@@ -608,7 +647,7 @@ function report(result){
 async function review(operation){
   if(busy) return;
   art.finish();
-  const assetOnly=operation?.kind==='asset';
+  const assetOnly=['asset','assets'].includes(operation?.kind);
   const pending=assetOnly?[]:changed();
   if(operation && pending.length)return notice('请先保存所有草稿','warning');
   if(!operation && !pending.length)return;
@@ -618,6 +657,10 @@ async function review(operation){
   busy=true;
   drawTabs();
   try{
+    await persist();
+    await drafts.sync();
+    const shared=pending.find(t=>drafts.peer(t.entry));
+    if(shared){activate(shared);return await resolveConflict(shared,drafts.peer(shared.entry));}
     const plan=await post('work/plan',{revision:tree.revision,edits,operation});
     if(!plan.changes.length && !plan.folders?.length)return notice('内容没有变化');
     const info=[node('p','','已通过暂存构建检查。左侧为原文件，右侧为拟写入内容。')];
@@ -631,10 +674,13 @@ async function review(operation){
     }
     if(!await ask('审阅变更',info,'确认写入并构建',[],true))return;
     if(!assetOnly && (pending.length!==changed().length || edits.some(e=>tabs.get(e.entry)?.text!==e.text))) throw new Error('草稿已改变，请重新审阅');
+    await drafts.sync();
+    if(pending.some(t=>drafts.peer(t.entry)))throw new Error('其他窗口新增了草稿，请比较后再保存');
     const result=await post('apply',{id:plan.id});
     if(operation?.kind==='move'){
       for(const [entry,t] of [...tabs]){
         if(entry===operation.from || entry.startsWith(operation.from+'/')){
+          editsHistory.forget(t);
           tabs.delete(entry);
           t.entry=operation.to+entry.slice(operation.from.length);
           tabs.set(t.entry,t);
@@ -647,6 +693,7 @@ async function review(operation){
         if(!t || dirty(t) || c.kind==='remove')continue;
         const data=await post('work/read',{entry:t.entry});
         if(data.text!==c.after || dirty(t)){t.conflict=true;continue;}
+        editsHistory.forget(t);
         Object.assign(t,{text:data.text,base:data.text,digest:data.digest,past:[],future:[],parsed:null});
         if(t===current){code.value=t.text;paintSource();}
       }
@@ -662,7 +709,8 @@ async function review(operation){
       t.conflict=false;
     }
     selectedFile=operation?.to || current?.entry;
-    persist();
+    await persist();
+    drafts.published();
     report(result);
   }catch(e){fail(e);}finally{
     busy=false;
@@ -706,10 +754,14 @@ async function start(){
     }
     saved=JSON.parse(sessionStorage.getItem(storageKey));
   }catch{}
-  try{
-    drafts=await draftStore(storageKey,storageError);
-    saved=drafts.saved ?? saved;
-  }catch{storageError();}
+  let browser;
+  try{browser=await draftStore(storageKey,storageError);}catch{storageError();}
+  drafts=await sessions(storageKey,browser,notice,saved=>{
+    if(restoring)return;
+    drawTabs(false);
+    if(saved)refresh(true);
+  });
+  saved=drafts.saved ?? saved;
   if(narrow())layout.hideleft=layout.hideright=true;
   layoutView();
   if(saved){
@@ -789,57 +841,39 @@ function relative(entry,target){
   while(from.length && from[0]===to[0]){from.shift();to.shift();}
   return ('../'.repeat(from.length) || './')+to.join('/');
 }
-const componentTag=(entry,path,params)=>'<nb-use src="'+escape(relative(entry,path))+'"'+
-  Object.entries(params).map(([k,v])=>' '+k+'="'+escape(v)+'"').join('')+'></nb-use>';
 async function extract(n,source,model){
   const t=current,before=t.text;
-  const part=model.nodes.filter(d=>d.tag && d.start>=n.start && d.end<=n.end);
-  if(part.some(d=>d.locked || d.invalid || ['style','script','nb-layout','nb-use'].includes(d.tag) ||
-      Object.keys(d.attrs).some(k=>/^(src|href|srcset|poster|action|id|for|form|list|on\w+)$/.test(k))) || /url\(|\{\{/.test(source)){
-    return notice('含有脚本、ID、动态内容或路径的片段请在源码中提取','warning');
-  }
-  const path=field('components/'+n.tag+'.html'),text=part.find(d=>d.text?.value.trim())?.text;
-  const inputs=[labelled('组件路径',path)];
-  const param=field('label');
-  param.required=false;
-  if(text)inputs.push(labelled('文本参数',param),node('p','','首段文本 · '+text.value+'（留空保留原文）'));
-  if(!await ask('提取组件',inputs,'创建草稿') || current!==t || before!==t.text)return;
-  const entry=path.value.trim(),key=text && param.value.trim();
-  if(!/^components\/(?:[\w-]+\/)*[\w-]+\.html$/.test(entry) || tree.files.some(f=>f.entry===entry) || tabs.has(entry))return notice('请输入 components/ 下未使用的 HTML 路径','warning');
-  const params={};
-  if(key){
-    if(!/^[a-z][\w-]*$/.test(key) || key==='src')return notice('请输入有效的参数名','warning');
-    params[key]=text.value;
-    source=splice(source,[{start:text.start-n.start,end:text.end-n.start,value:'{{nb:'+key+'}}'}]);
-  }
   try{
-    const text=splice(before,[{start:n.start,end:n.end,value:componentTag(t.entry,entry,params)}]);
+    const tools=await import('./components.js');
+    const result=await tools.extract({n,source,model,ask,field,relative,key:storageKey});
+    if(!result || t!==current || before!==t.text)return;
+    const {entry,markup,template}=result;
+    if(tree.files.some(f=>f.entry===entry) || tabs.has(entry))throw new Error('组件文件已存在');
+    const text=splice(before,[{start:n.start,end:n.end,value:markup}]);
     const fragment=createTab(entry,null);
-    editsHistory.commit([{t,text,pos:n.start},{t:fragment,text:source+(before.includes('\r\n')?'\r\n':'\n'),create:true}]);
+    editsHistory.commit([{t,text,pos:n.start},{t:fragment,text:template+(before.includes('\r\n')?'\r\n':'\n'),create:true}]);
+    result.remember(notice);
     explorer();
-  }catch(e){fail(e);}
+  }catch(e){notice(e.message,'warning');}
+}
+async function component(n,cmd,entry){
+  const t=current;
+  if(!t || t!==documentTab || t.managed)return notice('请先选择可编辑页面');
+  const before=t.text;
+  try{
+    const {instance}=await import('./components.js');
+    const result=await instance({t,n,cmd,entry,ask,field,relative,openFile,tabs,project,key:storageKey});
+    if(result==null || current!==t || before!==t.text)return;
+    if(n)modify(splice(before,[{start:n.start,end:n.end,value:result}]),n.start);
+    else art.insert({source:result,group:'项目组件'});
+  }catch(e){notice(e.message,'warning');}
 }
 function componentPanel(items,q){
   const paths=new Set([...tree.files.map(f=>f.entry),...tabs.keys()]);
   const matches=[...paths].filter(p=>p.startsWith('components/') && p.endsWith('.html') && p.toLowerCase().includes(q));
   if(matches.length)items.append(node('h3','','项目组件'));
   for(const entry of matches){
-    const btn=button(basename(entry),async()=>{
-      const t=documentTab;
-      if(!t || t.entry===entry)return;
-      try{
-        const {text}=tabs.get(entry) || await post('work/read',{entry});
-        const names=new Set([...text.matchAll(/\{\{nb:([a-z][\w-]*)\}\}/g)].map(m=>m[1]));
-        if(names.has('src'))return notice('请在源码中检查参数','warning');
-        const fields=[...names].map(k=>[k,field('')]);
-        const info=fields.map(([k,f])=>labelled(k,f));
-        if(!await ask('复用 '+entry,info,'插入组件',[['edit','编辑源码']]).then(v=>{
-          if(v==='edit')openFile(entry);
-          return v==='yes';
-        }) || t!==documentTab)return;
-        art.insert({source:componentTag(t.entry,entry,Object.fromEntries(fields.map(([k,f])=>[k,f.value]))),group:'项目组件'});
-      }catch(e){fail(e);}
-    },'box');
+    const btn=button(basename(entry),()=>component(null,'insert',entry),'box');
     btn.className='file';
     items.append(btn);
   }
@@ -850,11 +884,12 @@ async function mediaPanel(items,q){
   try{
     const {gallery}=await import('./media.js');
     if(token.signal.aborted)return;
-    await gallery({items,q,tree,notice,review,fail,signal:token.signal,insert:(f,el)=>{
+    await gallery({items,q,tree,notice,review,fail,ask,field,signal:token.signal,insert:(f,el)=>{
       if(!documentTab || current!==documentTab)return el?undefined:notice('请先选择页面');
       const url=relative(current.entry,f.entry);
       if(f.mime.startsWith('image/')){
-        const item={source:'<img src="'+escape(url)+'" alt="'+escape(basename(f.entry))+'">',group:'素材'};
+        const set=f.variants?.map(([entry,w])=>relative(current.entry,entry)+' '+w+'w').join(', ');
+        const item={source:'<img'+(set?' srcset="'+escape(set)+'" sizes="100vw"':'')+' src="'+escape(url)+'" alt="'+escape(basename(f.entry))+'">',group:'素材'};
         return el?art.draggable(el,item):art.insert(item);
       }
       const item={font:basename(f.entry).split('.')[0],url,source:'<span></span>'};
@@ -870,6 +905,7 @@ async function jump(entry,line,column=1,needle=''){
   switchMode('code');
   const start=code.value.split('\n',line-1).reduce((sum,s)=>sum+s.length+1,0);
   const pos=needle?code.value.indexOf(needle,start):start+Math.max(0,column-1);
+  paint?.reveal();
   code.focus();
   code.setSelectionRange(Math.max(0,pos),Math.max(0,pos)+needle.length);
   code.scrollTop=Math.max(0,(line-4)*parseFloat(getComputedStyle(code).lineHeight));
@@ -916,4 +952,38 @@ $('find').onclick=async()=>{
     if(!edits.some(e=>e.t===current))activate(edits[0].t);
     editsHistory.commit(edits);
   }catch(e){fail(e);}
+};
+
+$('diagnose').onclick=async()=>{
+  const btn=$('diagnose');
+  btn.disabled=true;
+  art.finish();
+  $('output').hidden=false;
+  const tab=documentTab,original=tab?.text;
+  const edits=changed().map(({entry,digest,text})=>({entry,digest,text}));
+  let count=0;
+  const valid=()=>tab?.text===original && changed().length===edits.length && edits.every(e=>tabs.get(e.entry)?.text===e.text);
+  function report(msg,level,where){
+    if(level==='warning' && ++count>60)return;
+    notice(msg,level);
+    if(!where?.file)return;
+    const path=where.file.replaceAll('\\','/');
+    const entry=[...tabs.keys(),...tree.files.filter(f=>f.editable).map(f=>f.entry)].find(p=>p===path || path.endsWith('/src/'+p) || path==='src/'+p);
+    if(!entry)return;
+    $('log').firstChild.append(button('定位 '+entry+' · '+(where.line || 1),async()=>{
+      if(!valid())return notice('源码已变化，请重新诊断','warning');
+      await jump(entry,where.line || 1,where.column || 1);
+      if(current?.entry===entry && isPage(entry)){
+        current.pos=where.start ?? encoder.encode(current.text.slice(0,rawOffset(current.text,code.selectionStart))).length;
+        current.reveal=current.pos;
+        switchMode('split');
+      }
+    }));
+  }
+  try{
+    const {diagnose}=await import('./diagnostics.js');
+    notice('正在分析草稿和临时产物…');
+    await diagnose({tab,tree,edits,report,valid});
+    if(count>60)notice('已显示前 60 条警告，共 '+count+' 条','build');
+  }catch(e){fail(e);}finally{btn.disabled=false;}
 };

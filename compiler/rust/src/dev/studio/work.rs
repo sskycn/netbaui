@@ -11,7 +11,7 @@ use std::{fs, path::PathBuf};
 const LIMIT: usize = 4 * 1024 * 1024;
 const CONFLICT: &str = "文件已在外部修改，请先比较并合并草稿";
 
-fn valid(entry: &str) -> bool {
+pub(super) fn valid(entry: &str) -> bool {
     entry.len() <= 1024
         && !entry.contains(['\\', ':', '?', '#', '<', '>', '"', '|', '*'])
         && !entry.chars().any(char::is_control)
@@ -186,8 +186,18 @@ struct Edit {
     text: String,
 }
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Upload {
+    to: String,
+    digest: Option<String>,
+    data: String,
+}
+#[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 enum Operation {
+    Assets {
+        items: Vec<Upload>,
+    },
     Asset {
         to: String,
         digest: Option<String>,
@@ -271,6 +281,18 @@ pub(super) fn review(
     Ok(plan)
 }
 
+fn upload(ws: &Workspace, plan: &mut Plan, Upload { to, digest, data }: Upload) -> Result<()> {
+    if media::mime(&to).is_none() || ws.managed(&to) {
+        return Err("请选择受支持的资源".into());
+    }
+    media::validate(&to, &data)?;
+    let before = source(ws, &to)?;
+    if before.as_deref().map(hash) != digest {
+        return Err(format!("{CONFLICT} · {to}"));
+    }
+    plan.record(format!("{}/{to}", ws.src), before, data, "asset")
+}
+
 fn candidate(ws: &Workspace, body: &[u8], index: Option<&mut super::links::Index>) -> Result<Plan> {
     let req: Request = serde_json::from_slice(body).map_err(|e| e.to_string())?;
     if req.revision != ws.revision {
@@ -283,15 +305,19 @@ fn candidate(ws: &Workspace, body: &[u8], index: Option<&mut super::links::Index
         }
         match op {
             Operation::Asset { to, digest, data } => {
-                if media::mime(&to).is_none() || ws.managed(&to) {
-                    return Err("请选择受支持的资源".into());
+                upload(ws, &mut plan, Upload { to, digest, data })?
+            }
+            Operation::Assets { items } => {
+                if items.is_empty() || items.len() > 32 {
+                    return Err("每批限 1 至 32 个文件".into());
                 }
-                media::validate(&to, &data)?;
-                let before = source(ws, &to)?;
-                if before.as_deref().map(hash) != digest {
-                    return Err(CONFLICT.into());
+                let mut names = std::collections::HashSet::new();
+                for item in items {
+                    if !names.insert(item.to.to_lowercase()) {
+                        return Err("批次中的文件重名".into());
+                    }
+                    upload(ws, &mut plan, item)?;
                 }
-                plan.record(format!("{}/{to}", ws.src), before, data, "asset")?;
             }
             Operation::Mkdir { to } => plan.folders.push((vacant(ws, &to)?, true)),
             Operation::Move { from, to } => {
@@ -351,4 +377,41 @@ pub(super) fn preview(
     );
     *slot = Some((server, dir));
     Ok(json!({"url":url,"pages":report.manifest.pages,"warnings":report.warnings}))
+}
+
+pub(super) fn gallery(ws: &Workspace, index: &mut super::links::Index) -> Result<Value> {
+    let uses = index.analyze(ws, None)?;
+    let mut hashes = std::collections::HashMap::new();
+    let mut left = 128 * 1024 * 1024usize;
+    for (entry, dir) in walk(ws, "", false)? {
+        if dir || media::mime(&entry).is_none() {
+            continue;
+        }
+        if let Ok(Some(data)) = source(ws, &entry) {
+            let Some(next) = left.checked_sub(data.len()) else {
+                break;
+            };
+            left = next;
+            hashes.insert(entry, hash(&data));
+        }
+    }
+    Ok(json!({"uses":uses,"hashes":hashes}))
+}
+
+// Both passes operate on the exact same snapshot, including unsaved tabs.
+// Nothing here may update the dev graph, served preview or last review.
+pub(super) fn diagnose(ws: &Workspace, options: &ProjectOptions, body: &[u8]) -> Result<Value> {
+    let plan = candidate(ws, body, None)?;
+    let (_stage, options) = ws.staged(&plan, options)?;
+    let report = match Project::production(options.clone()).and_then(Project::test) {
+        Ok(v) => v,
+        Err(e) => return Ok(json!({"error":e})),
+    };
+    match Project::production(options).and_then(Project::build_analyzed) {
+        Ok((build, analysis)) => Ok(
+            json!({"warnings":report.warnings,"totals":build.manifest.totals,
+            "files":build.manifest.files,"pages":build.manifest.pages,"decisions":analysis["decisions"]}),
+        ),
+        Err(e) => Ok(json!({"error":e,"warnings":report.warnings})),
+    }
 }

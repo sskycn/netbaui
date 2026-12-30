@@ -117,7 +117,7 @@ export function previewExample(frame,model){
   }
 }
 
-export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract}){
+export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,instance}){
   const frame=$('canvas'), tree=$('tree'), view=$('inspect'), crumbs=$('crumbs');
   const doc=frame.contentDocument;
   const sheet=doc.createElement('link');
@@ -139,12 +139,12 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract}
     const text=splice(raw,changes);
     if(text!==raw || files.length){
       active=false;
-      edit(text,pos,files);
+      edit(text,pos,files,changes.length===1 && !files.length && incremental(model,selected,changes[0]));
     }
   }
   const grips=handles(frame,props=>{
     if(selected && active && !preview)writeStyle(selected,model,raw,props,patch,notice);
-  });
+  },()=>model,notice);
   const overflow=node('span','overflow');
   function measure(){
     const root=doc.documentElement,extra=root.scrollWidth-root.clientWidth;
@@ -205,7 +205,7 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract}
     for(const n of visible){
       const row=n.row=action(name(n),e=>pick(n,true,e.shiftKey || e.metaKey || e.ctrlKey));
       row.prepend(icon(definitions.get(n.tag)?.icon || 'box'));
-      if(n.text?.value || n.locked)row.append(node('small','',n.locked?'只读':n.text.value.slice(0,30)));
+      if(n.text?.value || n.locked)row.append(node('small','',n.locked?n.tag==='nb-use' && n.staticTag?'实例':'只读':n.text.value.slice(0,30)));
       row.style.setProperty('--level',n.depth);
       row.dataset.index=n.el.dataset.node;
       if(model.selection?.includes(n))row.classList.add('active');
@@ -227,8 +227,15 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract}
       const font=raw.includes(item.url)?'':'@font-face { font-family: "'+item.font+'"; src: url("'+item.url+'"); font-display: swap; }';
       return writeStyle(target,model,raw,{'font-family':'"'+item.font+'"'},patch,notice,font);
     }
+    if(item.el && model.selection?.length>1 && model.selection.includes(item)){
+      const group=contiguous();
+      if(!group)return notice('请选中同一容器中的连续元素','warning');
+      item=group;
+    }
     const p=place==='inside'?target:target?.owner;
     const tag=item.tag || item.source?.match(/^<([\w-]+)/)?.[1];
+    if(item.tags?.some(tag=>!accepts(p?.tag,tag)))return notice('选区中包含此处不允许的元素');
+    if(item.members?.some(m=>!accepts(p?.tag,m.tag) || m===target || m.el.contains(p?.el || null)))return notice('此处无法移动选区');
     if(p?.invalid || (target?.locked && place!=='inside') || !accepts(p?.tag,tag)) return notice('此处不允许嵌套该元素');
     for(let a=p;a;a=a.owner){
       if(a===item || (['form','nb-form'].includes(a.tag) && ['form','nb-form'].includes(tag))) return notice('不支持循环或表单嵌套');
@@ -293,6 +300,14 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract}
     if(!module)return;
     return {module,item,end};
   }
+  function contiguous(){
+    const members=[...model.selection].sort((a,b)=>a.start-b.start);
+    const first=members[0],last=members.at(-1);
+    const bytes=encoder.encode(raw);
+    if(members.some((m,i)=>m.owner!==first.owner || m.locked ||
+        (i && decoder.decode(bytes.subarray(members[i-1].end,m.start)).trim())))return;
+    return {...first,end:last.end,members};
+  }
   function command(cmd){
     const n=selected;
     if(cmd==='paste') return clipboard?insert(clipboard):notice('请先复制元素');
@@ -300,8 +315,36 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract}
     if(cmd==='parent') return pick(n.owner,true);
     if(cmd==='child') return pick(children(n)[0] || n,true);
     if(cmd==='source') return openCode(n);
+    if(n.staticTag && n.tag==='nb-use' && ['instance','detach'].includes(cmd))return instance(n,cmd);
     if(n.locked) return notice('此元素包含受保护的源码');
+    if(cmd==='unwrap' && n.tag==='div' && !Object.keys(n.attrs).length){
+      if(children(n).some(child=>!accepts(n.owner?.tag,child.tag)))return notice('父容器不支持此内容');
+      return patch([{start:n.start,end:n.inner,value:''},{start:n.close,end:n.end,value:''}],n.start);
+    }
     if(cmd==='extract')return extract(n,value(n),model);
+    if(model.selection.length>1){
+      const group=contiguous();
+      if(!group)return notice('结构操作需要同一容器中的连续、可编辑元素','warning');
+      const {members,start,end,owner}=group;
+      if(members.some(m=>paired(m) || m.tag==='form' || m.tag==='nb-form' || m.attrs.id && model.nodes.some(d=>d.tag==='script' && value(d).includes(m.attrs.id.value))))return notice('表单和关联控制器请单独操作','warning');
+      if(cmd==='align' || cmd==='distribute'){
+        if(!owner || owner.invalid || children(owner).length!==members.length)return notice('请选择容器中的全部子元素');
+        const display=getComputedStyle(owner.el).display;
+        const props=cmd==='align'?{'align-items':'center'}:{'justify-content':'space-evenly'};
+        if(!/grid|flex/.test(display))props.display='flex';
+        return writeStyle(owner,model,raw,props,patch,notice,null,{single:true});
+      }
+      if(cmd==='copy'){clipboard={source:value(group),tags:members.map(m=>m.tag)};return notice('已复制 '+members.length+' 个元素');}
+      if(cmd==='delete')return patch([{start,end,value:''}],owner?.start ?? null);
+      if(cmd==='wrap'){
+        if(!accepts(owner?.tag,'div') || members.some(m=>!accepts('div',m.tag)))return notice('此处不能组合');
+        return patch([{start,end,value:'<div>'+value(group)+'</div>'}],start);
+      }
+      const list=children(owner);
+      const target=cmd==='up'?list[list.indexOf(members[0])-1]:list[list.indexOf(members.at(-1))+1];
+      if(target)move(group,target,cmd==='up'?'before':'after');
+      return;
+    }
     if(cmd==='copy'){
       const link=paired(n);
       clipboard={source:value(n)};
@@ -478,13 +521,14 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract}
     view.inert=false;
     const previous=model;
     const group=previous?.entry===data?.entry && previous?.selection?.length>1?previous.selection.map(item=>item.order):[];
-    const reuse=data?.nodes.length>0 && previous?.nodes.length===data.nodes.length && preview===readOnly &&
+    const reuse=data?.entry===previous?.entry && data?.nodes.length>0 && previous?.nodes.length===data.nodes.length && preview===readOnly &&
       data.nodes.every((n,i)=>n.tag===previous.nodes[i].tag && n.parent===previous.nodes[i].parent);
     for(const item of previous?.selection || [])item.el.removeAttribute('data-selected');
     hover?.el.removeAttribute('data-hover');
     hover=selected=null;
     grips(null);
     model=data;
+    if(data && previous?.entry===data.entry){data.drag=previous.drag;data.appearance=previous.appearance;}
     rows=[];
     first=-1;
     if(data)data.selection=[];
@@ -507,6 +551,7 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract}
       if(value)doc.documentElement.setAttribute(key,value);
       else doc.documentElement.removeAttribute(key);
     }
+    if(model.appearance)doc.documentElement.dataset.nbTheme=model.appearance;
     applyAttrs(doc.body,model.body);
     model.batch=(changes,files)=>patch(changes,selected?.start,files);
     for(const {text,media} of model.sheets){
@@ -532,21 +577,22 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract}
         }
         return;
       }
-      const same=old && n.invalid===old.invalid && Object.keys(n.attrs).length===Object.keys(old.attrs).length &&
-        Object.entries(n.attrs).every(([k,a])=>a.value===old.attrs[k]?.value);
+      const same=old && (old.attrs===n.attrs || n.invalid===old.invalid && Object.keys(n.attrs).length===Object.keys(old.attrs).length &&
+        Object.entries(n.attrs).every(([k,a])=>a.value===old.attrs[k]?.value));
       const el=n.el=same?old.el:element(doc,n,asset);
       if(!same && old && old.el.parentNode===dest)old.el.replaceWith(el);
       if(el.parentNode!==dest)dest.append(el);
-      if(same)delete el.dataset.empty;
-      el.dataset.node=i;
-      if(!preview)el.draggable=!n.locked;
+      if(!same)el.dataset.node=i;
+      if(!preview && (!same || old.locked!==n.locked))el.draggable=!n.locked;
       n.depth=(n.owner?.depth ?? -1)+1;
       n.order=rows.length;
       rows.push(n);
     });
     if(!preview){
       for(const n of nodes()){
-        if(accepts(n.tag,'p') && !n.el.children.length && !n.el.textContent.trim()){
+        if(n.text?.value.trim() || n.el.children.length || (n.tag!=='nb-layout' && n.el.textContent.trim())){
+          if(n.el.hasAttribute('data-empty'))delete n.el.dataset.empty;
+        }else if(accepts(n.tag,'p')){
           n.el.dataset.empty='';
           if(n.tag==='nb-layout') n.el.textContent='布局内容区 · 拖入组件';
         }
@@ -566,7 +612,31 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract}
     }else pick(target);
     doc.documentElement.scrollTop=scroll;
   }
-  return {show,insert,command,draggable,style,finish,invalidate(){active=false;view.inert=true;},locate(pos){
+  return {show,insert,command,draggable,style,finish,invalidate(){active=false;view.inert=true;for(const f of view.querySelectorAll('input,textarea,select'))f.disabled=true;},locate(pos){
     if(active) pick(nodes().reverse().find(n=>n.start<=pos && pos<n.end),true);
   }};
+}
+
+// A nonempty plain text replacement cannot change SWC's tree shape.
+// Rebase only later UTF-8 spans. Entity, template and markup changes
+// always take the normal parser path.
+function incremental(doc,n,edit){
+  if(!n?.text?.value || n.locked || n.text.start!==edit.start || n.text.end!==edit.end ||
+    !edit.value || /[<>&\r\n\0{}@$]/.test(edit.value) || n.tag==='pre')return;
+  const i=Number(n.el.dataset.node);
+  if(doc.nodes[i+1]?.parent!==i || doc.nodes[i+1].tag)return;
+  const delta=length(edit.value)-(edit.end-edit.start);
+  const shift=p=>p!=null && p>=edit.end?p+delta:p;
+  const span=x=>({...x,start:shift(x.start),end:shift(x.end)});
+  const nodes=doc.nodes.map((a,j)=>{
+    if(j===i+1)return {...a,value:edit.value};
+    if(!a.tag || a.end<edit.end)return a;
+    const b={...span(a),at:shift(a.at),inner:shift(a.inner),close:shift(a.close)};
+    if(a.text)b.text={...span(a.text),value:a===n?edit.value:a.text.value};
+    if(delta && a.start>=edit.end && Object.keys(a.attrs).length){
+      b.attrs=Object.fromEntries(Object.entries(a.attrs).map(([k,v])=>[k,span(v)]));
+    }
+    return b;
+  });
+  return {...doc,nodes,root:shift(doc.root),styles:doc.styles.map(span),links:doc.links.map(x=>({...x,at:shift(x.at)}))};
 }
