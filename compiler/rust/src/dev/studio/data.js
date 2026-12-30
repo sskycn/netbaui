@@ -204,7 +204,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
       const proposed={...model,[key]:item?items.map(v=>v===item?value:v):[...items,value]};
       validate(proposed);
       if(items===bindings){
-        const el=value.target===target?n:doc.nodes.find(el=>el.attrs.id?.value===value.target);
+        const el=value.target===target?n:doc.nodes.find(el=>el.attrs?.id?.value===value.target);
         const tags={options:['select'],table:['table'],repeat:['form'],form:['form'],src:['img','source'],href:['a','area'],value:['input','textarea','select']};
         if(!el || el.locked || tags[value.kind] && !tags[value.kind].includes(el.tag))throw new Error('元素不支持此绑定，请核对目标与类型');
         if(value.fieldsFrom && doc.nodes.some(item=>item.start>el.start && item.end<el.end && ['input','select','textarea'].includes(item.tag)))throw new Error('动态表单需要无输入控件的表单');

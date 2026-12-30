@@ -182,6 +182,16 @@ test('stock ledger, purchase posting and reports use the same contract across pa
   await expect(page.locator('#data-center')).toBeEnabled();
   await page.locator('#build').click();
   await expect(page.locator('#log')).toContainText('构建完成');
+  // Reopen through the page dialog with no selected canvas element.
+  // A text node precedes the bound input in the parsed node array.
+  await page.locator('[data-pane=pages]').click();
+  await page.locator('#items [title="pages/stock.html"]').click();
+  await expect(page.locator('#tabs .current')).toContainText('stock.html');
+  await page.locator('#data-center').click();
+  await page.locator('.data-index').getByText('search · 表单双向值',{exact:true}).click();
+  await page.getByText('保留并继续',{exact:true}).click();
+  await expect(page.locator('#content [role=alert]')).toHaveText('');
+  await page.keyboard.press('Escape');
   await page.goto(app+'index.html');
   await expect(page.locator('script')).toHaveCount(0);
   await page.goto(app+'purchase.html');

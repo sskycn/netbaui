@@ -871,7 +871,7 @@ window.addEventListener('message',event=>{
   if(kind==='绑定')row?.append(button('编辑绑定',async()=>{
     if(page!==documentTab || page!==current)return;
     switchMode('design');
-    const n=page.parsed?.data.nodes.find(item=>item.attrs.id?.value===target);
+    const n=page.parsed?.data.nodes.find(item=>item.attrs?.id?.value===target);
     if(n)await dataEditor(n);
   }));
   row?.append(button('定位',async()=>{
@@ -879,7 +879,7 @@ window.addEventListener('message',event=>{
     try{
       if(kind==='绑定' || kind==='错误'){
         const doc=page.parsed?.text===page.text?page.parsed.data:await post('work/scan',{entry:page.entry,text:page.text});
-        const n=doc.nodes.find(n=>n.attrs.id?.value===target);
+        const n=doc.nodes.find(n=>n.attrs?.id?.value===target);
         if(n && page===documentTab){
           page.reveal=n.start;
           activate(page);
