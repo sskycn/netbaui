@@ -107,6 +107,9 @@ pub(super) fn scan(endpoint: &str, body: &[u8]) -> Result<Value> {
     if endpoint == "/work/css" {
         return super::sheet::inspect(req["text"].as_str().ok_or("缺少样式")?);
     }
+    if endpoint == "/work/fragment" {
+        return super::source::fragment(req["text"].as_str().ok_or("缺少片段")?);
+    }
     let entry = req["entry"].as_str().ok_or("请选择文件")?;
     let text = req["text"]
         .as_str()

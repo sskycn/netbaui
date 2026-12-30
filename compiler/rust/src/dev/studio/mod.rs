@@ -74,7 +74,7 @@ fn edit(
     ) {
         *pending = None;
     }
-    if matches!(path, "/work/scan" | "/work/css") {
+    if matches!(path, "/work/scan" | "/work/css" | "/work/fragment") {
         return work::scan(path, body);
     }
     let workspace = store::Workspace::open(options)?;
@@ -344,6 +344,7 @@ impl Studio {
                                 | "/work/search"
                                 | "/work/css"
                                 | "/work/scan"
+                                | "/work/fragment"
                                 | "/work/build"
                                 | "/work/preview"
                                 | "/work/drafts"

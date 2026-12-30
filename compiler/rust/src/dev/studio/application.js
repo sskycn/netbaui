@@ -58,9 +58,13 @@ function routing(panel,config,draw){
     if(r.mode==='ssg')field(box,'路径枚举值',r.values,v=>r.values=v).placeholder='tea,milk';
     if(['ssr','csr'].includes(r.mode))field(box,'数据接口',r.load,v=>r.load=v).placeholder='/api/products';
     if(r.mode==='csr'){
+      const types={string:'文本',integer:'整数',boolean:'布尔值'};
+      select(box,'路径参数类型',types,r.paramType || 'string',v=>r.paramType=v);
       field(box,'查询参数',r.query,v=>r.query=v);
+      select(box,'查询参数类型',types,r.queryType || 'string',v=>r.queryType=v);
       field(box,'默认值',r.fallback,v=>r.fallback=v);
     }
+    if(config.auth && r.mode==='csr')field(box,'允许角色',r.roles,v=>r.roles=v).placeholder='admin,operator';
     field(box,'重定向',r.redirect,v=>r.redirect=v);
     box.append(button('从路由表移除',()=>{config.routes.splice(i,1);draw();}));
   });
@@ -107,11 +111,9 @@ function delivery(panel,{tree,changed,exists,notify}){
 }
 
 async function signature(text){
-  const doc=await post('work/scan',{entry:'fragment.html',text});
-  if(doc.blocked || doc.nodes.some(n=>n.invalid || n.locked || ['script','iframe','object','embed','style','link','base','meta','svg','form'].includes(n.tag) ||
-    Object.keys(n.attrs || {}).some(k=>/^(on|href|src|style|action|formaction)/i.test(k))))throw Error('仅支持独立的静态片段，脚本和链接请在源码中逐项审阅');
+  const slots=await post('work/fragment',{text});
   const names=Array.from(text.matchAll(/\{\{nb:([\w-]+)\}\}/g),m=>'参数 '+m[1]);
-  for(const n of doc.nodes)if(n.tag==='nb-slot')names.push('插槽 '+(n.attrs.name?.value || 'default'));
+  for(const slot of slots)names.push('插槽 '+slot);
   return [...new Set(names)].sort();
 }
 async function library(panel,{tree,read,notify,commit}){
@@ -123,8 +125,10 @@ async function library(panel,{tree,read,notify,commit}){
   async function inspect(){
     const file=files.value;
     if(!file)return;
-    info.textContent='引用页面 · '+(users[file]?.join('、') || '无');
-    try{info.textContent+='\n'+(await signature((await read(file)).text)).join(' · ');}catch(e){info.textContent+='\n'+e.message;}
+    const prefix='引用页面 · '+(users[file]?.join('、') || '无');
+    let summary;
+    try{summary=(await signature((await read(file)).text)).join(' · ');}catch(e){summary=e.message;}
+    if(file===files.value)info.textContent=prefix+'\n'+summary;
   }
   await inspect();
   const pack=node('input','');

@@ -33,6 +33,29 @@ async function deliver(page,server=false){
 test('company pages compile reusable cards and export standalone HTML and feeds',async({page})=>minimal(async(studio,app,cwd)=>{
   await setup(page,studio,'company');
   await deliver(page);
+  await click(page,'组件版本');
+  const selected=field(page,'项目片段');
+  await selected.selectOption('components/product-card.html');
+  await expect(page.locator('#content pre')).toContainText('参数 title');
+  await expect(page.locator('#content pre')).toContainText('插槽 default');
+  const exported=page.waitForEvent('download');
+  await click(page,'导出版本');
+  const packagePath=join(cwd,'card.json');
+  await (await exported).saveAs(packagePath);
+  const pack=JSON.parse(readFileSync(packagePath,'utf8'));
+  const upload=async text=>{
+    writeFileSync(packagePath,JSON.stringify({...pack,text,version:'1.1.0'}));
+    await field(page,'导入版本').setInputFiles(packagePath);
+    await click(page,'检查兼容性并审阅');
+  };
+  await upload(pack.text.replace('nb:title','nb:caption'));
+  await expect(page.locator('#content [role=alert]')).toContainText('不兼容');
+  await upload(pack.text.replace('<nb-slot>','<nb-slot><script>throw Error()</script>'));
+  await expect(page.locator('#content [role=alert]')).toContainText('静态片段');
+  await upload(pack.text.replace('<h3>','<h3 class="headline">'));
+  await click(page,'确认写入并构建');
+  await expect(page.locator('#log')).toContainText('构建完成');
+  expect(read(cwd,'src/components/product-card.html')).toContain('headline');
   const html=read(cwd,'release-site/index.html');
   expect(html).toContain('库存管理');
   expect(html).not.toMatch(/<script|<nb-use|application.json|Studio|draft/i);
@@ -165,13 +188,18 @@ test('route table builds parameterized SSG pages and a lazy CSR client with a se
       await field(box,'匹配路径').fill(path);
       await field(box,'渲染方式').selectOption(mode);
       if(mode==='ssg')await field(box,'路径枚举值').fill('tea,milk');
-      if(mode==='csr')await field(box,'查询参数').fill('sort');
+      if(mode==='csr'){
+        await field(box,'查询参数').fill('sort');
+        await field(box,'查询参数类型').selectOption('integer');
+        await field(box,'默认值').fill('3');
+      }
     }
   });
   await deliver(page,true);
   const map=JSON.parse(read(cwd,'release-server/application.routes.json'));
   expect(map.routes.filter(r=>r.mode==='ssg').map(r=>r.path)).toEqual(['/products/tea','/products/milk']);
   expect(read(cwd,'release-server/catalog-tea.html')).not.toContain('<script');
+  expect(map.routes.find(r=>r.mode==='csr').queryType).toBe('integer');
   const built=JSON.parse(read(cwd,'release-server/netbaui-manifest.json'));
   expect(built.pages.some(p=>p.render==='ssr')).toBe(true);
   expect(built.pages.some(p=>p.render==='csr')).toBe(true);

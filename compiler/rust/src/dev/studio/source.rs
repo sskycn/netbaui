@@ -93,6 +93,85 @@ pub(super) fn parse(
     Ok((tree, offset))
 }
 
+// The canvas deliberately treats slots as opaque. A portable fragment needs
+// their public names and a full scan of the fallback children instead.
+pub(super) fn fragment(text: &str) -> Result<Value> {
+    const UNSUPPORTED: &str = "仅支持独立的静态片段，脚本和链接请在源码中逐项审阅";
+    if text.is_empty() || text.len() > 256 * 1024 {
+        return Err("片段不能为空或超过 256 KiB".into());
+    }
+    let (doc, _) = parse(text, false)?;
+    let mut pending = doc.children.iter().collect::<Vec<_>>();
+    let mut slots = Vec::new();
+    while let Some(node) = pending.pop() {
+        let Child::Element(el) = node else { continue };
+        let tag = el.tag_name.as_ref();
+        if el.namespace != Namespace::HTML
+            || matches!(
+                tag,
+                "script"
+                    | "iframe"
+                    | "object"
+                    | "embed"
+                    | "style"
+                    | "link"
+                    | "base"
+                    | "meta"
+                    | "form"
+                    | "template"
+                    | "noscript"
+                    | "nb-use"
+                    | "nb-layout"
+                    | "nb-include"
+                    | "xmp"
+                    | "plaintext"
+                    | "noembed"
+                    | "title"
+                    | "frameset"
+                    | "frame"
+            )
+            || (matches!(tag, "html" | "head" | "body") && !el.span.is_dummy())
+            || el.attributes.iter().any(|a| {
+                let k = a.name.as_ref();
+                k.starts_with("on")
+                    || matches!(
+                        k,
+                        "src"
+                            | "href"
+                            | "srcset"
+                            | "style"
+                            | "action"
+                            | "formaction"
+                            | "poster"
+                            | "is"
+                            | "background"
+                            | "srcdoc"
+                    )
+            })
+        {
+            return Err(UNSUPPORTED.into());
+        }
+        if tag == "nb-slot" {
+            let name = el
+                .attributes
+                .iter()
+                .find(|a| a.name == "name")
+                .and_then(|a| a.value.as_deref())
+                .unwrap_or("default");
+            if name.is_empty()
+                || !name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            {
+                return Err(UNSUPPORTED.into());
+            }
+            slots.push(name);
+        }
+        pending.extend(&el.children);
+    }
+    Ok(json!(slots))
+}
+
 fn outline(raw: &str, template: bool) -> Result<Value> {
     let (tree, offset) = parse(raw, template)?;
     let mut pending: Vec<_> = tree

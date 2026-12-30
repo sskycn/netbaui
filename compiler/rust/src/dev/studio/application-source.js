@@ -148,8 +148,8 @@ authorize(() => {
 }
 
 function client(route){
-  const params=route.path.split('/').filter(k=>k.startsWith(':')).map(k=>({name:k.slice(1),kind:'string',required:true}));
-  if(route.query)params.push({name:route.query,kind:'string',value:route.fallback || ''});
+  const params=route.path.split('/').filter(k=>k.startsWith(':')).map(k=>({name:k.slice(1),kind:route.paramType || 'string',required:true}));
+  if(route.query)params.push({name:route.query,kind:route.queryType || 'string',value:route.fallback || ''});
   return `import {router} from '@netba/ui/dist/data/routes.js';
 const lifetime = new AbortController();
 const target = document.querySelector('[data-route]');
@@ -189,6 +189,7 @@ function routes(c,files){
        patterns.has(path.replace(/:\w+/g,':')))throw Error('路由重复或无效 · '+path);
     patterns.add(path.replace(/:\w+/g,':'));
     if(query && !/^[a-z]\w*$/.test(query))throw Error('请检查查询参数名');
+    if(item.roles && !roles.test(item.roles))throw Error('角色用英文逗号分隔');
     if(redirect)endpoint(redirect);
     if(load)endpoint(load);
     const layouts=[...inherited?.layouts || [],...layout?[layout]:[]];
@@ -202,7 +203,8 @@ function routes(c,files){
       const base=name+(id?'-'+id:''),file=base+(mode==='static'?'.html':'.nbhtml');
       if(Object.hasOwn(files,'pages/'+file) || Object.hasOwn(files,'pages/'+base+'.html'))throw Error('路由与已有页面冲突 · '+base);
       const titleText=escape(title+(id?' · '+id:''));
-      let content='<main><h1>'+titleText+'</h1>';
+      const guard=admin && c.auth && mode==='csr';
+      let content=(guard?'<main hidden>':'<main>')+'<h1>'+titleText+'</h1>';
       if(mode==='ssr')content+='<p>@Model.message</p>';
       if(mode==='csr'){
         files['pages/'+base+'.js']=client({...item,path});
@@ -216,14 +218,16 @@ ${load?`  const url = new URL('${load}', location.origin);
   if (!signal.aborted) target.textContent = JSON.stringify(data, null, 2);`:'  target.textContent = JSON.stringify(params, null, 2);'}
 }
 `;
-        content+='<pre data-route aria-live="polite"></pre><script type="module" src="./'+base+'.js"></script>';
+        if(guard)files['pages/'+base+'.boot.js']="import {start} from '../scripts/session.js';\nstart(() => import('./"+base+".js'));\n";
+        content+='<pre data-route aria-live="polite"></pre><script type="module" src="./'+base+(guard?'.boot':'')+'.js"></script>';
       }
       for(const l of layouts)files['layouts/'+l+'.html']??='<section class="layout-'+l+'"><nb-slot></nb-slot></section>\n';
       content=layouts.reduceRight((body,l)=>'<nb-use src="../layouts/'+l+'.html">'+body+'</nb-use>',content+'</main>');
       if(mode==='ssg')files['data/routes/'+base+'.json']=JSON.stringify({id})+'\n';
       const fm=mode==='static'?'':'---\nrender: '+mode+'\n'+(mode==='ssg'?'model: ../data/routes/'+base+'.json\n':'')+'---\n';
-      files['pages/'+file]=fm+head(title+(id?' · '+id:''),admin?'ledger':'site')+'\n<body>'+content+'</body></html>\n';
-      map.push({name,path:id?path.replace(/:\w+/,id):path,file:base+'.html',mode,parent,redirect,load,query});
+      const body=guard?'<body data-access="'+(item.roles || '')+'"><nb-include src="../layouts/inventory.html"></nb-include>':'<body>';
+      files['pages/'+file]=fm+head(title+(id?' · '+id:''),admin?'ledger':'site')+'\n'+body+content+'</body></html>\n';
+      map.push({name,path:id?path.replace(/:\w+/,id):path,file:base+'.html',mode,parent,redirect,load,query,paramType:item.paramType,queryType:item.queryType,roles:guard?item.roles:undefined});
     }
   }
   return map;

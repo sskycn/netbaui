@@ -38,9 +38,11 @@ export function inventorySources(exists=()=>false,guarded=false){
   const write=(name,text)=>{files[name]=text;};
   write('scripts/data-contracts.ts',catalogSource({items:contracts,defaults:{}}));
   write('scripts/lines.ts',`// A draft contains editable detail lines. The server validates and prices them.
-export function addLine({get, set}) {
-  const id = Number(get("product"));
-  const qty = get("qty");
+import {convert} from '@netba/ui/dist/data/values.js';
+
+export function addLine({event, get, set}) {
+  const id = convert(get("product"), {name:"product", kind:"integer", required:true});
+  const qty = convert(event.target.querySelector("#qty").value, {name:"qty", kind:"integer", required:true, min:1});
   const stock = get("stock").find(item => item.id === id);
   if (!stock || !Number.isSafeInteger(qty) || qty < 1) throw new Error("请选择商品并填写正整数数量");
   const lines = get("lines").slice();
