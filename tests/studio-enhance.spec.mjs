@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {workspace} from './studio-workspace.mjs';
+import {workspace,studioHeaders} from './studio-workspace.mjs';
 
 test.use({javaScriptEnabled:true});
 const minimal=run=>workspace(run,'minimal');
@@ -25,14 +25,28 @@ test('an aborted version write retains the last durable draft across tabs',async
       if(this.name==='versions')throw new DOMException('full','QuotaExceededError');
       return put.apply(this,args);
     };
+    // Reject writes in the page itself, including visibilitychange/pagehide
+    // retries during teardown. Keep the read side available for recovery.
+    const send=window.fetch;
+    window.fetch=(url,options)=>{
+      if(url==='/work/drafts' && JSON.parse(options.body).changes?.length){
+        return Promise.reject(new TypeError('Project draft write unavailable'));
+      }
+      return send.call(window,url,options);
+    };
   });
-  // Neither backend can commit this revision. A single failure is recoverable.
-  await page.route('**/work/drafts',route=>route.abort());
   await code.fill(original.replace('Start','Undurable'));
-  await expect(page.locator('#log')).toContainText('草稿存储失败');
+  await expect(page.locator('#log')).toContainText('项目草稿存储失败 · Project draft write unavailable');
+  await expect(page.locator('#log')).toContainText('草稿存储失败，已保留最近成功版本');
   await expect(code).toHaveValue(/Undurable/);
   const reopened=await context.newPage();
   await page.close();
+  const headers={...await studioHeaders(studio),'Content-Type':'application/json'};
+  const read=async body=>(await fetch(studio+'work/drafts',{headers,method:'POST',body:JSON.stringify(body)})).json();
+  const active=(await read({})).records.filter(v=>v.active);
+  expect(active).toHaveLength(1);
+  const [{key,version}]=active;
+  expect((await read({key,version})).text).toBe(expected);
   await reopened.goto(studio+'workbench');
   await expect(reopened.locator('#code')).toHaveValue(expected);
   expect(readFileSync(entry(cwd),'utf8')).toBe(original);
