@@ -127,7 +127,11 @@ test('page revisions follow transitive assets, skip unrelated edits and handle d
     expect(replies).toBe(0);
     expect(loads).toBe(0);
     await expect(page.locator('input')).toHaveValue('draft');
+    // The module updates the heading before the document finishes loading.
+    // Listen before the edit so a fast reload cannot be missed either.
+    const reloaded=page.waitForEvent('load');
     writeFileSync(join(src,'part.js'),'export const project="updated";');
+    await reloaded;
     await expect(page.locator('h1')).toHaveText('updated');
     expect(loads).toBe(1);
     expect(replies).toBe(1);

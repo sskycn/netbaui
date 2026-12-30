@@ -73,6 +73,8 @@ On the Linux test host Firefox 142.0.1 passed 288 tests and another 35 Fleetdesk
 
 The macOS arm64 and Linux x64 native kits passed SHA-256 verification. All 150 support files had identical paths and hashes. Chromium passed 289 checks on macOS. WebKit timed out navigating in four checks in the combined run and four different checks with a single worker. All eight passed in a separate process. A local title-only page also stopped sending requests at browser context 64 on this Mac with Playwright 1.56.1. The [eight independent shards](development.md) matched the full list of 289 tests. WebKit passed 288 with no retries and skipped the Chromium-only check. The single-process navigation issue remains reproducible on this host.
 
+The first Linux CI run exposed a race in the hot reload test on Firefox and WebKit. A module can update a heading before the document fires `load`. A delayed image reproduced the zero count on Chromium and WebKit. The test now registers for `load` before writing the changed module and awaits that event before checking the exact reload and reply counts. The delayed case passed six runs and the five reload checks passed 30 runs across the two engines. An independent HTML fixture on the Linux host confirmed the event ordering five times in Firefox. The reload client is unchanged.
+
 ## Earlier results from baseline `bff0fa4`
 
 ### Consumer verification
