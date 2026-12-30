@@ -64,7 +64,17 @@ test('flex tracks use actual free space and respect a sibling minimum and the ga
 test('visual bindings survive linked undo, real builds and isolated debugging without shipping debug code',async({page})=>minimal(async(studio,app,cwd)=>{
   const raw=html('<!-- keep --><input id="edit" aria-label="Name"><p>Pick</p><button id="change">Set</button>');
   writeFileSync(entry(cwd),raw);
-  await page.goto(studio+'workbench');
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  await page.route('**/work/read',r=>gate.then(()=>r.continue()),{times:1});
+  const loading=page.waitForRequest('**/work/read');
+  try{
+    await page.goto(studio+'workbench');
+    await loading;
+    await expect(page.locator('#data-center')).toBeDisabled();
+    await expect(page.locator('#data-debug')).toBeDisabled();
+  }finally{release();}
+  await expect(page.locator('#data-debug')).toBeEnabled();
   const frame=page.frameLocator('#canvas');
   const apply=async()=>{
     await submit(page).click();

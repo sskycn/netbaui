@@ -281,6 +281,10 @@ function switchMode(next){
   if(!documentTab && current) next='code';
   if(current && current!==documentTab && next==='design') next='split';
   mode=next;
+  // The workbench is visible before the initial draft has been restored.
+  // Enable page actions only once there is an actual target.
+  $('data-center').disabled=!documentTab || current!==documentTab || current.managed || mode==='preview';
+  $('data-debug').disabled=!documentTab;
   if(mode!=='preview'){debugData=false;multiple=false;$('devices-preview').classList.remove('active');}
   for(const b of document.querySelectorAll('[data-mode]')) b.classList.toggle('active',b.dataset.mode===mode);
   code.hidden=!current || !['split','code'].includes(mode);
@@ -830,7 +834,7 @@ let multiple=false,debugData=false;
 $('data-center').onclick=()=>dataEditor();
 async function dataEditor(n,initial){
   const t=current;
-  if(!t || t!==documentTab || mode==='preview' || busy)return notice('请先打开一个可编辑的页面','warning');
+  if(!t || t!==documentTab || t.managed || mode==='preview' || busy)return notice('请先打开一个可编辑的页面','warning');
   const before=t.text;
   try{
     const {editData}=await import('./data.js');
