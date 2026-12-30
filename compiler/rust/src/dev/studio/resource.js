@@ -121,7 +121,7 @@ export function mountResource(root, createTable, mapping, operations, can, looku
   notice.setAttribute('role', 'status');
   notice.tabIndex = -1;
   const dialog = element('dialog','nb-dialog nb-dialog-sm');
-  let active, table, target, filters = {}, destroyed = false;
+  let route, active, table, target, filters = {}, destroyed = false;
   root.replaceChildren(notice, card, dialog);
   card.append(toolbar);
 
@@ -156,6 +156,7 @@ export function mountResource(root, createTable, mapping, operations, can, looku
     const footer = element('footer', 'nb-actions');
     footer.append(cancel,submit);
     form.append(error,footer);
+    mapping.upload?.(controls, signal, submit, error, read);
     dialog.replaceChildren(form);
     dialog.onclose = () => {
       if (dialog.open) return;
@@ -220,6 +221,7 @@ export function mountResource(root, createTable, mapping, operations, can, looku
       }
     };
     dialog.showModal();
+    route?.(op,id);
     if (op.kind === 'detail' && !controls.length && !op.confirm) form.requestSubmit();
   }
 
@@ -230,16 +232,19 @@ export function mountResource(root, createTable, mapping, operations, can, looku
       label: op.label, variant: op.variant || (op.kind === 'delete' ? 'danger' : 'ghost'),
       visible: row => can(op.id, row), onClick: row => open(op, row)
     }));
+    const fields = columns.map(c=>tableColumn(c,lookups));
     table = createTable(target, {
       caption: root.getAttribute('aria-label') || '数据列表',
-      columns: columns.map(c=>tableColumn(c,lookups)),
+      columns: mapping.order?.columns(fields) || fields,
+      selection: mapping.bulk ? 'multiple' : 'none',
       rowKey:rowKey || undefined, actions, pagination:{ ...(pager?.pagination || {pageSize:10}), ...mapping.pagination },
-      labels:{ actions:'操作', pageSize:'每页条数', loading:'正在查询…', refreshing:'正在刷新…', empty:'暂无数据', retry:'重试',
+      labels:{ actions:'操作', selected:'条已选', select:'选择', selectPage:'选择本页', clearSelection:'清除选择', pageSize:'每页条数', loading:'正在查询…', refreshing:'正在刷新…', empty:'暂无数据', retry:'重试',
         error:'列表加载失败，请检查请求与响应映射', previous:'上一页', next:'下一页', page:'第', total:'共', records:'条记录' },
       async dataSource(state, { signal }) {
         if (!can(list.id)) throw new Error('列表不可用');
         const { page, pageSize } = state;
         const query = { ...filters };
+        mapping.order?.query(query,state.sort);
         if (pager) pager.query(query,state);
         else if (pageKey) Object.assign(query, { [pageKey]:page, [sizeKey]:pageSize });
         const result = await list.run({ query, signal });
@@ -252,7 +257,7 @@ export function mountResource(root, createTable, mapping, operations, can, looku
     });
   }
   if (list && can(list.id)) {
-    const inputs = list.fields.filter(f => f.name !== pageKey && f.name !== sizeKey).map(f => control(f));
+    const inputs = list.fields.filter(f => f.name !== pageKey && f.name !== sizeKey && !mapping.order?.reserved.includes(f.name)).map(f => control(f));
     if (inputs.length) {
       const form = element('form','nb-toolbar');
       for (const c of inputs) form.append(c.wrapper);
@@ -307,6 +312,8 @@ export function mountResource(root, createTable, mapping, operations, can, looku
     };
     toolbar.append(trigger);
   }
+  mapping.bulk?.({toolbar,table:()=>table,operations,can,notify,rowKey,signal:lifetime.signal});
+  route=mapping.route?.({open,operations,rowKey,dialog,signal:lifetime.signal});
   toolbar.hidden = !toolbar.childElementCount;
   const view = {
     destroy() {

@@ -269,6 +269,11 @@ impl Studio {
                             "/lookups.js" => ("text/javascript", include_bytes!("lookups.js")),
                             "/designer.css" => ("text/css", include_bytes!("designer.css")),
                             "/batch.css" => ("text/css", include_bytes!("batch.css")),
+                            "/data.js" => ("text/javascript", include_bytes!("data.js")),
+                            "/data-source.js" => {
+                                ("text/javascript", include_bytes!("data-source.js"))
+                            }
+                            "/business.js" => ("text/javascript", include_bytes!("business.js")),
                             "/preview.js" => ("text/javascript", include_bytes!("preview.js")),
                             "/theme.js" => ("text/javascript", include_bytes!("theme.js")),
                             "/contract.js" => ("text/javascript", include_bytes!("contract.js")),
@@ -455,6 +460,12 @@ impl Studio {
                 .open(lock_path)
                 .map_err(|e| e.to_string())?;
             lock.lock().map_err(|e| e.to_string())?;
+            let _draft_guard = review
+                .plan
+                .draft_stamp
+                .as_deref()
+                .map(|stamp| recovery::verify(&workspace, stamp))
+                .transpose()?;
             if let Some(batch) = &review.batch {
                 batch.check(&workspace.root)?;
                 if batch.config_only {
@@ -493,16 +504,26 @@ fn header_is(request: &Request, name: &'static str, value: &str) -> bool {
 }
 
 fn respond(request: Request, status: u16, mime: &str, body: &[u8]) {
+    let client = if request.url() == "/workbench" {
+        "connect-src 'self' https: http://127.0.0.1:* http://localhost:*; "
+    } else {
+        ""
+    };
     let mut response = Response::from_data(body).with_status_code(status);
-    for (key,value) in [
-        ("Content-Type",format!("{mime}; charset=utf-8")),
-        ("Cache-Control","no-store".into()),
-        ("Referrer-Policy","no-referrer".into()),
-        ("X-Content-Type-Options","nosniff".into()),
-        ("Cross-Origin-Resource-Policy","same-origin".into()),
-        ("Content-Security-Policy","default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-src 'self' http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'".into())
+    for (key, value) in [
+        ("Content-Type", format!("{mime}; charset=utf-8")),
+        ("Cache-Control", "no-store".into()),
+        ("Referrer-Policy", "no-referrer".into()),
+        ("X-Content-Type-Options", "nosniff".into()),
+        ("Cross-Origin-Resource-Policy", "same-origin".into()),
+        (
+            "Content-Security-Policy",
+            format!(
+                "{client}default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-src 'self' http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'"
+            ),
+        ),
     ] {
-        response.add_header(Header::from_bytes(key,value).unwrap());
+        response.add_header(Header::from_bytes(key, value).unwrap());
     }
     let _ = request.respond(response);
 }

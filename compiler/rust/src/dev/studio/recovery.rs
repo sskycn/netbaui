@@ -44,6 +44,8 @@ struct Request {
     session: Option<String>,
     #[serde(default)]
     changes: Vec<Update>,
+    prune: Option<String>,
+    stamp: Option<String>,
 }
 fn failure(e: impl std::fmt::Display) -> String {
     format!("本地草稿不可用 · {e}")
@@ -123,14 +125,20 @@ fn trim(index: &mut Index) -> Result<()> {
     index.records.truncate(2048);
     Ok(())
 }
-pub(super) fn handle(ws: &Workspace, body: &[u8]) -> Result<Value> {
-    let req: Request = serde_json::from_slice(body).map_err(failure)?;
+fn stamp(index: &Index) -> Result<String> {
+    Ok(hash(&serde_json::to_string(index).map_err(failure)?))
+}
+fn summary(index: &Index, recovered: bool) -> Result<Value> {
+    let used: usize = index.records.iter().map(|v| v.bytes).sum();
+    Ok(
+        json!({"revision":index.revision,"records":index.records,"recovered":recovered,
+        "stamp":stamp(index)?,"used":used,"capacity":CAP,"limit":2048}),
+    )
+}
+fn locked(ws: &Workspace) -> Result<(fs::File, std::path::PathBuf, Index, bool)> {
     let folder = format!(".netbaui/drafts/{}", hash(&ws.src));
     let dir = target(&ws.root, &folder)?;
     if !dir.try_exists().map_err(failure)? {
-        if req.changes.is_empty() {
-            return Ok(json!({"revision":0,"records":[]}));
-        }
         fs::create_dir_all(&dir).map_err(failure)?;
         let ignore = target(&ws.root, ".netbaui/drafts/.gitignore")?;
         if let Ok(mut file) = fs::File::create_new(ignore) {
@@ -147,7 +155,7 @@ pub(super) fn handle(ws: &Workspace, body: &[u8]) -> Result<Value> {
         .map_err(failure)?;
     guard.lock().map_err(failure)?;
     let mut recovered = false;
-    let mut index = if !target(&dir, "index.json")?.try_exists().map_err(failure)?
+    let index = if !target(&dir, "index.json")?.try_exists().map_err(failure)?
         && !target(&dir, "previous.json")?
             .try_exists()
             .map_err(failure)?
@@ -159,6 +167,33 @@ pub(super) fn handle(ws: &Workspace, body: &[u8]) -> Result<Value> {
             load(&dir, "previous.json")
         })?
     };
+    Ok((guard, dir, index, recovered))
+}
+pub(super) fn current_stamp(ws: &Workspace) -> Result<String> {
+    let (_lock, _, index, _) = locked(ws)?;
+    stamp(&index)
+}
+// Hold this guard across publication so a second dev process cannot change
+// the draft heads between validation and the final file transaction.
+pub(super) fn verify(ws: &Workspace, expected: &str) -> Result<fs::File> {
+    let (guard, _, index, _) = locked(ws)?;
+    if stamp(&index)? != expected {
+        return Err("草稿版本已变化，请刷新后重新审阅".into());
+    }
+    Ok(guard)
+}
+pub(super) fn handle(ws: &Workspace, body: &[u8]) -> Result<Value> {
+    let req: Request = serde_json::from_slice(body).map_err(failure)?;
+    if req.changes.is_empty()
+        && req.version.is_none()
+        && req.prune.is_none()
+        && !target(&ws.root, &format!(".netbaui/drafts/{}", hash(&ws.src)))?
+            .try_exists()
+            .map_err(failure)?
+    {
+        return summary(&Index::default(), false);
+    }
+    let (_guard, dir, mut index, recovered) = locked(ws)?;
     if let Some(id) = req.version {
         let v = index
             .records
@@ -167,12 +202,18 @@ pub(super) fn handle(ws: &Workspace, body: &[u8]) -> Result<Value> {
             .ok_or("版本已清理")?;
         return blob(&dir, v);
     }
-    if !req.changes.is_empty() {
+    if !req.changes.is_empty() || req.prune.is_some() {
         let writer = req
             .session
             .filter(|s| s.len() == 32 && s.bytes().all(|c| c.is_ascii_hexdigit()))
             .ok_or("无效的编辑会话")?;
         let previous = index.clone();
+        if let Some(entry) = req.prune {
+            if !req.changes.is_empty() || req.stamp != Some(stamp(&index)?) {
+                return Err("清理前请重新查看草稿版本".into());
+            }
+            index.records.retain(|v| v.active || v.entry != entry);
+        }
         let mut incoming = vec![];
         let mut seen = HashSet::new();
         for x in req.changes {
@@ -248,5 +289,5 @@ pub(super) fn handle(ws: &Workspace, body: &[u8]) -> Result<Value> {
             }
         }
     }
-    Ok(json!({"revision":index.revision,"records":index.records,"recovered":recovered}))
+    summary(&index, recovered)
 }

@@ -55,19 +55,30 @@ export async function draftStore(project,onError){
       const files=tx.objectStore('files'), versions=tx.objectStore('versions');
       for(const [entry,record] of updates){
         const id=key(entry);
+        const inherited=tracked.get(entry)?.time;
         const lookup=files.get(id);
         lookup.onsuccess=()=>{
           try{
-            const times=lookup.result?.times || [];
-            let time=null;
+            const previous=lookup.result;
+            const times=previous?.times || [];
+            // Protect each offline writer's newest edit during automatic
+            // eviction as well as explicit pruning. Retire only observed heads.
+            const heads=new Map(previous?.heads || (previous?.active?[['',previous.active]]:[]));
+            heads.delete(session);
+            for(const [owner,time] of heads)if(time===inherited)heads.delete(owner);
             if(record){
-              time=Math.max(now,(times[0] || 0)+1);
+              const time=Math.max(now,(times[0] || 0)+1);
+              heads.set(session,time);
+              if(heads.size>12)return tx.abort();
               versions.put({...record,time,session},[...id,time]);
               times.unshift(time);
-              const count=Math.max(2,Math.min(12,Math.floor(8e6/Math.max(1,record.text.length+record.base.length))));
-              for(const expired of times.splice(count))versions.delete([...id,expired]);
+              const count=Math.max(2,heads.size,Math.min(12,Math.floor(8e6/Math.max(1,record.text.length+record.base.length))));
+              const protectedTimes=new Set(heads.values());
+              for(let i=times.length-1;times.length>count && i>=0;i--){
+                if(!protectedTimes.has(times[i]))versions.delete([...id,...times.splice(i,1)]);
+              }
             }
-            files.put({times,active:time},id);
+            files.put({times,heads:[...heads],active:heads.size?Math.max(...heads.values()):null},id);
           }catch{tx.abort();}
         };
         if(tabs.has(entry))tracked.set(entry,record);
@@ -79,7 +90,34 @@ export async function draftStore(project,onError){
       else error();
     }
   }
-  return {saved,write,history};
+  function prune(entry){
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction(['files','versions'],'readwrite');
+      tx.oncomplete=()=>resolve();
+      tx.onabort=()=>reject(new Error('浏览器历史清理失败'));
+      const files=tx.objectStore('files'),versions=tx.objectStore('versions');
+      const id=key(entry),lookup=files.get(id);
+      lookup.onsuccess=()=>{
+        const file=lookup.result;
+        if(!file)return;
+        // An offline peer may have an unpublished branch in this store.
+        // Preserve its newest revision even if the shared pointer moved.
+        const keep=new Set((file.heads || []).map(([,time])=>time)),sessions=new Set();
+        let pending=file.times.length;
+        for(const time of file.times){
+          const get=versions.get([...id,time]);
+          get.onsuccess=()=>{
+            const owner=get.result?.session;
+            if(keep.has(time) || time===file.active || !file.heads && !sessions.has(owner))keep.add(time);
+            else versions.delete([...id,time]);
+            sessions.add(owner);
+            if(!--pending)files.put({...file,times:file.times.filter(t=>keep.has(t))},id);
+          };
+        }
+      };
+    });
+  }
+  return {saved,write,history,prune};
 }
 
 // Store only the changed UTF-16 slice. A shared command is reversible only

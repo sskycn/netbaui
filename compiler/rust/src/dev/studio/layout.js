@@ -119,3 +119,48 @@ export function resized(original,px,initial,el,vertical){
     vw:view.innerWidth/100,'%':(vertical?el.parentElement.clientHeight:el.parentElement.clientWidth)/100})[m[2]];
   return factor?Number((px/factor).toFixed(3))+m[2]:null;
 }
+
+// Start with the definite grid's remaining space and flex share. Verify
+// against the layout engine, which also resolves intrinsic minima, spans,
+// implicit tracks and the special case where the sum of factors is < 1.
+export function flexTrack(el,prop,raw,index,style){
+  const declared=tracks(raw),track=declared[index];
+  const parse=v=>/^(minmax\([^,]+,\s*)?(\d*\.?\d+)fr(\)?)$/i.exec(v);
+  const m=track && parse(track.value);
+  if(!m)return;
+  const sizes=tracks(style.getPropertyValue(prop)).map(t=>parseFloat(t.value));
+  const row=prop.endsWith('rows'),axis=row?'height':'width';
+  const sides=row?['top','bottom']:['left','right'];
+  const px=k=>parseFloat(style.getPropertyValue(k)) || 0;
+  let space=px(axis)-Math.max(0,sizes.length-1)*px(row?'row-gap':'column-gap');
+  if(style.boxSizing==='border-box')for(const side of sides)space-=px('padding-'+side)+px('border-'+side+'-width');
+  let other=0;
+  for(const [i,size] of sizes.entries()){
+    if(i===index)continue;
+    const ratio=parse(declared[i]?.value || '');
+    if(ratio)other+=Number(ratio[2]);
+    else space-=size;
+  }
+  const format=f=>(m[1] || '')+Number(f.toFixed(6))+'fr'+m[3];
+  return target=>{
+    let best=track.value,error=Math.abs(sizes[index]-target);
+    const check=f=>{
+      const value=format(f);
+      el.style.setProperty(prop,track.set(value));
+      const used=parseFloat(tracks(style.getPropertyValue(prop))[index]?.value);
+      const diff=Math.abs(used-target);
+      if(diff<error){error=diff;best=value;}
+      return used;
+    };
+    if(error>.25 && space>0 && target<space)check(Math.max(target/space,target*other/(space-target)));
+    if(error>.25){
+      let lo=0,hi=Math.max(1,Number(m[2]),other);
+      while(hi<4096 && check(hi)<target && error>.25)hi*=2;
+      for(let i=0;i<17 && error>.25;i++){
+        const mid=(hi+lo)/2;
+        if(check(mid)<target)lo=mid;else hi=mid;
+      }
+    }
+    return best;
+  };
+}

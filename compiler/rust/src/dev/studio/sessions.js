@@ -6,6 +6,7 @@ export async function sessions(project,browser,notify,onChange){
   const session=crypto.randomUUID().replaceAll('-','');
   const channel=typeof BroadcastChannel==='function'?new BroadcastChannel(project):null;
   const parents=new Map(),last=new Map(),ack=new Map();
+  let warned=false;
   let index={records:[],revision:0},queue=Promise.resolve(),retry=false,failed=false;
   const heads=()=>index.records.filter(v=>v.active);
   const read=async v=>({...v,...await post('work/drafts',{version:v.version,key:v.key})});
@@ -18,7 +19,11 @@ export async function sessions(project,browser,notify,onChange){
       parents.clear();
       ack.clear();
     }
+    if(!next.stamp || !Number.isSafeInteger(next.revision) || !Array.isArray(next.records))throw new Error('草稿同步响应不完整');
     index=next;
+    const low=next.used>=next.capacity*.8 || next.records.length>=next.limit*.8;
+    if(low && !warned)notify('项目草稿容量已使用 80% 以上，请导出或清理历史','warning');
+    warned=low;
     failed=false;
     if(next.recovered)notify('项目草稿索引异常，已使用上次有效记录','warning');
   }
@@ -51,7 +56,8 @@ export async function sessions(project,browser,notify,onChange){
   }catch(e){failure(e);}
   function sync(){
     queue=queue.then(async()=>{
-      try{accept(await post('work/drafts'));}catch(e){failure(e);}
+      try{accept(await post('work/drafts'));return {ok:true,stamp:index.stamp};}
+      catch(e){failure(e);return {ok:false};}
     });
     return queue;
   }
@@ -76,7 +82,7 @@ export async function sessions(project,browser,notify,onChange){
     }
     for(const entry of last.keys())if(!contents.has(entry))updates.push({entry,time});
     if(retry)for(const entry of parents.keys())if(!contents.has(entry) && !last.has(entry))updates.push({entry,time});
-    if(!updates.length)return queue;
+    if(!updates.length)return queue.then(()=>({ok:!retry}));
     last.clear();
     for(const [entry,t] of contents)last.set(entry,t);
     retry=false;
@@ -92,19 +98,21 @@ export async function sessions(project,browser,notify,onChange){
         }
         channel?.postMessage({session,revision:index.revision});
         onChange(false);
-      }catch(e){retry=true;failure(e);}
+        return {ok:true,stamp:index.stamp};
+      }catch(e){retry=true;failure(e);return {ok:false};}
     });
     return queue;
   }
   function peer(entry){
+    if(failed)return;
     return heads().find(v=>v.entry===entry && v.version!==parents.get(entry) &&
       v.session!==session && !ack.get(entry)?.has(v.version));
   }
   async function history(entry){
-    await sync();
+    const result=await sync();
     const local=await browser?.history(entry).catch(()=>[]) || [];
     const all=local.filter(Boolean);
-    for(const v of index.records.filter(v=>v.entry===entry)){
+    if(result.ok)for(const v of index.records.filter(v=>v.entry===entry)){
       try{
         const item=await read(v);
         if(!all.some(x=>x.text===item.text && x.digest===item.digest))all.push(item);
@@ -112,7 +120,23 @@ export async function sessions(project,browser,notify,onChange){
     }
     return all.sort((a,b)=>b.time-a.time);
   }
-  return {saved:saved.items.length?saved:null,write,read,peer,history,sync,
+  function prune(entry,stamp){
+    queue=queue.then(async()=>{
+      try{
+        accept(await post('work/drafts',{session,prune:entry,stamp}));
+        channel?.postMessage({session,revision:index.revision});
+        await browser?.prune(entry);
+        return true;
+      }catch(e){failure(e);return false;}
+    });
+    return queue;
+  }
+  function usage(){
+    if(failed)return null;
+    const {stamp,used,capacity,records,limit}=index;
+    return {stamp,used,capacity,count:records.length,limit,active:heads().length};
+  }
+  return {saved:saved.items.length?saved:null,write,read,peer,history,sync,usage,prune,
     acknowledge(v){
       if(!ack.has(v.entry))ack.set(v.entry,new Set());
       ack.get(v.entry).add(v.version);

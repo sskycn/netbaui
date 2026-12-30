@@ -1,10 +1,13 @@
 // Project-owned adapter. Add your own authentication, error mapping and headers here.
-export async function request({ operation, method, path, query, body, signal }) {
+export async function request({ operation, method, path, query, headers, body, signal }) {
   const url = new URL(path, location.origin);
   for (const [name, value] of Object.entries(query)) url.searchParams.set(name, String(value));
+  const multipart = body instanceof FormData;
+  const fields = new Headers(headers);
+  if (body && !multipart) fields.set('Content-Type', 'application/json');
   const response = await fetch(url, {
-    method, signal, headers: body ? { 'Content-Type': 'application/json' } : {},
-    body: body ? JSON.stringify(body) : undefined
+    method, signal, headers: fields,
+    body: multipart ? body : body ? JSON.stringify(body) : undefined
   });
   if (!response.ok) {
     const error = new Error(operation + ' · 请求失败 (' + response.status + ')');

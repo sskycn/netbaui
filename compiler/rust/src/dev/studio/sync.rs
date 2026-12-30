@@ -391,6 +391,7 @@ pub(super) fn reconcile(page: &mut Page, old: &Page) -> Result<Review> {
     page.slug = old.slug.clone();
     page.title = old.title.clone();
     page.theme = old.theme.clone();
+    page.interactions.clone_from(&old.interactions);
     page.dictionaries.clone_from(&old.dictionaries);
     page.base = old.base.clone();
     let list = page.operations.iter().find(|op| op.kind == "list");

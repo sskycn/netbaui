@@ -310,3 +310,52 @@ test('draft branch capacity rejects the entire update and keeps every active ver
   assert.equal((await send({version:v.version})).status,409);
   assert.equal((await (await send({version:saved.records[0].version})).json()).text,'v11');
 },'minimal'));
+
+test('published changes require a fresh draft index and cleanup cannot retire other heads',()=>workspace(async(studio,app,cwd)=>{
+  const headers={...await studioHeaders(studio),'Content-Type':'application/json'};
+  async function post(path,body={},status=200){
+    const r=await fetch(studio+path,{method:'POST',headers,body:JSON.stringify(body)});
+    const data=await r.json();
+    assert.equal(r.status,status,JSON.stringify(data).slice(0,200));
+    return data;
+  }
+  const entry='pages/index.html';
+  const {revision}=await post('work/tree');
+  const {text,digest}=await post('work/read',{entry});
+  const write=(session,time)=>post('work/drafts',{session:session.repeat(32),changes:[{entry,text:text+time,digest,base:text,time}]});
+  const initial=await write('a',1);
+  const request={revision,edits:[{entry,digest,text:text+' '}],draftStamp:initial.stamp};
+  const {id}=await post('work/plan',request);
+  await write('b',2);
+  await post('apply',{id},409);
+  await post('work/plan',request,409);
+  const latest=await write('a',3);
+  assert.ok(latest.used>0 && latest.used<latest.capacity);
+  const prune={session:'a'.repeat(32),prune:entry};
+  await post('work/drafts',{...prune,stamp:initial.stamp},409);
+  const result=await post('work/drafts',{...prune,stamp:latest.stamp});
+  assert.deepEqual(result.records,latest.records.filter(v=>v.active));
+  assert.equal(result.records.length,2);
+  assert.equal(readFileSync(join(cwd,'src',entry),'utf8'),text);
+},'minimal'));
+
+test('page data emission rejects cycles, credentials and edited controllers and preserves user code',async()=>{
+  const {emit,parseModule}=await import('../compiler/rust/src/dev/studio/data-source.js');
+  const source=sources=>({sources,bindings:[],events:[]});
+  const cycle=source([{name:'items',type:'api',method:'GET',url:'/api',params:{q:'$filter'}},{name:'filter',type:'derived',from:'items'}]);
+  assert.throws(()=>emit(cycle),/循环依赖/);
+  const api=source([{name:'products',type:'api',method:'GET',url:'/products',headers:{Authorization:'test'}}]);
+  assert.throws(()=>emit(api),/敏感/);
+  assert.throws(()=>emit({...source([{name:'text',type:'state'}]),bindings:[{target:'host',source:'text',kind:'attr',key:'onclick'}]}),/属性/);
+  delete api.sources[0].headers;
+  const prefix='\uFEFF// handwritten\r\n',suffix='// more hooks\r\n';
+  const code=emit(api);
+  const authored=prefix+code.replaceAll('\n','\r\n')+suffix;
+  const result=parseModule(authored);
+  assert.deepEqual(result.model,api);
+  assert.equal(result.prefix,prefix);
+  assert.equal(result.suffix,suffix);
+  assert.doesNotMatch(code,/postMessage|createTable|createRepeat|createForm/);
+  assert.throws(()=>parseModule(code.replace('new Map()','custom()')),/源码模式/);
+  assert.equal(parseModule(code.replace('/products','/items')).model.sources[0].url,'/items');
+});

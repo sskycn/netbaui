@@ -93,6 +93,11 @@ export function inspect(view,n,doc,raw,change,command,notice){
     cmds.append(action('组合',()=>command('wrap')),action('均匀分布',()=>command('distribute')),action('居中对齐',()=>command('align')));
   }
   view.append(cmds);
+  if(!n.locked && !doc.blocked){
+    const data=node('div','row');
+    data.append(action('数据绑定',()=>command('bind')),action('事件动作',()=>command('event')));
+    view.append(data);
+  }
   if(n.tag==='nb-use' && n.staticTag && !doc.blocked){
     view.append(node('p','',n.attrs.src?.value),action('编辑实例',()=>command('instance')),action('解除关联',()=>command('detach')));
     return;

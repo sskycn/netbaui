@@ -212,6 +212,8 @@ pub struct Page {
     pub(super) has_more: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(super) previous_cursor: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) interactions: Option<Interactions>,
     pub(super) columns: Vec<Field>,
     pub(super) operations: Vec<Operation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -277,6 +279,107 @@ pub(super) struct Operation {
     pub(super) hidden: bool,
 }
 
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Interactions {
+    sort: String,
+    direction: String,
+    bulk: String,
+    upload: String,
+    field: String,
+    name: String,
+    result: String,
+    detail: String,
+}
+
+impl Interactions {
+    fn validate(&self, page: &Page) -> Result<()> {
+        let ops = |kind: &str| {
+            page.operations
+                .iter()
+                .any(|op| !op.hidden && op.kind == kind)
+        };
+        if (!self.sort.is_empty() || !self.direction.is_empty())
+            && (!ops("list")
+                || !key(&self.sort)
+                || !key(&self.direction)
+                || self.sort == self.direction
+                || [&page.page_key, &page.size_key]
+                    .iter()
+                    .any(|s| **s == self.sort || **s == self.direction))
+        {
+            return Err("请选择列表并设置独立的排序字段与方向参数".into());
+        }
+        if !self.bulk.is_empty()
+            && (!ops("list")
+                || !page.operations.iter().any(|op| {
+                    !op.hidden
+                        && op.id == self.bulk
+                        && op.kind == "delete"
+                        && op.method == "DELETE"
+                        && op.path.contains('{')
+                        && op.fields.is_empty()
+                }))
+        {
+            return Err("批量删除需要启用仅使用行键的删除操作".into());
+        }
+        if (!self.upload.is_empty() || !self.field.is_empty())
+            && (!valid_route(&self.upload)
+                || self.upload.contains('{')
+                || !key(&self.name)
+                || !lookup(&self.result)
+                || !page.operations.iter().any(|op| {
+                    !op.hidden
+                        && matches!(op.kind.as_str(), "create" | "edit")
+                        && op.fields.iter().any(|f| {
+                            f.name == self.field
+                                && f.place == "body"
+                                && f.visible
+                                && !f.write_only
+                                && f.options.is_empty()
+                                && f.dictionary.is_none()
+                                && matches!(f.kind.as_str(), "string" | "textarea")
+                        })
+                }))
+        {
+            return Err("上传需要相对 API 路径、文件参数、可见的文本字段与响应路径".into());
+        }
+        if !self.detail.is_empty() && (!ops("detail") || !key(&self.detail)) {
+            return Err("详情链接需要启用详情操作和有效的查询参数".into());
+        }
+        Ok(())
+    }
+    fn calls(&self, base: &str) -> Vec<(&'static str, &'static str, String)> {
+        let mut v = vec![];
+        if !self.sort.is_empty() {
+            v.push((
+                "order",
+                "sortable",
+                format!("{}, {}", json!(self.sort), json!(self.direction)),
+            ));
+        }
+        if !self.bulk.is_empty() {
+            v.push(("bulk", "bulkDelete", json!(self.bulk).to_string()));
+        }
+        if !self.detail.is_empty() {
+            v.push(("route", "detailRoute", json!(self.detail).to_string()));
+        }
+        if !self.upload.is_empty() {
+            v.push((
+                "upload",
+                "imageUpload",
+                format!(
+                    "{}, {}, {}, {}, request",
+                    json!(self.field),
+                    json!(self.name),
+                    json!(format!("{}{}", base.trim_end_matches('/'), self.upload)),
+                    json!(self.result)
+                ),
+            ));
+        }
+        v
+    }
+}
 pub(super) fn valid_text(value: Option<&str>, limit: usize) -> bool {
     value.is_none_or(|text| {
         !text.trim().is_empty()
@@ -516,6 +619,9 @@ impl Page {
 
     pub(super) fn validate(&self) -> Result<()> {
         self.validate_dictionaries()?;
+        if let Some(extra) = &self.interactions {
+            extra.validate(self)?;
+        }
         if let Some(url) = &self.source_url {
             super::document::validate_source(url)?;
         }
@@ -925,6 +1031,19 @@ fn module(page: &Page) -> String {
         page.slug
     ));
     let list = page.operations.iter().any(|op| op.kind == "list");
+    let calls = page
+        .interactions
+        .as_ref()
+        .map(|t| t.calls(&page.base))
+        .unwrap_or_default();
+    if !calls.is_empty() {
+        let names = calls
+            .iter()
+            .map(|(_, name, _)| *name)
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push_str(&format!("import {{ {names} }} from './_business.js';\n"));
+    }
     let dictionaries = page.used_dictionaries();
     if !dictionaries.is_empty() {
         out.push_str("import { createLookups } from './_lookups.js';\n");
@@ -1011,6 +1130,9 @@ fn module(page: &Page) -> String {
         out.push_str(&format!("      run: requests[{}]\n    }},\n", json!(op.id)));
     }
     out.push_str("  ];\n");
+    for (key, name, args) in calls {
+        out.push_str(&format!("  mapping.{key} = {name}({args});\n"));
+    }
     let options = if dictionaries.is_empty() {
         ""
     } else {
@@ -1120,6 +1242,13 @@ pub fn page(ws: &mut Workspace, plan: &mut Plan, page: &Page, attach: bool) -> R
             ws,
             "scripts/generated/_paging.js",
             include_str!("paging.js").into(),
+        )?;
+    }
+    if page.interactions.is_some() {
+        plan.managed(
+            ws,
+            "scripts/generated/_business.js",
+            include_str!("business.js").into(),
         )?;
     }
     if !page.used_dictionaries().is_empty() {

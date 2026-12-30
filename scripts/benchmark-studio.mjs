@@ -2,9 +2,21 @@
 import {chromium,expect} from '@playwright/test';
 import {workspace} from '../tests/studio-workspace.mjs';
 import {join} from 'node:path';
-import {writeFileSync} from 'node:fs';
+import {writeFileSync,mkdirSync} from 'node:fs';
 
 const browser=await chromium.launch();
+async function retained(cdp){
+  await cdp.send('HeapProfiler.collectGarbage');
+  const {usedSize}=await cdp.send('Runtime.getHeapUsage');
+  const {nodes,jsEventListeners}=await cdp.send('Memory.getDOMCounters');
+  return {heapBytes:usedSize,nodes,jsEventListeners};
+}
+function budget(before,after){
+  if(process.argv.includes('--check') && (after.heapBytes-before.heapBytes>8*1024*1024 || after.nodes-before.nodes>1200 ||
+    after.jsEventListeners-before.jsEventListeners>120)){
+    throw new Error('Studio retained too much editor state after repeated changes');
+  }
+}
 try{
   await workspace(async(studio,app,cwd)=>{
     const page=await browser.newPage({viewport:{width:1440,height:900}});
@@ -16,13 +28,7 @@ try{
     const frame=page.frameLocator('#canvas');
     await expect(frame.locator('p')).toHaveCount(paragraphs);
     await frame.locator('p').first().click();
-    async function retained(){
-      await cdp.send('HeapProfiler.collectGarbage');
-      const {usedSize}=await cdp.send('Runtime.getHeapUsage');
-      const {nodes,jsEventListeners}=await cdp.send('Memory.getDOMCounters');
-      return {heapBytes:usedSize,nodes,jsEventListeners};
-    }
-    const before=await retained();
+    const before=await retained(cdp);
     for(const cpu of [1,3]){
       await cdp.send('Emulation.setCPUThrottlingRate',{rate:cpu});
       const samples=await page.evaluate(async cpu=>{
@@ -81,11 +87,63 @@ try{
     await page.locator('#versions').click();
     await expect(page.locator('#content select')).toBeVisible();
     await page.keyboard.press('Escape');
-    const after=await retained();
+    const after=await retained(cdp);
     console.log(JSON.stringify({before,after}));
-    if(process.argv.includes('--check') && (after.heapBytes-before.heapBytes>8*1024*1024 || after.nodes-before.nodes>paragraphs)){
-      throw new Error('Studio retained too much editor state after repeated changes');
-    }
+    budget(before,after);
+    await page.close();
+  },'minimal');
+
+  // Combine a near-limit document with an external stylesheet, independent
+  // page entries and a deep series of changes beyond the undo history cap.
+  await workspace(async(studio,app,cwd)=>{
+    const dir=join(cwd,'src/pages');
+    mkdirSync(join(dir,'catalog'),{recursive:true});
+    const skeleton='<html lang="en"><head><title>Catalog</title></head><body>';
+    for(let i=0;i<32;i++)writeFileSync(join(dir,'catalog',i+'.html'),skeleton+'Product '+i+'</body></html>');
+    writeFileSync(join(dir,'list.css'),'.catalog { margin: 1rem; }');
+    const cards='<article class="nb-card"><h2>Product</h2><form><label>Name<input name="name"></label><select><option>One</option></select><button>Save</button></form></article>'.repeat(410);
+    writeFileSync(join(dir,'index.html'),skeleton.replace('</head>','<link href="./list.css" rel="stylesheet"></head>')+'<p class="catalog">编辑</p>'+cards+'</body></html>');
+    const page=await browser.newPage({viewport:{width:1440,height:900}});
+    const cdp=await page.context().newCDPSession(page);
+    let scans=0;
+    page.on('request',r=>{if(r.url().endsWith('/work/scan'))scans++;});
+    await page.goto(studio+'workbench');
+    const frame=page.frameLocator('#canvas');
+    await expect(frame.locator('article')).toHaveCount(410,{timeout:15000});
+    await frame.locator('p').click();
+    const margin=page.locator('#inspect input[aria-label="外边距"]');
+    await margin.fill('2rem');
+    await margin.press('Tab');
+    await expect(page.locator('#tabs')).toContainText('list.css');
+    await expect(page.locator('#inspect')).not.toHaveAttribute('inert','');
+    const before=await retained(cdp);
+    const start=scans;
+    const times=await page.evaluate(async()=>{
+      const samples=[];
+      const doc=document.querySelector('#canvas').contentDocument;
+      for(let i=0;i<300;i++){
+        const field=document.querySelector('#inspect input[aria-label="标题"]');
+        const value='Title 中文 '+i;
+        const start=performance.now();
+        field.value=value;
+        field.dispatchEvent(new Event('change'));
+        do {
+          await new Promise(requestAnimationFrame);
+          if(performance.now()-start>5000)throw new Error('Sustained edit timeout');
+        } while(doc.querySelector('p').title!==value || document.getElementById('inspect').inert);
+        if(!document.querySelector('#code').value.includes(value))throw new Error('Source diverged');
+        samples.push(performance.now()-start);
+      }
+      samples.sort((a,b)=>a-b);
+      return {p50:samples[149],p95:samples[284],max:samples.at(-1)};
+    });
+    await page.locator('#versions').click();
+    await expect(page.locator('#content select')).toBeVisible({timeout:15000});
+    await page.keyboard.press('Escape');
+    const after=await retained(cdp);
+    console.log(JSON.stringify({pages:33,forms:410,edits:300,scans:scans-start,...times,before,after}));
+    budget(before,after);
+    if(process.argv.includes('--check') && (times.p95>100 || scans!==start))throw new Error('Sustained editing exceeded budget');
     await page.close();
   },'minimal');
 }finally{await browser.close();}

@@ -1,3 +1,4 @@
+import { sortable, imageUpload, bulkDelete } from './business.js';
 import { createTable } from './netbaui-data.min.js';
 import { createPager } from './paging.js';
 import { mountResource } from './resource.js';
@@ -72,6 +73,7 @@ export function simulate(page,root,trace,failControl,emptyControl) {
   root.setAttribute('aria-label', page.title);
   trace.textContent = '等待操作';
   const { rowKey, rows, total, pageKey, sizeKey, paging, nextCursor, previousCursor } = page;
+  const tools=page.interactions || {};
   const columns = page.columns.filter(c => c.visible);
   const list = page.operations.find(op => op.kind === 'list');
   const {record,lookups}=simulateDictionaries(page);
@@ -91,8 +93,10 @@ export function simulate(page,root,trace,failControl,emptyControl) {
     const row = records.find(r => r[rowKey] === id);
     if (op.kind === 'list') {
       let data = emptyControl?.checked ? [] : records.filter(r => Object.entries(query).every(([name, value]) =>
-        name === pageKey || name === sizeKey || (Object.hasOwn(r,name) && op.fields.some(f=>f.name===name && f.dictionary)
+        name === pageKey || name === sizeKey || name===tools.sort || name===tools.direction || (Object.hasOwn(r,name) && op.fields.some(f=>f.name===name && f.dictionary)
           ? r[name]===value : Object.values(r).some(v => String(v).includes(String(value))))));
+      const sort=tools.sort && query[tools.sort];
+      if(sort)data.sort((a,b)=>String(a[sort]).localeCompare(String(b[sort]),'zh',{numeric:true})*(query[tools.direction]==='desc'?-1:1));
       const length = data.length;
       const size=query[sizeKey] || 10;
       const position=query[pageKey];
@@ -132,7 +136,11 @@ export function simulate(page,root,trace,failControl,emptyControl) {
       } : undefined }));
     const sizes=list?.fields.find(f=>f.name===sizeKey)?.pageSizes;
     const pagination=sizes?.length ? {pageSize:sizes[0],pageSizes:sizes.length>1?sizes:[]} : undefined;
-    return mountResource(root, createTable, { ...page, columns, pagination, pager:paging || page.hasMore ? createPager(page) : null }, operations, () => true,lookups);
+    return mountResource(root, createTable, { ...page, columns, pagination,
+      order:tools.sort && tools.direction ? sortable(tools.sort,tools.direction) : null,
+      bulk:tools.bulk ? bulkDelete(tools.bulk) : null,
+      upload:tools.field && tools.upload ? imageUpload(tools.field,tools.name,tools.upload,tools.result,async()=>put(Object.create(null),tools.result,'/example.jpg')) : null,
+      pager:paging || page.hasMore ? createPager(page) : null }, operations, () => true,lookups);
   } catch (error) { lookups?.destroy(); root.textContent = error.message; }
 }
 

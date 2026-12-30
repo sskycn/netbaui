@@ -276,6 +276,31 @@ export function designPage(root, page, changed, selected, endpoints=[]) {
   }
   if (list) {
     fields(panels.columns,page.columns);
+    const more=node('details','grid-tools');
+    more.append(node('summary','','数据联动 · 排序、详情、批量与图片'));
+    const opts={...page.interactions};
+    const set=(key,value)=>{
+      if(value.trim())opts[key]=value.trim();else delete opts[key];
+      if(Object.keys(opts).length)page.interactions={...opts};else delete page.interactions;
+      changed();
+    };
+    const text=(k,name,placeholder)=>{
+      const control=input(name,opts[k],v=>set(k,v),200);
+      control.placeholder=placeholder;
+      more.append(labelled(name,control));
+    };
+    text('sort','排序参数','例如 sort');
+    text('direction','方向参数','例如 direction · asc / desc');
+    text('detail','详情链接参数','例如 id');
+    const options=Object.fromEntries(all.filter(op=>op.kind==='delete' && !op.fields.length).map(op=>[op.id,op.label+' · '+op.id]));
+    more.append(labelled('批量删除接口',choose('批量删除接口',{'':'关闭',...options},opts.bulk || '',v=>set('bulk',v))));
+    const strings=all.filter(op=>['create','edit'].includes(op.kind)).flatMap(op=>op.fields).filter(f=>f.place==='body' && ['string','textarea'].includes(f.kind) && !f.writeOnly && !f.options.length && !f.dictionary);
+    more.append(labelled('图片地址字段',choose('图片地址字段',{'':'关闭',...Object.fromEntries(strings.map(f=>[f.name,f.label+' · '+f.name]))},opts.field || '',v=>set('field',v))));
+    text('upload','上传接口','/uploads · POST');
+    text('name','文件参数','file');
+    text('result','上传响应路径','例如 data.url');
+    more.append(muted('批量操作逐条提交。图片使用 FormData，已有请求适配器需支持 multipart。预览只使用模拟数据。'));
+    panels.columns.prepend(more);
     const filters=node('div','design-fields');
     panels.queries.append(filters);
     fields(filters,list.fields,list);

@@ -314,6 +314,7 @@ impl Workspace {
             changes: Vec::new(),
             folders: vec![],
             copies: vec![],
+            draft_stamp: None,
             preserved: Vec::new(),
             notes: Vec::new(),
         })
@@ -474,6 +475,8 @@ pub struct Plan {
     pub(super) folders: Vec<(String, bool)>,
     #[serde(skip)]
     pub(super) copies: Vec<(String, String)>,
+    #[serde(skip)]
+    pub(super) draft_stamp: Option<String>,
     preserved: Vec<String>,
     pub notes: Vec<String>,
 }
@@ -736,6 +739,7 @@ mod tests {
             changes: Vec::new(),
             folders: vec![],
             copies: vec![],
+            draft_stamp: None,
             preserved: Vec::new(),
             notes: Vec::new(),
         };

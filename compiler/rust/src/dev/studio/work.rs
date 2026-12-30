@@ -174,6 +174,8 @@ pub(super) fn inspect(ws: &Workspace, endpoint: &str, body: &[u8]) -> Result<Val
 #[serde(deny_unknown_fields)]
 struct Request {
     revision: String,
+    #[serde(rename = "draftStamp")]
+    draft_stamp: Option<String>,
     #[serde(default)]
     edits: Vec<Edit>,
     operation: Option<Operation>,
@@ -299,6 +301,15 @@ fn candidate(ws: &Workspace, body: &[u8], index: Option<&mut super::links::Index
         return Err("项目配置已变化，请刷新后重新审阅".into());
     }
     let mut plan = ws.empty_plan()?;
+    if index.is_some() {
+        if let Some(stamp) = &req.draft_stamp {
+            drop(super::recovery::verify(ws, stamp)?);
+        }
+        plan.draft_stamp = Some(match req.draft_stamp {
+            Some(stamp) => stamp,
+            None => super::recovery::current_stamp(ws)?,
+        });
+    }
     if let Some(op) = req.operation {
         if !req.edits.is_empty() {
             return Err("请先保存已修改的文件".into());

@@ -229,7 +229,7 @@ const art=canvas({
     code.focus();
     code.setSelectionRange(...[n.start,n.end].map(pos=>normalize(decoder.decode(bytes.subarray(0,pos))).length));
   },
-  notice,asset,keyboard,icon,extract,instance:(n,cmd)=>component(n,cmd)
+  notice,asset,keyboard,icon,extract,bind:dataEditor,instance:(n,cmd)=>component(n,cmd)
 });
 function scan(delay=0){
   const id=++version;
@@ -281,7 +281,7 @@ function switchMode(next){
   if(!documentTab && current) next='code';
   if(current && current!==documentTab && next==='design') next='split';
   mode=next;
-  if(mode!=='preview'){multiple=false;$('devices-preview').classList.remove('active');}
+  if(mode!=='preview'){debugData=false;multiple=false;$('devices-preview').classList.remove('active');}
   for(const b of document.querySelectorAll('[data-mode]')) b.classList.toggle('active',b.dataset.mode===mode);
   code.hidden=!current || !['split','code'].includes(mode);
   $('source-pane').hidden=$('fold').hidden=code.hidden;
@@ -319,13 +319,44 @@ $('versions').onclick=async()=>{
   try{
     await persist();
     const versions=(await drafts.history(t.entry)).filter(Boolean);
-    if(!versions.length)return notice('当前文件没有草稿记录');
+    if(current!==t)return;
+    const before=t.text,usage=drafts.usage();
     const list=choose('草稿版本',Object.fromEntries(versions.map((v,i)=>[i,new Date(v.time).toLocaleString()+' · '+(v.session?.slice(0,6) || '浏览器')+' · '+(i+1)])),'0',()=>{});
     const diff=node('div','');
-    list.onchange=()=>diff.replaceChildren(compare(t.text,versions[list.value].text));
-    list.onchange();
-    if(await ask('恢复草稿版本',[list,diff],'恢复到编辑器',[],true) && t===current)modify(versions[list.value].text);
-  }catch{storageError();}
+    const file=node('input','');
+    file.type='file';
+    file.accept='.json';
+    let selected=versions[0]?.text ?? before;
+    list.onchange=()=>{selected=versions[list.value].text;diff.replaceChildren(compare(before,selected));};
+    if(versions.length)list.onchange();
+    else list.hidden=true;
+    file.onchange=async()=>{
+      const item=file.files[0];
+      if(!item)return;
+      try{
+        if(item.size>16*1024*1024)throw new Error();
+        const data=JSON.parse(await item.text());
+        if(data.entry!==t.entry || typeof data.text!=='string' || encoder.encode(data.text).length>4194304)throw new Error();
+        selected=data.text;
+        list.selectedIndex=-1;
+        diff.replaceChildren(compare(before,selected));
+      }catch{file.value='';diff.replaceChildren(node('p','','无法导入，请选择此文件的草稿备份'));selected=before;}
+    };
+    const download=text=>{
+      const link=node('a','');
+      link.download=basename(t.entry)+'.draft.json';
+      link.href=URL.createObjectURL(new Blob([JSON.stringify({entry:t.entry,text})],{type:'application/json'}));
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+    };
+    const stats=usage?'项目草稿 · '+(usage.used/1048576).toFixed(2)+' / '+usage.capacity/1048576+' MiB · '+usage.count+' / '+usage.limit+' 版 · 活动 '+usage.active:'项目同步失败 · 仅浏览器草稿';
+    const ok=await ask('恢复草稿版本',[node('p','',stats),list,button('导出当前内容',()=>download(before)),button('导出选中版本',()=>download(selected)),labelled('导入备份',file),diff],'恢复到编辑器',usage?[['prune','清理本文件历史']]:[],true);
+    if(t!==current || before!==t.text)return;
+    if(ok==='yes')modify(selected);
+    if(ok==='prune' && await ask('清理本文件历史',[node('p','','删除本文件的非活动历史，保留活动冲突版本。建议先导出所需版本。')],'确认清理')){
+      if(await drafts.prune(t.entry,usage.stamp))notice('已清理非活动历史，上一代项目索引仍用于异常恢复','build');
+    }
+  }catch(e){fail(e);}
 };
 function drawTabs(schedule=true){
   const list=$('tabs');
@@ -662,11 +693,13 @@ async function review(operation){
   busy=true;
   drawTabs();
   try{
-    await persist();
-    await drafts.sync();
+    const written=await persist();
+    const sync=await drafts.sync();
+    if(!sync.ok)throw new Error('未能核实草稿版本，已阻止写入。请重试或导出草稿。');
+    if(written?.ok===false)throw new Error('草稿未能同步，请导出备份或清理空间后重试');
     const shared=pending.find(t=>drafts.peer(t.entry));
     if(shared){activate(shared);return await resolveConflict(shared,drafts.peer(shared.entry));}
-    const plan=await post('work/plan',{revision:tree.revision,edits,operation});
+    const plan=await post('work/plan',{revision:tree.revision,edits,operation,draftStamp:sync.stamp});
     if(!plan.changes.length && !plan.folders?.length)return notice('内容没有变化');
     const info=[node('p','','已通过暂存构建检查。左侧为原文件，右侧为拟写入内容。')];
     for(const [name,create] of plan.folders || [])info.push(node('h3','',(create?'新建目录 ':'移除空目录 ')+name));
@@ -679,7 +712,9 @@ async function review(operation){
     }
     if(!await ask('审阅变更',info,'确认写入并构建',[],true))return;
     if(!assetOnly && (pending.length!==changed().length || edits.some(e=>tabs.get(e.entry)?.text!==e.text))) throw new Error('草稿已改变，请重新审阅');
-    await drafts.sync();
+    const verified=await drafts.sync();
+    if(!assetOnly && (pending.length!==changed().length || edits.some(e=>tabs.get(e.entry)?.text!==e.text)))throw new Error('草稿已改变，请重新审阅');
+    if(!verified.ok || verified.stamp!==sync.stamp)throw new Error('未能确认相同草稿版本，请刷新后重新审阅');
     if(pending.some(t=>drafts.peer(t.entry)))throw new Error('其他窗口新增了草稿，请比较后再保存');
     const result=await post('apply',{id:plan.id});
     if(operation?.kind==='move'){
@@ -789,7 +824,59 @@ async function start(){
 }
 start().catch(fail);
 
-let multiple=false;
+let multiple=false,debugData=false;
+$('data-center').onclick=()=>dataEditor();
+async function dataEditor(n,initial){
+  const t=current;
+  if(!t || t!==documentTab || mode==='preview' || busy)return notice('请先打开一个可编辑的页面','warning');
+  const before=t.text;
+  try{
+    const {editData}=await import('./data.js');
+    const doc=t.parsed?.text===before?t.parsed.data:await post('work/scan',{entry:t.entry,text:before});
+    if(t!==current || t.text!==before || n && !doc.nodes.includes(n))return;
+    await editData({tab:t,doc,n,tree,tabs,project,ask,initial,commit({entry,file,html,text}){
+      if(t!==current || busy || t.text!==before || t.conflict || file?.conflict)throw new Error('请重新核对当前文件');
+      const linked=tabs.get(entry) || createTab(entry,file);
+      editsHistory.commit([{t,text:html,pos:n?.start},{t:linked,text,create:!file}]);
+    }});
+  }catch(e){fail(e);}
+}
+$('data-debug').onclick=()=>{
+  if(!documentTab)return notice('请打开页面','warning');
+  debugData=true;
+  multiple=false;
+  $('output').hidden=false;
+  notice('数据调试 · 仅临时构建，切回设计模式结束','build');
+  switchMode('preview');
+};
+window.addEventListener('message',event=>{
+  if(!debugData || mode!=='preview' || event.data?.type!=='page-data')return;
+  const frame=$('runtime').querySelector('iframe');
+  if(!frame || frame.contentWindow!==event.source || new URL(frame.src).origin!==event.origin)return;
+  const {kind,target,text}=event.data;
+  if(![kind,target,text].every(v=>typeof v==='string'))return;
+  const page=documentTab;
+  notice((kind+' · '+target+'  '+text).slice(0,2200),kind.endsWith('错误')?'error':'build');
+  $('log').firstElementChild?.append(button('定位',async()=>{
+    if(page!==documentTab)return;
+    try{
+      if(kind==='绑定' || kind==='错误'){
+        const doc=page.parsed?.text===page.text?page.parsed.data:await post('work/scan',{entry:page.entry,text:page.text});
+        const n=doc.nodes.find(n=>n.attrs.id?.value===target);
+        if(n && page===documentTab){
+          page.reveal=n.start;
+          activate(page);
+          switchMode('split');
+          return;
+        }
+      }
+      const entry=kind.startsWith('接口')?'scripts/api.js':page.entry+'.data.js';
+      const source=tabs.get(entry) || await post('work/read',{entry});
+      const i=source.text.indexOf(JSON.stringify(target));
+      if(page===documentTab)await jump(entry,i<0?1:source.text.slice(0,i).split('\n').length);
+    }catch(e){fail(e);}
+  }));
+});
 $('devices-preview').onclick=()=>{
   if(!documentTab)return;
   multiple=mode!=='preview' || !multiple;
@@ -812,6 +899,7 @@ async function renderPreview(t,id){
   $('devices-preview').classList.toggle('active',multiple);
   try{
     const edits=changed().map(({entry,digest,text})=>({entry,digest,text}));
+    if(debugData)await (await import('./data.js')).previewEdits(t,tree,tabs,edits,project);
     const result=await post('work/preview',{revision:tree.revision,edits});
     if(id!==version)return;
     const page=result.pages.find(p=>p.entry===t.entry);

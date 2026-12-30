@@ -1,4 +1,4 @@
-import {tracks,resized} from './layout.js';
+import {tracks,resized,flexTrack} from './layout.js';
 import {node,action} from './controls.js';
 
 // Handles live above the scaled iframe, outside project layout and styles.
@@ -56,6 +56,7 @@ export function handles(frame,commit,getModel,notice){
         const metric=key==='margin' || key==='padding'?key+'-left':key;
         const current=grid?tracks(style.getPropertyValue(prop))[drag || 0]?.value:style.getPropertyValue(metric);
         const initial=parseFloat(current) || 0;
+        const flex=grid && flexTrack(el,key,raw,drag || 0,style);
         if(grid && (!track || !current) || el.style.getPropertyValue(metric) ||
           !grid && !raw && ['padding','margin','gap'].includes(key) && /\s/.test(style.getPropertyValue(key))){
           return notice('请在精细布局中选择独立边、轨道或直接编辑源声明','warning');
@@ -97,7 +98,7 @@ export function handles(frame,commit,getModel,notice){
             }else size=4*Math.round(size/4);
           }
           size=Math.max(prop==='margin'?-1024:0,Math.min(8192,size));
-          let next=resized(track?.value || raw,size,initial,el,vertical);
+          let next=flex?flex(size):resized(track?.value || raw,size,initial,el,vertical);
           props={};
           if(prop==='flex-direction'){
             if(!style.display.includes('flex'))props.display='flex';

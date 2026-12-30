@@ -117,7 +117,7 @@ export function previewExample(frame,model){
   }
 }
 
-export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,instance}){
+export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,instance,bind}){
   const frame=$('canvas'), tree=$('tree'), view=$('inspect'), crumbs=$('crumbs');
   const doc=frame.contentDocument;
   const sheet=doc.createElement('link');
@@ -321,6 +321,7 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
       if(children(n).some(child=>!accepts(n.owner?.tag,child.tag)))return notice('父容器不支持此内容');
       return patch([{start:n.start,end:n.inner,value:''},{start:n.close,end:n.end,value:''}],n.start);
     }
+    if(cmd==='bind' || cmd==='event')return bind(n,cmd);
     if(cmd==='extract')return extract(n,value(n),model);
     if(model.selection.length>1){
       const group=contiguous();
