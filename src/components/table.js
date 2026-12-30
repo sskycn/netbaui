@@ -22,7 +22,7 @@ function setup(table, config, signal) {
   const process = localProcessor(fields, { caseSensitive: config.search?.caseSensitive, locale: config.locale });
   const paginated = config.pagination !== false;
   const initial = pageOptions(config.pagination || {});
-  const cursor = initial.mode === 'cursor';
+  const cursor = paginated && initial.mode === 'cursor';
   if (cursor && !('dataSource' in config)) throw new TypeError('Cursor pagination requires a remote source');
   const selection = config.selection === 'none' ? null :
     typeof config.selection === 'string' ? { mode: config.selection } : config.selection;
@@ -39,12 +39,14 @@ function setup(table, config, signal) {
   if (config.toolbar?.content && (!(config.toolbar.content instanceof HTMLElement) ||
       config.toolbar.content.contains(table) || table.contains(config.toolbar.content))) throw new TypeError('Expected separate toolbar element');
   delay(config.search?.debounce ?? 250);
-  if (('data' in config) === ('dataSource' in config)) throw new TypeError('Supply either data or dataSource');
+  // Only the two explicit replacement methods can switch processing modes.
+  let remote = 'dataSource' in config;
+  if (('data' in config) === remote) throw new TypeError('Supply either data or dataSource');
   function validateSource(fn) {
     if (!paginated || typeof fn !== 'function') throw new TypeError('Remote tables require pagination and a data source');
   }
   let source = config.dataSource, data = config.data;
-  if ('dataSource' in config) validateSource(source);
+  if (remote) validateSource(source);
   else checkRows(data, key);
   // Do not retain the original dataset through the options object.
   delete config.data;
@@ -81,7 +83,7 @@ function setup(table, config, signal) {
   let pager, controls;
   const selectedKeys = () => Object.freeze([...selected]);
   const visible = () => Object.freeze([...fields.values()].filter(c => c.visible).map(c => c.field));
-  const getState = () => Object.freeze({ ...snapshot(query), ...(cursor ? navigation : { total }), status, mode: source ? 'remote' : 'local',
+  const getState = () => Object.freeze({ ...snapshot(query), ...(cursor ? navigation : { total }), status, mode: remote ? 'remote' : 'local',
     selectedKeys: selectedKeys(), visibleColumns: visible() });
   function notify(name, origin) {
     if (!signal.aborted) emit(table, name, Object.freeze({ ...getState(), source: origin }));
@@ -127,7 +129,7 @@ function setup(table, config, signal) {
   function show(result, origin, valid, available) {
     if (!valid()) return false;
     const before = selected.size;
-    if (before) {
+    if (selection && before) {
       // A local refresh supplies the complete key index. A remote page can
       // only invalidate loaded keys when keeping cross-page selection.
       const loaded = selection.crossPage ? available : new Map(result.rows.map(row => [key(row), row]));
@@ -181,7 +183,7 @@ function setup(table, config, signal) {
     integer(page, Number.MIN_SAFE_INTEGER);
     if (!paginated) return false;
     // A local query in progress or recovering from an error has no known bound yet.
-    const pending = source ? !total && status === 'loading' : !ordered;
+    const pending = remote ? !total && status === 'loading' : !ordered;
     const max = pending ? Number.MAX_SAFE_INTEGER : pages(total, size);
     page = changed ? 1 : Math.min(max, Math.max(1, page));
     if (!changed && query.page === page) return false;
@@ -235,7 +237,7 @@ function setup(table, config, signal) {
     rows = [];
     status = 'error';
     if (cursor) navigation = unavailable;
-    if (!source) query.page = Math.min(query.page, pages(total, query.pageSize));
+    if (!remote) query.page = Math.min(query.page, pages(total, query.pageSize));
     syncPager();
     if (!valid()) return false;
     view.message(status, snapshot(query));
@@ -262,7 +264,7 @@ function setup(table, config, signal) {
     return true;
   }
 
-  const view = tableView(table, config, fields, selection, labels, signal, cycle, select, () => load(null, 'user'));
+  const view = tableView(table, config, fields, selection, labels, signal, cycle, selection ? select : null, () => load(null, 'user'));
   controls = toolbar(view.root, config, fields, labels, signal, {
     search: value => search(value, 'user'), filter: (field, value) => filter(field, value, 'user'),
     clear: () => clearFilters('user'), refresh: () => load(null, 'user'),
@@ -306,13 +308,13 @@ function setup(table, config, signal) {
     if (!valid()) return false;
     const replacing = name === 'dataset' || name === 'reset';
     const refresh = !name && status === 'ready';
-    if (replacing || source && name && name !== 'pagechange') total = 0;
+    if (replacing || remote && name && name !== 'pagechange') total = 0;
     if (replacing) rows = [];
     controls.query(query, replacing || name === 'searchchange', replacing || name === 'filterchange');
     view.headings(query.sort);
     const wasSelected = selected.size;
     if (replacing || name && !selection?.crossPage) selected.clear();
-    if (source) {
+    if (remote) {
       rows = [];
       status = refresh ? 'refreshing' : 'loading';
       syncPager();
@@ -329,7 +331,7 @@ function setup(table, config, signal) {
     }
     if (!valid()) return false;
     try {
-      if (!source) {
+      if (!remote) {
         const recheck = status === 'error' || (!name && status !== 'initial');
         const available = recheck ? checkRows(data, key) : null;
         if (!valid()) return false;
@@ -368,6 +370,7 @@ function setup(table, config, signal) {
       const current = generation;
       checkRows(next, key);
       if (current !== generation) return Promise.resolve(false);
+      remote = false;
       source = null;
       data = next;
       return reset('api', true);
@@ -375,6 +378,7 @@ function setup(table, config, signal) {
     setDataSource(next) {
       validateSource(next);
       data = null;
+      remote = true;
       source = next;
       return reset('api', true);
     },
@@ -387,7 +391,7 @@ function setup(table, config, signal) {
     clearSort: () => sort(null, null, 'api'),
     setColumnVisible: (field, state) => column(field, state, 'api'),
     getSelectedKeys: selectedKeys,
-    getSelectedRows: () => Object.freeze(selected.size ? (source ? rows : data).filter(row => selected.has(key(row))) : []),
+    getSelectedRows: () => Object.freeze(selected.size ? (remote ? rows : data).filter(row => selected.has(key(row))) : []),
     clearSelection: () => clearSelection(), reset: () => reset('api'),
     destroy() {
       generation++;

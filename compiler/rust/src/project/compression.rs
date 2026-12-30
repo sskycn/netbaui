@@ -11,6 +11,7 @@ type Encodings = HashMap<String, Pair<Rc<File>>>;
 #[derive(Default)]
 pub(super) struct Cache {
     pub(super) published: Option<super::output::Encoded>,
+    pub restored: usize,
     active: Encodings,
     retired: Encodings,
     estimates: HashMap<String, usize>,
@@ -22,6 +23,7 @@ impl Cache {
             && !self.active.contains_key(&file.hash)
             && let Some(pair) = disk.take(file)
         {
+            self.restored += 1;
             self.active.insert(file.hash.clone(), pair.map(Some));
         }
     }
@@ -102,10 +104,8 @@ pub(super) fn batch<'a>(
     let mut jobs = [vec![], vec![]];
     let mut bytes = [0, 0];
     for (hash, data) in missing {
-        if data.len() > SMALL {
-            next.active.insert(hash.into(), variants(encode(data))?);
-            continue;
-        }
+        // Overlap the large main-thread search with small files. The worker
+        // still never receives a large match table.
         let i = usize::from(data.len() <= WORKER && bytes[0] > bytes[1]);
         bytes[i] += data.len();
         jobs[i].push((hash, data, None));

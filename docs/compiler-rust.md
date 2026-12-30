@@ -96,11 +96,21 @@ After `netbaui-rs build --manifest`, run [`netbaui-rs serve`](serve-cli.md) to s
 ```sh
 netbaui-rs check
 netbaui-rs analyze
-netbaui-rs build --manifest
+netbaui-rs build --manifest --analyze
+netbaui-rs build --analyze --json > build-report.json
 netbaui-rs compile src/pages/index.html -o preview/index.html
 ```
 
 `check` and `analyze` validate the output plan and file ownership without publishing. `analyze` also reports dependencies, component use, script-free pages and sizes. `build` discovers `.html`, `.htm` and `.nbhtml` pages under `src/pages/` and preserves their directory structure in `dist/`. Use `compile` for one static entry with its dependencies. Use `build` for templates and sites with cross-page links. SSR templates require an explicit `base` and a manifest. See [per-page rendering](workflow.md#per-page-rendering-and-navigation) for SSG and CSR.
+
+`build --analyze` publishes the site and prints a summary. It recomputes the plan even on an unchanged restart so decisions are available. Use ordinary `build` to measure restart speed. Keep redirected reports outside the source and output directories. The flag leaves the public manifest format unchanged.
+
+With `--json` the normal report gains `transfer` (each page including lazy assets) and `analysis`. The latter contains the following fields.
+
+- `dependencies` combines page inputs and local asset edges. Script keys use resolved JS paths after type stripping. `css` maps final sheets to their pages.
+- `decisions` gives a subject, action and reason for component specialization, fallbacks, private names, CSS, inline trials and preloads. `constants` counts substituted expressions and `privateNames` counts mapped names.
+- `cache.hitRate` is the fraction of resource lookups reused within this build. `restoredEncodings` counts pairs recovered from disk separately. `stagesMs` records elapsed time from discovery through publication, including encoding trials in the phases that request them.
+- `scriptBytesSaved` compares unique transformed module inputs before linking with final JS bytes. `encodingBytesSaved` compares actual published variants with their uncompressed files. For a before/after comparison use [matched kits and identical inputs](graph-packing.md).
 
 `--config` and `--ui-root` are relative to the invocation directory. Project paths such as `src`, `outDir`, the single input and `-o` are relative to the config directory. `pages`, `layouts`, `components`, `assets` and paths in `extra` are relative to `src`. Keep the source and output trees separate.
 
@@ -121,7 +131,7 @@ netbaui-rs dev --max-compress
 ```
 
 - With maximum compression, minification and **minimal HTML**, the [SWC writer](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/markup.rs) uses the expanded tree, shortens eligible markup and optimizes eligible inline scripts and styles. It avoids blanket whitespace collapse. Templates, preformatted text, foreign content, event handlers, CSP metadata, nonce or integrity attributes and tight byte limits can select the compatibility writer. For CSP hashes supplied by HTTP headers, compute them from the final output. Treat source HTML as trusted.
-- The compiler preserves **public names** including authored IDs, public `nb-` classes, `--nb-` variables, entry exports and application property names. It can shorten generated IDs and their references on an isolated static page when author code cannot observe them.
+- The compiler preserves **public names** including authored IDs outside an explicit private prefix, public `nb-` classes, `--nb-` variables, entry exports and application property names. It can shorten generated IDs and their references on an isolated static page when author code cannot observe them.
 - Pages without interactions, scripts, option modules or explicitly requested JS can ship **zero JS**. When automatic bindings are enabled, pages with the same interaction plan can share one initializer. `manual: true` leaves initialization to the application.
 
 ### Choose a stylesheet strategy
@@ -161,19 +171,23 @@ In minified builds, private helpers with inert initializers can share a chunk wh
 
 When several entries import two adjacent private chunks and the second already starts by importing the first, the second can forward the first chunk's live bindings. The linker limits the number of extra specifiers to keep the shared file small. It can also reuse the final SWC local names in a private export list and update downstream imports before emission. Single-export helpers retain a stable short alias. Public and lazy entry namespaces keep their original names.
 
-If the linker cannot preserve module behavior, it keeps module boundaries. Examples include cyclic static imports, `import.meta`, top-level `await`, computed imports and URL-sensitive references. Computed paths still require explicit assets.
+If the linker cannot preserve module behavior, it keeps module boundaries. In minified builds, URL-sensitive and integrity-protected modules keep their paths along with their importers. Their dependencies become exposed entries. The linker retries remaining connected groups separately. The readable build keeps its existing module layout on fallback. Examples include cyclic static imports, `import.meta`, top-level `await`, computed imports and URL-sensitive references. Computed paths still require explicit assets.
 
-Maximum compression can add `<link rel="modulepreload">` to the end of an explicit HTML head. For simple local module entries it follows static imports only, choosing up to four of the largest private shared chunks of at least 2 KiB. Dynamic imports keep their demand-loaded behavior. Pages with generated initializers, import maps, existing module hints, protected or customized scripts, and `.nbhtml` templates skip this optimization. To keep manual control, supply your own module hints or use `--js-mode modules`. Measure first paint as well as load time on the target network.
+Maximum compression can add `<link rel="modulepreload">` to the end of an explicit HTML head. For simple local module entries it follows static imports only, ranking private shared chunks of at least 2 KiB by estimated transfer cost and choosing up to four. Dynamic imports keep their demand-loaded behavior. Pages with generated initializers, import maps, existing module hints, protected or customized scripts, and `.nbhtml` templates skip this optimization. To keep manual control, supply your own module hints or use `--js-mode modules`. Measure first paint as well as load time on the target network.
 
-For a shared, minified `createFormPage` entry using an existing HTML form, the linker can omit the schema renderer. Every caller must use inspectable literal options without `form.fields` and the reviewed UI modules must be private to that use. Dynamic imports, re-exports, computed options, custom UI builds and other consumers keep the general implementation. Standalone component imports still support both modes.
+For a shared, minified `createFormPage` entry using an existing HTML form, the linker can omit the schema renderer. Every caller must use inspectable literal options without `form.fields` and the reviewed UI modules must be private to that use. An exposed factory, opaque form options or a second consumer of the renderer can keep the general implementation. Standalone component imports still support both modes.
 
 ### Feature and name optimization
 
-The shared linker resolves named imports and lexical bindings before checking direct calls and immutable handles. With closed options it can remove pagination from a Table with `pagination: false`, condition handling from a Form without predicates, and remote loading and value resolution from a local Select. An exported handle, `update`, `setDataSource`, unknown access or a second incompatible caller retains the general path. Native form pages match both factory bindings and the arguments forwarded to each branch.
+The shared minifier checks SWC bindings, direct calls, handle methods and one level of Table factory forwarding to a named imported function. It can inspect generated options and nested list tables. It combines requirements across consumers of each shared implementation. A lazy namespace, escaped handle or unknown options keep the affected component. A call to `setDataSource` preserves mode switching, while unused selection and toolbar paths can still disappear. Unknown columns retain sorting and filters. Native forms keep browser validation even when no custom rules are present. Local Selects can omit remote lookups. Standalone public entries retain the complete API.
 
-Across acyclic modules the linker can propagate exported constant booleans and short strings (up to 128 UTF-8 bytes). It understands string addition, templates with known string parts, boolean negation, strict comparisons and conditional expressions. The same facts inform class discovery. Side effects, mutable exports, public namespaces and observed shorthands keep their evaluation and binding semantics. A private leaf containing only inert declarations can lose its last request.
+The compiler checks reviewed UI inputs by digest first. For Table, Form, Select, choices and form-page, equivalent SWC trees can also pass after comment or whitespace edits. Changed executable code, unreviewed dependencies and failed setup matches retain the relevant implementation. Rebuild the CLI after changing reviewed source and test the fallback as well as the optimized path.
 
-To qualify private identifiers in a single-page application, put `data-nb-private="local-"` on the HTML element of a standards-mode document. Choose a lowercase prefix ending in a hyphen, distinct from `nb-`. Treat matching classes, IDs and custom properties as implementation details. Keep public fragment targets outside this prefix. This opt-in needs maximum compression, automatic styles, one local author sheet and a closed document. The page may use a single module with literal `document.getElementById(...).classList` operations. Other scripts, extra consumers, attribute selectors, protected markup, templates, imports and unknown uses can prevent renaming. The optimizer updates matching label and ARIA references, retains public names and can remove unreachable rules.
+Across acyclic modules, the linker tracks primitive constants through named re-exports, arithmetic, comparisons, templates, conditional expressions and earlier initializers. It accepts finite numbers within the safe integer magnitude except negative zero, and strings up to 128 UTF-8 bytes. It can read own primitive properties, dense array indices and object destructuring from non-escaping constants. Writes, aliases, unknown keys, accessors, public objects and observable iteration prevent those substitutions. It substitutes earlier modules only and drops a private leaf request only when its initializers are inert and no binding is still read.
+
+Declare `data-nb-private="local-"` on the HTML element of each participating standards-mode page. Choose a lowercase prefix ending in a hyphen outside `nb-`. Reserve it for private classes, IDs and CSS variables. Keep externally addressed fragments public. Maximum compression with automatic styles and shared JS builds one map per prefix across local sheets and simple module scripts. It updates labels, ARIA references, resolved fragments, selectors and `var()` references inside `@media`, `@supports` and `@layer`.
+
+Scripts may use literal `document.getElementById`, `querySelector` or `querySelectorAll` calls, simple class and ID selectors, local constant results and literal `classList` operations. Public links into a group, unmarked asset consumers, protected markup, CSS attribute selectors, imports, templates and unknown scripts can prevent rewriting. Treat the group as closed to external code. An unrelated prefix can still qualify.
 
 ```html
 <!doctype html>
@@ -183,7 +197,7 @@ To qualify private identifiers in a single-page application, put `data-nb-privat
 </html>
 ```
 
-In `src/search.css` use `.local-field { --local-accent: #235; color: var(--local-accent) }`. Keep the document in `src/pages/index.html`. A second entry disables the single-page rewrite.
+In `src/search.css` use `.local-field { --local-accent: #235; color: var(--local-accent) }`. Keep the document in `src/pages/index.html`. Other pages sharing this sheet must declare the same prefix.
 
 ### Static assets and HTTP delivery
 
@@ -195,13 +209,13 @@ Maximum compression can reuse identical images in static HTML when their URL is 
 
 For raster packing, the compiler reads PNG chunk headers up to the first image data, GIF frame descriptors and sub-block lengths, the WebP container header and the AVIF file type box. It caches the decision by content and media type across watched edits. Unrecognized headers and known animated images stay external. The detector does not decode or validate the complete image.
 
-Set `"inlineAssets": true` in JSON only when the server's CSP permits `data:` images. By default the compiler keeps image files separate. The option allows it to consider unshared, self-contained raster images up to 4 KiB on eligible static pages. It compares the compressed HTML before and after inlining against the bytes and estimated request overhead saved.
+Set `"inlineAssets": true` in JSON only when the server's CSP permits `data:` images. By default the compiler keeps image files separate. The option allows it to consider unshared, self-contained raster images up to 4 KiB on eligible static pages. It compares the compressed HTML before and after inlining against the bytes and estimated request overhead saved. When the whole group loses, it tries at most four individual images, smallest first. The model charges 96 bytes per extra request per encoding and discounts external resources on repeat visits. JS grouping still depends on shared reachability and evaluation order. These bounded trials do not search all possible layouts.
 
 `--precompress` starts with Brotli quality 11. It also tries quality 10 for inputs up to 2 KiB, streaming inputs from 64 KiB and highly repetitive data. Short inputs can use a second literal context model and files up to 512 bytes also try quality 4. Gzip compares levels 9 and 7 for inputs from 2 KiB to below 64 KiB and uses level 9 elsewhere. The compiler keeps the smallest result it tried for each encoding. Individual files can grow or shrink across compiler versions.
 
 The compiler writes a `.br` or `.gz` sibling only if that encoding saves bytes. Eligible files include HTML, CSS, JS, JSON, SVG, text, XML, web manifests and Wasm. Use `--no-precompress` when the server handles encoding or to reduce build time and disk use. In that case the packer compares plans with a fast Gzip estimate and writes no encoded variants.
 
-On a multicore host the compiler can use one extra thread for independent JS chunks or a large batch of uncached encodings. JS dependencies receive their final URLs before the compiler processes their consumers. Only inputs up to 16 KiB are encoded in parallel, with a limit of 8 KiB on the second worker. Larger encoders run one at a time to limit peak memory. Small sites and single-core hosts can run the same passes sequentially.
+On a multicore host the compiler can use one extra thread for independent JS chunks or a large batch of uncached encodings. JS dependencies receive their final URLs before the compiler processes their consumers. Inputs below 64 KiB can overlap encoding of small files up to 8 KiB on the second worker. Larger encoders run one at a time to limit peak memory. Small sites and single-core hosts can run the same passes sequentially.
 
 A new process can also reuse complete Brotli and Gzip pairs from the previous multi-page build. The optional `encoder` field in the existing ownership file fingerprints the target, locked dependencies and encoder implementation. Reuse requires the same owner and source content hash, two matching output hashes, and a bounded decode of both files equal to the new input. The compiler still checks every published destination for conflicts. Old or missing records trigger fresh compression. Single-document builds and `--no-precompress` bypass this cache. The cache stores no syntax trees, model data or additional files on disk.
 

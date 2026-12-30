@@ -1,5 +1,5 @@
-//! Prune only the embedded UI stylesheet for pages with a complete class set.
-//! Author stylesheets and reusable distribution assets never enter this pass.
+//! Prune embedded UI CSS for pages with a complete class set. Verified
+//! private author sheets share only the selector pass, never token pruning.
 use std::collections::{BTreeSet, HashMap};
 use swc_atoms::Atom;
 use swc_css_ast::{
@@ -63,7 +63,10 @@ fn possible(selector: &mut ComplexSelector, classes: &BTreeSet<String>) -> bool 
 // establish cascade order and must survive even when they contain no rules.
 fn group(at: &mut AtRule, keep: &mut impl FnMut(&mut QualifiedRule) -> bool) -> bool {
     if let AtRuleName::Ident(name) = &at.name
-        && matches!(name.value.as_ref(), "media" | "container" | "supports")
+        && matches!(
+            name.value.as_ref(),
+            "media" | "container" | "supports" | "layer"
+        )
         && let Some(block) = &mut at.block
     {
         block.value.retain_mut(|child| match child {
@@ -71,7 +74,7 @@ fn group(at: &mut AtRule, keep: &mut impl FnMut(&mut QualifiedRule) -> bool) -> 
             ComponentValue::AtRule(at) => group(at, keep),
             _ => true,
         });
-        return !block.value.is_empty();
+        return name.value == "layer" || !block.value.is_empty();
     }
     true
 }

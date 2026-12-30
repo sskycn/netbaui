@@ -112,6 +112,7 @@ pub(super) struct Resource {
 pub(super) struct Resources<'a> {
     previous: Option<&'a HashMap<String, Rc<Resource>>>,
     fresh: HashMap<String, Rc<Resource>>,
+    pub analysis: Option<&'a mut super::analysis::Analysis>,
     initial: Option<(std::time::SystemTime, &'a mut output::Verified)>,
 }
 
@@ -124,6 +125,7 @@ impl<'a> Resources<'a> {
             previous,
             initial: initial.map(|map| (std::time::SystemTime::now(), map)),
             fresh: HashMap::new(),
+            analysis: None,
         }
     }
 
@@ -138,6 +140,7 @@ fn load(
     dest: &str,
     owner: &str,
     options: Option<&str>,
+    private: bool,
     initial: Option<&mut (std::time::SystemTime, &mut output::Verified)>,
 ) -> CompileResult<Resource> {
     let root = if task.ui { &cfg.dist } else { &cfg.src };
@@ -145,6 +148,7 @@ fn load(
     let input = (!task.ui).then(|| task.name.clone().into());
     let mut imports = vec![];
     let mut contextual = false;
+    let mut edges = IndexMap::new();
     if !task.module && (task.ui || !task.name.ends_with(".css")) {
         return Ok(Resource {
             source: input,
@@ -183,7 +187,9 @@ fn load(
         if module && path == "@netba/options" {
             contextual = true;
             let config = options.ok_or_else(|| at.error("NB3002", "No options on this page"))?;
-            return Ok(paths::module_path(dest, config) + tail);
+            let url = paths::module_path(dest, config) + tail;
+            edges.insert(url.clone(), config.to_owned());
+            return Ok(url);
         }
         let package = path.strip_prefix("@netba/ui/").filter(|_| module);
         let name = if let Some(pkg) = package {
@@ -203,6 +209,7 @@ fn load(
         } else {
             paths::url(dest, &target, "") + tail
         };
+        edges.insert(url.clone(), target);
         imports.push(Reference {
             name,
             module,
@@ -221,15 +228,22 @@ fn load(
             &mut link,
         )?
     } else {
-        let (css, observes) = transform::css(
+        let (css, observes, sheet) = transform::css_tree(
             &source,
             cfg.settings.minify,
             Some(&mut |raw, at| link(raw, at, false)),
             None,
         )?;
         observes_images = observes;
-        File::new(owner.into(), css)
+        let mut file = File::new(owner.into(), css);
+        if private {
+            file.private_sheet = Some(Rc::new(sheet));
+        }
+        file
     };
+    if let Some(script) = file.module.as_mut() {
+        Rc::get_mut(script).unwrap().edges = edges;
+    }
     if task.ui {
         let hash = super::digest(&bytes);
         if let Some((start, verified)) = initial
@@ -339,7 +353,22 @@ pub(super) fn generate(
             format!("{out}:init")
         };
         scripts.insert(file.clone());
-        files.insert(file.clone(), generated(code, owner, &root.at, cfg)?);
+        let mut init = generated(code, owner, &root.at, cfg)?;
+        if let Some(script) = init.module.as_mut() {
+            let script = Rc::get_mut(script).unwrap();
+            for item in &script.tree.body {
+                if let Some(raw) = item
+                    .as_module_decl()
+                    .and_then(super::chunks::source)
+                    .and_then(|s| s.value.as_str())
+                {
+                    script
+                        .edges
+                        .insert(raw.into(), paths::dependency(&file, raw, &root.at)?);
+                }
+            }
+        }
+        files.insert(file.clone(), init);
         page.assets
             .insert(file.clone(), "interaction bindings".into());
         injected.push(root.element(
@@ -593,6 +622,7 @@ pub(super) fn generate(
     );
     inject(root, injected);
 
+    let private = cfg.settings.max_compress && super::private_names::prefix(root).is_some();
     // Breadth-first discovery preserves the first reason and terminates on module cycles.
     let mut index = 0;
     while let Some((dest, task)) = pending.0.get_index(index) {
@@ -608,8 +638,13 @@ pub(super) fn generate(
             task.name,
             if task.module { "module" } else { "file" }
         );
-        let resource = if let Some(cached) = cache.get(&owner) {
-            cached.clone()
+        let cached = cache.get(&owner).cloned();
+        if let Some(stats) = cache.analysis.as_mut() {
+            stats.cache.resource_requests += 1;
+            stats.cache.resource_hits += usize::from(cached.is_some());
+        }
+        let resource = if let Some(cached) = cached {
+            cached
         } else {
             let res = Rc::new(load(
                 cfg,
@@ -617,6 +652,7 @@ pub(super) fn generate(
                 &dest,
                 &owner,
                 has_options.then_some(options.as_str()),
+                private,
                 cache.initial.as_mut(),
             )?);
             // Record the exact input even for page-specific @netba/options
@@ -636,6 +672,17 @@ pub(super) fn generate(
             }
             res
         };
+        if let Some(stats) = cache.analysis.as_mut()
+            && dest.ends_with(".css")
+        {
+            stats.dependencies.entry(dest.clone()).or_insert_with(|| {
+                resource
+                    .imports
+                    .iter()
+                    .map(|r| destination(&r.name, r.ui, r.module))
+                    .collect()
+            });
+        }
         if resource.observes_images {
             usage.pin_images();
         }

@@ -49,6 +49,7 @@ fn problem(source: &Location, at: impl Spanned, message: impl AsRef<str>) -> Box
 pub(super) struct Script {
     pub tree: Module,
     pub lazy: Vec<String>,
+    pub edges: indexmap::IndexMap<String, String>,
     pub preserve: bool,
 }
 
@@ -300,6 +301,7 @@ pub(super) fn javascript(
             file.module = Some(Rc::new(Script {
                 tree,
                 lazy: imports.lazy,
+                edges: Default::default(),
                 preserve: imports.preserve,
             }));
         }
@@ -631,11 +633,25 @@ pub fn css(
     link: Option<&mut Link<'_>>,
     classes: Option<&BTreeSet<String>>,
 ) -> CompileResult<(Vec<u8>, bool)> {
+    let (bytes, observes_images, _) = css_tree(source, minify, link, classes)?;
+    Ok((bytes, observes_images))
+}
+
+pub(super) fn css_tree(
+    source: &Location,
+    minify: bool,
+    link: Option<&mut Link<'_>>,
+    classes: Option<&BTreeSet<String>>,
+) -> CompileResult<(Vec<u8>, bool, Stylesheet)> {
     let (mut sheet, observes_images) = parse_sheet(source, link, None)?;
     if minify {
         reduce_rules(&mut sheet, classes);
     }
-    Ok((print_css(&mut sheet, minify).into_bytes(), observes_images))
+    Ok((
+        print_css(&mut sheet, minify).into_bytes(),
+        observes_images,
+        sheet,
+    ))
 }
 
 pub(super) fn distribution_css(source: &Location, lint: bool) -> CompileResult<serde_json::Value> {

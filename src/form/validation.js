@@ -29,7 +29,8 @@ function failed(rule, value) {
 }
 
 export function validation(fields, config, view, snapshot, live) {
-  const rules = new Map(Object.entries(config.rules ?? {}).map(([name, list]) => [name, [list].flat()]));
+  const input = config.rules;
+  const rules = new Map(Object.entries(input ?? {}).map(([name, list]) => [name, [list].flat()]));
   const messages = config.messages ?? {};
   const jobs = new Map();
   const dependents = new Map();
@@ -74,7 +75,7 @@ export function validation(fields, config, view, snapshot, live) {
         return false;
       }
     }
-    if (!selected.length) {
+    if (input == null || !selected.length) {
       if (trigger === 'submit' || !rules.has(name)) view.show(name, '');
       return !view.errors.has(name);
     }

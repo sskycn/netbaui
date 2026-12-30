@@ -19,6 +19,7 @@ enum Change {
 pub(super) struct Graph {
     dirty: HashMap<String, Change>,
     pub(super) inputs: Option<super::restart::Inputs>,
+    pub(super) private_roots: HashMap<String, crate::html::Node>,
     pub(super) pages: HashMap<String, Rc<BuiltPage>>,
     pub(super) users: HashMap<PathBuf, HashSet<String>>,
     pub(super) ui: HashMap<String, String>,

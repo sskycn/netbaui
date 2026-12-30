@@ -10,7 +10,7 @@ Rust 和 SWC 负责生成 UI 发行包、编译项目并输出静态文件。生
 cargo +1.100.0 build --locked --release --features project --manifest-path compiler/rust/Cargo.toml --bin netbaui-rs
 cli="$PWD/compiler/rust/target/release/netbaui-rs"
 "$cli" dist
-"$cli" build --ui-root . --config compiler/examples/netbaui.config.json --manifest
+"$cli" build --ui-root . --config compiler/examples/netbaui.config.json --manifest --analyze
 "$cli" analyze --ui-root . --config compiler/examples/netbaui.config.json
 ```
 
@@ -24,9 +24,12 @@ cli="$PWD/compiler/rust/target/release/netbaui-rs"
 - **缓存取舍**。默认策略根据 Brotli 和 Gzip 的实际字节数，估算静态页冷加载和跨页缓存成本。在示例站，查询页冷加载从 7,292 降到 2,597 字节，全站 Brotli 总量从 46,674 增至 49,568 字节。以连续访问为主时可用 `--css-mode shared` 强制全站一份样式表。独立页面也可试用 `--css-mode page`。关闭预压缩时使用快速 Gzip 估算。
 - **脚本**。模块脚本支持带扩展名的相对导入、`@netba/ui/` 子路径和 `@netba/options`。SWC 移除类型和纯类型导入，将 `.ts`、`.mts` 输出为 `.js`。类型检查单独执行。链接器按入口、依赖及执行顺序合并模块，保留动态导入。循环、顶层 `await`、`import.meta` 或无法确定的导入会保留模块边界。用 `extra` 显式包含运行时才确定的文件。
 - **标识符与资源**。保留公开类名、令牌、应用属性和手写 ID。满足封闭条件的单个静态页可缩短编译器生成的 ID 并同步标签及无障碍引用。简单静态图片可按内容去重。仅在 CSP 允许图片使用 `data:` 时配置 `"inlineAssets": true`，让编译器评估是否内联不超过 4 KiB 的独占位图。保留完整的响应式候选、查询串和片段。
+- **跨页私有名称**。对可完整分析的页面，用相同的 `data-nb-private="local-"` 声明私有前缀。具体限制见[组件功能裁剪和私有名称压缩](compiler-rust.zh-CN.md#组件功能裁剪和私有名称压缩)。
 - **初始化**。无交互、无应用脚本、无选项模块且没有额外指定 JS 的页面不输出 JS。`manual: true` 由应用管理初始化和销毁。`assetMode` 控制交互入口策略。不要同时自动扫描和手动初始化。
 
 ## 构建、部署和排错
+
+`build --analyze --json` 在发布时报告依赖、资源体积、组件裁剪、CSS 使用页面、缓存命中率、阶段耗时和回退原因。只读检查使用 `analyze`。发布后运行 `check --deep` 验证最终资源。
 
 相对路径以配置文件目录为基准。资源引用以声明它的文件为基准。配置 `base` 可指定部署前缀。程序化增量构建要提供全部变更的源码相对路径，重命名同时提供新旧路径，无法确定时执行完整构建。同一构建器串行调用，Node 构建器结束时执行 `dispose()`。
 

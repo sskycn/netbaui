@@ -1,4 +1,5 @@
 //! Optional file-based compiler. Plan all pages in memory before publishing any output.
+mod analysis;
 mod assets;
 mod audit;
 mod bridge;
@@ -111,6 +112,7 @@ struct File {
     // Transformed UI modules have a different source digest from their output.
     ui_input: Option<String>,
     module: Option<Rc<transform::Script>>,
+    private_sheet: Option<Rc<swc_css_ast::Stylesheet>>,
 }
 impl File {
     fn record(&self, path: &str) -> FileRecord {
@@ -130,6 +132,7 @@ impl File {
             hash,
             ui_input: None,
             module: None,
+            private_sheet: None,
         }
     }
 }
@@ -144,6 +147,7 @@ struct BuiltPage {
     model_only: bool,
     ssr: Option<ssr::Source>,
     pending: Option<html::Node>,
+    private_prefix: Option<String>,
     assets: assets::Generated,
     classes: Option<BTreeSet<String>>,
     controller_classes: Option<BTreeSet<String>>,
@@ -170,6 +174,7 @@ pub struct Project {
     full: bool,
     production: bool,
     audit: bool,
+    analysis: Option<analysis::Analysis>,
 }
 
 impl Project {
@@ -216,6 +221,7 @@ impl Project {
                 full: true,
                 production,
                 audit: false,
+                analysis: None,
             })
             .map_err(|e| *e)
     }
@@ -235,6 +241,15 @@ impl Project {
     pub fn verify(mut self) -> Result<BuildReport, Diagnostic> {
         self.full = true;
         self.run(true, false, true).map_err(|e| *e)
+    }
+
+    /// Publish with an explanation of this build. Replay planning to retain
+    /// exact decisions even when a previous publication lacks diagnostics.
+    pub fn build_analyzed(mut self) -> Result<(BuildReport, serde_json::Value), Diagnostic> {
+        self.analysis = Some(Default::default());
+        let report = self.update(BuildRequest::Full, false)?;
+        let analysis = self.analysis.take().unwrap().finish(&report.manifest);
+        Ok((report, analysis))
     }
 
     /// Finish a project without keeping an incremental graph for another build.
@@ -413,20 +428,18 @@ impl Project {
             &compiled,
             &mut page,
         )?;
-        if bounded
-            && entries.len() == 1
+        let private_prefix = (bounded
             && source.is_none()
             && compiled.actions.is_empty()
-            && compiled.options.is_empty()
-        {
-            private_names::optimize(&mut root, &mut generated);
-        }
+            && compiled.options.is_empty())
+        .then(|| private_names::prefix(&root))
+        .flatten();
         if audit_ssg && let Some(input) = &mut source {
             input.map_elements(&mut root)?;
         }
         // Only retain expanded trees for pages with a pending site-wide
         // packing decision. Other pages can be serialized immediately.
-        let pending = if classes.is_some() || generated.hints {
+        let pending = if classes.is_some() || generated.hints || private_prefix.is_some() {
             Some(root)
         } else {
             let file = pack::html_file(cfg, &page, &root)?;
@@ -454,6 +467,7 @@ impl Project {
             model_only,
             ssr: source.filter(|s| s.render.as_deref() != Some("csr")),
             pending,
+            private_prefix,
             assets: generated,
             classes,
             controller_classes,
@@ -463,11 +477,15 @@ impl Project {
 
     fn run(&mut self, check: bool, retain: bool, deep: bool) -> CompileResult<BuildReport> {
         let cfg = &self.config;
+        let mut clock = std::time::Instant::now();
+        let mut analysis = self.analysis.take();
         let entries = self.entries()?;
         // Audits need the expanded tree and source locations. Watchers own
         // their richer in-memory graph and must subscribe before compiling.
         let persistent = !deep && !retain && !self.audit && cfg.single.is_none();
-        let disk = persistent.then(|| output::saved(cfg)).flatten();
+        let disk = (persistent && analysis.is_none())
+            .then(|| output::saved(cfg))
+            .flatten();
         if let Some(report) = disk.as_ref().and_then(|s| s.unchanged(cfg, &entries)) {
             return Ok(report);
         }
@@ -484,6 +502,7 @@ impl Project {
             (!self.full).then_some(&self.graph.resources),
             (self.full && retain).then_some(&mut next.verified_ui),
         );
+        resources.analysis = analysis.as_mut();
         let mut warnings = vec![];
         let mut pages = Vec::with_capacity(entries.len());
         let mut scripts = vec![];
@@ -555,6 +574,13 @@ impl Project {
         next.inputs = templates.inputs.take();
         drop(templates);
         drop(resources);
+        if let Some(a) = &mut analysis {
+            for page in &pages {
+                a.dependencies
+                    .insert(page.entry.clone(), page.dependencies.clone());
+            }
+            a.stage(&mut clock, "pages");
+        }
         // Combine surviving pages too. Removing a page may shrink a shared sheet.
         for (path, (selection, classes)) in sheets {
             // An explicit group belongs to the shared sheet even on a static-only site.
@@ -579,23 +605,45 @@ impl Project {
                 next.styles.insert(key, sheet);
             }
         }
+        // Keep the parsed edges of protected modules until linking is done.
+        // The original bytes override every consumer of the same final URL.
+        let mut boundaries = BTreeSet::new();
         for page in next.pages.values() {
-            // Integrity applies to the final URL even when only a cached page
-            // requests it. A protected JS entry also keeps its module edges.
-            files.extend(page.assets.originals.clone());
+            if page.assets.preserve_modules {
+                boundaries.extend(page.assets.scripts.iter().cloned());
+            }
+            for path in page.assets.originals.keys() {
+                if files[path].module.is_some() {
+                    boundaries.insert(path.clone());
+                }
+            }
+        }
+        private_names::optimize(
+            &mut next,
+            &pages,
+            &cfg.settings.base,
+            &mut files,
+            analysis.as_mut(),
+        );
+        if let Some(a) = &mut analysis {
+            a.scripts(&files);
+            a.stage(&mut clock, "styles");
+            if cfg.settings.js_mode != "shared" || !cfg.settings.minify {
+                a.note("modules", "retain", "shared minification disabled");
+            }
         }
         if !scripts.is_empty() {
-            if !next.pages.values().any(|p| p.assets.preserve_modules) {
-                next.bundle = chunks::split(
-                    &mut files,
-                    &mut pages,
-                    &scripts,
-                    cfg.settings.minify,
-                    self.graph.bundle.as_ref(),
-                    disk.as_ref(),
-                    retain,
-                )?;
-            }
+            next.bundle = chunks::split(
+                &mut files,
+                &mut pages,
+                &scripts,
+                boundaries,
+                cfg.settings.minify,
+                self.graph.bundle.as_ref(),
+                disk.as_ref(),
+                retain,
+                analysis.as_mut(),
+            )?;
             // URL-sensitive graphs remain modular and skip the chunk hook.
             if next.bundle.is_none() && cfg.settings.minify {
                 for file in files.values_mut().filter(|f| f.module.is_some()) {
@@ -605,10 +653,47 @@ impl Project {
                 }
             }
         }
+        for page in next.pages.values() {
+            files.extend(page.assets.originals.clone());
+        }
+        if let Some(a) = &mut analysis {
+            if next.bundle.is_none() && scripts.iter().any(|s| !s.is_empty()) {
+                a.note("modules", "retain", "browser module boundaries required");
+            }
+            a.stage(&mut clock, "link");
+        }
         if !deep && self.full && cfg.single.is_none() && cfg.settings.precompress {
             next.compressed.published = output::Encoded::open(cfg);
         }
-        pack::finish(cfg, &mut pages, &mut files, &self.graph, &mut next, retain)?;
+        pack::finish(
+            cfg,
+            &mut pages,
+            &mut files,
+            &self.graph,
+            &mut next,
+            retain,
+            analysis.as_mut(),
+        )?;
+        if let Some(a) = &mut analysis {
+            for (name, file) in &files {
+                if name.ends_with(".css") {
+                    let reason = if file.owner.starts_with("css:") {
+                        pages
+                            .iter()
+                            .filter_map(|p| p.assets.get(name))
+                            .map(String::as_str)
+                            .collect::<BTreeSet<_>>()
+                            .into_iter()
+                            .collect::<Vec<_>>()
+                            .join(" / ")
+                    } else {
+                        "author stylesheet".into()
+                    };
+                    a.note(name, "css", reason);
+                }
+            }
+            a.stage(&mut clock, "packing");
+        }
         let ssr = ssr::index(
             cfg,
             &pages,
@@ -637,11 +722,18 @@ impl Project {
         }
         files.sort_by(|a, _, b, _| paths::order(a, b));
         let (records, totals) = manifest::records(&files);
+        if let Some(a) = &mut analysis {
+            a.stage(&mut clock, "renderAndVerify");
+        }
         let [brotli, gzip] = if cfg.settings.precompress {
             compression::precompress(&mut files, &self.graph.compressed, &mut next.compressed)?
         } else {
             [vec![], vec![]]
         };
+        if let Some(a) = &mut analysis {
+            a.cache.restored_encodings = next.compressed.restored;
+            a.stage(&mut clock, "encode");
+        }
         let manifest = Manifest {
             version: UI_VERSION,
             pages,
@@ -710,6 +802,10 @@ impl Project {
             self.graph = next;
             self.full = false;
         }
+        if let Some(a) = &mut analysis {
+            a.stage(&mut clock, "publish");
+        }
+        self.analysis = analysis;
         Ok(BuildReport {
             manifest,
             rebuilt,

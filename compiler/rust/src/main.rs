@@ -30,6 +30,7 @@ const HELP: &str = "NetbaUI front-end toolkit · Rust compiler and native Web
   netbaui-rs embed (Cargo build script, writes to OUT_DIR)
   netbaui-rs compile src/index.html -o dist/index.html
   netbaui-rs build | check | test | analyze | watch | dev [--reload]
+    build --analyze publishes with optimization decisions, cache and stage metrics.
     check --deep compares published output with a clean build and traces static references.
     test checks accessibility and obsolete markup without writing.
     dev --reload refreshes local CSS and reloads on other changes.
@@ -131,6 +132,7 @@ fn run() -> Result<ExitCode, String> {
     let mut reload = false;
     let mut ssr = None;
     let mut check = false;
+    let mut explain = false;
     let mut deep = false;
     let mut upgrade = dev::upgrade::Options::default();
     let mut json = false;
@@ -195,6 +197,13 @@ fn run() -> Result<ExitCode, String> {
                 upgrade.rollback = Some(value()?)
             }
             "--ssr" => ssr = Some(value()?.into()),
+            "--analyze"
+                if inline.is_none()
+                    && !explain
+                    && positional.first().is_some_and(|v| v == "build") =>
+            {
+                explain = true
+            }
             "--deep"
                 if inline.is_none()
                     && !deep
@@ -401,8 +410,13 @@ fn run() -> Result<ExitCode, String> {
         "check" | "test" | "analyze" if positional.len() == 1 => BuildRequest::Check,
         _ => return Err(format!("NB5002 Unsupported command or arguments\n{HELP}")),
     };
+    let mut analysis = None;
     let result = Project::production(options).and_then(|project| {
-        if deep {
+        if explain {
+            let (report, details) = project.build_analyzed()?;
+            analysis = Some(details);
+            Ok(report)
+        } else if deep {
             project.verify()
         } else if command == "test" {
             project.test()
@@ -422,17 +436,20 @@ fn run() -> Result<ExitCode, String> {
     if json {
         match result {
             Ok(report) => {
-                if command == "analyze" {
+                if command == "analyze" || explain {
                     #[derive(serde::Serialize)]
                     struct Analysis<'a> {
                         #[serde(flatten)]
                         report: &'a BuildReport,
                         transfer: Vec<Transfer<'a>>,
+                        #[serde(skip_serializing_if = "Option::is_none")]
+                        analysis: Option<&'a Value>,
                     }
                     println!(
                         "{}",
                         serde_json::to_string(&Analysis {
                             report: &report,
+                            analysis: analysis.as_ref(),
                             transfer: transfer(&report)
                         })
                         .unwrap()
@@ -450,7 +467,7 @@ fn run() -> Result<ExitCode, String> {
     }
     let result = result.map_err(|e| e.to_string())?;
     report(&result);
-    if command == "analyze" {
+    if command == "analyze" || explain {
         println!("Page graph bytes including lazy assets (identity / Brotli / Gzip)");
         for row in transfer(&result) {
             println!(
@@ -459,6 +476,29 @@ fn run() -> Result<ExitCode, String> {
             );
         }
         println!("{}", result.manifest.analyze());
+        if let Some(a) = analysis {
+            println!(
+                "JS savings {} bytes, {} constants, {} private names",
+                a["scriptBytesSaved"], a["constants"], a["privateNames"]
+            );
+            println!(
+                "Resource cache {}/{} hits, {} encoded pairs restored",
+                a["cache"]["resourceHits"],
+                a["cache"]["resourceRequests"],
+                a["cache"]["restoredEncodings"]
+            );
+            for (stage, ms) in a["stagesMs"].as_object().unwrap() {
+                println!("  {stage} {:.2} ms", ms.as_f64().unwrap());
+            }
+            for decision in a["decisions"].as_array().unwrap() {
+                println!(
+                    "  {} {} — {}",
+                    decision["action"].as_str().unwrap(),
+                    decision["subject"].as_str().unwrap(),
+                    decision["reason"].as_str().unwrap()
+                );
+            }
+        }
     }
     Ok(status)
 }

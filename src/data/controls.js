@@ -50,8 +50,9 @@ export function toolbar(root, config, fields, labels, signal, commands) {
       }
     }, { signal });
   }
-  for (const { field: name, title, filter } of fields.values()) {
-    if (!filter) continue;
+  for (const col of fields.values()) {
+    if (!col.filter) continue;
+    const { field: name, title, filter } = col;
     const set = value => commands.filter(name, value);
     if (filter.type === 'select' || filter.type === 'boolean') {
       const select = create('select', 'nb-select nb-select-sm');
@@ -98,7 +99,7 @@ export function toolbar(root, config, fields, labels, signal, commands) {
   if (count) count.dir = 'auto';
   let panel;
   const toggles = [];
-  if (opts.columns) {
+  if (config.toolbar && opts.columns) {
     const trigger = button(labels.columns);
     const list = create('div', 'nb-popover nb-stack');
     list.hidden = true;

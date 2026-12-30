@@ -919,7 +919,7 @@ test('private names move together in closed markup, CSS and literal DOM operatio
   assert.ok(sheet.includes('#'+id)&&js.includes('"'+id+'"'));
   assert.match(sheet,/--([a-z0-9]+):.*var\(--\1\)/);
   assert.doesNotMatch(sheet,/border/);
-  for (const extra of ['[class*=local]{color:red}','[id]{color:blue}','@media screen{.local-unused{display:none}}']) {
+  for (const extra of ['[class*=local]{color:red}','[id]{color:blue}','@scope (.local-long-control){.local-unused{display:none}}']) {
     f.src('site.css',css+extra);
     assert.match((await build(['site.css']))[0],/local-input-long/);
   }
@@ -952,4 +952,174 @@ test('eliminate constant-only shared requests and preserve observable initializa
   assert.equal(one.result,'release');
   assert.equal(globalThis.exampleEffect,42);
   delete globalThis.exampleEffect;
+});
+
+test('build analysis explains a mixed graph and isolates opaque and lazy consumers', t=>{
+  const f=fixture(t);
+  f.src('pages/index.html','<select id="c"></select><script type="module" src="../a.js"></script><script type="module" src="../b.js"></script>');
+  f.src('pages/other.html','<script type="module" src="../debug.js"></script>');
+  f.src('a.js','import {createSelect as start} from "@netba/ui/select"; start("#c",{}); export const later=()=>import("./lazy.js");');
+  f.src('lazy.js','export const text="ok";');
+  f.src('b.js','import {createTable} from "@netba/ui/table";createTable("#grid",window.options)');
+  f.src('debug.js','export const url=import.meta.url;export const load=name=>import(name)');
+  const args=['build','--manifest','--analyze'];
+  const {analysis,manifest,transfer}=JSON.parse(f.run([...args,'--json']));
+  assert.equal(transfer.length,2);
+  assert.deepEqual(manifest,JSON.parse(f.read('netbaui-manifest.json')));
+  assert.ok(analysis.dependencies['a.js'].includes('lazy.js'));
+  assert.ok(analysis.stagesMs.link>=0 && analysis.stagesMs.encode>=0);
+  assert.ok(analysis.cache.hitRate>=0 && analysis.cache.hitRate<=1);
+  assert.ok(analysis.scriptBytesSaved>0 && analysis.encodingBytesSaved.brotli>0);
+  assert.ok(analysis.decisions.some(d=>d.subject.endsWith('table.js') && d.action==='retain'));
+  assert.ok(analysis.decisions.some(d=>d.subject.endsWith('choices.js') && d.action==='prune'));
+  assert.doesNotMatch(f.read('a.js'),/resolveValues/);
+  assert.match(f.read('debug.js'),/import\.meta/);
+  assert.match(f.run(args),/Resource cache/);
+  f.run(['check','--manifest','--deep']);
+  f.src('a.js','import {createSelect} from "@netba/ui/select";createSelect("#c",{});export const load=()=>import("@netba/ui/select");');
+  const result=JSON.parse(f.run([...args,'--json']));
+  assert.ok(result.analysis.decisions.some(d=>d.reason==='lazy namespace'));
+  assert.ok(result.manifest.files.some(file=>file.path.endsWith('.js') && f.read(file.path).includes('resolveValues')));
+});
+
+test('a forwarded factory keeps called methods and drops only absent features', t=>{
+  const f=fixture(t);
+  f.src('pages/index.html','<script type="module" src="../entry.ts"></script>');
+  f.src('entry.ts','import {createTable as grid} from "@netba/ui/table";import {mount} from "./resource.js";mount(grid, window.rows);');
+  const script='export function mount(start,rows){const table=start("#grid",{columns:[],data:rows,pagination:false});table.setSort("x","asc");';
+  f.src('resource.js',script+'}');
+  const bundle=()=>{f.build('--no-precompress');return f.read('entry.js')};
+  assert.doesNotMatch(bundle(),/Expected cursor availability|Invalid actions|setDataSource/);
+  assert.match(bundle(),/setSort/);
+  f.src('resource.js',script.replace('pagination:false','pagination:{}')+'table.setDataSource(window.remote);}');
+  assert.match(bundle(),/setDataSource/);
+  assert.match(bundle(),/Expected cursor availability/);
+  for(const extra of ['window.api=table;', 'return table;', 'window.factory=arguments[0];']){
+    f.src('resource.js',script+extra+'}');
+    assert.match(bundle(),/Expected cursor availability/);
+  }
+  f.src('entry.ts','import {createTable as grid} from "@netba/ui/table";export const api=grid("#grid",{columns:[],data:[],pagination:false})');
+  assert.match(bundle(),/setDataSource/);
+});
+
+test('private CSS conditions, shared pages, scripts and selectors use one reversible namespace',async t=>{
+  const f=fixture(t);
+  const source=(id,extra='')=>'<!doctype html><html data-nb-private="local-"><head><link rel="stylesheet" href="../base.css"><link rel="stylesheet" href="../page.css"></head>'+
+    '<body><div class="local-shell p0"><label for="'+id+'">Search</label><input id="'+id+'" class="local-field '+extra+'"></div>'+
+    '<script type="module" src="../lookup.ts"></script><script type="module" src="../toggle.js"></script></body></html>';
+  f.src('pages/a.html',source('local-a').replace('<body>', '<body><a href="b.html#local-b">Next</a>'));
+  f.src('pages/b.html',source('local-b','local-only-b'));
+  f.src('base.css','@layer base, page; @layer base{.local-shell{--local-accent:var(--local-tone);--local-tone:#235} .local-unused{color:red}}');
+  f.src('page.css','@media screen{@supports(display:grid){.local-field{color:var(--local-accent)}.local-only-b{display:grid}#local-a.local-active{padding:2px}}}');
+  f.src('lookup.ts','const input=document.querySelector(".local-shell > .local-field");input.classList.add("local-active");');
+  f.src('toggle.js','document.querySelector(".local-field").classList.toggle("local-active",true);');
+  const app=project({cwd:f.cwd,maxCompress:true,manifest:true});
+  t.after(()=>app.dispose());
+  const build=async changes=>{
+    await app.build(changes?{changes}:{});
+    f.run(['check','--deep','--manifest']);
+    return ['a.html','b.html','base.css','page.css','lookup.js','toggle.js'].map(f.read);
+  };
+  const original=await build();
+  const [a,b,base,page,lookup,toggle]=original;
+  assert.doesNotMatch(original.join(''),/local-|color:red/);
+  assert.match(base,/@layer/);
+  assert.match(page,/@media.*@supports.*grid/);
+  const target=b.match(/id=(?:")?(p\d+)/)[1];
+  assert.ok(a.includes('b.html#'+target));
+  const [,accent,tone]=base.match(/--(p\d+):var\(--(p\d+)\)/);
+  assert.ok(base.includes('--'+tone+':'));
+  assert.ok(page.includes('var(--'+accent+')'));
+  const field=page.match(/\.(p\d+)\{color:/)[1];
+  assert.notEqual(field,'p0');
+  for(const text of [a,b,lookup,toggle]) assert.ok(text.includes(field),text);
+  f.src('pages/b.html',source('local-b').replace('data-nb-private','data-public'));
+  assert.match((await build(['pages/b.html']))[0],/local-shell/);
+  f.src('pages/b.html',source('local-b','local-only-b'));
+  assert.deepEqual(await build(['pages/b.html']),original);
+  f.src('toggle.js','document.querySelector(location.hash).classList.add("local-active");');
+  assert.match((await build(['toggle.js']))[0],/local-shell/);
+});
+
+test('constant propagation follows re-exports, object destructuring and indexes without folding escapes',async t=>{
+  const f=fixture(t);
+  f.src('pages/index.html','<script type="module" src="../main.js"></script>');
+  f.src('pages/second.html','<script type="module" src="../second.js"></script>');
+  f.src('config.ts','export const flags={debug:false,limit:4};export const sizes=[1,3,8];');
+  f.src('alias.js','export {flags as cfg,sizes} from "./config.ts";');
+  f.src('values.js','import {cfg,sizes} from "./alias.js";export const {debug:trace,limit}=cfg;export const size=(sizes[1]+2)*4;');
+  f.src('second.js','import {size,limit} from "./values.js"; export const other=size+limit;');
+  f.src('main.js','import {trace,size,limit} from "./values.js";export const result=trace||size/limit!==5?"debugOnly":"ok";');
+  const result=JSON.parse(f.run(['build','--manifest','--analyze','--json']));
+  assert.ok(result.analysis.constants>=4);
+  assert.doesNotMatch(f.read('main.js'),/debugOnly/);
+  assert.equal((await import(pathToFileURL(f.path('main.js')))).result,'ok');
+  f.run(['check','--deep','--manifest']);
+  for (const mutation of ['flags.debug=true','const other=flags;other.debug=true','Object.assign(flags,{debug:true})','flags["debug"]=true']) {
+    f.src('config.ts','export const flags={debug:false,limit:4};export const sizes=[1,3,8];'+mutation);
+    f.build();
+    assert.match(f.read('main.js'),/debugOnly/);
+  }
+  f.src('config.ts','export const flags={get debug(){globalThis.effect=7;return true},limit:4};export const sizes=[1,3,8];');
+  f.build();
+  assert.match(f.read('main.js'),/debugOnly/);
+  f.src('config.ts','export const flags={debug:false,limit:4};export const sizes=[1,3,8];import "./values.js";');
+  f.build();
+  assert.match(f.read('main.js'),/debugOnly/);
+});
+
+test('reviewed bindings survive comments and reject changed code only for the affected component',t=>{
+  const f=fixture(t);
+  const ui=join(f.cwd,'ui');
+  cpSync(join(root,'dist'),join(ui,'dist'),{recursive:true});
+  cpSync(join(root,'package.json'),join(ui,'package.json'));
+  const file=join(ui,'dist/components/table.js');
+  const table=readFileSync(file,'utf8');
+  f.src('pages/index.html','<script type="module" src="../app.js"></script>');
+  f.src('app.js','import {createTable} from "@netba/ui/table";import {createSelect} from "@netba/ui/select";'+
+    'createTable("#g",{data:[],columns:[],pagination:false});createSelect("#s",{})');
+  const analyze=code=>{
+    writeFileSync(file,code);
+    const run=spawnSync(binary,['build','--analyze','--json','--no-precompress','--ui-root',ui],{
+      cwd:f.cwd,encoding:'utf8',env:{...process.env,PATH:''}
+    });
+    assert.equal(run.status,0,run.stderr);
+    return JSON.parse(run.stdout).analysis.decisions;
+  };
+  assert.ok(analyze('// Repackaged\n'+table).some(d=>d.subject.endsWith('/table.js') && d.action==='prune'));
+  const changed=analyze(table+'\nexport const extra=1;');
+  assert.ok(changed.some(d=>d.subject.endsWith('/table.js') && d.reason.includes('contract changed')));
+  assert.ok(changed.some(d=>d.subject.endsWith('/choices.js') && d.action==='prune'));
+});
+
+test('protected and computed imports keep their URLs while siblings share a linked dependency',async t=>{
+  const f=fixture(t);
+  const exact='/* exact */ import { value } from "./common.js"; globalThis.answer = value;\n';
+  const sri='sha256-'+createHash('sha256').update(exact).digest('base64');
+  const html='<script type="module" src="../fixed.js" integrity="'+sri+'"></script>'+
+    '<script type="module" src="../debug.js"></script><script type="module" src="../app.js"></script>';
+  f.src('pages/index.html',html);
+  f.src('fixed.js',exact);
+  f.src('common.js','export const value=42;export const visible=9;');
+  f.src('debug.js','import {visible} from "./common.js";export const read=()=>visible;export const load=path=>import(path);');
+  f.src('app.js','import {createSelect} from "@netba/ui/select";import {value} from "./common.js";'+
+    'createSelect("#fruit",{});export const answer=value;');
+  const {analysis}=JSON.parse(f.run(['build','--analyze','--json','--manifest']));
+  assert.equal(f.read('fixed.js'),exact);
+  assert.match(f.read('debug.js'),/common\.js/);
+  assert.doesNotMatch(f.read('app.js'),/resolveValues/);
+  assert.ok(analysis.decisions.some(d=>d.subject==='fixed.js' && d.reason.includes('integrity')));
+  assert.ok(analysis.decisions.some(d=>d.subject.endsWith('/choices.js') && d.action==='prune'));
+  assert.equal((await import(pathToFileURL(f.path('debug.js')))).read(),9);
+  await import(pathToFileURL(f.path('fixed.js')));
+  assert.equal(globalThis.answer,42);
+  delete globalThis.answer;
+  f.run(['check','--manifest','--deep']);
+  f.src('pages/index.html',html.replace(' integrity="'+sri+'"',''));
+  f.build();
+  assert.doesNotMatch(f.read('fixed.js'),/exact/);
+  f.src('pages/index.html',html);
+  f.build();
+  assert.equal(f.read('fixed.js'),exact);
+  f.run(['check','--manifest','--deep']);
 });

@@ -226,20 +226,23 @@ export function choices(host, config, signal) {
     failedPage = 0;
     const pageSize = config.pageSize ?? (config.dataSource ? 20 : 50);
     const limit = config.maxResults ?? 500;
-    if (!config.dataSource) {
-      const term = search.toLowerCase();
-      const end = number * pageSize;
-      results.clear();
-      hasMore = false;
-      for (const item of source.values()) {
-        if (term && !item.label.toLowerCase().includes(term)) continue;
-        if (results.size >= end) { hasMore = true; break; }
-        results.set(item.id, item);
-      }
-      page = number;
-      render();
-      return;
+    if (!config.dataSource) return localResults(number, pageSize);
+    return remoteResults(number, pageSize, limit);
+  }
+  function localResults(number, pageSize) {
+    const term = search.toLowerCase();
+    const end = number * pageSize;
+    results.clear();
+    hasMore = false;
+    for (const item of source.values()) {
+      if (term && !item.label.toLowerCase().includes(term)) continue;
+      if (results.size >= end) { hasMore = true; break; }
+      results.set(item.id, item);
     }
+    page = number;
+    render();
+  }
+  function remoteResults(number, pageSize, limit) {
     busy = true;
     render();
     const query = { search, page: number, pageSize };

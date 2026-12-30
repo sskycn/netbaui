@@ -21,7 +21,7 @@ struct Rewrites {
 pub(super) struct Rendered {
     plan: Rewrites,
     output: File,
-    inline: bool,
+    inline: Vec<String>,
 }
 
 pub(super) fn html_file(cfg: &Config, page: &PageRecord, root: &Node) -> CompileResult<File> {
@@ -214,6 +214,7 @@ pub(super) fn finish(
     old: &Graph,
     next: &mut Graph,
     retain: bool,
+    mut analysis: Option<&mut super::analysis::Analysis>,
 ) -> CompileResult<()> {
     let sheet = sheets(cfg, pages, files, old, next, retain)?;
     if !next.pages.values().any(|p| p.pending.is_some()) {
@@ -223,16 +224,35 @@ pub(super) fn finish(
     let mut obsolete = HashSet::new();
     for page in pages.iter_mut() {
         let built = &next.pages[&page.entry];
-        let Some(root) = &built.pending else { continue };
+        let Some(root) = next
+            .private_roots
+            .get(&page.entry)
+            .or(built.pending.as_ref())
+        else {
+            continue;
+        };
         let url = |name: &str| paths::url(&page.html, name, &cfg.settings.base);
         let mut changes = Rewrites::default();
         if built.assets.hints {
             if let Some(bundle) = &next.bundle {
-                changes.hints = bundle
-                    .hints(&built.assets.scripts)
-                    .into_iter()
-                    .map(url)
-                    .collect();
+                let mut hints = bundle.hints(&built.assets.scripts);
+                if hints.len() > 1 {
+                    // Prefer expensive blocking downloads on the cold path.
+                    // The same wire pairs are reused for publication.
+                    let mut ranked = Vec::with_capacity(hints.len());
+                    for path in hints {
+                        let bytes = compression::cost(
+                            &files[path],
+                            &old.compressed,
+                            &mut next.compressed,
+                            cfg.settings.precompress,
+                        )?;
+                        ranked.push((path, std::cmp::Reverse(bytes + EXCHANGE)));
+                    }
+                    ranked.sort_by_key(|(_, score)| *score);
+                    hints = ranked.into_iter().map(|(path, _)| path).collect();
+                }
+                changes.hints = hints.into_iter().take(4).map(url).collect();
             }
         } else if let Some((from, to)) = &sheet {
             changes.urls.insert(url(from), url(to));
@@ -266,14 +286,14 @@ pub(super) fn finish(
         let cached = old
             .pages
             .get(&page.entry)
-            .filter(|p| Rc::ptr_eq(p, built))
+            .filter(|p| built.private_prefix.is_none() && Rc::ptr_eq(p, built))
             .and_then(|_| old.rendered.get(&page.entry))
             .filter(|cache| cache.plan == changes);
         // Remember both accepted and rejected trials. An unrelated edit can
         // introduce a second consumer without changing this page's source.
         let (mut output, mut inline) = match cached {
-            Some(cache) => (cache.output.clone(), cache.inline),
-            None => (render(cfg, page, root, &changes)?, false),
+            Some(cache) => (cache.output.clone(), cache.inline.clone()),
+            None => (render(cfg, page, root, &changes)?, Vec::new()),
         };
         if cached.is_none() && !changes.candidates.is_empty() {
             let mut trial = changes.clone();
@@ -285,7 +305,7 @@ pub(super) fn finish(
                 // Include the extra HTTP exchange for both encodings.
                 saved += 2 * files[name].data.len() + EXCHANGE;
             }
-            let mut cost = |file| {
+            let mut cost = |file: &File| {
                 compression::cost(
                     file,
                     &old.compressed,
@@ -299,14 +319,48 @@ pub(super) fn finish(
                 && 3 * cost(&candidate)? <= 3 * cost(&output)? + 2 * saved
             {
                 output = candidate;
-                inline = true;
+                inline.extend(changes.candidates.keys().cloned());
+            } else if changes.candidates.len() > 1 {
+                // A large image can outweigh several profitable small ones.
+                // Bound extra document encodes, keeping the best accepted
+                // changes as the baseline for subsequent trials.
+                let mut candidates: Vec<_> = changes.candidates.keys().collect();
+                candidates.sort_by_key(|name| files[*name].data.len());
+                let mut accepted = changes.clone();
+                for name in candidates.into_iter().take(4) {
+                    let image = &files[name].data;
+                    let mut trial = accepted.clone();
+                    trial.urls.insert(url(name), images::data_url(name, image));
+                    if let Ok(candidate) = render(cfg, page, root, &trial)
+                        && 3 * cost(&candidate)?
+                            < 3 * cost(&output)? + 2 * (2 * image.len() + EXCHANGE)
+                    {
+                        inline.push(name.clone());
+                        output = candidate;
+                        accepted = trial;
+                    }
+                }
             }
         }
-        if inline {
+        if let Some(a) = analysis.as_mut() {
             for name in changes.candidates.keys() {
-                obsolete.insert(name.clone());
-                page.assets.shift_remove(name);
+                if inline.contains(name) {
+                    a.note(name, "inline", &page.html);
+                } else {
+                    a.note(
+                        name,
+                        "retain",
+                        "no accepted inline trial after repeat visit cost",
+                    );
+                }
             }
+            for path in &changes.hints {
+                a.note(&page.html, "preload", path);
+            }
+        }
+        for name in &inline {
+            obsolete.insert(name.clone());
+            page.assets.shift_remove(name);
         }
         if !built.assets.hints {
             page.assets.sort_by(|a, _, b, _| paths::order(a, b));
@@ -327,6 +381,7 @@ pub(super) fn finish(
                 .error("NB5001", format!("Asset collides with page {}", page.html)));
         }
     }
+    next.private_roots.clear();
     for page in pages {
         for name in page.assets.keys() {
             obsolete.remove(name);

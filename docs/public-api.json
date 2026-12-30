@@ -39,7 +39,7 @@
     },
     "examples": "compiler/tests/mappings.json",
     "commands": ["init","compile","build","check","test","analyze","watch","dev","serve","preview","release","dist","embed","openapi","studio","deploy","rollback","upgrade"],
-    "options": ["asset-mode","base","batch","check","config","css-mode","deep","expect","help","host","html-mode","js-mode","json","list","manifest","manual","max-compress","menu","minify","no-manifest","no-manual","no-max-compress","no-minify","no-optimize","no-precompress","no-strict","no-studio","optimize","out-dir","output","pages","port","precompress","reload","rollback","src","ssr","strict","template","ui-root","version","write"]
+    "options": ["analyze","asset-mode","base","batch","check","config","css-mode","deep","expect","help","host","html-mode","js-mode","json","list","manifest","manual","max-compress","menu","minify","no-manifest","no-manual","no-max-compress","no-minify","no-optimize","no-precompress","no-strict","no-studio","optimize","out-dir","output","pages","port","precompress","reload","rollback","src","ssr","strict","template","ui-root","version","write"]
   },
   "version": "0.13.0",
   "metrics": {
@@ -1077,11 +1077,11 @@
       "dependencies": ["components/dropdown.js","components/loading.js","components/pagination.js","components/popover.js","core/dom.js","core/floating.js","core/handle.js","core/overlay.js","core/position.js","data/controls.js","data/local.js","data/query.js","data/view.js"],
       "destroy": true,
       "init": "createTable",
-      "transitiveBytes": 68955,
-      "minBundle": 34769,
-      "brotliBundle": 11738,
-      "directBytes": 18009,
-      "gzipBundle": 12965,
+      "transitiveBytes": 69237,
+      "minBundle": 34828,
+      "brotliBundle": 11754,
+      "directBytes": 18178,
+      "gzipBundle": 13000,
       "errors": "Invalid data or options throw. Query and column rendering errors use the error row and optional retry."
     },
     {
@@ -1112,11 +1112,11 @@
       "dependencies": ["core/dom.js","core/handle.js","form/errors.js","form/fields.js","form/validation.js"],
       "destroy": true,
       "init": "createForm",
-      "transitiveBytes": 39876,
-      "minBundle": 16978,
-      "brotliBundle": 6036,
+      "transitiveBytes": 39916,
+      "minBundle": 16991,
+      "brotliBundle": 6039,
       "directBytes": 14776,
-      "gzipBundle": 6625,
+      "gzipBundle": 6641,
       "errors": "Invalid configuration throws. Validation and submission resolve boolean."
     },
     {
@@ -1147,11 +1147,11 @@
       "dependencies": ["components/form.js","core/dom.js","core/handle.js","form/errors.js","form/fields.js","form/render.js","form/validation.js"],
       "destroy": true,
       "init": "createDataForm",
-      "transitiveBytes": 43723,
-      "minBundle": 19240,
-      "brotliBundle": 6727,
+      "transitiveBytes": 43763,
+      "minBundle": 19253,
+      "brotliBundle": 6725,
       "directBytes": 1544,
-      "gzipBundle": 7396,
+      "gzipBundle": 7397,
       "errors": "Invalid configuration throws. Validation and submission resolve boolean."
     },
     {
@@ -1217,9 +1217,9 @@
       "dependencies": ["advanced/choices.js","advanced/control.js","advanced/panel.js","advanced/select-shell.js","core/dom.js","core/floating.js","core/handle.js","core/overlay.js","core/position.js"],
       "destroy": true,
       "init": "createSelect",
-      "transitiveBytes": 37269,
-      "minBundle": 16367,
-      "brotliBundle": 5807,
+      "transitiveBytes": 37419,
+      "minBundle": 16379,
+      "brotliBundle": 5814,
       "directBytes": 157,
       "gzipBundle": 6458,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
@@ -1252,9 +1252,9 @@
       "dependencies": ["advanced/choices.js","advanced/control.js","advanced/panel.js","advanced/select-shell.js","core/dom.js","core/floating.js","core/handle.js","core/overlay.js","core/position.js"],
       "destroy": true,
       "init": "createAutoComplete",
-      "transitiveBytes": 37357,
-      "minBundle": 16455,
-      "brotliBundle": 5844,
+      "transitiveBytes": 37507,
+      "minBundle": 16467,
+      "brotliBundle": 5851,
       "directBytes": 245,
       "gzipBundle": 6499,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
@@ -1904,11 +1904,11 @@
       "dependencies": ["components/dropdown.js","components/loading.js","components/pagination.js","components/popover.js","components/table.js","core/dom.js","core/floating.js","core/handle.js","core/overlay.js","core/position.js","data/controls.js","data/local.js","data/query.js","data/view.js","layouts/link.js","layouts/page.js"],
       "destroy": true,
       "init": "createListPage",
-      "transitiveBytes": 72385,
-      "minBundle": 36369,
-      "brotliBundle": 12214,
+      "transitiveBytes": 72667,
+      "minBundle": 36428,
+      "brotliBundle": 12240,
       "directBytes": 689,
-      "gzipBundle": 13508,
+      "gzipBundle": 13539,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {
@@ -1974,11 +1974,11 @@
       "dependencies": ["components/data-form.js","components/form.js","core/dom.js","core/handle.js","form/errors.js","form/fields.js","form/render.js","form/validation.js","layouts/link.js","layouts/page.js"],
       "destroy": true,
       "init": "createFormPage",
-      "transitiveBytes": 48339,
-      "minBundle": 21717,
-      "brotliBundle": 7547,
+      "transitiveBytes": 48379,
+      "minBundle": 21730,
+      "brotliBundle": 7546,
       "directBytes": 1875,
-      "gzipBundle": 8308,
+      "gzipBundle": 8310,
       "errors": "Invalid hosts or configuration may throw. See linked guide for method failures."
     },
     {

@@ -13,7 +13,8 @@ function check(label, single = false) {
 }
 
 export function tableView(table, config, fields, selection, labels, signal, onSort, onSelect, retry) {
-  const { rowNumbers, actions = [], sticky, maxHeight, locale } = config;
+  const { rowNumbers, sticky, maxHeight, locale } = config;
+  const actions = config.actions;
   const format = new Intl.NumberFormat(locale).format;
   const original = [...table.childNodes];
   const restore = remember(table, 'aria-busy');
@@ -76,7 +77,7 @@ export function tableView(table, config, fields, selection, labels, signal, onSo
       th.append(btn);
     } else th.textContent = col.title;
   }
-  if (actions.length) header(labels.actions);
+  if (actions !== undefined && actions.length) header(labels.actions);
   function headings(sort) {
     for (const [field, th] of headers) {
       th.hidden = !fields.get(field).visible;
@@ -169,7 +170,7 @@ export function tableView(table, config, fields, selection, labels, signal, onSo
         }
         if (!valid()) return;
       }
-      if (actions.length) {
+      if (actions !== undefined && actions.length) {
         const cell = tr.insertCell();
         const available = actions.filter(action => !action.visible || action.visible(record));
         if (available.length) {

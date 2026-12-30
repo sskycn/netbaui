@@ -171,4 +171,51 @@ test.describe('optimized component and private name behavior',()=>{
       await expect(field).toHaveCSS('padding','11px');
     }
   });
+
+  test('mode changes, sorting and filtering survive independent Table pruning',async({page},info)=>{
+    const code=await versions(page,info,
+      '<!doctype html><html><body><button>Remote</button><button>Local</button><table></table>'+
+      '<script type="module" src="../app.js"></script></body></html>',
+      'import {createTable} from "@netba/ui/table";const t=createTable("table",{'+
+      'columns:[{field:"name",title:"Name",filter:"text",sortable:true}],data:[{name:"Pear"}]});'+
+      'const [remote,local]=document.querySelectorAll("button");'+
+      'remote.onclick=()=>t.setDataSource(()=>({total:1,rows:[{name:"Plum"}]}));'+
+      'local.onclick=async()=>{await t.setData([{name:"Pear"},{name:"Apple"},{name:"Kiwi"}]);'+
+      'await t.setSort("name","asc");await t.setFilter("name","p")};');
+    expect(code).toContain('setDataSource');
+    expect(code).not.toContain('getSelectedRows');
+    for(const mode of ['after','before']){
+      await page.goto('https://netbaui.test/'+mode+'/index.html');
+      const cells=page.locator('tbody td');
+      await expect(cells).toHaveText(['Pear']);
+      await page.getByRole('button',{name:'Remote',exact:true}).press('Enter');
+      await expect(cells).toHaveText(['Plum']);
+      await page.getByRole('button',{name:'Local',exact:true}).press('Enter');
+      await expect(cells).toHaveText(['Apple','Pear']);
+      await expect(page.locator('th[aria-sort="ascending"]')).toContainText('Name');
+    }
+  });
+
+  test('shared private selectors keep cross-page targets and conditional styles',async({page},info)=>{
+    const cwd=info.outputPath('private');
+    mkdirSync(join(cwd,'src/pages'),{recursive:true});
+    for(const name of ['a','b']) {
+      writeFileSync(join(cwd,'src/pages',name+'.html'),'<!doctype html><html data-nb-private="local-"><head>'+
+        '<link rel="stylesheet" href="../base.css"><link rel="stylesheet" href="../color.css"></head>'+
+        '<body><a href="b.html#local-b">Next</a><label for="local-'+name+'">Item</label>'+
+        '<input class="local-field" id="local-'+name+'"><script type="module" src="../app.js"></script></body></html>');
+    }
+    writeFileSync(join(cwd,'src/app.js'),'const input=document.querySelector(".local-field");input.classList.add("local-ready");');
+    writeFileSync(join(cwd,'src/base.css'),'@layer base{.local-field{--local-value:var(--local-color);--local-color:#235}}');
+    writeFileSync(join(cwd,'src/color.css'),'@media screen{@supports(display:grid){.local-ready:target{color:var(--local-value)}}}');
+    const app=project({cwd,maxCompress:true});
+    try {await app.build();} finally {app.dispose();}
+    await page.route('https://netbaui.test/**',route=>route.fulfill({path:join(cwd,'dist',new URL(route.request().url()).pathname)}));
+    await page.goto('https://netbaui.test/a.html');
+    await page.getByRole('link',{name:'Next'}).click();
+    await expect(page).toHaveURL(/b\.html#p\d+$/);
+    await expect(page.getByLabel('Item')).toHaveCSS('color','rgb(34, 51, 85)');
+    await page.locator('label').click();
+    await expect(page.getByLabel('Item')).toBeFocused();
+  });
 });

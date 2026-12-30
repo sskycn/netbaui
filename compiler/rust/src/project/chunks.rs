@@ -4,7 +4,7 @@ use super::{File, Files, PageRecord, constants, paths, transform};
 use crate::{CompileResult, html::Location};
 use indexmap::{IndexMap, IndexSet};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     path::PathBuf,
     rc::Rc,
 };
@@ -24,6 +24,8 @@ struct Inputs {
     // affect chunk placement without changing a single script.
     pages: Vec<Vec<usize>>,
     modules: IndexMap<String, String>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    boundaries: BTreeSet<String>,
     minify: bool,
 }
 
@@ -112,9 +114,6 @@ impl Bundle {
             }
             pending.extend(edges.names[..edges.eager].iter().rev().map(String::as_str));
         }
-        // Bound extra head markup and prioritize large blocking imports.
-        hints.sort_by_key(|name| std::cmp::Reverse(self.files[*name].data.len()));
-        hints.truncate(4);
         hints
     }
 }
@@ -208,6 +207,8 @@ impl Chunk {
 }
 
 struct Plan {
+    constants: usize,
+    effects: Vec<bool>,
     units: Vec<Unit>,
     chunks: Vec<Chunk>,
     owner: Vec<usize>,
@@ -347,25 +348,21 @@ fn frontier(members: &[usize], owner: &[usize], deps: &[Vec<usize>]) -> IndexSet
 // Group by identical sets of consumers. Reject a merge if it changes any
 // observable evaluation order, including that of dependencies of a sibling.
 fn coalesce(
-    files: &Files,
+    visible: &[bool],
     traces: &[Vec<usize>],
     deps: &[Vec<usize>],
     initial: Vec<Vec<usize>>,
     visits: &[Vec<usize>],
     roots: &IndexSet<usize>,
 ) -> Option<Vec<Vec<usize>>> {
-    let mut users = vec![Vec::new(); files.len()];
+    let mut users = vec![Vec::new(); visible.len()];
     for (root, order) in traces.iter().enumerate() {
         for &i in order {
             users[i].push(root);
         }
     }
-    let visible: Vec<_> = files
-        .values()
-        .map(|f| !inert(&f.module.as_ref().unwrap().tree))
-        .collect();
     let check = |groups: &[Vec<usize>]| -> Option<Vec<usize>> {
-        let mut group = vec![0; files.len()];
+        let mut group = vec![0; visible.len()];
         for (j, members) in groups.iter().enumerate() {
             for &i in members {
                 group[i] = j;
@@ -402,7 +399,7 @@ fn coalesce(
     for (i, g) in groups.iter().enumerate() {
         buckets.entry(&users[g[0]]).or_default().push(i);
     }
-    let mut position = vec![0; files.len()];
+    let mut position = vec![0; visible.len()];
     for (j, &m) in groups.iter().flatten().enumerate() {
         position[m] = j;
     }
@@ -432,7 +429,7 @@ fn coalesce(
     // Different roots on the same pages can use the same private helpers.
     // Keep public namespaces separate and recheck every root's side effects.
     if !visits.is_empty() {
-        let mut coverage = vec![vec![]; files.len()];
+        let mut coverage = vec![vec![]; visible.len()];
         for (page, entries) in visits.iter().enumerate() {
             for &root in entries {
                 for &m in &traces[root] {
@@ -479,6 +476,9 @@ impl Plan {
             }
             let mut unit = Unit::default();
             let lookup = |raw: &str| {
+                if let Some(n) = script.edges.get(raw) {
+                    return files.get_index_of(n);
+                }
                 if paths::external(raw) {
                     return None;
                 }
@@ -549,6 +549,10 @@ impl Plan {
         if sequence.len() != files.len() {
             return None;
         }
+        let effects: Vec<_> = files
+            .values()
+            .map(|f| !inert(&f.module.as_ref().unwrap().tree))
+            .collect();
         let groups = {
             let mut groups = Vec::<Vec<usize>>::new();
             for i in sequence {
@@ -568,7 +572,7 @@ impl Plan {
                         .map(|i| vec![roots.get_index_of(i).unwrap()]),
                 );
             }
-            coalesce(files, &traces, &deps, groups, &visits, &roots)?
+            coalesce(&effects, &traces, &deps, groups, &visits, &roots)?
         };
         let mut chunks = Vec::<Chunk>::new();
         let mut owner = vec![0; files.len()];
@@ -601,6 +605,8 @@ impl Plan {
             }
         }
         Some(Self {
+            constants: 0,
+            effects,
             units,
             chunks,
             owner,
@@ -634,14 +640,22 @@ impl Plan {
         Ok(id)
     }
 
-    fn link(&mut self, files: &Files, optimize: bool) -> CompileResult<bool> {
-        let unresolved = Mark::new();
-        let mut values = HashMap::new();
+    fn link(
+        &mut self,
+        files: &Files,
+        optimize: bool,
+        unresolved: Mark,
+        mut resolved: HashMap<String, Module>,
+    ) -> CompileResult<bool> {
+        let mut values = constants::Facts::default();
         for group in 0..self.chunks.len() {
             for i in self.chunks[group].members.clone() {
-                let (_, file) = files.get_index(i).unwrap();
-                let mut tree = file.module.as_ref().unwrap().tree.clone();
-                tree.visit_mut_with(&mut resolver(unresolved, Mark::new(), false));
+                let (path, file) = files.get_index(i).unwrap();
+                let mut tree = resolved.remove(path).unwrap_or_else(|| {
+                    let mut tree = file.module.as_ref().unwrap().tree.clone();
+                    tree.visit_mut_with(&mut resolver(unresolved, Mark::new(), false));
+                    tree
+                });
                 let deps = self.units[i].deps.clone();
                 let mut aliases = HashMap::<Id, Id, _>::default();
                 // Collect all imports first. Export lists may precede imports.
@@ -674,22 +688,6 @@ impl Plan {
                         return Ok(false);
                     }
                 }
-                if optimize && file.ui_input.is_none() {
-                    // The plan is acyclic and ordered. Substitute only imported
-                    // reads after resolving bindings and checking write targets.
-                    if !values.is_empty() && !aliases.is_empty() {
-                        let known = aliases
-                            .iter()
-                            .filter_map(|(local, original)| {
-                                Some((local.clone(), values.get(original).cloned()?))
-                            })
-                            .collect::<HashMap<Id, Lit>>();
-                        if !known.is_empty() {
-                            tree.visit_mut_with(&mut constants::Substitute(&known));
-                        }
-                    }
-                    values.extend(constants::exports(&tree));
-                }
                 let mut body = vec![];
                 let mut exports = IndexMap::new();
                 for item in tree.body {
@@ -712,10 +710,9 @@ impl Plan {
                                 }
                                 Decl::Var(v) => {
                                     for var in &v.decls {
-                                        let Pat::Ident(id) = &var.name else {
-                                            return Ok(false);
-                                        };
-                                        exports.insert(id.sym.clone(), id.to_id());
+                                        for id in swc_ecma_utils::find_pat_ids::<_, Id>(&var.name) {
+                                            exports.insert(id.0.clone(), id);
+                                        }
                                     }
                                 }
                                 _ => return Ok(false),
@@ -826,15 +823,37 @@ impl Plan {
                 self.chunks[group].exports = self.units[last].exports.clone();
             }
         }
-        if !values.is_empty() {
-            self.prune_constants(files, &values);
+        if optimize {
+            for chunk in &self.chunks {
+                if chunk.root {
+                    for id in chunk.exports.values() {
+                        values.expose(id)
+                    }
+                }
+                for (&m, body) in chunk.members.iter().zip(&chunk.body) {
+                    if files[m].ui_input.is_none() {
+                        body.visit_with(&mut values)
+                    }
+                }
+            }
+            for chunk in &mut self.chunks {
+                for (&m, body) in chunk.members.iter().zip(&mut chunk.body) {
+                    if files[m].ui_input.is_none() {
+                        values.module(body)
+                    }
+                }
+            }
+            self.constants = values.replacements;
+            if !values.scalar.is_empty() || !values.objects.is_empty() {
+                self.prune_constants(&values);
+            }
         }
         Ok(true)
     }
 
     // An otherwise dead import can still evaluate a dependency. Only a
     // private leaf with inert declarations may lose its last request.
-    fn prune_constants(&mut self, files: &Files, values: &HashMap<Id, Lit>) {
+    fn prune_constants(&mut self, values: &constants::Facts) {
         #[derive(Default)]
         struct Reads(HashSet<Id>);
         impl Visit for Reads {
@@ -850,11 +869,10 @@ impl Plan {
                 (!chunk.root
                     && chunk.imports.is_empty()
                     && !chunk.exports.is_empty()
-                    && chunk.exports.values().all(|id| values.contains_key(id))
-                    && chunk
-                        .members
-                        .iter()
-                        .all(|&m| files[m].module.as_ref().is_some_and(|s| inert(&s.tree))))
+                    && chunk.exports.values().all(|id| {
+                        values.scalar.contains_key(id) || values.objects.contains_key(id)
+                    })
+                    && chunk.members.iter().all(|&m| !self.effects[m]))
                 .then_some(i)
             })
             .collect();
@@ -1277,14 +1295,209 @@ impl Plan {
     }
 }
 
+fn link_group(
+    files: &Files,
+    inputs: &Inputs,
+    previous: Option<&Bundle>,
+    retain: bool,
+    mut analysis: Option<&mut super::analysis::Analysis>,
+) -> CompileResult<Option<Bundle>> {
+    if !inputs.boundaries.is_empty() {
+        return Ok(None);
+    }
+    let mut sources: Files = inputs
+        .modules
+        .keys()
+        .map(|name| (name.clone(), files[name].clone()))
+        .collect();
+    let start = analysis.as_ref().map_or(0, |a| a.decisions.len());
+    let result = GLOBALS.set(&Globals::new(), || -> CompileResult<Option<Bundle>> {
+        // Scope marks are valid only within this link. Hand consumer trees
+        // directly to the linker without resolving the same bindings again.
+        let unresolved = Mark::new();
+        let resolved = if inputs.minify {
+            super::controllers::features::specialize(
+                &mut sources,
+                &inputs.entries,
+                analysis.as_deref_mut(),
+                unresolved,
+            )
+        } else {
+            HashMap::new()
+        };
+        let Some(mut plan) = Plan::new(&sources, &inputs.entries, &inputs.pages) else {
+            return Ok(None);
+        };
+        if !plan.link(&sources, inputs.minify, unresolved, resolved)? {
+            return Ok(None);
+        }
+        drop(sources);
+        let count = plan.constants;
+        let bundle = plan.render(inputs.clone(), previous, retain)?;
+        if bundle.is_some()
+            && let Some(a) = analysis.as_mut()
+        {
+            a.constants += count
+        }
+        Ok(bundle)
+    })?;
+    if result.is_none()
+        && let Some(a) = analysis
+    {
+        a.decisions.truncate(start);
+    }
+    Ok(result)
+}
+
+// Keep opaque modules and their importers at their original URLs. Each
+// outgoing edge from this region becomes a public entry. Compatible siblings
+// may still share dependencies without hiding any observed exports.
+fn independent(
+    files: &Files,
+    inputs: Inputs,
+    mut analysis: Option<&mut super::analysis::Analysis>,
+) -> CompileResult<Option<Bundle>> {
+    let n = inputs.modules.len();
+    let mut users = vec![Vec::new(); n];
+    let mut deps = vec![Vec::new(); n];
+    let mut pinned = vec![false; n];
+    let mut pending = Vec::new();
+    for (i, name) in inputs.modules.keys().enumerate() {
+        let script = files[name].module.as_ref().unwrap();
+        if inputs.boundaries.contains(name)
+            || script.preserve
+            || !name.ends_with(".js")
+            || script.tree.shebang.is_some()
+            || swc_ecma_utils::contains_top_level_await(&script.tree)
+        {
+            pending.push(i);
+        }
+        for dep in script.edges.values() {
+            if let Some(j) = inputs.modules.get_index_of(dep) {
+                users[j].push(i);
+                deps[i].push(j);
+            }
+        }
+    }
+    while let Some(i) = pending.pop() {
+        if !std::mem::replace(&mut pinned[i], true) {
+            pending.extend(&users[i]);
+        }
+    }
+    let mut roots: HashSet<_> = inputs
+        .entries
+        .iter()
+        .filter_map(|entry| inputs.modules.get_index_of(entry))
+        .collect();
+    for (i, &fixed) in pinned.iter().enumerate() {
+        if fixed {
+            roots.extend(&deps[i]);
+        }
+    }
+    // Retry each remaining connected component independently. A cycle or
+    // unsupported export shape in one group cannot invalidate the others.
+    let mut seen = pinned.clone();
+    let mut result = Files::new();
+    let mut edges = HashMap::new();
+    let mut linked = vec![false; n];
+    for i in 0..n {
+        if seen[i] {
+            continue;
+        }
+        let mut members = Vec::new();
+        pending.push(i);
+        while let Some(j) = pending.pop() {
+            if !std::mem::replace(&mut seen[j], true) {
+                members.push(j);
+                pending.extend(&users[j]);
+                pending.extend(&deps[j]);
+            }
+        }
+        if members.len() == n {
+            return Ok(None);
+        }
+        members.sort_unstable();
+        let mut entries = vec![];
+        let mut modules = IndexMap::with_capacity(members.len());
+        for &j in &members {
+            let (path, hash) = inputs.modules.get_index(j).unwrap();
+            if roots.contains(&j) {
+                entries.push(path.clone());
+            }
+            modules.insert(path.clone(), hash.clone());
+        }
+        if entries.is_empty() {
+            continue;
+        }
+        let group = Inputs {
+            entries,
+            modules,
+            boundaries: BTreeSet::new(),
+            pages: vec![],
+            minify: true,
+        };
+        if let Some(bundle) = link_group(files, &group, None, false, analysis.as_deref_mut())? {
+            for j in members {
+                linked[j] = true;
+            }
+            edges.extend(bundle.edges);
+            for (path, file) in bundle.files {
+                if result.insert(path, file).is_some() {
+                    return Ok(None);
+                }
+            }
+        }
+    }
+    if !linked.contains(&true) {
+        return Ok(None);
+    }
+    for (i, name) in inputs.modules.keys().enumerate() {
+        if linked[i] {
+            continue;
+        }
+        if let Some(a) = analysis.as_mut() {
+            let reason = if inputs.boundaries.contains(name) {
+                "integrity or distinct URL identities"
+            } else if pinned[i] {
+                "observable module URL or evaluation boundary"
+            } else {
+                "cycle or unsupported module syntax"
+            };
+            a.note(name, "retain", reason);
+        }
+        let file = &files[name];
+        let bytes = transform::emit(file.module.as_ref().unwrap().tree.clone(), true)?;
+        if result
+            .insert(name.clone(), File::new(file.owner.clone(), bytes))
+            .is_some()
+        {
+            return Ok(None);
+        }
+        let names = deps[i]
+            .iter()
+            .map(|&j| inputs.modules.get_index(j).unwrap().0.clone())
+            .collect();
+        edges.insert(name.clone(), Imports { names, eager: 0 });
+    }
+    Ok(Some(Bundle {
+        inputs,
+        files: result,
+        edges,
+        emitted: HashMap::new(),
+    }))
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn split(
     files: &mut Files,
     pages: &mut [PageRecord],
     scripts: &[IndexSet<String>],
+    boundaries: BTreeSet<String>,
     minify: bool,
     previous: Option<&Rc<Bundle>>,
     disk: Option<&super::restart::Saved>,
     retain: bool,
+    mut analysis: Option<&mut super::analysis::Analysis>,
 ) -> CompileResult<Option<Rc<Bundle>>> {
     if scripts.iter().all(IndexSet::is_empty) {
         return Ok(None);
@@ -1312,6 +1525,7 @@ pub(super) fn split(
     }
     let inputs = Inputs {
         pages: page_roots,
+        boundaries,
         entries,
         modules: files
             .iter()
@@ -1324,28 +1538,22 @@ pub(super) fn split(
     let bundle = match previous.or(restored.as_ref()) {
         Some(last) if last.inputs == inputs => last.clone(),
         _ => {
-            let mut sources: Files = files
-                .iter()
-                .filter(|(_, f)| f.module.is_some())
-                .map(|(name, file)| (name.clone(), file.clone()))
-                .collect();
-            if minify {
-                super::controllers::features::specialize(&mut sources, &inputs.entries);
-            }
-            let Some(mut plan) = Plan::new(&sources, &inputs.entries, &inputs.pages) else {
-                return Ok(None);
-            };
-            let bundle = GLOBALS.set(&Globals::new(), || {
-                if !plan.link(&sources, inputs.minify)? {
-                    return Ok(None);
+            let linked = link_group(
+                files,
+                &inputs,
+                previous.map(Rc::as_ref),
+                retain,
+                analysis.as_deref_mut(),
+            )?;
+            let bundle = match linked {
+                Some(bundle) => bundle,
+                None if !inputs.minify => return Ok(None),
+                None => {
+                    let Some(bundle) = independent(files, inputs, analysis)? else {
+                        return Ok(None);
+                    };
+                    bundle
                 }
-                // Specialized trees only live in this temporary link graph.
-                // Release them before parallel SWC emission.
-                drop(sources);
-                plan.render(inputs, previous.map(Rc::as_ref), retain)
-            })?;
-            let Some(bundle) = bundle else {
-                return Ok(None);
             };
             Rc::new(bundle)
         }
@@ -1458,7 +1666,11 @@ pub(super) fn distribution_entry(
         .cloned()
         .collect();
     GLOBALS.set(&Globals::new(), || {
-        if plan.chunks.len() != 1 || !plan.link(&files, false).map_err(|e| e.to_string())? {
+        if plan.chunks.len() != 1
+            || !plan
+                .link(&files, false, Mark::new(), HashMap::new())
+                .map_err(|e| e.to_string())?
+        {
             return Err("Unsupported standalone UI entry".into());
         }
         let tree = plan.assemble(0, &[], "ui.js");

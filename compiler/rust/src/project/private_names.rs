@@ -1,12 +1,12 @@
-//! Explicit page-private names. Work on copies and commit HTML, CSS and
-//! script together only for a closed document with fully understood uses.
-use super::{File, assets::Generated, markup, transform};
+//! Assign one namespace per opt-in prefix across all consumers. Cached source
+//! trees stay untouched so a new consumer or edit can invalidate the entire map.
+use super::{File, Files, Graph, PageRecord, analysis::Analysis, markup, paths, transform};
 use crate::html::Node;
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     rc::Rc,
 };
-use swc_css_ast::{ClassSelector, DashedIdent, IdSelector};
+use swc_css_ast::{ClassSelector, DashedIdent, IdSelector, Token, TokenAndSpan};
 use swc_css_visit::{VisitMut, VisitMutWith};
 use swc_ecma_ast::{Callee, Expr, Lit, Module, ModuleItem, Stmt};
 
@@ -36,14 +36,16 @@ impl Names<'_> {
         }
     }
 
-    fn html(&mut self, node: &mut Node) -> Option<()> {
+    fn html(&mut self, node: &mut Node, links: &HashSet<String>) -> Option<()> {
         if markup::protected(node) || node.foreign || node.tag.contains('-') || node.has("is") {
             return None;
         }
         for (key, value) in &mut node.attrs {
             if key == "href"
                 && node.tag != "link"
-                && (!value.starts_with('#') || value.contains('%'))
+                && value.contains('#')
+                && (value.contains('%')
+                    || (!value.starts_with('#') && !links.contains(paths::split_url(value).0)))
                 || key == "id" && value.contains(char::is_whitespace)
             {
                 return None;
@@ -78,22 +80,88 @@ impl Names<'_> {
                         .collect::<Vec<_>>()
                         .join(" ");
                 }
-                "href" if value.starts_with('#') => {
-                    *value = format!("#{}", self.short(&value[1..]))
+                "href" if node.tag == "a" => {
+                    let (url, id) = value.split_once('#')?;
+                    *value = format!("{url}#{}", self.short(id))
                 }
                 _ => return None,
             }
         }
         for child in &mut node.children {
-            self.html(child)?;
+            self.html(child, links)?;
         }
         Some(())
     }
 
-    // A syntactic whitelist also rules out shadowed document bindings,
-    // reflection, other imports, exports, string escapes into user code, etc.
+    // A small selector grammar avoids treating escapes, strings or attribute
+    // predicates as class tests. No dynamic selector fragments are accepted.
+    fn lookup(&mut self, e: &mut Expr) -> Option<()> {
+        let call = e.as_mut_call()?;
+        let Callee::Expr(callee) = &call.callee else {
+            return None;
+        };
+        let m = callee.as_member()?;
+        let [arg] = &mut call.args[..] else {
+            return None;
+        };
+        if m.obj.as_ident()?.sym != "document" || arg.spread.is_some() {
+            return None;
+        }
+        let Expr::Lit(Lit::Str(s)) = &mut *arg.expr else {
+            return None;
+        };
+        let raw = s.value.as_str()?;
+        let mut out = String::new();
+        match m.prop.as_ident()?.sym.as_ref() {
+            "getElementById" => out = self.short(raw),
+            "querySelector" | "querySelectorAll" => {
+                let mut rest = raw;
+                while let Some(first) = rest.chars().next() {
+                    out.push(first);
+                    rest = &rest[first.len_utf8()..];
+                    match first {
+                        '.' | '#' => {
+                            let end = rest
+                                .find(|c: char| {
+                                    !c.is_ascii_alphanumeric() && !matches!(c, '-' | '_')
+                                })
+                                .unwrap_or(rest.len());
+                            let name = &rest[..end];
+                            if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit()) {
+                                return None;
+                            }
+                            out.push_str(&self.short(name));
+                            rest = &rest[end..];
+                        }
+                        ' ' | '>' | '+' | '~' | ',' | '*' => (),
+                        c if c.is_ascii_alphabetic() => (),
+                        _ => return None,
+                    }
+                }
+            }
+            _ => return None,
+        }
+        s.value = out.into();
+        s.raw = None;
+        Some(())
+    }
+
     fn script(&mut self, tree: &mut Module) -> Option<()> {
+        let mut elements = HashSet::new();
         for item in &mut tree.body {
+            if let ModuleItem::Stmt(Stmt::Decl(swc_ecma_ast::Decl::Var(v))) = item
+                && v.kind == swc_ecma_ast::VarDeclKind::Const
+            {
+                for d in &mut v.decls {
+                    let id = d.name.as_ident()?;
+                    if id.sym == "document" {
+                        return None;
+                    }
+                    self.lookup(d.init.as_deref_mut()?)?;
+                    elements.insert(id.sym.clone());
+                }
+                continue;
+            }
             let ModuleItem::Stmt(Stmt::Expr(stmt)) = item else {
                 return None;
             };
@@ -102,30 +170,28 @@ impl Names<'_> {
                 return None;
             };
             let m = callee.as_mut_member()?;
-            if !matches!(
-                m.prop.as_ident()?.sym.as_ref(),
-                "add" | "remove" | "toggle" | "replace"
-            ) {
-                return None;
+            let method = m.prop.as_ident()?.sym.as_ref();
+            if !matches!(method, "add" | "remove" | "toggle" | "replace" | "contains") {
+                self.lookup(&mut stmt.expr)?;
+                continue;
             }
             let list = m.obj.as_mut_member()?;
             if !list.prop.is_ident_with("classList") {
                 return None;
             }
-            let lookup = list.obj.as_mut_call()?;
-            let Callee::Expr(callee) = &lookup.callee else {
-                return None;
-            };
-            let selector = callee.as_member()?;
-            if !selector.prop.is_ident_with("getElementById")
-                || selector.obj.as_ident()?.sym != "document"
-                || lookup.args.len() != 1
+            if !list
+                .obj
+                .as_ident()
+                .is_some_and(|i| elements.contains(&i.sym))
             {
-                return None;
+                self.lookup(&mut list.obj)?;
             }
-            for (i, arg) in lookup.args.iter_mut().chain(&mut call.args).enumerate() {
+            for (i, arg) in call.args.iter_mut().enumerate() {
                 if arg.spread.is_some() {
                     return None;
+                }
+                if method == "toggle" && i == 1 && matches!(&*arg.expr, Expr::Lit(Lit::Bool(_))) {
+                    continue;
                 }
                 let Expr::Lit(Lit::Str(s)) = &mut *arg.expr else {
                     return None;
@@ -134,9 +200,7 @@ impl Names<'_> {
                 if name.is_empty() || name.contains(char::is_whitespace) {
                     return None;
                 }
-                if i > 0 {
-                    self.classes.insert(name.into());
-                }
+                self.classes.insert(name.into());
                 s.value = self.short(name).into();
                 s.raw = None;
             }
@@ -154,67 +218,82 @@ impl VisitMut for Names<'_> {
         c.text.value = self.short(&c.text.value).into();
         c.text.raw = None;
     }
+    // SWC preserves var() references in custom property values as tokens.
+    fn visit_mut_token_and_span(&mut self, t: &mut TokenAndSpan) {
+        if let Token::Ident { value, raw } = &mut t.token
+            && let Some(name) = value.strip_prefix("--")
+            && name.starts_with(self.prefix)
+        {
+            *value = format!("--{}", self.short(name)).into();
+            *raw = value.clone();
+        }
+    }
     fn visit_mut_dashed_ident(&mut self, d: &mut DashedIdent) {
         d.value = self.short(&d.value).into();
         d.raw = None;
     }
 }
 
-pub(super) fn optimize(root: &mut Node, assets: &mut Generated) -> Option<()> {
+pub(super) fn prefix(root: &Node) -> Option<String> {
     let prefix = root
         .children
         .iter()
         .find(|n| n.tag == "html")?
-        .attr(MARKER)?
-        .to_owned();
-    if !root
+        .attr(MARKER)?;
+    (root
         .children
         .iter()
         .any(|n| n.tag == "#doctype" && n.text.eq_ignore_ascii_case("html"))
-        || prefix.len() < 3
-        || !prefix.ends_with('-')
-        || !prefix.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
-        || prefix.starts_with("nb-")
-        || !assets.originals.is_empty()
-        || assets.preserve_modules
-    {
-        return None;
-    }
-    let mut sheets = assets
-        .files
-        .iter()
-        .filter(|(k, _)| k.ends_with(".css") && !k.starts_with("_netba/"));
-    let (path, file) = sheets.next()?;
-    if sheets.next().is_some()
-        || assets.files.len() != 1 + assets.scripts.len()
-        || assets.scripts.len() > 1
-    {
-        return None;
-    }
-    let css = std::str::from_utf8(&file.data).ok()?;
-    // Attribute selectors, imports, nesting, escapes, strings, URLs and
-    // attribute-dependent properties require a broader observability model.
-    if css.contains(['[', '@', '\\', '"', '\'', '&']) || css.to_ascii_lowercase().contains("attr(")
-    {
-        return None;
-    }
-    // A dashed identifier can also be a grid line or animation name.
-    // Only accept definitions and the first argument of var().
-    let property = format!("--{prefix}");
-    for (offset, _) in css.match_indices(&property) {
-        let before = css[..offset].trim_end();
-        if !(before.ends_with("var(")
-            || before.ends_with(['{', ';'])
-                && css[offset..].split_once(':').is_some_and(|(s, _)| {
-                    s.bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-                }))
-        {
-            return None;
+        && prefix.len() >= 3
+        && prefix.ends_with('-')
+        && !prefix.starts_with("nb-")
+        && prefix.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
+    .then(|| prefix.to_owned())
+}
+
+pub(super) fn optimize(
+    graph: &mut Graph,
+    pages: &[PageRecord],
+    base: &str,
+    files: &mut Files,
+    mut analysis: Option<&mut Analysis>,
+) {
+    let mut groups = indexmap::IndexMap::<String, Vec<&str>>::new();
+    for page in pages {
+        if let Some(p) = &graph.pages[&page.entry].private_prefix {
+            groups.entry(p.clone()).or_default().push(&page.entry);
         }
     }
-    let mut sheet = transform::stylesheet(&transform::location(path, css), None, None).ok()?;
-    let mut tree = root.clone();
+    for (prefix, entries) in groups {
+        let result = group(graph, &prefix, &entries, files, base);
+        if let Some(a) = analysis.as_mut() {
+            if let Some(n) = result {
+                a.private_names += n;
+                a.note(
+                    &prefix,
+                    "rename",
+                    format!("{n} private names across {} pages", entries.len()),
+                );
+            } else {
+                a.note(
+                    &prefix,
+                    "retain",
+                    "public link or asset, dynamic script or unsupported selector",
+                );
+            }
+        }
+    }
+}
+
+fn group(
+    graph: &mut Graph,
+    prefix: &str,
+    entries: &[&str],
+    files: &mut Files,
+    base: &str,
+) -> Option<usize> {
+    let mut paths = indexmap::IndexSet::new();
+    let mut roots = Vec::new();
     let mut used = HashSet::new();
     let mut reserve = |s: &str| {
         used.extend(
@@ -223,58 +302,133 @@ pub(super) fn optimize(root: &mut Node, assets: &mut Generated) -> Option<()> {
                 .map(str::to_owned),
         )
     };
-    reserve(css);
-    if let Some(name) = assets.scripts.first() {
-        let js = std::str::from_utf8(&assets.files.get(name)?.data).ok()?;
-        if js.contains('\\') {
+    for &entry in entries {
+        let page = &graph.pages[entry];
+        if !page.assets.originals.is_empty() || page.assets.preserve_modules {
             return None;
         }
-        reserve(js);
-    }
-    tree.visit(&mut |n| {
-        for (_, v) in &n.attrs {
-            reserve(v);
+        let mut root = page.pending.clone()?;
+        root.visit(&mut |n| {
+            for (_, v) in &n.attrs {
+                reserve(v)
+            }
+            Ok(())
+        })
+        .ok()?;
+        roots.push((entry.to_owned(), root));
+        for path in page.assets.files.keys() {
+            if path.starts_with("_netba/")
+                || !(path.ends_with(".css") || page.assets.scripts.contains(path))
+            {
+                return None;
+            }
+            paths.insert(path.clone());
         }
-        Ok(())
-    })
-    .ok()?;
+    }
+    if graph.pages.values().any(|p| {
+        p.private_prefix.as_deref() != Some(prefix)
+            && (p.assets.files.keys().any(|name| paths.contains(name))
+                || p.record
+                    .links
+                    .iter()
+                    .any(|link| entries.contains(&link.as_str())))
+    }) {
+        return None;
+    }
+    for path in &paths {
+        let text = std::str::from_utf8(&files[path].data).ok()?;
+        if text.contains('\\') {
+            return None;
+        }
+        reserve(text);
+    }
     let mut names = Names {
-        prefix: &prefix,
+        prefix,
         used,
         names: HashMap::new(),
         classes: BTreeSet::new(),
         next: 0,
     };
-    names.html(&mut tree)?;
-    let mut script = None;
-    if let Some(name) = assets.scripts.first() {
-        let input = assets.files.get(name)?;
-        let mut module = input.module.as_ref()?.tree.clone();
-        names.script(&mut module)?;
+    for (entry, root) in &mut roots {
+        let page = &graph.pages[entry].record;
+        let links = page
+            .links
+            .iter()
+            .filter(|link| entries.contains(&link.as_str()))
+            .map(|link| paths::url(&page.html, &graph.pages[link].record.html, base))
+            .collect();
+        names.html(root, &links)?;
+        root.children
+            .iter_mut()
+            .find(|n| n.tag == "html")?
+            .attrs
+            .retain(|(k, _)| k != MARKER);
+    }
+    let mut outputs = Files::new();
+    for path in paths.iter().filter(|p| !p.ends_with(".css")) {
+        let input = &files[path];
+        let mut tree = input.module.as_ref()?.tree.clone();
+        names.script(&mut tree)?;
         let mut result = File::new(
             input.owner.clone(),
-            transform::emit(module.clone(), false).ok()?,
+            transform::emit(tree.clone(), false).ok()?,
         );
         result.module = Some(Rc::new(transform::Script {
-            tree: module,
+            tree,
             lazy: vec![],
+            edges: Default::default(),
             preserve: false,
         }));
-        script = Some((name.clone(), result));
+        outputs.insert(path.clone(), result);
     }
-    transform::closed_css::selectors(&mut sheet, &names.classes);
-    sheet.visit_mut_with(&mut names);
-    let code = transform::print_css(&mut sheet, true);
-    if names.names.is_empty() || code.contains(&prefix) || code.len() > css.len() {
+    for path in paths.iter().filter(|p| p.ends_with(".css")) {
+        let file = &files[path];
+        let css = std::str::from_utf8(&file.data).ok()?;
+        if css.contains(['[', '"', '\'', '&'])
+            || css.to_ascii_lowercase().contains("attr(")
+            || css.split('@').skip(1).any(|tail| {
+                !matches!(
+                    tail.split(|c: char| !c.is_ascii_alphabetic()).next(),
+                    Some("layer" | "media" | "supports")
+                )
+            })
+        {
+            return None;
+        }
+        for (offset, _) in css.match_indices(&format!("--{prefix}")) {
+            let before = css[..offset].trim_end();
+            if !(before.ends_with("var(")
+                || before.ends_with(['{', ';'])
+                    && css[offset..].split_once(':').is_some_and(|(s, _)| {
+                        s.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+                    }))
+            {
+                return None;
+            }
+        }
+        if css.to_ascii_lowercase().contains("url(") {
+            return None;
+        }
+        let mut sheet = match &file.private_sheet {
+            Some(sheet) => sheet.as_ref().clone(),
+            None => transform::stylesheet(&transform::location(path, css), None, None).ok()?,
+        };
+        transform::closed_css::selectors(&mut sheet, &names.classes);
+        sheet.visit_mut_with(&mut names);
+        let code = transform::print_css(&mut sheet, true);
+        if code.contains(prefix) || code.len() > css.len() {
+            return None;
+        }
+        outputs.insert(
+            path.clone(),
+            File::new(file.owner.clone(), code.into_bytes()),
+        );
+    }
+    if names.names.is_empty() {
         return None;
     }
-    let html = tree.children.iter_mut().find(|n| n.tag == "html")?;
-    html.attrs.retain(|(k, _)| k != MARKER);
-    let style = File::new(file.owner.clone(), code.into_bytes());
-    assets.files.insert(path.clone(), style);
-    if let Some((name, js)) = script {
-        assets.files.insert(name, js);
-    }
-    *root = tree;
-    Some(())
+    files.extend(outputs);
+    graph.private_roots.extend(roots);
+    Some(names.names.len())
 }

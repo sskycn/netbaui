@@ -182,6 +182,7 @@ impl Visit for Literals<'_> {
 mod classes;
 pub(super) mod features;
 mod forms;
+mod usage;
 
 struct Setup<'a> {
     classes: &'a mut Classes,

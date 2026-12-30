@@ -4,8 +4,11 @@ This is the release history for the private `@netba/ui` package. Each version li
 
 ## Unreleased
 
+- [Native build analysis](docs/compiler-rust.md#feature-and-name-optimization) adds `build --analyze` with text and JSON output. The minified linker can isolate independent module groups, trace forwarded Table factories and propagate constants through named re-exports and static property reads.
+- Pages can opt into shared private names across local CSS and simple DOM scripts. The packer ranks eager hints by transfer cost and retries individual images. See [real-site measurements and CI budgets](docs/graph-packing.md).
+
 - The native [deep publication check](docs/compiler-rust.md#verify-a-publication) verifies final static edges, managed bytes and individual compressed variants without modifying output.
-- The shared linker tracks primitive exports and direct controller handles. Closed Table, Select and Form configurations can omit unused features. Single-page projects can explicitly [mark private identifiers](docs/compiler-rust.md#feature-and-name-optimization). See [measurements and tradeoffs](docs/feature-packing.md).
+- The shared linker tracks primitive exports and direct controller handles. Closed Table, Select and Form configurations can omit unused features. Projects can explicitly [mark private identifiers](docs/compiler-rust.md#feature-and-name-optimization). See [measurements and tradeoffs](docs/feature-packing.md).
 - [Form records](docs/forms.md) preserve disabled radio selections on direct replay. Obsolete submit callbacks and validators release locks without raising errors against newer data.
 
 - The [project packer](docs/compiler-rust.md#static-assets-and-http-delivery) keeps shared URLs reachable through CSS, modules, preloads and markup. It verifies planned outputs, detects animated image formats from container structures and reuses contextual input fingerprints after restart.
