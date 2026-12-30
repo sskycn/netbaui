@@ -514,6 +514,9 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
   $('root').onclick=()=>pick(null);
   $('root').ondragover=e=>over(e,null,$('root'));
   $('root').ondrop=perform;
+  // A callback created in show() can retain its previous model and every
+  // earlier tree through the shared render scope. Bind once per canvas.
+  const batch=(changes,files)=>patch(changes,selected?.start,files);
   function show(data,text,pos,readOnly){
     const scroll=doc.documentElement.scrollTop;
     end();
@@ -553,7 +556,7 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
     }
     if(model.appearance)doc.documentElement.dataset.nbTheme=model.appearance;
     applyAttrs(doc.body,model.body);
-    model.batch=(changes,files)=>patch(changes,selected?.start,files);
+    model.batch=batch;
     for(const {text,media} of model.sheets){
       const el=doc.createElement('style');
       if(media)el.media=media;

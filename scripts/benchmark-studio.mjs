@@ -16,6 +16,13 @@ try{
     const frame=page.frameLocator('#canvas');
     await expect(frame.locator('p')).toHaveCount(paragraphs);
     await frame.locator('p').first().click();
+    async function retained(){
+      await cdp.send('HeapProfiler.collectGarbage');
+      const {usedSize}=await cdp.send('Runtime.getHeapUsage');
+      const {nodes,jsEventListeners}=await cdp.send('Memory.getDOMCounters');
+      return {heapBytes:usedSize,nodes,jsEventListeners};
+    }
+    const before=await retained();
     for(const cpu of [1,3]){
       await cdp.send('Emulation.setCPUThrottlingRate',{rate:cpu});
       const samples=await page.evaluate(async cpu=>{
@@ -68,6 +75,16 @@ try{
       await expect(page.locator('#inspect')).not.toHaveAttribute('inert','');
       console.log(JSON.stringify({cpu,paragraphs,...samples,fps}));
       if(process.argv.includes('--check') && (fps<30 || Object.values(samples.properties).some(p=>p.p50>100)))throw new Error('Studio interaction exceeded budget');
+    }
+    // Opening history flushes queued draft writes before the second sample.
+    await cdp.send('Emulation.setCPUThrottlingRate',{rate:1});
+    await page.locator('#versions').click();
+    await expect(page.locator('#content select')).toBeVisible();
+    await page.keyboard.press('Escape');
+    const after=await retained();
+    console.log(JSON.stringify({before,after}));
+    if(process.argv.includes('--check') && (after.heapBytes-before.heapBytes>8*1024*1024 || after.nodes-before.nodes>paragraphs)){
+      throw new Error('Studio retained too much editor state after repeated changes');
     }
     await page.close();
   },'minimal');
