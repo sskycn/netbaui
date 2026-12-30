@@ -64,11 +64,11 @@ The extended benchmark changes a linked stylesheet and performs 300 consecutive 
 
 ### Product management from a contract
 
-1. Open **工具** and import [products.json](../tests/fixtures/products.json). In **操作按钮** enable the delete operation. In **表格列** open **数据联动**. Enter `sort` and `direction` for sorting, `id` for detail links and `deleteProduct` for batch deletion.
+1. Open **工具** and import [products.json](https://github.com/sskycn/netbaui/blob/main/tests/fixtures/products.json). In **操作按钮** enable the delete operation. In **表格列** open **数据联动**. Enter `sort` and `direction` for sorting, `id` for detail links and `deleteProduct` for batch deletion.
 2. Set the image field to `image`, the POST path to `/uploads`, the multipart field to `file` and the response path to `url`. The endpoint is relative to the API base. Supply an endpoint that validates the file and returns a public URL. The sample accepts JPEG, PNG, WebP and AVIF files up to 8 MiB. Existing project adapters must forward `FormData` unchanged without setting Content-Type.
 3. Review and build. Serve `/products/` together with the contract endpoints. A detail link such as `/products/?id=7` restores the dialog. The API sorts the complete result set and performs search and pagination. Batch deletion confirms once and executes authorized row requests in sequence. An error stops the sequence and reports partial completion. The server must enforce permissions and consistency.
 
-The visual simulator uses fixtures. The generated site calls the project adapter in `scripts/api.js`. Studio preserves existing entry and adapter code on synchronization. Recheck operation IDs, parameter names and selected fields after a contract change. The [browser scenario](../tests/studio-data.spec.mjs) provides a reproducible mock backend for the test run.
+The visual simulator uses fixtures. The generated site calls the project adapter in `scripts/api.js`. Studio preserves existing entry and adapter code on synchronization. Recheck operation IDs, parameter names and selected fields after a contract change. The [browser scenario](https://github.com/sskycn/netbaui/blob/main/tests/studio-data.spec.mjs) provides a reproducible mock backend for the test run.
 
 ### Bind an existing page
 

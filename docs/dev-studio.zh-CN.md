@@ -64,11 +64,11 @@ IndexedDB 与项目目录 `.netbaui/drafts/` 分别按文件增量保存。后�
 
 ### 从接口文档生成商品管理页
 
-1. 在 **工具** 导入 [products.json](../tests/fixtures/products.json)。进入 **操作按钮** 启用删除操作。在 **表格列** 展开 **数据联动**，排序和方向参数分别填 `sort` 和 `direction`，详情链接参数填 `id`，批量删除接口选 `deleteProduct`。
+1. 在 **工具** 导入 [products.json](https://github.com/sskycn/netbaui/blob/main/tests/fixtures/products.json)。进入 **操作按钮** 启用删除操作。在 **表格列** 展开 **数据联动**，排序和方向参数分别填 `sort` 和 `direction`，详情链接参数填 `id`，批量删除接口选 `deleteProduct`。
 2. 图片地址字段选 `image`，上传路径填 `/uploads`，文件参数填 `file`，上传响应路径填 `url`。路径相对 API 基址。图片经 POST 上传，支持不超过 8 MiB 的 JPEG、PNG、WebP 和 AVIF。服务端应检查文件并返回可用地址。旧项目的请求适配器需原样转发 `FormData`，让浏览器生成 Content-Type。
 3. 审阅并构建后，用同一站点提供 `/products/` 和对应后端接口。`/products/?id=7` 可以恢复详情弹窗。搜索、分页和排序作用于服务端数据集。批量删除在确认后逐行检查权限并依次请求，遇错停止，显示已完成数量。服务端负责最终授权和事务一致性。
 
-设计器模拟使用样例数据。正式页面调用项目自己的 `scripts/api.js`。接口同步会保留已有入口及适配器，请复查变更后的操作 ID、参数名及字段映射。[端到端测试](../tests/studio-data.spec.mjs) 包含可重复运行的模拟接口。
+设计器模拟使用样例数据。正式页面调用项目自己的 `scripts/api.js`。接口同步会保留已有入口及适配器，请复查变更后的操作 ID、参数名及字段映射。[端到端测试](https://github.com/sskycn/netbaui/blob/main/tests/studio-data.spec.mjs) 包含可重复运行的模拟接口。
 
 ### 给手写页面绑定数据
 

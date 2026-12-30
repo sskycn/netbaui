@@ -12,8 +12,17 @@ export function sortable(field, direction) {
   };
 }
 
-export function bulkDelete(operation) {
-  return ({toolbar, table, operations, can, notify, signal,rowKey}) => {
+// Only pages with batch actions need the selection API. Keep the Table
+// handle local to this adapter so ordinary pages can specialize their table.
+export function bulkDelete(operation, createTable) {
+  const views = new WeakMap();
+  function create(target, options) {
+    const labels = { ...options.labels, selected:'条已选', select:'选择', selectPage:'选择本页', clearSelection:'清除选择' };
+    const table = createTable(target, { ...options, selection:'multiple', labels });
+    views.set(target, table);
+    return table;
+  }
+  function mount({toolbar, target, operations, can, notify, signal, rowKey}) {
     const op=operations.find(item=>item.id===operation);
     if(!op)return;
     const trigger=document.createElement('button');
@@ -22,7 +31,7 @@ export function bulkDelete(operation) {
     trigger.textContent='批量删除';
     toolbar.append(trigger);
     trigger.onclick=async()=>{
-      const view=table();
+      const view=views.get(target());
       const rows=view?.getSelectedRows() || [];
       if(!rows.length)return notify('请先选择记录');
       if(!confirm((op.confirm || '确认删除选中的记录？')+' · '+rows.length+' 条'))return;
@@ -44,11 +53,12 @@ export function bulkDelete(operation) {
       } finally {
         if(!signal.aborted){
           trigger.disabled=false;
-          if(view===table()){view.clearSelection();await view.refresh();}
+          if(view===views.get(target())){view.clearSelection();await view.refresh();}
         }
       }
     };
-  };
+  }
+  return {create, mount};
 }
 
 export function imageUpload(field, name, path, result, request) {

@@ -60,7 +60,12 @@ export function validate(model){
     if(['shared','resource'].includes(s.type))check(s.module,'请指定项目模块');
     for(const key of [s.path,s.filter,s.sort,s.select])if(key)check(path.test(key),'字段路径无效');
   }
+  const visibility=new Set();
   for(const b of bindings){
+    if(isVisibility(b) || b.kind==='style' && b.key==='display'){
+      check(!visibility.has(b.target),'同一元素只能设置一种显示条件或 display 绑定');
+      visibility.add(b.target);
+    }
     const s=names.get(b.source);
     check(s && b.target,'请选择数据源和元素');
     check(!b.path || path.test(b.path),'绑定路径无效');
@@ -95,6 +100,7 @@ export function validate(model){
     }
   }
 }
+const isVisibility=b=>['show','loading','empty','error','retry'].includes(b.kind);
 const q=JSON.stringify;
 const declaration=model=>'const pageData = '+JSON.stringify(model,null,2)+';\n';
 export function parseModule(text){
@@ -141,8 +147,13 @@ export function emit(model,debug){
       if(s.type==='query')observe.push('watch('+id+', value => { const url = new URL(location.href); if (value == null || value === "") url.searchParams.delete('+key+'); else url.searchParams.set('+key+', value); history.replaceState(history.state, "", url); });');
     }
     if(s.type==='derived'){
-      init.push('function '+read+'() { set('+id+', transform('+ref+', get('+q(s.from)+'))); }',read+'();');
-      for(const dep of deps)observe.push('watch('+q(dep)+', '+read+');');
+      const value='transform('+ref+', get('+q(s.from)+'))';
+      const trackStatus=remote && bindings.some(isVisibility);
+      const derive=trackStatus
+        ? 'publish('+id+', '+value+', status.get('+q(s.from)+') || "ready");'
+        : 'set('+id+', '+value+');';
+      init.push('function '+read+'() { '+derive+' }',read+'();');
+      for(const dep of deps)observe.push((trackStatus && dep===s.from?'view':'watch')+'('+q(dep)+', '+read+');');
     }
     if(['api','resource'].includes(s.type)){
       const fixture=debug?.mocks?.get(s.name);
@@ -161,13 +172,13 @@ export function emit(model,debug){
     const handler={
       text:'el.textContent = String(value ?? "");',
       href:'link(el, "href", value);',src:'link(el, "src", value);',
-      show:'el.hidden = !value;',attr:'if (value == null || value === false) el.removeAttribute(b.key); else el.setAttribute(b.key, String(value));',
+      show:'visible(el, !!value);',attr:'if (value == null || value === false) el.removeAttribute(b.key); else el.setAttribute(b.key, String(value));',
       style:'if (!/url|var|[;{}\\\\]/i.test(String(value))) el.style.setProperty(b.key, String(value ?? ""));',
       value:'if (el.type === "checkbox") el.checked = !!value; else if (el.value !== String(value ?? "")) el.value = value ?? "";',
       repeat:'fillRows(el, value, b);',list:'repeat(el, value, b);',options:'options(el, value, b);',table:'table(el, value, b);',
       form:'for (const field of el.elements) if (value && field.name && Object.hasOwn(value, field.name) && !["file","password"].includes(field.type)) { if (field.type === "checkbox") field.checked = !!value[field.name]; else field.value = value[field.name] ?? ""; }',
-      loading:'el.hidden = status !== "loading";',empty:'el.hidden = status !== "ready" || !(value == null || value === "" || Array.isArray(value) && !value.length);',
-      error:'el.hidden = status !== "error";',retry:'el.hidden = status !== "error";'
+      loading:'visible(el, status === "loading");',empty:'visible(el, status === "ready" && (value == null || value === "" || Array.isArray(value) && !value.length));',
+      error:'visible(el, status === "error");',retry:'visible(el, status === "error");'
     }[kind];
     check(typeof handler==='string','无法识别的绑定类型');
     run.push('bind('+ref+', (el, value, status, b) => { '+handler+' });');
@@ -179,8 +190,8 @@ export function emit(model,debug){
     const value='resolve('+ref+'.value, event, result)';
     const body={
       set:'set('+target+', '+value+');',
-      request:'result = await load('+target+', false, event);',
-      refresh:'result = await load('+target+', true, event);',
+      request:'pending = '+target+'; result = await load(pending, false, event); pending = undefined;',
+      refresh:'pending = '+target+'; result = await load(pending, true, event); pending = undefined;',
       cancel:'resources.get('+target+').clear();',
       message:'message('+value+');',
       open:'element('+target+').showModal();',close:'element('+target+').close();',
@@ -196,15 +207,15 @@ export function emit(model,debug){
     run.push((e.on==='load'?'async function ready'+i+'(event) {':'listen('+q(e.target)+', '+q(e.on)+', async event => {')+`
   ${e.on==='submit'?'event.preventDefault();':''}
   ${e.when?'if (!get('+q(e.when)+')) return;':''}
-  let result;
+  let result, pending;
   try {
     ${seq('steps')}
     ${seq('success')}
   } catch (error) {
-    if (signal.aborted || error.name === 'AbortError') return;
-    ${trace('错误',q(e.target),'error.message')}
-    result = error.message;
-    ${e.failure.length?seq('failure'):'message(result);'}
+    if (signal.aborted || error?.name === 'AbortError') return;
+    result = error?.message || String(error);
+    ${trace('错误',q(e.target),'result')}
+    ${e.failure.length?seq('failure'):'message(result, pending);'}
   }
 ${e.on==='load'?'}\nready'+i+'();':'});'}`);
   });
@@ -214,6 +225,7 @@ ${e.on==='load'?'}\nready'+i+'();':'});'}`);
     (sources.some(s=>s.type==='derived')?transform:'')+
     (api?transport:'')+(remote?resources(debug):'')+
     (bindings.length?render(debug):remote?'function redraw() {}\n':'')+
+    (bindings.some(isVisibility)?visibility:'')+
     (kinds.has('href')||kinds.has('src')||kinds.has('list')?links:'')+
     (kinds.has('repeat')?repeatedFields:'')+(kinds.has('list')?repeat:'')+(kinds.has('options')?options:'')+(kinds.has('table')?table:'')+
     (events.length?actions:'')+
@@ -324,12 +336,18 @@ const resources=debug=>`
 const resources = new Map();
 const loaders = new Map();
 const ignore = () => {};
+function publish(name, value, next) {
+  const changed = status.get(name) !== next;
+  status.set(name, next);
+  if (!states.get(name).set(value) && changed) redraw(name);
+}
 async function load(name, refresh, event) {
   return loaders.get(name)(refresh, event);
 }
 function connect(s, resource, owned) {
   const name = s.name;
   resources.set(name, resource);
+  status.set(name, resource.get().status);
   loaders.set(name, (refresh, event) => {
     const map = values => Object.fromEntries(Object.entries(values || {}).map(([key, v]) => [key, resolve(v, event)]));
     const query = map(s.params);
@@ -348,8 +366,7 @@ function connect(s, resource, owned) {
     const error = snapshot.status === 'error';
     const value = snapshot.status === 'ready' ? read(snapshot.data, s.path) : undefined;
     const missing = snapshot.status === 'ready' && s.path && value === undefined;
-    status.set(name, missing ? 'error' : snapshot.status);
-    if (!states.get(name).set(value)) redraw(name);
+    publish(name, value, missing ? 'error' : snapshot.status);
     if (error || missing) message(error ? snapshot.error?.message || 'Request failed' : 'Missing field: ' + s.path, name);
     else if (snapshot.status === 'ready') {
       const out = document.querySelector('output[data-feedback]');
@@ -367,6 +384,11 @@ const views = new Map();
 function redraw(name) {
   for (const draw of views.get(name) || []) draw();
 }
+function view(name, draw) {
+  if (!views.has(name)) views.set(name, []);
+  views.get(name).push(draw);
+  watch(name, draw);
+}
 function bind(b, update) {
   const el = element(b.target);
   const owner = pageData.sources.find(s => s.name === b.source)?.owner;
@@ -382,11 +404,24 @@ function bind(b, update) {
     update(el, value, status.get(b.source) || 'ready', b);
     ${debug?'trace("绑定", b.target, {source:b.source, path:b.path, kind:b.kind});':''}
   }
-  if (!views.has(b.source)) views.set(b.source, []);
-  views.get(b.source).push(draw);
-  watch(b.source, draw);
+  view(b.source, draw);
   if (b.lookup) watch(b.lookup, draw);
   draw();
+}
+`;
+// Author CSS (including inline flex/grid) can override the UA hidden rule.
+// Preserve the original value and priority across any number of redraws.
+const visibility=`
+const hiddenDisplays = new WeakMap();
+function visible(el, show) {
+  el.hidden = !show;
+  if (!show && !hiddenDisplays.has(el)) {
+    hiddenDisplays.set(el, [el.style.display, el.style.getPropertyPriority('display')]);
+    el.style.setProperty('display', 'none', 'important');
+  } else if (show && hiddenDisplays.has(el)) {
+    el.style.setProperty('display', ...hiddenDisplays.get(el));
+    hiddenDisplays.delete(el);
+  }
 }
 `;
 const links=`

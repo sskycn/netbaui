@@ -359,7 +359,11 @@ impl Interactions {
             ));
         }
         if !self.bulk.is_empty() {
-            v.push(("bulk", "bulkDelete", json!(self.bulk).to_string()));
+            v.push((
+                "bulk",
+                "bulkDelete",
+                format!("{}, createTable", json!(self.bulk)),
+            ));
         }
         if !self.detail.is_empty() {
             v.push(("route", "detailRoute", json!(self.detail).to_string()));
@@ -1055,7 +1059,13 @@ fn module(page: &Page) -> String {
     if pager {
         out.push_str("import { createPager } from './_paging.js';\n");
     }
-    let table = if list { "createTable" } else { "null" };
+    let table = if !list {
+        "null"
+    } else if calls.iter().any(|(key, _, _)| *key == "bulk") {
+        "mapping.bulk.create"
+    } else {
+        "createTable"
+    };
     let mut mapping = json!({"rowKey":page.row_key,"rows":page.rows,"total":page.total,"pageKey":page.page_key,"sizeKey":page.size_key,
         "columns":page.columns.iter().filter(|f|f.visible).map(|f|{
             let mut column = json!({"name":f.name,"label":f.label});

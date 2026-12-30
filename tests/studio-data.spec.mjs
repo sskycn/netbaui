@@ -330,7 +330,7 @@ test('native controller connects computed data, URL, actions, failure and a Type
 
 test('inert data stays static, requests coalesce and writes cannot race or use the GET cache',async({page})=>minimal(async(studio,app,cwd)=>{
   const {emit}=await import('../compiler/rust/src/dev/studio/data-source.js');
-  const buttons='<button id="read">Read</button><button id="post">Write</button><button id="cancel">Cancel</button><span id="busy">Busy</span><p id="result"></p>';
+  const buttons='<button id="read">Read</button><button id="post">Write</button><button id="cancel">Cancel</button><span id="busy">Busy</span><button class="nb-button" style="display:inline-flex!important;color:red" id="retry">Retry</button><p id="none">None</p><p id="result"></p>';
   const file=entry(cwd);
   writeFileSync(file,html(buttons));
   await page.goto(studio+'workbench');
@@ -349,7 +349,13 @@ test('inert data stays static, requests coalesce and writes cannot race or use t
   const events=[['read','items'],['post','save'],['cancel','items']].map(([target,name])=>({
     on:'click',target,steps:[{kind:target==='cancel'?'cancel':'request',target:name}],success:[],failure:[]
   }));
-  const bindings=[{source:'items',target:'busy',kind:'loading'},{source:'save',target:'result',kind:'text'}];
+  sources.push({type:'derived',name:'matches',from:'items'});
+  const bindings=[
+    {source:'matches',target:'busy',kind:'loading'},
+    {source:'matches',target:'none',kind:'empty'},
+    {source:'items',target:'retry',kind:'retry'},
+    {source:'save',target:'result',kind:'text'}
+  ];
   writeFileSync(file+'.data.js',emit({sources,events,bindings}));
   writeFileSync(file,html(buttons+'<script type="module" src="./index.html.data.js"></script>'));
   let gets=0,posts=0;
@@ -379,6 +385,24 @@ test('inert data stays static, requests coalesce and writes cannot race or use t
   await held.shift().fulfill({json:'again'});
   await expect(page.locator('#result')).toHaveText('again');
   expect(gets).toBe(1);
+  const retry=page.locator('#retry');
+  await expect(retry).toBeHidden();
+  await expect(page.locator('#none')).toBeHidden();
+  await twice('#read');
+  await expect.poll(()=>gets).toBe(2);
+  await held.shift().fulfill({status:503});
+  await expect(retry).toBeVisible();
+  await expect(page.locator('#busy')).toBeHidden();
+  await expect(page.locator('#none')).toBeHidden();
+  expect(await retry.evaluate(el=>[el.style.display,el.style.getPropertyPriority('display'),el.style.color])).toEqual(['inline-flex','important','red']);
+  await retry.click();
+  await expect.poll(()=>gets).toBe(3);
+  await expect(retry).toBeHidden();
+  await expect(page.locator('#busy')).toBeVisible();
+  await held.shift().fulfill({json:[]});
+  await expect(page.locator('#none')).toBeVisible();
+  await expect(page.locator('#busy')).toBeHidden();
+  await expect(page.locator('output[data-feedback]')).toHaveText('');
 }));
 
 
