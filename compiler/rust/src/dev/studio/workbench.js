@@ -245,7 +245,8 @@ function scan(delay=0){
     art.show(null);
     return;
   }
-  scanTimer=setTimeout(async()=>{
+  const render=async()=>{
+    if(id!==version)return;
     try{
       const {entry,text}=t;
       const data=t.parsed?.text===text?t.parsed.data:await post('work/scan',{entry,text});
@@ -270,7 +271,11 @@ function scan(delay=0){
       }
       if(data.blocked)notice('存在不完整标签，请在源码模式中修正','warning');
     }catch(e){if(id===version) fail(e);}
-  },delay);
+  };
+  // Let visual changes publish their rebased spans before dispatch. Start
+  // the next parse ahead of the project journal's queued write.
+  if(delay)scanTimer=setTimeout(render,delay);
+  else queueMicrotask(render);
 }
 function switchMode(next){
   if(!documentTab && current) next='code';

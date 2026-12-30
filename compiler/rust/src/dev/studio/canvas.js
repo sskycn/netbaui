@@ -617,26 +617,37 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
   }};
 }
 
-// A nonempty plain text replacement cannot change SWC's tree shape.
-// Rebase only later UTF-8 spans. Entity, template and markup changes
-// always take the normal parser path.
+
+// Only changes from the inspector with a known tree shape qualify.
+// Rebase later UTF-8 offsets. Any markup, expression, multiple replacement
+// or hand-written input takes the full SWC parser path.
 function incremental(doc,n,edit){
-  if(!n?.text?.value || n.locked || n.text.start!==edit.start || n.text.end!==edit.end ||
-    !edit.value || /[<>&\r\n\0{}@$]/.test(edit.value) || n.tag==='pre')return;
+  if(!n || doc.blocked)return;
+  const plain=!n.locked && n.tag!=='pre' && n.text?.value && n.text.start===edit.start &&
+    n.text.end===edit.end && edit.value && !/[<>&\r\n\0{}@$]/.test(edit.value);
   const i=Number(n.el.dataset.node);
-  if(doc.nodes[i+1]?.parent!==i || doc.nodes[i+1].tag)return;
+  if(plain && (doc.nodes[i+1]?.parent!==i || doc.nodes[i+1].tag))return;
+  const attr=edit.literal;
+  const style=doc.styles.find(s=>s.plain && s.start<=edit.start && edit.end<=s.end);
+  if(!plain && !attr && !style)return;
+  if(style && (/[<>]/.test(edit.value) || /[<>]/.test(style.text) || doc.entry.endsWith('.nbhtml')))return;
+  if(attr && (attr.node!==n || n.invalid || /[<>&\r\n\0{}@$]/.test(attr.value)))return;
   const delta=length(edit.value)-(edit.end-edit.start);
   const shift=p=>p!=null && p>=edit.end?p+delta:p;
   const span=x=>({...x,start:shift(x.start),end:shift(x.end)});
+  const attrs=fields=>Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,span(v)]));
   const nodes=doc.nodes.map((a,j)=>{
-    if(j===i+1)return {...a,value:edit.value};
+    if(plain && j===i+1)return {...a,value:edit.value};
     if(!a.tag || a.end<edit.end)return a;
-    const b={...span(a),at:shift(a.at),inner:shift(a.inner),close:shift(a.close)};
-    if(a.text)b.text={...span(a.text),value:a===n?edit.value:a.text.value};
-    if(delta && a.start>=edit.end && Object.keys(a.attrs).length){
-      b.attrs=Object.fromEntries(Object.entries(a.attrs).map(([k,v])=>[k,span(v)]));
-    }
+    const b={...span(a),at:attr && a===n?a.at:shift(a.at),inner:shift(a.inner),close:shift(a.close)};
+    if(a.text)b.text={...span(a.text),value:plain && a===n?edit.value:a.text.value};
+    if(attr && a===n){
+      const old=a.attrs[attr.key];
+      b.attrs=attrs(a.attrs);
+      b.attrs[attr.key]={start:old?.start ?? edit.start+1,end:(old?.end ?? edit.start)+delta,value:attr.value};
+    }else if(delta && a.start>=edit.end && Object.keys(a.attrs).length)b.attrs=attrs(a.attrs);
     return b;
   });
-  return {...doc,nodes,root:shift(doc.root),styles:doc.styles.map(span),links:doc.links.map(x=>({...x,at:shift(x.at)}))};
+  const styles=doc.styles.map(s=>s===style?{...s,end:s.end+delta,text:splice(s.text,[{...edit,start:edit.start-s.start,end:edit.end-s.start}])}:span(s));
+  return {...doc,nodes,head:shift(doc.head),body:attrs(doc.body),root:shift(doc.root),styles,links:doc.links.map(x=>({...x,at:shift(x.at)}))};
 }

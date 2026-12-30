@@ -214,3 +214,34 @@ test('dragging a single side and editing a repeated track keep unrelated units a
   await page.getByLabel('居中对齐',{exact:true}).click();
   await expect(code).toHaveValue(/justify-content: center; align-items: center/);
 }));
+
+test('incremental title, style and text edits rebase UTF-8 ranges and fall back on markup',async({page})=>minimal(async(studio,app,cwd)=>{
+  const body='<section><p class="note" title = \'旧\'>Alpha</p><p title="Next">Beta</p></section>';
+  const raw='\uFEFF'+html(body,'.note { /* 保留 */ margin: 1rem; }').replace('<body>','<body>\r\n<!-- keep -->\r\n');
+  writeFileSync(path(cwd),raw);
+  await page.goto(studio+'workbench');
+  const frame=page.frameLocator('#canvas'),first=frame.locator('p').first(),last=frame.locator('p').last();
+  await first.click();
+  let scans=0;
+  page.on('request',r=>{if(r.url().endsWith('/work/scan'))scans++;});
+  await property(page,'标题','山间 🚃');
+  await expect(first).toHaveAttribute('title','山间 🚃');
+  await property(page,'外边距','2.25rem');
+  await expect(first).toHaveCSS('margin-left','36px');
+  await property(page,'无障碍名称','一');
+  await expect(first).toHaveAttribute('aria-label','一');
+  await property(page,'文本','春季');
+  await expect(first).toHaveText('春季');
+  await last.click();
+  await property(page,'标题','After');
+  await expect(last).toHaveAttribute('title','After');
+  expect(scans).toBe(0);
+  await property(page,'文本','B & C');
+  await expect(last).toHaveText('B & C');
+  expect(scans).toBeGreaterThan(0);
+  await page.locator('#save').click();
+  await submit(page).click();
+  await expect(page.locator('#dirty')).toHaveText('已保存');
+  expect(readFileSync(path(cwd),'utf8')).toBe(raw.replace('<p class','<p aria-label="一" class')
+    .replace("'旧'","'山间 🚃'").replace('1rem','2.25rem').replace('Alpha','春季').replace('Next','After').replace('Beta','B &amp; C'));
+}));
