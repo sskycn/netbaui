@@ -223,6 +223,14 @@ pub struct Page {
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Field {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) fields: Vec<Field>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) items: Option<Box<Field>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) min_items: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) max_items: Option<u32>,
     pub(super) name: String,
     pub(super) label: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1189,6 +1197,38 @@ fn module(page: &Page) -> String {
     out
 }
 
+fn standalone(title: &str, include: &str) -> String {
+    format!(
+        "<!doctype html>\n<html lang=\"zh-CN\" data-nb-theme=\"system\"><head>\n  <meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n  <title>{title}</title>\n</head><body class=\"nb-body\">\n<main class=\"nb-page\"><h1 class=\"nb-heading\">{title}</h1>\n  {include}\n</main></body></html>\n"
+    )
+}
+fn entry_script(slug: &str) -> String {
+    let selector = format!("nb-{slug}-resource");
+    format!(
+        "import {{ request }} from './api.js';\nimport {{ start }} from './generated/{slug}.js';\n\n// Supply application-specific visibility rules here. Authorize requests on the server.\nconst can = (operation, row) => true;\nconst view = start(document.getElementById('{selector}'), request, can);\nfunction leave(event) {{\n  if (event.persisted) return;\n  window.removeEventListener('pagehide', leave);\n  view.destroy();\n}}\nwindow.addEventListener('pagehide', leave);\n"
+    )
+}
+
+// Offer the original, project-owned wrappers for a strict source comparison.
+// A customized wrapper is never rewritten by the application template.
+pub(super) fn wrappers(ws: &Workspace) -> Value {
+    let mut result = json!({});
+    if ws.layout.is_none() {
+        for p in ws.saved() {
+            let slug = &p.slug;
+            let entry = format!("{}/{slug}/index.html", ws.pages);
+            let fragment = format!("{}/generated/{slug}.html", ws.layouts);
+            let include = format!(
+                "<nb-include src=\"{}\"></nb-include>",
+                relative(&entry, &fragment)
+            );
+            result[slug] = json!({"page":standalone(&escape(&p.title),&include),"script":entry_script(slug),
+                "writes":p.operations.iter().filter(|o|o.method!="GET").map(|o|&o.id).collect::<Vec<_>>()});
+        }
+    }
+    result
+}
+
 pub fn page(ws: &mut Workspace, plan: &mut Plan, page: &Page, attach: bool) -> Result<()> {
     page.validate()?;
     let slug = &page.slug;
@@ -1209,9 +1249,7 @@ pub fn page(ws: &mut Workspace, plan: &mut Plan, page: &Page, attach: bool) -> R
         plan.notes.push(format!(
             "独立页面 {slug}/index.html · 请在项目导航中添加链接"
         ));
-        format!(
-            "<!doctype html>\n<html lang=\"zh-CN\" data-nb-theme=\"system\"><head>\n  <meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n  <title>{title}</title>\n</head><body class=\"nb-body\">\n<main class=\"nb-page\"><h1 class=\"nb-heading\">{title}</h1>\n  {include}\n</main></body></html>\n"
-        )
+        standalone(&title, &include)
     };
     if ws.layout.is_none()
         && attach
@@ -1250,9 +1288,7 @@ pub fn page(ws: &mut Workspace, plan: &mut Plan, page: &Page, attach: bool) -> R
         "{link}<section class=\"nb-stack\" id=\"{selector}\" aria-label=\"{title}\"{attributes}></section>\n<script type=\"module\" src=\"{}\"></script>\n",
         relative(&fragment, &script)
     );
-    let main = format!(
-        "import {{ request }} from './api.js';\nimport {{ start }} from './generated/{slug}.js';\n\n// Supply application-specific visibility rules here. Authorize requests on the server.\nconst can = (operation, row) => true;\nconst view = start(document.getElementById('{selector}'), request, can);\nfunction leave(event) {{\n  if (event.persisted) return;\n  window.removeEventListener('pagehide', leave);\n  view.destroy();\n}}\nwindow.addEventListener('pagehide', leave);\n"
-    );
+    let main = entry_script(slug);
     if ws.previous(slug).is_none()
         && (ws.source(&entry)?.is_some()
             || ws.source(&script)?.is_some()

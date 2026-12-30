@@ -4,6 +4,7 @@ mod contract;
 mod dictionary;
 mod document;
 mod generate;
+mod impact;
 mod links;
 mod media;
 pub(crate) mod openapi;
@@ -82,7 +83,10 @@ fn edit(
         "/work/tree" | "/work/read" | "/work/search" => work::inspect(&workspace, path, body),
         "/work/drafts" => recovery::handle(&workspace, body),
         "/work/media" => work::gallery(&workspace, index),
+        "/work/wrappers" => Ok(generate::wrappers(&workspace)),
+        "/work/deliver" => work::deliver(&workspace, options, body),
         "/work/diagnose" => work::diagnose(&workspace, options, body),
+        "/work/impact" => impact::inspect(&workspace, index, body),
         "/work/uses" => Ok(json!(index.analyze(&workspace, None)?)),
         "/work/preview" => work::preview(&workspace, options, body, draft),
         "/work/build" => dispatch(tx, None, true),
@@ -193,7 +197,10 @@ impl Studio {
                 let mut index = links::Index::default();
                 for (request, body, remote) in jobs {
                     let (error_status, result) = match request.url() {
-                        "/document" => (422, document::editor(body, remote)),
+                        "/document" | "/models" => (
+                            422,
+                            document::editor(body, remote, request.url() == "/models"),
+                        ),
                         "/reconcile" => (422, sync::compare(&body)),
                         path => (
                             409,
@@ -228,8 +235,8 @@ impl Studio {
                 for mut req in listener.incoming_requests() {
                     let matches = |name, val: &str| header_is(&req, name, val);
                     let path = req.url().to_owned();
-                    let file =
-                        path == "/document" && matches("Content-Type", "application/octet-stream");
+                    let file = (path == "/document" || path == "/models")
+                        && matches("Content-Type", "application/octet-stream");
                     if !matches("Host", &host) {
                         respond(req, 403, "text/plain", b"Forbidden");
                     } else if req.method() == &Method::Get {
@@ -269,6 +276,14 @@ impl Studio {
                             "/lookups.js" => ("text/javascript", include_bytes!("lookups.js")),
                             "/designer.css" => ("text/css", include_bytes!("designer.css")),
                             "/batch.css" => ("text/css", include_bytes!("batch.css")),
+                            "/application.js" => {
+                                ("text/javascript", include_bytes!("application.js"))
+                            }
+                            "/application-source.js" => {
+                                ("text/javascript", include_bytes!("application-source.js"))
+                            }
+                            "/inventory.js" => ("text/javascript", include_bytes!("inventory.js")),
+                            "/content.js" => ("text/javascript", include_bytes!("content.js")),
                             "/data.js" => ("text/javascript", include_bytes!("data.js")),
                             "/data-code.js" => ("text/javascript", include_bytes!("data-code.js")),
                             "/data-v1.js" => ("text/javascript", include_bytes!("data-v1.js")),
@@ -332,8 +347,11 @@ impl Studio {
                                 | "/work/build"
                                 | "/work/preview"
                                 | "/work/drafts"
+                                | "/work/impact"
                                 | "/work/uses"
                                 | "/work/media"
+                                | "/work/wrappers"
+                                | "/work/deliver"
                                 | "/work/diagnose"
                                 | "/work/plan"
                                 | "/source"
@@ -342,6 +360,7 @@ impl Studio {
                                 | "/plan"
                                 | "/apply"
                                 | "/document"
+                                | "/models"
                                 | "/reconcile"
                                 | "/batch"
                                 | "/batch/source"

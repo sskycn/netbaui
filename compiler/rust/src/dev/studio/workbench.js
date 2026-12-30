@@ -831,6 +831,20 @@ async function start(){
 start().catch(fail);
 
 let multiple=false,debugData=false;
+$('application').onclick=async()=>{
+  if(busy)return;
+  try{
+    const {application}=await import('./application.js');
+    await application({tree,tabs,ask,changed,notice,async commit(files){
+      if(busy || !files.length)return;
+      if(tabs.size+files.filter(f=>!tabs.has(f.entry)).length>48)throw Error('请关闭部分标签页，或分批生成');
+      if(files.some(f=>f.file?.managed || f.file?.conflict || (tabs.has(f.entry) && tabs.get(f.entry).text!==f.file?.text)))throw Error('文件已变化或只读，请重新核对');
+      const edits=files.map(f=>({t:tabs.get(f.entry) || createTab(f.entry,f.file),text:f.text,create:!f.file}));
+      editsHistory.commit(edits);
+      await review();
+    }});
+  }catch(e){fail(e);}
+};
 $('data-center').onclick=()=>dataEditor();
 async function dataEditor(n,initial){
   const t=current;

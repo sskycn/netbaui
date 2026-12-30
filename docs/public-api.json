@@ -54,7 +54,7 @@
     "properties": 73,
     "tokens": 49,
     "modules": 80,
-    "edges": 183
+    "edges": 184
   },
   "initialization": {
     "core": {
@@ -2237,7 +2237,7 @@
     "data/values.js": ["data/query.js"],
     "data/view.js": ["components/dropdown.js","components/loading.js","core/dom.js","data/controls.js"],
     "declarative.js": ["components/accordion.js","components/collapse.js","components/dialog.js","components/drawer.js","components/dropdown.js","components/popover.js","components/tabs.js","components/tooltip.js","core/dom.js"],
-    "form/binding.js": ["form/fields.js"],
+    "form/binding.js": ["data/values.js","form/fields.js"],
     "form/errors.js": ["core/dom.js","form/fields.js"],
     "form/fields.js": [],
     "form/render.js": ["core/dom.js","form/fields.js"],

@@ -126,9 +126,9 @@ pub fn import(bytes: Vec<u8>, remote: bool) -> Result<Value> {
     Ok(json!({"document":document,"format":format,"digest":super::store::hash(text)}))
 }
 
-pub(super) fn editor(bytes: Vec<u8>, remote: bool) -> Result<Value> {
+pub(super) fn editor(bytes: Vec<u8>, remote: bool, nested: bool) -> Result<Value> {
     let result = import(bytes, remote)?;
-    let parsed = super::contract::parse(&result["document"], &Default::default())?;
+    let parsed = super::contract::parse_with(&result["document"], &Default::default(), nested)?;
     Ok(
         json!({"groups":parsed.groups,"endpoints":super::dictionary::endpoints(&parsed.groups),"warnings":parsed.warnings,"format":result["format"],"digest":result["digest"]}),
     )

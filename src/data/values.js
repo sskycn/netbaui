@@ -57,7 +57,16 @@ export function aggregate(values, op, { precision, rounding, exact, invalid } = 
 function key(v, type) {
   if (v == null || v === '') return null;
   if (type === 'decimal') return decimal(v);
-  if (type === 'number' || type === 'integer') return decimal(v) && Number.isFinite(+v) ? +v : null;
+  if (type === 'integer') {
+    if (typeof v === 'number') return Number.isSafeInteger(v) ? v : null;
+    const d = decimal(v);
+    if (!d) return null;
+    const divisor = 10n ** BigInt(d.scale);
+    if (d.n % divisor) return null;
+    const n = d.n / divisor;
+    return n < -9007199254740991n || n > 9007199254740991n ? null : Number(n);
+  }
+  if (type === 'number') return decimal(v) && Number.isFinite(+v) ? +v : null;
   if (type === 'boolean') return [true, 'true', 1, '1'].includes(v) ? 1 : [false, 'false', 0, '0'].includes(v) ? 0 : null;
   if (type === 'date' || type === 'datetime') {
     if (typeof v !== 'string' || !validDate(v.slice(0,10))) return null;
@@ -69,15 +78,34 @@ function key(v, type) {
 export function convert(value, field) {
   if (!field) return value;
   if (value == null || value === '') {
+    if (value === null && field.nullable) return null;
     if (field.required) throw new TypeError('Required: ' + field.name);
     return value;
   }
   const type = field.kind;
   if (type === 'array') {
     if (!Array.isArray(value)) throw new TypeError('Expected array: ' + field.name);
-    return value;
+    if (field.minItems != null && value.length < field.minItems || field.maxItems != null && value.length > field.maxItems) {
+      throw new RangeError('Array size: ' + field.name);
+    }
+    if (!field.items) return value;
+    return value.map((v, i) => convert(v, { ...field.items, required:true, name:field.name + '[' + i + ']' }));
   }
-  if (Array.isArray(value)) return value.map(v => convert(v, field));
+  if (type === 'object') {
+    if (typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Expected object: ' + field.name);
+    const out = { ...value };
+    for (const f of field.fields || []) {
+      if (!Object.hasOwn(value, f.name) && !f.required) continue;
+      const v = Object.hasOwn(value, f.name) ? value[f.name] : undefined;
+      Object.defineProperty(out, f.name, {value:convert(v, {...f, name:field.name + '.' + f.name}), enumerable:true, writable:true, configurable:true});
+    }
+    return out;
+  }
+  if (Array.isArray(value)) {
+    if (field.place === 'query' || !field.kind) return value.map(v => convert(v, field));
+    throw new TypeError('Unexpected array: ' + field.name);
+  }
+  if (typeof value === 'object') throw new TypeError('Unexpected object: ' + field.name);
   const k = key(value, type);
   const size = field.minLength != null || field.maxLength != null ? Array.from(String(value)).length : 0;
   const exceeds = (bound, direction) => {

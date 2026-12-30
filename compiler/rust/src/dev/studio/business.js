@@ -29,76 +29,108 @@ export function bulkDelete(operation, createTable, workers = 1, path, request) {
     trigger.type='button';
     trigger.className='nb-button nb-button-danger';
     trigger.textContent='批量删除';
-    const stop=document.createElement('button'), retry=document.createElement('button');
-    stop.type=retry.type='button';
-    stop.className=retry.className='nb-button';
-    stop.textContent='取消批量操作';
-    retry.textContent='重试失败项';
-    stop.hidden=retry.hidden=true;
-    toolbar.append(trigger,stop,retry);
-    let failed=[];
-    trigger.onclick=()=>remove(views.get(target())?.getSelectedRows() || []);
-    retry.onclick=()=>remove(failed);
-    async function remove(rows){
-      if(trigger.disabled || signal.aborted)return;
-      if(!rows.length)return notify('请先选择记录');
+    function control(text){
+      const button=document.createElement('button');
+      button.type='button';
+      button.className='nb-button';
+      button.textContent=text;
+      button.hidden=true;
+      return button;
+    }
+    const stop=control('取消批量操作'), retry=control('重试失败项'), resume=control('继续未执行项');
+    toolbar.append(trigger,stop,retry,resume);
+    // Unknown writes must be reconciled on the server, never auto-replayed.
+    const failed=new Map(), waiting=new Map(), unknown=new Set(), done=new Set();
+    let busy=false;
+    trigger.onclick=()=>remove(views.get(target())?.getSelectedRows() || [],'new');
+    retry.onclick=()=>remove([...failed.values()],'retry');
+    resume.onclick=()=>remove([...waiting.values()],'resume');
+    async function remove(input,kind){
+      if(busy || signal.aborted)return;
+      const unique=new Map(input.map(row=>[row[rowKey],row]));
+      const rows=[...unique.values()].filter(row=>!unknown.has(row[rowKey]) && !done.has(row[rowKey]) &&
+        (kind!=='new' || !waiting.has(row[rowKey]) && !failed.has(row[rowKey])));
+      if(!rows.length)return notify(input.length?'请核对已处理记录，或使用继续和重试按钮':'请先选择记录');
       if(!confirm((op.confirm || '确认删除选中的记录？')+' · '+rows.length+' 条'))return;
-      const view=views.get(target());
-      const controller=new AbortController();
+      const view=views.get(target()), controller=new AbortController();
       const active=AbortSignal.any([signal,controller.signal]);
       stop.onclick=()=>controller.abort();
-      trigger.disabled=retry.hidden=true;
+      busy=trigger.disabled=retry.hidden=resume.hidden=true;
       stop.hidden=false;
-      let completed=0,uncertain=0,cursor=0;
-      failed=[];
-      const permitted=row=>can(op.id,row) && ['number','string'].includes(typeof row[rowKey]) && !['', '.', '..'].includes(String(row[rowKey]));
-      const progress=()=>{if(!signal.aborted)notify('已处理 '+(completed+failed.length+uncertain)+' / '+rows.length);};
-      function success(){
-        completed++;
-        if(!signal.aborted)op.onSuccess?.();
+      for(const row of rows){
+        failed.delete(row[rowKey]);
+        waiting.set(row[rowKey],row);
+      }
+      let cursor=0,completed=0,settled=0,refreshError=false,callbackError=false;
+      const progress=()=>{if(!signal.aborted)notify('已处理 '+settled+' / '+rows.length);};
+      const rejected=e=>e?.kind==='business' || e?.status>=400 && e.status<500 && e.status!==408;
+      function finish(row,outcome){
+        const id=row[rowKey];
+        waiting.delete(id);
+        settled++;
+        if(outcome==='failed')failed.set(id,row);
+        else if(outcome==='unknown')unknown.add(id);
+        else{
+          completed++;
+          done.add(id);
+          try{if(!signal.aborted)op.onSuccess?.();}catch{callbackError=true;}
+        }
+      }
+      function permitted(row){
+        const id=row[rowKey];
+        try{return (typeof id==='string' || Number.isSafeInteger(id)) && !['', '.', '..'].includes(String(id)) && can(op.id,row);}
+        catch{return false;}
       }
       async function worker(){
         while(cursor<rows.length && !active.aborted){
           const row=rows[cursor++];
-          if(!permitted(row))failed.push(row);
-          else {
+          if(!permitted(row))finish(row,'failed');
+          else{
             try{
               await op.run({id:row[rowKey],query:{},signal:active});
-              success();
-            }catch(e){
-              // Never replay a write with an unknown outcome.
-              if(e.status>=400 && e.status<500 || e.kind==='business')failed.push(row);
-              else uncertain++;
-            }
+              finish(row,'done');
+            }catch(e){finish(row,rejected(e)?'failed':'unknown');}
           }
           progress();
         }
       }
-      try {
-        progress();
-        if(path){
-          const batch=[];
-          for(const row of rows)(permitted(row)?batch:failed).push(row);
-          if(batch.length){
-            const ids=batch.map(row=>row[rowKey]);
-            const result=await request({operation:operation+'Batch',method:'POST',path,query:{},body:{ids},signal:active});
-            const known=new Set(ids);
-            if(result!=null && (!Array.isArray(result.failed) || result.failed.some(id=>!known.has(id))))throw new Error('Unknown response');
-            const rejected=new Set(result?.failed);
-            for(const row of batch)if(rejected.has(row[rowKey]))failed.push(row);else success();
-          }
-        }else await Promise.all(Array.from({length:Math.min(workers,rows.length)},worker));
-      }catch{
-        uncertain=rows.length-completed-failed.length;
-      }finally{
-        if(!signal.aborted){
-          stop.hidden=true;
-          if(view && view===views.get(target())){view.clearSelection();await view.refresh();}
-          trigger.disabled=false;
-          retry.hidden=!failed.length;
-          notify('已删除 '+completed+' 条'+(active.aborted?' · 已取消':'')+(failed.length?' · 失败 '+failed.length+' 条':'')+
-            (uncertain?' · '+uncertain+' 条结果不明，请核对服务端':''));
+      async function batch(){
+        const selected=[];
+        for(const row of rows)if(permitted(row))selected.push(row);else finish(row,'failed');
+        if(!selected.length || active.aborted)return;
+        const ids=selected.map(row=>row[rowKey]);
+        let failures;
+        try{
+          const result=await request({operation:operation+'Batch',method:'POST',path,query:{},body:{ids},signal:active});
+          if(result!=null && (!Array.isArray(result.failed) || result.failed.some(id=>!unique.has(id) || failed.has(id))))throw new Error('Unknown response');
+          failures=new Set(result?.failed);
+        }catch(e){
+          for(const row of selected)finish(row,rejected(e)?'failed':'unknown');
+          return;
         }
+        for(const row of selected)finish(row,failures.has(row[rowKey])?'failed':'done');
+      }
+      try{
+        progress();
+        if(path)await batch();
+        else await Promise.all(Array.from({length:Math.min(workers,rows.length)},worker));
+      }finally{
+        stop.hidden=true;
+        stop.onclick=null;
+        try{
+          if(!signal.aborted && view && view===views.get(target())){
+            view.clearSelection();
+            await view.refresh();
+          }
+        }catch{refreshError=true;}
+        finally{
+          busy=trigger.disabled=false;
+          retry.hidden=!failed.size;
+          resume.hidden=!waiting.size;
+        }
+        if(!signal.aborted)notify('已删除 '+completed+' 条'+(active.aborted?' · 已取消':'')+
+          ' · 失败 '+failed.size+' 条 · 未执行 '+waiting.size+' 条 · '+unknown.size+' 条结果不明'+
+          (unknown.size?'，请核对服务端':'')+(refreshError?' · 刷新失败，请手动刷新':'')+(callbackError?' · 成功回调失败':''));
       }
     }
   }

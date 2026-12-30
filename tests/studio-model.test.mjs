@@ -109,3 +109,93 @@ test('shared source round trips without executing or replacing custom TypeScript
   assert.deepEqual(parseModule(emit(page)).model,page);
   assert.doesNotMatch(emit(page),/trace\(|postMessage|mock|actionRunner|createTable/i);
 });
+
+test('integer conversion checks the coefficient before binary rounding at both limits',()=>{
+  const int=v=>convert(v,{name:'qty',kind:'integer',required:true});
+  for(const raw of ['9007199254740991.1','9007199254740992','-9007199254740992','1.00000000000000001','-2.0000000000000001','1e-324','0x10','Infinity'])assert.throws(()=>int(raw),TypeError);
+  assert.equal(int('90071992547409910e-1'),Number.MAX_SAFE_INTEGER);
+  assert.equal(int('-9.007199254740991e15'),Number.MIN_SAFE_INTEGER);
+  assert.equal(int('0.000e-324'),0);
+  assert.equal(int('-.005e3'),-5);
+});
+test('nested order models round trip through source, validation and TypeScript',()=>{
+  const lines={place:'body',kind:'array',name:'lines',minItems:1,maxItems:2,items:{name:'item',kind:'object',fields:[
+    {name:'price',kind:'decimal',required:true},{name:'qty',kind:'integer',required:true,min:1},{name:'note',kind:'string',nullable:true,required:true}
+  ]}};
+  const row={price:'9007199254740993.0001',qty:'3.0',note:null};
+  const code=catalogSource({items:{orders:{method:'POST',url:'/orders',fields:[lines]}},defaults:{}});
+  assert.match(code,/Array<\{ "price": string; "qty": number; "note": string \| null \}>/);
+  assert.deepEqual(convert([row],readCatalog(code).items.orders.fields[0]),[{...row,qty:3}]);
+  for(const bad of [null,{},[],[row,row,row],[{...row,qty:'0.99999999999999999'}],[{...row,qty:0}],[{...row,note:undefined}],[null]])assert.throws(()=>convert(bad,{...lines,required:true}));
+});
+test('large fan-out runs once per task in phase and dependency order',()=>{
+  const {task,flush}=scheduler(new AbortController().signal);
+  let count=0;
+  const all=Array.from({length:12000},(_,i)=>task(()=>assert.equal(count++,i)));
+  const draw=task(()=>assert.equal(count,12000),2);
+  draw();
+  for(const enqueue of all.reverse()){enqueue();enqueue();}
+  flush();
+  assert.equal(count,12000);
+});
+test('bulk cancellation preserves pending rows, retries only definite failures and releases controls on refresh error',async t=>{
+  const {bulkDelete}=await import('../compiler/rust/src/dev/studio/business.js');
+  const rows=[1,2,3,4].map(id=>({id})),calls=[],buttons=[],target={};
+  const before=[globalThis.document,globalThis.confirm];
+  t.after(()=>{[globalThis.document,globalThis.confirm]=before;});
+  globalThis.document={createElement:()=>({})};
+  globalThis.confirm=()=>true;
+  const view={getSelectedRows:()=>rows,clearSelection(){},async refresh(){throw Error('offline');}};
+  const bulk=bulkDelete('remove',()=>view);
+  bulk.create(target,{});
+  let status='',attempt=0;
+  bulk.mount({target:()=>target,toolbar:{append:(...b)=>buttons.push(...b)},rowKey:'id',signal:new AbortController().signal,can:()=>true,notify:v=>status=v,
+    operations:[{id:'remove',async run({id,signal}){
+      calls.push(id);
+      if(id===2 && !attempt++)throw Object.assign(Error('denied'),{status:422});
+      if(id===3){buttons[1].onclick();signal.throwIfAborted();}
+    }}]});
+  const [start,stop,retry,resume]=buttons;
+  await Promise.all([start.onclick(),start.onclick()]);
+  assert.equal(start.disabled,false);
+  assert.equal(stop.hidden,true);
+  assert.match(status,/已删除 1 条.*失败 1 条.*未执行 1 条.*1 条结果不明.*刷新失败/);
+  await resume.onclick();
+  await retry.onclick();
+  await start.onclick();
+  assert.deepEqual(calls,[1,2,3,4,2]);
+  assert.ok(resume.hidden && retry.hidden);
+});
+
+test('application sources escape untrusted content, reject ambiguous routing and keep static pages script free',async()=>{
+  const {generate,defaults}=await import('../compiler/rust/src/dev/studio/application-source.js');
+  const {starter}=await import('../compiler/rust/src/dev/studio/content.js');
+  const app=defaults('company'),post=starter('<img src=x>','news-one','2026-01-02')+'\n<script>unsafe</script>';
+  const files=generate(app,[post],()=>false);
+  assert.match(files['pages/news-one.html'],/&lt;script&gt;/);
+  assert.doesNotMatch(files['feed.xml'],/<img/);
+  assert.equal(Object.keys(files).some(k=>k.endsWith('.js')),false);
+  assert.throws(()=>generate(app,[post,post],()=>false));
+  assert.throws(()=>generate({...app,contact:'//outside.example'},[],()=>false));
+  assert.throws(()=>generate({...app,origin:'https://user@example.invalid'},[],()=>false));
+  const view={mode:'csr',path:'/products/:id',name:'product',title:'Product'};
+  assert.throws(()=>generate({...app,routes:[view,{...view,name:'other',path:'/products/:x'}]},[],()=>false));
+  assert.throws(()=>generate({...app,routes:[{...view,parent:'missing'}]},[],()=>false));
+  const routes=[{name:'account',path:'/account',title:'Account',layout:'outer',mode:'static'},
+    {...view,parent:'account',layout:'inner'}];
+  const nested=generate({...app,routes},[],()=>false);
+  assert.equal(JSON.parse(nested['application.routes.json']).routes[1].path,'/account/products/:id');
+  assert.match(nested['pages/product.nbhtml'],/outer\.html.*inner\.html/);
+});
+test('legacy form controller migrates to pre-submit validation without replacing hand-written hooks',()=>{
+  const model={sources:[{type:'state',name:'record',value:{}},{type:'api',method:'POST',name:'save',url:'/save'}],
+    bindings:[{source:'record',kind:'form',target:'entry',fieldsFrom:'save',writeBack:true}],
+    events:[{target:'saveButton',on:'click',steps:[{kind:'request',target:'save'}],success:[],failure:[]}]};
+  const current=emit(model);
+  const old=current.replace('Controller 3','Controller 2').replace(/if \(!element\("entry"\)\.reportValidity\(\)\) \{.*?return; \} /,'');
+  const parsed=parseModule('// hand-written\n'+old+'// tail\n');
+  assert.equal(parsed.prefix,'// hand-written\n');
+  assert.equal(parsed.suffix,'// tail\n');
+  assert.equal(emit(parsed.model),current);
+  assert.match(current,/reportValidity/);
+});

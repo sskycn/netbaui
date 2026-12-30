@@ -8,18 +8,25 @@ const identifier=/^[a-zA-Z_]\w{0,79}$/;
 const plain=object=>Object.fromEntries(Object.entries(object).filter(([,v])=>v!=null && v!==''));
 export function schema(group,operation){
   const fields=operation.fields.concat(operation.kind==='list'?group.columns:[]);
-  return fields.filter(f=>!f.writeOnly && !secret.test(f.name) && identifier.test(f.name))
-    .map(({name,kind,place,label,required,nullable,min,max,minLength,maxLength,options})=>plain({
-      name,kind,place,label,required:required || undefined,nullable:nullable || undefined,min,max,minLength,maxLength,
-      options:options?.length?options:undefined
-    }));
+  function mapping(f){
+    if(f.writeOnly || secret.test(f.name) || !identifier.test(f.name))return;
+    const {name,kind,place,label,required,nullable,min,max,minLength,maxLength,options,minItems,maxItems}=f;
+    const items=f.items && mapping(f.items);
+    if(f.items && !items)return;
+    return plain({name,kind,place,label,required:required || undefined,nullable:nullable || undefined,min,max,minLength,maxLength,
+      options:options?.length?options:undefined,minItems,maxItems,items,fields:f.fields?.map(mapping).filter(Boolean)});
+  }
+  return fields.map(mapping).filter(Boolean);
+}
+function fieldType(f){
+  const type=f.kind==='array' && f.items?'Array<'+fieldType(f.items)+'>':
+    f.kind==='object' && f.fields?modelType(f.fields):
+      ({number:'number',integer:'number',boolean:'boolean',array:'unknown[]',object:'Record<string, unknown>'})[f.kind] || 'string';
+  return type+(f.nullable?' | null':'');
 }
 function modelType(fields) {
   const columns=new Map(fields.map(f=>[f.name,f]));
-  return '{ '+Array.from(columns.values(),f=>{
-    const type=({number:'number',integer:'number',boolean:'boolean',array:'unknown[]',object:'Record<string, unknown>'})[f.kind] || 'string';
-    return JSON.stringify(f.name)+(f.required?'':'?')+': '+type+(f.nullable?' | null':'');
-  }).join('; ')+' }';
+  return '{ '+Array.from(columns.values(),f=>JSON.stringify(f.name)+(f.required?'':'?')+': '+fieldType(f)).join('; ')+' }';
 }
 export function catalogSource({items,defaults}){
   const lines=[start.trimEnd(),'export const defaults = '+JSON.stringify(defaults)+';'];

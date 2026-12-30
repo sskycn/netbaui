@@ -21,6 +21,15 @@ pub(super) fn valid(entry: &str) -> bool {
 }
 
 pub(super) fn source_file(entry: &str) -> bool {
+    // Do not expose arbitrary JSON (environment files, exports or secrets).
+    if matches!(
+        entry,
+        "application.json" | "application.routes.json" | "sitemap.xml" | "feed.xml"
+    ) || (entry.starts_with("content/") && entry.ends_with(".md"))
+        || (entry.starts_with("data/routes/") && entry.ends_with(".json"))
+    {
+        return valid(entry);
+    }
     entry.rsplit_once('.').is_some_and(|(_, ext)| {
         matches!(
             ext.to_ascii_lowercase().as_str(),
@@ -47,7 +56,7 @@ fn path(ws: &Workspace, entry: &str) -> Result<PathBuf> {
 pub(super) fn source(ws: &Workspace, entry: &str) -> Result<Option<String>> {
     path(ws, entry)?;
     if !source_file(entry) && media::mime(entry).is_none() {
-        return Err("仅支持 HTML、CSS、JS、TS 源码".into());
+        return Err("仅支持 HTML、CSS、JS、TS、Markdown、XML、JSON 源码".into());
     }
     ws.source(entry)
 }
@@ -158,7 +167,7 @@ pub(super) fn inspect(ws: &Workspace, endpoint: &str, body: &[u8]) -> Result<Val
             }));
         }
         return Ok(
-            json!({"files":files,"pages":ws.pages,"assets":ws.assets,"revision":ws.revision,"key":hash(&ws.root.to_string_lossy())}),
+            json!({"files":files,"pages":ws.pages,"layouts":ws.layouts,"assets":ws.assets,"revision":ws.revision,"key":hash(&ws.root.to_string_lossy())}),
         );
     }
     let entry = req["entry"].as_str().ok_or("请选择文件")?;
@@ -167,7 +176,9 @@ pub(super) fn inspect(ws: &Workspace, endpoint: &str, body: &[u8]) -> Result<Val
         return Ok(json!({"image":format!("data:{mime};base64,{data}"),"digest":hash(&data)}));
     }
     let text = source(ws, entry)?.ok_or("文件不存在")?;
-    Ok(json!({"digest":hash(&text),"text":text,"managed":ws.managed(entry)}))
+    Ok(
+        json!({"digest":hash(&text),"text":text,"starter":text==crate::init::INDEX,"managed":ws.managed(entry)}),
+    )
 }
 
 #[derive(Deserialize)]
@@ -425,4 +436,64 @@ pub(super) fn diagnose(ws: &Workspace, options: &ProjectOptions, body: &[u8]) ->
         ),
         Err(e) => Ok(json!({"error":e,"warnings":report.warnings})),
     }
+}
+
+/// Use the publisher's ownership checks and verify against a fresh full build.
+/// Never use the live preview's output directory or its temporary base URL.
+pub(super) fn deliver(ws: &Workspace, options: &ProjectOptions, body: &[u8]) -> Result<Value> {
+    let req: Value = serde_json::from_slice(body).map_err(|e| e.to_string())?;
+    if req["revision"] != ws.revision {
+        return Err(CONFLICT.into());
+    }
+    let start = std::time::Instant::now();
+    let server = req["server"] == true;
+    let folder = if server {
+        "release-server"
+    } else {
+        "release-site"
+    };
+    let preview = Project::open(options.clone()).map_err(|e| e.to_string())?;
+    let mut options = options.clone();
+    options.output = None;
+    let flags = &mut options.overrides;
+    flags.remove("base");
+    flags.insert("outDir".into(), json!(folder));
+    flags.insert("manifest".into(), json!(server));
+    flags.insert("maxCompress".into(), json!(req["maximum"] == true));
+    let (_, settings) = options.read_settings().map_err(|e| e.to_string())?;
+    if server
+        && settings
+            .get("base")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+    {
+        options.overrides.insert("base".into(), json!("/"));
+    }
+    let mut extra = settings
+        .get("extra")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for (name, enabled) in [
+        ("feed.xml", req["feeds"] == true),
+        ("sitemap.xml", req["feeds"] == true),
+        ("application.routes.json", server && req["routes"] == true),
+    ] {
+        if enabled && !extra.iter().any(|v| v == name) {
+            source(ws, name)?.ok_or_else(|| format!("缺少 {name}"))?;
+            extra.push(json!(name));
+        }
+    }
+    options.overrides.insert("extra".into(), json!(extra));
+    let run = || Project::production(options.clone());
+    let project = run().map_err(|e| e.to_string())?;
+    if project.config().out_dir == preview.config().out_dir {
+        return Err("导出与预览目录冲突".into());
+    }
+    let (build, analysis) = project.build_analyzed().map_err(|e| e.to_string())?;
+    run().and_then(Project::verify).map_err(|e| e.to_string())?;
+    Ok(
+        json!({"folder":folder,"ms":start.elapsed().as_millis(),"analysis":analysis,
+        "warnings":build.warnings,"totals":build.manifest.totals,"pages":build.manifest.pages,"files":build.manifest.files}),
+    )
 }

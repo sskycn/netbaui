@@ -62,6 +62,11 @@ function fields(box,value,pick){
   }
   visit(box,value,'',0);
 }
+function modelExample(f){
+  if(f.kind==='object' && f.fields)return Object.fromEntries(f.fields.map(child=>[child.name,modelExample(child)]));
+  if(f.kind==='array' && f.items)return [modelExample(f.items)];
+  return f.kind;
+}
 function dataPath(entry){return entry+'.data.js';}
 const srcFor=entry=>'./'+dataPath(entry).split('/').pop();
 const moduleTag=(model,entry)=>model.nodes.find(n=>n.tag==='script' && n.attrs.src?.value===srcFor(entry) && n.attrs.type?.value==='module');
@@ -139,6 +144,7 @@ async function readResponse(response,mode){
 }
 export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,relative}){
   if(tab.managed || doc.blocked || doc.root==null || n?.invalid || n?.locked)throw new Error('请选择可编辑的静态页面或元素');
+  const projectKey=tree.key;
   const entry=dataPath(tab.entry),before=tab.text;
   if(!/^[\w.-]+$/.test(entry.split('/').pop()))throw new Error('请使用简单的页面文件名');
   const previous=tabs.get(entry);
@@ -152,7 +158,11 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
   let catalog,issue,modified=false;
   try{catalog=readCatalog(sharedBefore);}catch(e){issue=e.message;}
   const linked=moduleTag(doc,tab.entry);
-  if(file?.managed || !!linked!==!!file && (!file || bindings.length || events.length || prefix || suffix))throw new Error('同名模块与页面引用不一致，请先检查源码');
+  const boot=tab.entry+'.boot.js';
+  const guarded=file && doc.nodes.some(n=>n.tag==='script' && n.attrs.src?.value==='./'+boot.split('/').pop()) && tree.files.some(f=>f.entry===boot) &&
+    (tabs.get(boot) || await post('work/read',{entry:boot})).text.includes("import('"+srcFor(tab.entry)+"')");
+
+  if(file?.managed || !!(linked || guarded)!==!!file && (!file || bindings.length || events.length || prefix || suffix))throw new Error('同名模块与页面引用不一致，请先检查源码');
   if(!linked && doc.nodes.some(node=>node.tag==='script' && [srcFor(tab.entry),srcFor(tab.entry).slice(2)].includes(node.attrs.src?.value)))throw new Error('页面已有自定义模块引用，请在源码模式编辑');
   let target=n?.attrs.id?.value;
   if(n && !target){
@@ -376,6 +386,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
         const caption=f.name+' · '+f.kind+(f.required?' *':'');
         const line=group((f.label || f.name)+' · '+f.place+' · '+f.kind);
         mapping.append(line);
+        if(f.items || f.fields)line.append(node('pre','hint',redacted(modelExample(f))));
         select(line,f.name+' 类型',{...fieldTypes,[f.kind]:fieldTypes[f.kind] || f.kind},f.kind,kind=>{
           columns=columns.map(item=>item===f?{...f,kind}:item);
           mappingFields();
@@ -440,7 +451,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
         method.value=o.method;
         url.value=(g.base?.startsWith('/')?g.base:'')+o.path;
         path.value=o.kind==='list'?g.rows:o.result || '';
-        const example=Object.fromEntries((o.kind==='list'?g.columns:o.fields.filter(f=>f.place==='output')).map(f=>[f.name,f.label]));
+        const example=Object.fromEntries((o.kind==='list'?g.columns:o.fields.filter(f=>f.place==='output')).map(f=>[f.name,f.fields || f.items?modelExample(f):f.label]));
         columns=schema(g,o);
         category=g.title;
         groupField.value=category;
@@ -459,7 +470,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
     }
     spec.append(btn('解析接口文档',async()=>{
       try{
-        const data=await post('document',file.files[0] || {url:address.value});
+        const data=await post('models',file.files[0] || {url:address.value});
         load(data.groups,data.warnings);
       }catch(e){error.textContent=e.message;}
     }),imports);
@@ -495,10 +506,10 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
     else hub.append(btn('检查影响范围',async()=>{
       try{
         const key=keyField.value.trim();
-        const hits=await post('work/search',{text:JSON.stringify(key)});
-        const files=new Set(hits.filter(h=>!tabs.has(h.entry)).map(h=>h.entry));
-        for(const t of tabs.values())if(t.text.includes(JSON.stringify(key)))files.add(t.entry);
-        report.textContent=[...impact(catalog.items[key],definition()),'可能引用 · '+([...files].join('、') || '无')].join('\n');
+        const drafts=Object.fromEntries([...tabs.values()].filter(t=>t.digest===null || t.text!==t.base).map(t=>[t.entry,t.text]));
+        const hits=await post('work/impact',{key,drafts});
+        const owners=Object.entries(hits).map(([file,h])=>[file,...h.targets.map(t=>'#'+t),...h.fields,h.uncertain?'动态引用，需核对':''].filter(Boolean).join(' · '));
+        report.textContent=[...impact(catalog.items[key],definition()),'静态引用 · '+(owners.join('\n') || '无')].join('\n');
       }catch(e){error.textContent=e.message;}
     }),btn('保留项目接口',()=>attempt(()=>{
       const key=keyField.value.trim(),item=definition();
@@ -535,6 +546,33 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
     const mock=json(test,'模拟响应',mocks.get(sampleKey(entry,name.value)));
     scene.onchange=()=>{mock.value=JSON.stringify(scenes.get(sampleKey(entry,name.value)+'\n'+scene.value),null,2) || '';};
     const result=node('pre','hint'),tree=node('div','field-tree');
+    const profiles=group('本机环境与合成样例');
+    const prefix='netba.api.'+projectKey+'.';
+    const sceneKey=()=>prefix+sampleKey(entry,name.value)+'\n'+profile.value+'\n'+scene.value;
+    const profile=select(profiles,'本机环境',{development:'开发',test:'测试',staging:'预发布',production:'生产'},'development',()=>attempt(loadProfile));
+    function loadProfile(){
+      env.value=profile.value;
+      base.value=localStorage.getItem(prefix+profile.value) || '';
+      mock.value=localStorage.getItem(sceneKey()) || '';
+      result.textContent='已载入本机配置，请核对地址';
+    }
+    profiles.append(node('p','hint','只保存公开源地址和自编样例到本机浏览器。不要保存真实业务数据、凭据或个人信息。'),
+      btn('保存到本机',()=>attempt(()=>{
+        const host=new URL(base.value);
+        if(!['http:','https:'].includes(host.protocol) || host.origin!==base.value.replace(/\/$/,''))throw Error('请使用不含路径或凭据的源地址');
+        if(mock.value.trim()){
+          const data=parse(mock);
+          if(mock.value.length>65536 || redacted(data)!==JSON.stringify(data,null,2) || /bearer\s|-----BEGIN/i.test(mock.value))throw Error('拒绝保存含敏感字段或过大的样例');
+          localStorage.setItem(sceneKey(),JSON.stringify(data,null,2));
+        }
+        localStorage.setItem(prefix+profile.value,host.origin);
+        result.textContent='已保存在本机浏览器';
+      })),btn('载入本机配置',()=>attempt(loadProfile)),btn('清除本机场景',()=>attempt(()=>{
+        localStorage.removeItem(sceneKey());
+        localStorage.removeItem(prefix+profile.value);
+        result.textContent='已移除当前地址与场景';
+      })));
+    test.append(profiles);
     const show=(data,title)=>{
       result.textContent=title+'\n'+redacted(data).slice(0,4096);
       tree.replaceChildren();
@@ -612,7 +650,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
       }
       const schema=origin?.fields || catalog?.items[origin?.contract]?.fields;
       const cols=schema?.filter(f=>f.place==='output' || f.place==='column');
-      const data=s?.value ?? samples.get(sampleKey(entry,source.value)) ?? (cols?.length?Object.fromEntries(cols.map(f=>[f.name,f.kind])):null);
+      const data=s?.value ?? samples.get(sampleKey(entry,source.value)) ?? (cols?.length?Object.fromEntries(cols.map(f=>[f.name,modelExample(f)])):null);
       const preview=node('p','hint');
       path.oninput=()=>{
         let value=data;
@@ -722,7 +760,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
     const tag=new TextDecoder().decode(new TextEncoder().encode(before).subarray(linked.start,linked.end));
     if(tag==='<script type="module" src="'+escape(srcFor(tab.entry))+'"></script>')changes.push({start:linked.start,end:linked.end,value:''});
   }
-  if(!linked && !detach)changes.push({start:doc.root,end:doc.root,value:newline+'<script type="module" src="'+escape(srcFor(tab.entry))+'"></script>'+newline});
+  if(!linked && !guarded && !detach)changes.push({start:doc.root,end:doc.root,value:newline+'<script type="module" src="'+escape(srcFor(tab.entry))+'"></script>'+newline});
   const text=prefix+emit(model).replaceAll('\n',nl || newline)+suffix;
   if(modified && (tabs.get(catalogFile)!==previousCatalog || previousCatalog && previousCatalog.text!==sharedBefore))throw new Error('共享接口已更改，请重新审阅');
   const changed=modified?catalog.prefix+catalogSource(catalog).replaceAll('\n',catalog.nl)+catalog.suffix:null;

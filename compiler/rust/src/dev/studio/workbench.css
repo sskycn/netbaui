@@ -197,6 +197,9 @@ dialog form { display:flex; flex-direction:column; max-height:84vh }
 .data-index .active { background:#eaf0ff; color:#234eb5 }
 #content .data-settings textarea { height:74px; width:100%; margin:0; resize:vertical }
 .data-settings pre { max-height:200px; overflow:auto }
+#content .data-settings label.check { display:flex; align-items:center; gap:8px }
+.data-settings details { overflow-wrap:anywhere }
+.data-settings :is(h3,summary) { overflow-wrap:anywhere }
 .data-settings .row,.step-line,.field-tree { margin:8px 0 }
 .data-settings .step-line { background:#f5f7fb; border-radius:6px; padding:5px 12px }
 .field-tree details { margin:0 0 0 14px; border:0 }

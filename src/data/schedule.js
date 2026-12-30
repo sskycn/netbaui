@@ -1,34 +1,55 @@
 // Registration follows source dependency order. Each callback is scheduled
 // once even if several parents change during the same turn.
 export function scheduler(signal) {
-  const groups = [new Set(), new Set(), new Set()];
-  let running = false, next = 0, scheduled = false;
+  // Registration order breaks ties within a phase. A heap admits tasks
+  // scheduled during a flush without rescanning the entire dirty set.
+  const heap = [];
+  let running = false, next = 0;
+  function take() {
+    const head = heap[0], last = heap.pop();
+    if (heap.length) {
+      let i = 0;
+      while (i * 2 + 1 < heap.length) {
+        let child = i * 2 + 1;
+        if (child + 1 < heap.length && heap[child + 1].order < heap[child].order) child++;
+        if (last.order <= heap[child].order) break;
+        heap[i] = heap[child];
+        i = child;
+      }
+      heap[i] = last;
+    }
+    head.pending = false;
+    return head;
+  }
   function flush() {
-    if (running || !scheduled) return;
+    if (running || !heap.length) return;
     running = true;
     try {
       let steps = 0;
-      while (!signal.aborted) {
-        const group = groups.find(set => set.size);
-        if (!group) break;
+      while (heap.length && !signal.aborted) {
         if (++steps > 4 * next) throw new Error('Cyclic data update');
-        let first;
-        for (const task of group) if (!first || task.order < first.order) first = task;
-        group.delete(first);
-        first.run();
+        take().run();
       }
     } finally {
-      for (const set of groups) set.clear();
-      running = scheduled = false;
+      for (const task of heap) task.pending = false;
+      heap.length = 0;
+      running = false;
     }
   }
   function task(run, phase = 0) {
-    const item = { order:next++, run };
+    const item = { order:phase * 2 ** 32 + next++, run, pending:false };
     return () => {
-      if (signal.aborted) return;
-      if (!scheduled) queueMicrotask(flush);
-      scheduled = true;
-      groups[phase].add(item);
+      if (signal.aborted || item.pending) return;
+      item.pending = true;
+      let i = heap.length;
+      if (!i && !running) queueMicrotask(flush);
+      while (i) {
+        const parent = (i - 1) >> 1;
+        if (heap[parent].order < item.order) break;
+        heap[i] = heap[parent];
+        i = parent;
+      }
+      heap[i] = item;
     };
   }
   return { task, flush };

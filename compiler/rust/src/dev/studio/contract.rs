@@ -32,6 +32,7 @@ struct Reader<'a> {
     doc: &'a Value,
     paths: &'a HashMap<&'a str, ListPaths<'a>>,
     swagger: bool,
+    nested: bool,
     budget: Cell<usize>,
     warnings: Vec<String>,
 }
@@ -165,10 +166,20 @@ impl<'a> Reader<'a> {
         place: &str,
         required: bool,
     ) -> Result<Option<Field>> {
+        self.child(name, input, place, required, 0)
+    }
+    fn child(
+        &self,
+        name: &str,
+        input: &'a Value,
+        place: &str,
+        required: bool,
+        depth: usize,
+    ) -> Result<Option<Field>> {
         if !key(name) {
             return Err(format!("无法映射字段 {name}"));
         }
-        let schema = self.schema(input, 0)?;
+        let schema = self.schema(input, depth)?;
         let s = schema.raw;
         let format = s["format"].as_str().unwrap_or("");
         if place == "body" && s["readOnly"] == true
@@ -176,7 +187,34 @@ impl<'a> Reader<'a> {
         {
             return Ok(None);
         }
+        let mut fields = Vec::new();
+        let mut items = None;
         let kind = match schema.kind {
+            "object" | "" if self.nested && !schema.properties.is_empty() => {
+                if schema
+                    .required
+                    .iter()
+                    .any(|name| !schema.properties.contains_key(name))
+                {
+                    return Err(format!("缺少必填字段定义 · {name}"));
+                }
+                for (key, value) in schema.properties {
+                    if let Some(f) =
+                        self.child(key, value, place, schema.required.contains(key), depth + 1)?
+                    {
+                        fields.push(f);
+                    }
+                }
+                "object"
+            }
+            "array" if self.nested => {
+                let item = self
+                    .child("item", &s["items"], place, true, depth + 1)?
+                    .ok_or("数组元素无法映射")?;
+                items = Some(Box::new(item));
+                "array"
+            }
+            "string" if self.nested && matches!(format, "decimal" | "money") => "decimal",
             "string" if matches!(format, "date" | "email" | "password") => format,
             "string" | "integer" | "number" | "boolean" if !matches!(format, "byte" | "binary") => {
                 schema.kind
@@ -219,6 +257,18 @@ impl<'a> Reader<'a> {
             max: number("maximum")?,
             min_length: length("minLength")?,
             max_length: length("maxLength")?,
+            fields,
+            items,
+            min_items: if kind == "array" {
+                length("minItems")?
+            } else {
+                None
+            },
+            max_items: if kind == "array" {
+                length("maxItems")?
+            } else {
+                None
+            },
             ..Default::default()
         }))
     }
@@ -789,6 +839,14 @@ impl<'a> Reader<'a> {
 }
 
 pub(super) fn parse(doc: &Value, paths: &HashMap<&str, ListPaths<'_>>) -> Result<Contract> {
+    parse_with(doc, paths, false)
+}
+
+pub(super) fn parse_with(
+    doc: &Value,
+    paths: &HashMap<&str, ListPaths<'_>>,
+    nested: bool,
+) -> Result<Contract> {
     let swagger = doc["swagger"] == "2.0";
     let version = doc["openapi"].as_str().unwrap_or("");
     if !swagger
@@ -804,6 +862,7 @@ pub(super) fn parse(doc: &Value, paths: &HashMap<&str, ListPaths<'_>>) -> Result
         doc,
         paths,
         swagger,
+        nested,
         budget: Cell::new(30_000),
         warnings: Vec::new(),
     };
@@ -925,4 +984,39 @@ impl Operation {
     pub(super) fn route(&self) -> String {
         format!("{} {}", self.method, self.path)
     }
+}
+
+#[test]
+fn model_reader_keeps_nested_items_but_does_not_change_crud_controls() {
+    let doc = serde_json::json!({
+        "definitions":{"Line":{"type":"object","required":["qty"],"properties":{
+            "qty":{"type":"integer","minimum":1},
+            "amount":{"type":"string","format":"decimal"},
+            "note":{"type":["string","null"]},
+            "server":{"type":"string","readOnly":true}
+        }}},
+        "input":{"type":"array","minItems":1,"items":{"allOf":[{"$ref":"#/definitions/Line"}]}},
+        "loop":{"type":"object","properties":{"item":{"$ref":"#/loop"}}}
+    });
+    let mut reader = Reader {
+        doc: &doc,
+        paths: &HashMap::new(),
+        swagger: false,
+        nested: true,
+        budget: Cell::new(10000),
+        warnings: vec![],
+    };
+    let field = reader
+        .field("lines", &doc["input"], "body", true)
+        .unwrap()
+        .unwrap();
+    assert_eq!(field.min_items, Some(1));
+    let row = field.items.unwrap();
+    assert_eq!(row.fields.len(), 3);
+    assert!(row.fields[0].required);
+    assert_eq!(row.fields[1].kind, "decimal");
+    assert!(row.fields[2].nullable);
+    assert!(reader.field("loop", &doc["loop"], "body", true).is_err());
+    reader.nested = false;
+    assert!(reader.field("lines", &doc["input"], "body", true).is_err());
 }

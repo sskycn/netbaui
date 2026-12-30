@@ -280,3 +280,30 @@ test('bulk adapter retries only rejected rows and accepts an empty receipt',asyn
   await page.goto(app+'index.html');
   await expect(page.locator('body')).toBeVisible();
 }));
+
+test('nested form fields preserve quoted money and block invalid partial edits before a write',async({page})=>minimal(async(studio,app,cwd)=>{
+  const fields=[{name:'qty',kind:'integer',place:'body',required:true},
+    {name:'lines',kind:'array',place:'body',minItems:1,required:true,items:{name:'item',kind:'object',fields:[
+      {name:'price',kind:'decimal',required:true},{name:'count',kind:'integer',required:true,min:1}
+    ]}}];
+  const sources=[state('record',{qty:2,lines:[{price:'0.10',count:1}]}),
+    {name:'create',type:'api',method:'POST',url:'/basket',fields,body:{qty:'$record.qty',lines:'$record.lines'}}];
+  const writes=[];
+  await page.route('**/basket',r=>{writes.push(r.request().postDataJSON());return r.fulfill({status:201});});
+  await build(page,studio,cwd,'<form id="form"></form><button id="save">Save</button>',sources,
+    [bind('record','form','form',{fieldsFrom:'create',writeBack:true})],
+    [{target:'save',on:'click',steps:[{kind:'request',target:'create'}],success:[],failure:[]}]);
+  await page.goto(app+'index.html');
+  const lines=page.locator('textarea'),qty=page.locator('input[name=qty]');
+  await expect(lines).toHaveValue(/"0.10"/);
+  await lines.fill('[{"price":"0.99","count":"1e-324"}]');
+  await page.locator('#save').press('Enter');
+  await expect(lines).toBeFocused();
+  await lines.fill('[{"price":"9007199254740993.01","count":"3"}]');
+  await qty.fill('9007199254740991.1');
+  await page.locator('#save').press('Enter');
+  await expect(qty).toBeFocused();
+  await qty.fill('4');
+  await page.locator('#save').press('Enter');
+  await expect.poll(()=>writes).toEqual([{qty:4,lines:[{price:'9007199254740993.01',count:3}]}]);
+}));

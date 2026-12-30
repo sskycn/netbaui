@@ -77,14 +77,18 @@ export function validate(model){
     if(s.maxAge!=null)check(Number.isFinite(s.maxAge) && s.maxAge>=0,'缓存时间无效');
     if(s.module)check(/^(?:\.{1,2}\/)+[\w/-]+\.(?:js|ts|mjs)$/.test(s.module) && /^[a-zA-Z_]\w*$/.test(s.exported) && own(s.exported),'指定本地 JS/TS 路径与命名导出');
     if(['shared','resource'].includes(s.type))check(s.module,'请指定项目模块');
-    if(s.fields){
+    function validateFields(fields,depth=0){
+      check(depth<16,"字段嵌套过深");
       const keys=new Set();
-      for(const f of s.fields){
+      for(const f of fields){
+        if(f.items)validateFields([f.items],depth+1);
+        if(f.fields)validateFields(f.fields,depth+1);
         const id=f.place+'.'+f.name;
         check(name.test(f.name) && own(f.name) && !secret.test(f.name) && !keys.has(id),'字段名称重复、无效或敏感 · '+f.name);
         keys.add(id);
       }
     }
+    if(s.fields)validateFields(s.fields);
     if(s.successPath)check(Object.hasOwn(s,'successValue') && ['string','boolean','number'].includes(typeof s.successValue),'请填写业务成功标志');
     for(const key of [s.path,s.successPath,s.filter,s.sort,s.select])if(key)check(path.test(key),'字段路径无效');
   }
@@ -144,13 +148,14 @@ export function parseModule(text){
   const body=text.slice(from,to+end.length+(nl.length-1)).replaceAll('\r\n','\n');
   const marker='const pageData = ',a=body.indexOf(marker)+marker.length,b=body.indexOf(';\n',a);
   const model=JSON.parse(body.slice(a,b));
-  const expected=generate(model,null,!body.startsWith(start+'// Controller 2\n'));
+  const previous=body.startsWith(start+'// Controller 2\n');
+  const expected=generate(model,null,!previous && !body.startsWith(start+'// Controller 3\n'),previous);
   check(body.slice(0,a)+declaration(model).slice(marker.length)+body.slice(b+2)===expected,'绑定逻辑已手动修改，请在源码模式维护或先移出生成区');
   return {model,prefix:text.slice(0,from),suffix:text.slice(to+end.length+(nl.length-1)),nl};
 }
 
 export function emit(model,debug){return generate(model,debug,false);}
-function generate(model,debug,legacy){
+function generate(model,debug,legacy,previous=false){
   validate(model);
   const {sources,bindings,events}=model;
   const api=sources.some(s=>s.type==='api'), remote=api || sources.some(s=>s.type==='resource');
@@ -268,6 +273,10 @@ function generate(model,debug,legacy){
     let command=action;
     if(!legacy){
       if(['request','refresh'].includes(a.kind))command='pending = '+target+'; result = await load(pending, '+(a.kind==='refresh')+', event, signal); pending = undefined;';
+      if(!previous && a.kind==='request'){
+        const forms=bindings.filter(b=>b.kind==='form' && b.fieldsFrom===a.target && b.writeBack);
+        for(const b of forms)command='if (!element('+q(b.target)+').reportValidity()) { element('+q(b.target)+').querySelector(":invalid")?.focus(); return; } '+command;
+      }
       if(a.kind==='set' && typeof a.value==='string' && sources.find(s=>s.name===reference(a.value))?.type==='derived')command='flush(); '+command;
     }
     return [trace('动作',q(a.kind),'{executionId, target:'+(target || '""')+'}'),command,'if (signal.aborted) return;'].filter(Boolean).join(' ');
@@ -314,7 +323,7 @@ ${e.on==='load'?'}\nready'+i+'();':'});'}`);
     resources:code.remote,render:()=>code.bindCode(debug,format),
     repeatedFields:code.rows,options:code.choices(kinds.has('value')),table:code.columns(typed,bindings.some(b=>b.selection))
   };
-  return start+(legacy?'':'// Controller 2\n')+imports.join('\n')+'\n'+declaration(model)+base+
+  return start+(legacy?'':dynamic && !previous?'// Controller 3\n':'// Controller 2\n')+imports.join('\n')+'\n'+declaration(model)+base+
     (debug?debuggerCode(debug):'')+
     (legacy?'':code.scheduling(debug))+
     (sources.some(s=>s.type==='derived')?selected.transform:'')+

@@ -21,6 +21,9 @@ fn syntax(name: &str, text: &str, base: usize, links: &mut Links) -> Result<()> 
 fn scan(name: &str, text: &str) -> Result<Links> {
     let mut links = vec![];
     let name = &name.to_ascii_lowercase();
+    if [".md", ".xml", ".json"].iter().any(|s| name.ends_with(s)) {
+        return Ok(links);
+    }
     if !name.ends_with("html") && !name.ends_with(".htm") {
         syntax(name, text, 0, &mut links)?;
         return Ok(links);
@@ -123,7 +126,7 @@ fn parent(entry: &str) -> Vec<&str> {
     dirs.pop();
     dirs
 }
-fn resolve(entry: &str, value: &str) -> Option<String> {
+pub(super) fn resolve(entry: &str, value: &str) -> Option<String> {
     if value.is_empty() || value.starts_with("//") || value.contains([':', '\\', '%']) {
         return None;
     }
@@ -170,20 +173,40 @@ impl Index {
     pub fn analyze(
         &mut self,
         ws: &Workspace,
-        mut op: Option<(&str, &str, &mut Plan)>,
+        op: Option<(&str, &str, &mut Plan)>,
     ) -> Result<HashMap<String, Vec<String>>> {
-        let paths: HashSet<_> = work::walk(ws, "", false)?
+        self.graph(ws, op, &HashMap::new())
+    }
+    pub fn analyze_with(
+        &mut self,
+        ws: &Workspace,
+        drafts: &HashMap<String, String>,
+    ) -> Result<HashMap<String, Vec<String>>> {
+        self.graph(ws, None, drafts)
+    }
+    fn graph(
+        &mut self,
+        ws: &Workspace,
+        mut op: Option<(&str, &str, &mut Plan)>,
+        drafts: &HashMap<String, String>,
+    ) -> Result<HashMap<String, Vec<String>>> {
+        let mut paths: HashSet<_> = work::walk(ws, "", false)?
             .into_iter()
             .filter(|(_, dir)| !*dir)
             .map(|(p, _)| p)
             .collect();
+        paths.extend(drafts.keys().filter(|k| work::valid(k)).cloned());
         self.0.retain(|p, _| paths.contains(p));
         let mut uses: HashMap<String, Vec<String>> = HashMap::new();
         let mut inputs: Vec<_> = paths.iter().filter(|p| work::source_file(p)).collect();
         inputs.sort();
         let mut budget = 128 * 1024 * 1024usize;
         for entry in inputs {
-            let Some(text) = work::source(ws, entry)? else {
+            let Some(text) = (if let Some(t) = drafts.get(entry) {
+                Some(t.clone())
+            } else {
+                work::source(ws, entry)?
+            }) else {
                 continue;
             };
             budget = budget.checked_sub(text.len()).ok_or("源码超过 128 MiB")?;
@@ -194,6 +217,9 @@ impl Index {
                         self.0.insert(entry.clone(), (digest, links));
                     }
                     Err(e) if op.is_some() => return Err(format!("无法安全更新 {entry} · {e}")),
+                    Err(e) if !drafts.is_empty() && drafts.contains_key(entry) => {
+                        return Err(format!("无法检查 {entry} · {e}"));
+                    }
                     Err(_) => continue,
                 }
             }
