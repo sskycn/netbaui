@@ -231,14 +231,18 @@ const art=canvas({
   },
   notice,asset,keyboard,icon,extract,bind:dataEditor,instance:(n,cmd)=>component(n,cmd)
 });
+let pendingPreview;
 function scan(delay=0){
   const id=++version;
+  pendingPreview?.abort();
+  pendingPreview=null;
   art.invalidate();
   clearTimeout(scanTimer);
   const t=documentTab;
   if(mode==='preview' && t){
     art.show(null);
-    renderPreview(t,id).catch(e=>{if(id===version)fail(e);});
+    pendingPreview=new AbortController();
+    renderPreview(t,id,pendingPreview.signal).catch(e=>{if(id===version)fail(e);});
     return;
   }
   if(!t || mode==='code'){
@@ -939,14 +943,14 @@ function fitPreview(available){
     frame.parentNode.style.height=height*scale+'px';
   }
 }
-async function renderPreview(t,id){
+async function renderPreview(t,id,signal){
   const area=$('runtime');
   area.replaceChildren(node('p','','正在构建临时预览…'));
   $('devices-preview').classList.toggle('active',multiple);
   try{
     const edits=changed().map(({entry,digest,text})=>({entry,digest,text}));
-    if(debugData)await (await import('./data.js')).previewEdits(t,tree,tabs,edits,project);
-    const result=await post('work/preview',{revision:tree.revision,edits});
+    if(debugData)await (await import('./data.js')).previewEdits(t,tree,tabs,edits,project,signal);
+    const result=await post('work/preview',{revision:tree.revision,edits},signal);
     if(id!==version)return;
     const page=result.pages.find(p=>p.entry===t.entry);
     if(!page)throw new Error('请选择可独立构建的页面入口');

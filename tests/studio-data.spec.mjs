@@ -281,6 +281,8 @@ test('API import, field tree, mock and real preview keep custom test values out 
   await page.locator('.field-tree').getByText('0.name',{exact:true}).click();
   await submit(page).click();
   await expect(page.locator('#code')).toHaveValue(/index\.html\.data\.js/);
+  // Reproduce backpressure before dispatch, then build the real preview.
+  await page.route(studio+'work/preview',r=>r.fulfill({status:429,json:{error:'Busy'}}),{times:4});
   await page.locator('#data-debug').click();
   const preview=page.frameLocator('#runtime iframe');
   await expect(preview.locator('#label')).toHaveText('Private Fixture',{timeout:15000});

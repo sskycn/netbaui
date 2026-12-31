@@ -73,14 +73,14 @@ const moduleTag=(model,entry)=>model.nodes.find(n=>n.tag==='script' && n.attrs.s
 const sampleKey=(entry,name)=>entry+'\n'+name;
 // Instrument only the standard adapter import in the temporary build. A
 // project with a different entry contract keeps its own request handling.
-export async function previewEdits(tab,tree,tabs,edits,project){
+export async function previewEdits(tab,tree,tabs,edits,project,signal){
   const debug={origin:location.origin,mocks:new Map()};
   const page=Object.values(project.pages || {}).find(p=>tab.entry===tree.pages+'/'+p.slug+'/index.html');
   const entries=[dataPath(tab.entry)];
   if(page)entries.push('scripts/'+page.slug+'.js');
   for(const entry of entries){
     if(!tabs.has(entry) && !tree.files.some(f=>f.entry===entry))continue;
-    const file=tabs.get(entry) || await post('work/read',{entry});
+    const file=tabs.get(entry) || await post('work/read',{entry},signal);
     let text;
     if(entry===entries[0]){
       const {model,prefix,suffix}=parseModule(file.text);
