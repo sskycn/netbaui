@@ -621,7 +621,7 @@ pub(super) fn deliver(ws: &Workspace, options: &ProjectOptions, body: &[u8]) -> 
     flags.insert("outDir".into(), json!(folder));
     flags.insert("manifest".into(), json!(server));
     flags.insert("maxCompress".into(), json!(req["maximum"] == true));
-    let (_, settings) = options.read_settings().map_err(|e| e.to_string())?;
+    let (_, mut settings) = options.read_settings().map_err(|e| e.to_string())?;
     if server
         && settings
             .get("base")
@@ -653,8 +653,12 @@ pub(super) fn deliver(ws: &Workspace, options: &ProjectOptions, body: &[u8]) -> 
     }
     let (build, analysis) = project.build_analyzed().map_err(|e| e.to_string())?;
     run().and_then(Project::verify).map_err(|e| e.to_string())?;
+    // Preserve the release options separately from the preview project and its listener.
+    settings.extend(options.overrides);
+    settings.remove("host");
+    settings.remove("port");
     Ok(
-        json!({"folder":folder,"ms":start.elapsed().as_millis(),"analysis":analysis,
+        json!({"buildConfig":settings,"folder":folder,"ms":start.elapsed().as_millis(),"analysis":analysis,
         "warnings":build.warnings,"totals":build.manifest.totals,"pages":build.manifest.pages,"files":build.manifest.files}),
     )
 }

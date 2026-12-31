@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {cpSync,renameSync,statSync,existsSync,readFileSync,writeFileSync} from 'node:fs';
+import {cpSync,readdirSync,renameSync,statSync,existsSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {workspace,studioHeaders} from './studio-workspace.mjs';
 
@@ -30,9 +30,32 @@ async function deliver(page,server=false){
   await expect(page.locator('#content')).toContainText('深度校验通过',{timeout:15000});
 }
 
+async function verifyStandalone(page,cwd,folder){
+  const {binary,root}=await import('../compiler/src/native.mjs');
+  const {execFileSync}=await import('node:child_process');
+  const output=join(cwd,'..','standalone');
+  cpSync(join(cwd,'src'),join(output,'src'),{recursive:true});
+  const pending=page.waitForEvent('download');
+  await click(page,'下载发布配置');
+  const file=await pending;
+  expect(file.suggestedFilename()).toBe('netbaui.release.json');
+  await file.saveAs(join(output,file.suggestedFilename()));
+  const config=JSON.parse(read(output,file.suggestedFilename()));
+  expect(config).toMatchObject({outDir:folder,maxCompress:true,manifest:folder==='release-server'});
+  expect(config).not.toHaveProperty('host');
+  expect(config).not.toHaveProperty('port');
+  execFileSync(binary,['--ui-root',root,'publish','--config',file.suggestedFilename()],{cwd:output,env:{...process.env,PATH:''},stdio:'pipe'});
+  const list=dir=>readdirSync(join(dir,folder),{recursive:true,withFileTypes:true})
+    .filter(entry=>entry.isFile()).map(entry=>join(entry.parentPath,entry.name).slice(dir.length+1)).sort();
+  const files=list(cwd);
+  expect(list(output)).toEqual(files);
+  for(const path of files)expect(readFileSync(join(output,path)).equals(readFileSync(join(cwd,path))),path).toBe(true);
+}
+
 test('company pages compile reusable cards and export standalone HTML and feeds',async({page})=>minimal(async(studio,app,cwd)=>{
   await setup(page,studio,'company');
   await deliver(page);
+  await verifyStandalone(page,cwd,'release-site');
   await click(page,'组件版本');
   const selected=field(page,'项目片段');
   await selected.selectOption('components/product-card.html');
@@ -111,6 +134,7 @@ test('inventory permission gate, shared API reachability and delivery',async({pa
     await field(page,'过账按钮').fill('manager');
   });
   await deliver(page,true);
+  await verifyStandalone(page,cwd,'release-server');
   expect(existsSync(join(cwd,'release-server/application.routes.json'))).toBe(true);
   const headers=await studioHeaders(studio);
   const result=await fetch(studio+'work/impact',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({key:'stock',drafts:{

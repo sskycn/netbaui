@@ -137,7 +137,7 @@ function delivery(panel,{tree,changed,exists,notify}){
     run.disabled=true;
     report.replaceChildren(hint('正在构建已保存的工程…'));
     try{
-      const r=await post('work/deliver',{revision:tree.revision,server,maximum,feeds,routes:exists('application.routes.json')});
+      const {buildConfig,...r}=await post('work/deliver',{revision:tree.revision,server,maximum,feeds,routes:exists('application.routes.json')});
       const bytes=r.files.reduce((sum,f)=>sum+f.bytes,0),prev=entries.find(e=>e.folder===r.folder);
       const delta=prev?' · 相比上次 '+(bytes>prev.bytes?'+':'')+(bytes-prev.bytes)+' B':'';
       const title='深度校验通过 · '+r.folder+' · '+r.ms+' ms · '+bytes+' B'+delta;
@@ -145,7 +145,9 @@ function delivery(panel,{tree,changed,exists,notify}){
       for(const [title,info] of Object.entries({'资源大小':r.files.map(f=>f.path+' · '+f.bytes+' B'),'依赖与页面':r.pages,'裁剪与回退':r.analysis.decisions,'阶段耗时与缓存':[r.analysis.stagesMs,r.analysis.cache],'构建警告':r.warnings})){
         details(report,title).append(node('pre','',json(info)));
       }
-      report.append(button('下载分析报告',()=>download('build-analysis.json',r)));
+      report.append(button('下载分析报告',()=>download('build-analysis.json',r)),
+        button('下载发布配置',()=>download('netbaui.release.json',buildConfig)),
+        hint('放在项目配置旁，执行 netbaui-rs publish --config netbaui.release.json'));
       entries=[{date:new Date().toLocaleString(),folder:r.folder,bytes,ms:r.ms},...entries].slice(0,10);
       list();
       try{localStorage.setItem(key,JSON.stringify(entries));}catch{notify('历史记录未写入本机，导出已完成');}

@@ -119,6 +119,8 @@ The inventory project stores documents by account and page in IndexedDB. The pic
 
 In **文件 → 工程历史**, choose an operation to compare and undo its edits, moves and removals together. A prepared record is retained if generation is interrupted. Recovery checks current file hashes and dependencies, then stages the build and requires review. Completed records in `.netbaui/history` are limited to 40 operations and 64 MiB per project. Keep this private directory out of version control and deployments. Do not use it as a backup.
 
+For a byte-for-byte rebuild with the same tools and inputs, select **下载发布配置** after delivery. Save `netbaui.release.json` next to the existing project configuration and run `netbaui-rs publish --config netbaui.release.json`. The snapshot includes the delivery directory, path prefix, compression options and selected extra files. It excludes the local listener. Download it again after changing the build settings. Keep the configuration outside the deployed directory.
+
 Run `netbaui-rs publish --json` at the project root to refresh a Studio content collection, check the expanded route table against page outputs, build and compare a fresh compilation with the published files. Inspect `changes`, `rebuilt` and `verified`. Ordinary projects without an application model use build and deep verification. Regenerate changed application settings in Studio before publishing. Delivery from Studio refuses stale Markdown output. The command does not upload files.
 
 #### Visual computations and event steps
