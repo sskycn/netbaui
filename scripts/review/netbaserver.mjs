@@ -10,9 +10,9 @@ import { createInterface } from 'node:readline';
 import { root } from '../../compiler/src/native.mjs';
 import { startSite } from '../../tests/serve-site.mjs';
 
-assert.ok(process.argv[2] && process.env.NETBAUI_RS,
-  'Set NETBAUI_RS to a native installation and supply the NetbaServer checkout as the argument.');
-const compiler = resolve(process.env.NETBAUI_RS);
+assert.ok(process.argv[2] && process.env.NETBA_BIN,
+  'Set NETBA_BIN to a native installation and supply the NetbaServer checkout as the argument.');
+const compiler = resolve(process.env.NETBA_BIN);
 const server = resolve(process.argv[2]);
 const sample = join(root,'compiler/examples/cargo');
 const work = mkdtempSync(join(tmpdir(),'netbaui-host-'));
@@ -40,7 +40,7 @@ bytes = "1"
 `);
   execFileSync('cargo',['+1.100.0','build','--quiet'],{
     cwd:work,stdio:'inherit',
-    env:{...process.env,CARGO_TARGET_DIR:target,NETBAUI_RS:compiler}
+    env:{...process.env,CARGO_TARGET_DIR:target,NETBA_BIN:compiler}
   });
 }
 

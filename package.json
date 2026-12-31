@@ -13,7 +13,6 @@
     "dist",
     "src",
     "compiler/src",
-    "compiler/bin",
     "compiler/examples/src",
     "compiler/examples/netbaui.config.json",
     "compiler/examples/cargo",
@@ -92,17 +91,14 @@
   },
   "scripts": {
     "prepack": "node scripts/check-pack-inputs.mjs",
-    "netbaui": "node compiler/src/cli.mjs",
     "test:compiler": "node --test compiler/tests/*.test.mjs",
     "test:compiler:rust": "cargo test --locked --manifest-path compiler/rust/Cargo.toml && node compiler/rust/tests/compat.mjs",
     "test:compiler:project": "pnpm build && cargo +1.100.0 test --locked --workspace --manifest-path compiler/rust/Cargo.toml --features project && cargo +1.100.0 build --locked --manifest-path compiler/rust/Cargo.toml --features project && node --test compiler/rust/tests/*.test.mjs",
-    "build:compiler:rust": "cargo +1.100.0 run --locked --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs -- build --ui-root . --config compiler/examples/netbaui.config.json --out-dir ../../test-results/rust-site",
-    "pack:compiler": "cargo +1.100.0 build --locked --release --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs && node scripts/pack-compiler.mjs",
-    "build:compiler": "node compiler/src/cli.mjs build --config compiler/examples/netbaui.config.json",
-    "build:shell": "node compiler/src/cli.mjs build --config examples/applications/shell/netbaui.config.json",
-    "dev:shell": "node compiler/src/cli.mjs dev --config examples/applications/shell/netbaui.config.json",
-    "build:admin": "node compiler/src/cli.mjs build --config examples/applications/console/netbaui.config.json",
-    "dev:admin": "node compiler/src/cli.mjs dev --config examples/applications/console/netbaui.config.json",
+    "build:compiler": "netba ui build --config compiler/examples/netbaui.config.json",
+    "build:shell": "netba ui build --config examples/applications/shell/netbaui.config.json",
+    "dev:shell": "netba ui dev --config examples/applications/shell/netbaui.config.json",
+    "build:admin": "netba ui build --config examples/applications/console/netbaui.config.json",
+    "dev:admin": "netba ui dev --config examples/applications/console/netbaui.config.json",
     "benchmark:compiler": "node --expose-gc compiler/benchmark.mjs",
     "benchmark:compiler:rust": "cargo +1.100.0 run --locked --release --manifest-path compiler/rust/Cargo.toml --features project --example benchmark",
     "build": "node scripts/build.mjs",
@@ -125,16 +121,5 @@
   "devDependencies": {
     "@playwright/test": "1.56.1",
     "typescript": "5.9.3"
-  },
-  "bin": {
-    "netbaui": "./compiler/src/cli.mjs"
-  },
-  "publishConfig": {
-    "executableFiles": [
-      "compiler/bin/darwin-arm64/netbaui-rs",
-      "compiler/bin/darwin-x64/netbaui-rs",
-      "compiler/bin/linux-arm64/netbaui-rs",
-      "compiler/bin/linux-x64/netbaui-rs"
-    ]
   }
 }

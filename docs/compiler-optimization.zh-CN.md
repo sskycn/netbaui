@@ -4,17 +4,15 @@
 
 Rust 和 SWC 负责生成 UI 发行包、编译项目并输出静态文件。生产构建无需 Node.js。直接使用原生 HTML、CSS 和 ES 模块的项目可以跳过组件编译器。
 
-在已通过 rustup 安装 Rust 1.100.0 的仓库根目录运行以下命令。
+在已安装 Netba CLI 的仓库根目录运行以下命令。
 
 ```sh
-cargo +1.100.0 build --locked --release --features project --manifest-path compiler/rust/Cargo.toml --bin netbaui-rs
-cli="$PWD/compiler/rust/target/release/netbaui-rs"
-"$cli" dist
-"$cli" build --ui-root . --config compiler/examples/netbaui.config.json --manifest --analyze
-"$cli" analyze --ui-root . --config compiler/examples/netbaui.config.json
+netba ui dist
+netba ui build --ui-root . --config compiler/examples/netbaui.config.json --manifest --analyze
+netba ui analyze --ui-root . --config compiler/examples/netbaui.config.json
 ```
 
-使用发行压缩包时把可执行文件和同级的 `ui/` 目录放在一起，在项目目录直接运行 `netbaui-rs build`。需要原有 Node 接口时，用构建机对应平台的私有包，或设置 `NETBAUI_RS` 指向配套版本的可执行文件。
+使用发行压缩包时把可执行文件和同级的 `ui/` 目录放在一起，在项目目录直接运行 `netba ui build`。需要原有 Node 接口时，设置 `NETBA_BIN` 指向配套版本的可执行文件。
 
 ## 选择配置
 

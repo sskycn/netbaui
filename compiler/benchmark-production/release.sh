@@ -21,17 +21,17 @@ if [ -n "${NETBAUI_RELEASE_TIMINGS-}" ]; then
     exec "$@"
 fi
 
-# RUSTC_WRAPPER keeps the normal crate hashes and stripped binary size.
+# RUSTC_WRAPPER keeps the normal crate hashes and library size.
 export RUSTC_WRAPPER="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 export NETBAUI_TIME_OS="$(uname)"
 cd "${1:-.}"
 for run in 1 2 3; do
-    if [ "$run" != 1 ]; then touch compiler/rust/src/main.rs; fi
+    if [ "$run" != 1 ]; then touch compiler/rust/src/lib.rs; fi
     echo "Timing Cargo build $run"
     NETBAUI_RELEASE_TIMINGS=$(mktemp -d)
     export NETBAUI_RELEASE_TIMINGS
     set -- cargo +1.100.0 build --release --locked --features project \
-        --manifest-path compiler/rust/Cargo.toml --lib --bin netbaui-rs
+        --manifest-path compiler/rust/Cargo.toml --lib
     if [ "$NETBAUI_TIME_OS" = Darwin ]; then
         /usr/bin/time -l "$@"
     else
@@ -44,5 +44,5 @@ for run in 1 2 3; do
         rm "$file"
     done
     rmdir "$NETBAUI_RELEASE_TIMINGS"
-    wc -c "${CARGO_TARGET_DIR:-compiler/rust/target}/release/netbaui-rs"
+    wc -c "${CARGO_TARGET_DIR:-compiler/rust/target}/release/libnetbaui_compiler.rlib"
 done

@@ -369,7 +369,7 @@ impl Config {
                 .with_file_name("ui")
         };
         let ui = fs::canonicalize(ui).map_err(|_| {
-            invalid("Missing UI assets. Supply --ui-root or install ui beside netbaui-rs")
+            invalid("Missing UI assets. Supply --ui-root or install ui beside netba")
         })?;
         let pkg: UiPackage = serde_json::from_slice(&paths::read(&ui, "package.json", &at)?)
             .map_err(|e| invalid(&format!("Invalid UI package.json: {e}")))?;

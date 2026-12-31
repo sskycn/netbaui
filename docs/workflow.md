@@ -29,7 +29,7 @@ This inventory describes main at `afda3e2`. The last column lists work to verify
 - Project (`compiler/rust/src/project/mod.rs`) adds configuration, the source graph and publication. The bundler is the existing assets, transform, chunks, styles, pack, compression and output modules. Only successful builds replace the graph. Ownership checks guard files in the output tree.
 - Renderer (`compiler/rust/src/project/ssr/`) validates typed operations against packed HTML. Serve (`compiler/rust/src/serve/`) verifies a release without requiring sources or installed UI assets. The private route file belongs outside the output directory.
 - [Netba Studio](https://github.com/sskycn/NetbaStudio) owns the local editor, OpenAPI generation, staging and review. It consumes the [public SDK](sdk.md). Application preview and the editor use different listeners.
-- Native CLI (`compiler/rust/src/main.rs`) dispatches all production commands. The Node adapter (`compiler/src/`) forwards commands and preserves earlier programmatic interfaces. Node, pnpm, TypeScript and Playwright are contributor tools. Consumers can use the native archive alone.
+- [Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` in the full kit for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
 
 Use a single [project configuration](compiler.md#cli-and-configuration). Keep page entries, reusable layouts, local components, scripts and assets under the source root. Keep generated files separate from project-owned entry modules. Always publish to a separate output directory. Studio metadata and private routes are independent of public site assets.
 
@@ -39,13 +39,13 @@ On macOS arm64 the native production analyzer on `compiler/examples/netbaui.conf
 
 ## Project reports
 
-Use `netbaui-rs check --json`, `test --json`, `analyze --json`, `build --json` or `compile src/pages/index.html --json`. Success writes one JSON object with `manifest`, `rebuilt` and `warnings` on stdout. Project failure writes `{"error":{…}}` and exits 1. Read `code`, `severity`, `file`, one-based `line` and UTF-16 `column`, and `message` for diagnostics. Argument errors still go to stderr. Check and analyze leave the output directory untouched. The CLI adapter forwards these options. OpenAPI retains its own sync report.
+Use `netba ui check --json`, `test --json`, `analyze --json`, `build --json` or `compile src/pages/index.html --json`. Success writes one JSON object with `manifest`, `rebuilt` and `warnings` on stdout. Project failure writes `{"error":{…}}` and exits 1. Read `code`, `severity`, `file`, one-based `line` and UTF-16 `column`, and `message` for diagnostics. Argument errors still go to stderr. Check and analyze leave the output directory untouched. The CLI adapter forwards these options. OpenAPI retains its own sync report.
 
 The compiler and server share configuration loading, CLI overrides and base validation. Studio takes its directories from the same configuration snapshot as the project. Dev and release decode one URL segment at a time and use the same directory indexes. The Rust workspace keeps the Brotli dependency and its streaming comparison in the encoding crate. Run `pnpm test:compiler:project` to include its tests.
 
 ## Per-page rendering and navigation
 
-Copy [the workshop](workflow-example/) into an empty directory. Run `netbaui-rs build` and `netbaui-rs serve`. Open the printed URL. The [schedule](workflow-example/src/pages/index.nbhtml) uses a build-time model, the [counter](workflow-example/src/pages/counter.nbhtml) loads one browser module, and [404](workflow-example/src/pages/errors/404.html) is plain HTML.
+Copy [the workshop](workflow-example/) into an empty directory. Run `netba ui build` and `netba ui serve`. Open the printed URL. The [schedule](workflow-example/src/pages/index.nbhtml) uses a build-time model, the [counter](workflow-example/src/pages/counter.nbhtml) loads one browser module, and [404](workflow-example/src/pages/errors/404.html) is plain HTML.
 
 | Front Matter | Data and output |
 | --- | --- |
@@ -85,7 +85,7 @@ export function connect(output, load) {
 
 ## Per-page transfer and incremental work
 
-Run `netbaui-rs analyze --json`. Each `transfer` entry counts one HTML file plus distinct manifest asset URLs. The identity, brotli and gzip columns count body bytes including fallback. Lazy modules and explicit extras count even if a visitor skips them. External traffic, headers, dynamic API responses and the private SSR configuration are excluded. The report measures the static preview for an SSR page. No analysis code is shipped.
+Run `netba ui analyze --json`. Each `transfer` entry counts one HTML file plus distinct manifest asset URLs. The identity, brotli and gzip columns count body bytes including fallback. Lazy modules and explicit extras count even if a visitor skips them. External traffic, headers, dynamic API responses and the private SSR configuration are excluded. The report measures the static preview for an SSR page. No analysis code is shipped.
 
 On macOS arm64, Rust 1.100.0, `pnpm benchmark:compiler:rust` changed one model in a 200-page SSG project in **1.30 ms** median over five edits, down from **9.51 ms** before reusing packed template output. The benchmark compares the resulting manifest to a clean build. Cached HTML requires both an unchanged dependency node and an identical packed hash, including rewritten CSS and chunk URLs. The graph retains at most maxBytes of additional template output per generation. Single-use builds retain none.
 
@@ -103,16 +103,16 @@ These observations depend on hardware, caching and network conditions. The click
 With the extracted native tool on PATH, run these commands from a writable directory. Stop the development server with Ctrl+C before running the checks.
 
 ```sh
-netbaui-rs init site --template workshop
+netba ui init site --template workshop
 cd site
-netbaui-rs dev --reload
-netbaui-rs check
-netbaui-rs test --json
-netbaui-rs analyze
-netbaui-rs build --manifest
-netbaui-rs preview --check
-netbaui-rs release site-v1
-netbaui-rs preview --out-dir site-v1
+netba ui dev --reload
+netba ui check
+netba ui test --json
+netba ui analyze
+netba ui build --manifest
+netba ui preview --check
+netba ui release site-v1
+netba ui preview --out-dir site-v1
 ```
 
 Open the printed /workshop/ URL. The default dev response uses the built files unchanged. With `--reload`, the development server adds an external module only to HTML responses. Each visible page sends its current revision with a long-poll GET. The server answers on a relevant successful publication or after a 20-second lease. A stale revision gets an immediate reply, so a missed edit is picked up on reconnect. Plain revision requests still return immediately. Each page follows its own HTML and published assets, including shared files and transitive imports. Editing only a linked destination leaves the current page and form input intact. CSS-only changes stage replacements for enabled same-origin stylesheets. The old set stays active until all replacements load. A failed or timed-out replacement keeps the old revision and retries after 500 ms. Other changes to the page reload the document. Invalid builds keep the last good revision. The script stops on page hide. Reserve `_netbaui/reload.js` and `_netbaui/revision` under the base while using this option. A restrictive project CSP may block the script or its requests. Restart when changing the listener and open the new URL after changing the base.
@@ -124,17 +124,17 @@ Open the printed /workshop/ URL. The default dev response uses the built files u
 `preview` is an alias for the read-only [serve command](serve-cli.md). `release DIRECTORY` builds from source with a manifest into temporary storage under an existing parent, verifies it with the same loader, then installs it at a **new** path relative to the configuration. It leaves dist and earlier releases alone. Do not pass --out-dir, --no-manifest or listener flags to release. It performs no upload. Run test first in CI and select a new directory for each version.
 
 - For static hosting, deploy public assets with the configured base and [encoding negotiation](compiler-rust.md#static-assets-and-http-delivery). Keep the manifest private. Ensure error documents retain their status.
-- For standalone SSR, use `netbaui-rs release site-v1 --ssr netbaui.ssr.json`, then `netbaui-rs serve --out-dir site-v1 --ssr netbaui.ssr.json`. Keep the manifest with the site for the loader. Keep routes and the origin variable private. Verification checks settings and files without calling the upstream. Exercise a real route before switching traffic.
+- For standalone SSR, use `netba ui release site-v1 --ssr netbaui.ssr.json`, then `netba ui serve --out-dir site-v1 --ssr netbaui.ssr.json`. Keep the manifest with the site for the loader. Keep routes and the origin variable private. Verification checks settings and files without calling the upstream. Exercise a real route before switching traffic.
 - For a Rust host, use [Cargo embed](compiler-rust.md#embed-a-site-in-a-rust-application). The [optional NetbaServer example](../compiler/examples/cargo/netbaserver.rs) implements a host module over the generated table. Use the example build.rs, web/ and configuration in a host crate with NetbaServer 0.1, bytes 1 and http 1. Copy the module to src/website.rs, declare `mod website;`, call `registry.register(website::Website)?;` before planning and set the instance module to website with an HTTP or HTTPS endpoint. The sample serves GET and HEAD at the configured `base` (default `/`) and exact ASCII paths. It uses `site::BASE` and `site::select_encoding` from a matching compiler. It negotiates available precompressed assets, sets `Vary: Accept-Encoding` and returns 406 when no representation is acceptable. No URL outside the mount is served. The host owns policy and API routes. For dynamic rendering, point the private SSR origin at the application's HTTP endpoint.
 
 On the same macOS host with PATH empty and an explicit tool path, five warm executions of the three-page workshop after one warmup measured 44.87 ms median for check, 45.01 ms for test, 44.88 ms for build with a manifest and 47.49 ms for a new verified release. These times include process startup.
 
 ## Upgrading to 0.12.0
 
-1. Keep the previous release, its matching compiler and a source snapshot. Save hand edits first. The UI package is private. Verify the archive checksum and extract it in a fresh directory. Keep the executable beside its ui/ folder. Use the same version for the optional Node package and CI. Check `netbaui-rs --version` and the NETBAUI_RS override before rebuilding.
+1. Keep the previous release, its matching compiler and a source snapshot. Save hand edits first. The UI package is private. Verify the archive checksum and extract it in a fresh directory. Keep the executable beside its ui/ folder. Use the same version for the optional Node package and CI. Check `netba ui --version` and the NETBA_BIN override before rebuilding.
 2. Keep native HTML, existing CSS classes, controller imports and project settings. The independent state and resource modules are opt-in. Standard templates still default to SSR. Projects using the earlier data-nb-ssr placeholders must [migrate to .nbhtml](ssr-templates.md). Keep route files private. Rebuild with an explicit base and manifest for SSR.
 3. Rust consumers constructing PageRecord literals must add `render: None`. Manifest readers should accept the optional render field. The render plan stays at v2, private routes at v1 and the Node bridge at protocol 1 with a matching package version. A mismatched tool, UI or release must be replaced or rebuilt. Do not edit version strings in the manifest.
-4. Upgrade all Studio and CI clients before sharing new editor metadata. Run `netbastudio openapi --batch netbaui.openapi.json` to review a configured batch. Check new generated declarations and existing local edits before adding --write. Resolve any ownership conflict in the source project. Keep hand-authored adapters and pages outside generated files. Use --check in CI after review.
+4. Upgrade all Studio and CI clients before sharing new editor metadata. Run `netba studio openapi --batch netbaui.openapi.json` to review a configured batch. Check new generated declarations and existing local edits before adding --write. Resolve any ownership conflict in the source project. Keep hand-authored adapters and pages outside generated files. Use --check in CI after review.
 5. Run check, test and analyze. Release to a new path, preview it and exercise routes and API calls. Keep the old tool, source and output as a set for rollback. Inspect the [API inventory](public-api.md) before adopting internal wildcard paths or changing controller lifecycles. Changes to supported entry points require compatibility tests, inventory review and migration notes.
 
 The optional host example was checked on loopback with NetbaServer 0.1 at `4c4c414` and its pinned NetbaRuntime at `7769724`. GET / and HEAD /index.html returned 200, a missing path returned 404 and POST / returned 405. No external service configuration was changed.
@@ -160,7 +160,7 @@ See [development checks](development.md) for commands. The [second performance r
 To repeat the optional host integration test, use a source checkout, the same contributor tools as the Rust tests, an extracted native package and a local NetbaServer 0.1 checkout with its Cargo dependencies available. From the NetbaUI repository root run the following command.
 
 ```sh
-NETBAUI_RS=/path/to/netbaui-rs node scripts/review/netbaserver.mjs /path/to/netbaserver
+NETBA_BIN=/path/to/netba node scripts/review/netbaserver.mjs /path/to/netbaserver
 ```
 
 The script uses the checkout's current example adapter with the specified compiler. It creates a temporary Cargo project, embeds Fleetdesk, checks response lengths on the wire and runs the standalone renderer against a loopback NetbaServer API fixture. No production endpoints are used. When upgrading an existing host, copy the updated `example/netbaserver.rs` and rebuild it. The runtime needs the same byte view for HEAD and GET to compute the correct length.

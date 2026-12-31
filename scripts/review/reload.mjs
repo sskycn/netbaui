@@ -1,5 +1,5 @@
 // Compare native kits in isolated Fleetdesk checkouts, with no Node on the CLI PATH.
-// Usage: node scripts/review/reload.mjs /path/to/before/netbaui-rs /path/to/after/netbaui-rs
+// Usage: node scripts/review/reload.mjs /path/to/before/netba /path/to/after/netba
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

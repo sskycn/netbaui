@@ -1,8 +1,8 @@
-# 用 netbaui serve 部署静态页面和按请求渲染的页面
+# 用 netba ui serve 部署静态页面和按请求渲染的页面
 
 [English](serve-cli.md) · [原生编译器](compiler-rust.zh-CN.md) · [示例项目](serve-example/netbaui.config.json)
 
-`netbaui serve` 和 `netbaui-rs serve` 从已有发布目录提供服务。默认所有页面都按静态文件返回。加 `--ssr FILE` 后，指定路由会在请求时读取应用提供的 JSON 并渲染 HTML。
+`netba ui serve` 从已有发布目录提供服务。默认所有页面都按静态文件返回。加 `--ssr FILE` 后，指定路由会在请求时读取应用提供的 JSON 并渲染 HTML。
 
 原生 CLI 的 `release DIR --json` 验证通过后输出构建报告。`preview --check --json` 和 `serve --check --json` 返回 `verified`、`base` 和 `files`。失败时从 JSON 的 `error` 对象读取 `code`、`severity`、`file`、`line`、`column` 和 `message`，标准错误保留原文。无源码位置时使用 `project` 的 1:1。启动监听时不能传 `--json`。
 
@@ -11,10 +11,10 @@
 在 Linux 主机准备独立的空目录，使用规范绝对路径。静态服务器的站点根目录指向其 `current` 链接。宿主负责路径前缀、错误页和压缩协商。使用可信发布目录及专用部署账号。本机需有 `tar` 和 OpenSSH，远端需有 POSIX shell、`flock`、GNU tar、findutils 及包含 `sha256sum`、`mv -T` 的 coreutils。请事先核对并信任主机密钥。SSH 使用批处理和严格主机密钥检查。
 
 ```sh
-netbaui-rs release site
-netbaui-rs deploy web:/srv/site --out-dir site --check --json
-netbaui-rs deploy web:/srv/site --out-dir site --json
-netbaui-rs rollback web:/srv/site "$PREVIOUS_RELEASE" --json
+netba ui release site
+netba ui deploy web:/srv/site --out-dir site --check --json
+netba ui deploy web:/srv/site --out-dir site --json
+netba ui rollback web:/srv/site "$PREVIOUS_RELEASE" --json
 ```
 
 目标格式为 `[user@]host:/absolute/path`。可使用主机名或 SSH 别名，目录名使用英文字母、数字、`_`、`-` 和 `.`。`--check` 只在本地验证目标格式、受管文件摘要及列表，不连接远端。上传前请检查 `files`。仅发送公开原件和清单中的 Brotli、Gzip 变体，包含模板静态预览。构建清单、私有 SSR 计划、源码树及非受管文件保留在本机。需要按请求渲染时单独使用 `serve --ssr`。
@@ -30,16 +30,16 @@ JSON 结果的 `release` 是排序后校验清单的摘要。将之前成功部�
 ## 命令
 
 ```sh
-netbaui build --manifest
-netbaui serve
+netba ui build --manifest
+netba ui serve
 ```
 
 需要服务端渲染（SSR）时，启动同一份产物并显式指定路由文件。每个端口只启动一个服务。
 
 ```sh
 export FARM_API_ORIGIN=http://127.0.0.1:9090
-netbaui serve --ssr netbaui.ssr.json --check
-netbaui serve --ssr netbaui.ssr.json --port 8080
+netba ui serve --ssr netbaui.ssr.json --check
+netba ui serve --ssr netbaui.ssr.json --port 8080
 ```
 
 | 参数 | 行为 |
@@ -51,13 +51,13 @@ netbaui serve --ssr netbaui.ssr.json --port 8080
 | `--ssr FILE` | 仅为指定 JSON 中的路由启用 SSR。该文件放在发布目录之外。省略时仅提供静态文件，不请求数据源 |
 | `--check` | 校验产物、路由和必需的环境设置后退出，不监听端口，也不连接应用接口 |
 
-命令行参数优先于 JSON。`--config`、`--ssr` 后的文件相对当前工作目录解析。拒绝位置参数、重复选项、构建和 Studio 专用参数。Node 入口继续向 `netbaui-rs` 传递 `--ui-root`、用户参数和退出信号，并转发退出码。原生服务只需要可执行文件、发布目录和可选的私有路由配置。读取服务设置时无需 `src/`、`ui/`、Node 或 Cargo。
+命令行参数优先于 JSON。`--config`、`--ssr` 后的文件相对当前工作目录解析。拒绝位置参数、重复选项、构建和 Studio 专用参数。原生服务只需要可执行文件、发布目录和可选的私有路由配置。读取服务设置时无需 `src/`、`ui/`、Node 或 Cargo。
 
 `serve` 以只读方式打开一次发布结果。它不构建、不监听源码、不启动 Studio，也不注入刷新脚本。编辑项目时继续用 `dev`。构建器会保留输出目录内的无关文件，因此服务只公开清单列出的文件。缺少 `netbaui-manifest.json` 时停止启动，提示执行 `build --manifest` 或设置 `"manifest": true`。相邻的构建归属文件留在构建机上。
 
 ## 两个农场共用一个详情页
 
-把[示例目录](serve-example/)复制到独立目录，在里面执行 `netbaui build`。[项目配置](serve-example/netbaui.config.json)已开启清单并将 `base` 设为 `/guide/`。[首页](serve-example/src/pages/index.html)链接到两个动态地址。[详情页](serve-example/src/pages/farm.nbhtml)通过 Front Matter 选择[布局](serve-example/src/layouts/guide.nbhtml)。布局设置文档标题，页面根据记录选择要显示的段落并列出地块。下面摘录了主标题和条件分支。
+把[示例目录](serve-example/)复制到独立目录，在里面执行 `netba ui build`。[项目配置](serve-example/netbaui.config.json)已开启清单并将 `base` 设为 `/guide/`。[首页](serve-example/src/pages/index.html)链接到两个动态地址。[详情页](serve-example/src/pages/farm.nbhtml)通过 Front Matter 选择[布局](serve-example/src/layouts/guide.nbhtml)。布局设置文档标题，页面根据记录选择要显示的段落并列出地块。下面摘录了主标题和条件分支。
 
 ```html
 <h1>@(Model.farm.name ?? "Farm details")</h1>
@@ -111,14 +111,14 @@ curl -I http://127.0.0.1:8080/guide/farms/missing
 
 ### 直接在源码仓库中运行
 
-无需全局安装 CLI。在仓库根目录执行 `python3 -m http.server 9090 --bind 127.0.0.1 --directory docs/serve-example/api`。另开终端，在同一根目录执行以下命令。构建时的 `--out-dir` 相对项目配置文件解析。服务启动时无需该文件，会从清单读取 `/guide/`。
+将 Netba CLI 加入 PATH。在仓库根目录执行 `python3 -m http.server 9090 --bind 127.0.0.1 --directory docs/serve-example/api`。另开终端，在同一根目录执行以下命令。构建时的 `--out-dir` 相对项目配置文件解析。服务启动时无需该文件，会从清单读取 `/guide/`。
 
 ```sh
 pnpm build
-pnpm netbaui build --config docs/serve-example/netbaui.config.json --out-dir ../../test-results/serve-site
+netba ui build --config docs/serve-example/netbaui.config.json --out-dir ../../test-results/serve-site
 export FARM_API_ORIGIN=http://127.0.0.1:9090
-pnpm netbaui serve --out-dir test-results/serve-site --ssr docs/serve-example/netbaui.ssr.json --check
-pnpm netbaui serve --out-dir test-results/serve-site --ssr docs/serve-example/netbaui.ssr.json --port 8080
+netba ui serve --out-dir test-results/serve-site --ssr docs/serve-example/netbaui.ssr.json --check
+netba ui serve --out-dir test-results/serve-site --ssr docs/serve-example/netbaui.ssr.json --port 8080
 ```
 
 ## 模板和预览

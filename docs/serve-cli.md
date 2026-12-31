@@ -1,8 +1,8 @@
-# Serving static pages and rendering HTML on request with netbaui serve
+# Serving static pages and rendering HTML on request with netba ui serve
 
 [简体中文](serve-cli.zh-CN.md) · [Native compiler](compiler-rust.md) · [Example project](serve-example/netbaui.config.json)
 
-`netbaui serve` and `netbaui-rs serve` serve an existing release. By default all published pages are static. Add `--ssr FILE` to render selected pages using fresh JSON from your application.
+`netba ui serve` serves an existing release. By default all published pages are static. Add `--ssr FILE` to render selected pages using fresh JSON from your application.
 
 With the native CLI, `release DIR --json` returns the build report after verification. `preview --check --json` and `serve --check --json` return `verified`, `base` and `files`. On failure read `code`, `severity`, `file`, `line`, `column` and `message` from the JSON `error` object. The diagnostic remains on stderr. Non-source errors use `project` at 1:1. A running listener does not accept `--json`.
 
@@ -11,10 +11,10 @@ With the native CLI, `release DIR --json` returns the build report after verific
 Provision a canonical empty directory on a Linux host and point the static server at its `current` link. Configure the base path, error pages and compression negotiation on the host. Use a trusted release and a dedicated deployment account. Install `tar` and OpenSSH locally. The host needs a POSIX shell, `flock`, GNU tar, findutils and coreutils including `sha256sum` and `mv -T`. Verify the host key in advance. SSH uses batch mode and strict host key checking.
 
 ```sh
-netbaui-rs release site
-netbaui-rs deploy web:/srv/site --out-dir site --check --json
-netbaui-rs deploy web:/srv/site --out-dir site --json
-netbaui-rs rollback web:/srv/site "$PREVIOUS_RELEASE" --json
+netba ui release site
+netba ui deploy web:/srv/site --out-dir site --check --json
+netba ui deploy web:/srv/site --out-dir site --json
+netba ui rollback web:/srv/site "$PREVIOUS_RELEASE" --json
 ```
 
 Use `[user@]host:/absolute/path`. Use a hostname or SSH alias and simple path components containing letters, digits, `_`, `-` and `.`. The local `--check` validates the target syntax, managed hashes and file list without connecting. Review `files` before uploading. Only public originals and their listed Brotli and Gzip variants are sent. This includes static previews of templates. The build manifest, private SSR plans, source tree and unmanaged files stay local. Use `serve --ssr` separately for request-time rendering.
@@ -30,16 +30,16 @@ With `--ssr FILE`, `release`, `preview --check` and `serve --check` cross-check 
 ## Command
 
 ```sh
-netbaui build --manifest
-netbaui serve
+netba ui build --manifest
+netba ui serve
 ```
 
 For a site with server-side rendering (SSR), start the same build with an explicit route file. Run only one listener on each port.
 
 ```sh
 export FARM_API_ORIGIN=http://127.0.0.1:9090
-netbaui serve --ssr netbaui.ssr.json --check
-netbaui serve --ssr netbaui.ssr.json --port 8080
+netba ui serve --ssr netbaui.ssr.json --check
+netba ui serve --ssr netbaui.ssr.json --port 8080
 ```
 
 | Option | Behavior |
@@ -51,13 +51,13 @@ netbaui serve --ssr netbaui.ssr.json --port 8080
 | `--ssr FILE` | Enable only the routes in this private JSON file outside the published directory. Without it the server serves static files and never calls a data source. |
 | `--check` | Validate the release, routes and required environment settings, then exit without binding a socket or contacting the application. |
 
-Command-line settings override JSON. Resolve `--config` and `--ssr` from the working directory. Positional arguments, duplicate options and build or Studio flags are invalid. The Node wrapper forwards arguments and signals to `netbaui-rs` and returns its exit code. The server ignores the wrapper's `--ui-root`. Native deployments need only the executable, the published directory and any private route configuration. You can omit `src/`, `ui/`, Node and Cargo.
+Command-line settings override JSON. Resolve `--config` and `--ssr` from the working directory. Positional arguments, duplicate options and build or Studio flags are invalid. Native deployments need only the executable, the published directory and any private route configuration. You can omit `src/`, `ui/`, Node and Cargo.
 
 `serve` opens one read-only release. It never builds, watches, starts Studio or injects a reload script. Use `dev` for editing. Missing `netbaui-manifest.json` is a startup error with a suggestion to run `build --manifest` or set `"manifest": true`. The compiler preserves unrelated files in the output directory, so the manifest defines the public file list. The adjacent build ownership file stays on the build machine.
 
 ## Two farms, one page
 
-Copy [the example](serve-example/) to a separate directory and run `netbaui build` there. The [project settings](serve-example/netbaui.config.json) enable the manifest and set `base` to `/guide/`. The [index](serve-example/src/pages/index.html) links to two routes. The [detail page](serve-example/src/pages/farm.nbhtml) selects a [layout](serve-example/src/layouts/guide.nbhtml) in Front Matter. The layout sets the document title. The page chooses which paragraph to show and lists each plot. Here is the heading and condition.
+Copy [the example](serve-example/) to a separate directory and run `netba ui build` there. The [project settings](serve-example/netbaui.config.json) enable the manifest and set `base` to `/guide/`. The [index](serve-example/src/pages/index.html) links to two routes. The [detail page](serve-example/src/pages/farm.nbhtml) selects a [layout](serve-example/src/layouts/guide.nbhtml) in Front Matter. The layout sets the document title. The page chooses which paragraph to show and lists each plot. Here is the heading and condition.
 
 ```html
 <h1>@(Model.farm.name ?? "Farm details")</h1>
@@ -115,10 +115,10 @@ To try the example without installing the CLI, run `python3 -m http.server 9090 
 
 ```sh
 pnpm build
-pnpm netbaui build --config docs/serve-example/netbaui.config.json --out-dir ../../test-results/serve-site
+netba ui build --config docs/serve-example/netbaui.config.json --out-dir ../../test-results/serve-site
 export FARM_API_ORIGIN=http://127.0.0.1:9090
-pnpm netbaui serve --out-dir test-results/serve-site --ssr docs/serve-example/netbaui.ssr.json --check
-pnpm netbaui serve --out-dir test-results/serve-site --ssr docs/serve-example/netbaui.ssr.json --port 8080
+netba ui serve --out-dir test-results/serve-site --ssr docs/serve-example/netbaui.ssr.json --check
+netba ui serve --out-dir test-results/serve-site --ssr docs/serve-example/netbaui.ssr.json --port 8080
 ```
 
 ## Templates and previews

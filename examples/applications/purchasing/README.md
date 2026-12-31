@@ -9,8 +9,8 @@ The project in this directory was authored in Studio. The browser loads the comp
 From this directory run the native CLI, with its UI distribution installed alongside it. Keep the database outside the public root. Enter a different password of at least twelve characters for each account.
 
 ```sh
-netbaui-rs build
-netbaui-rs check --deep
+netba ui build
+netba ui check --deep
 python3 -B host.py --db ../requests.sqlite --account buyer --role clerk
 python3 -B host.py --db ../requests.sqlite --account reviewer --role admin
 python3 -B host.py --db ../requests.sqlite --root dist
@@ -20,7 +20,7 @@ Open [the login page](http://127.0.0.1:8080/login.html). An empty database has n
 
 ## Edit and verify
 
-1. Run `netbastudio dev` and open the workbench. The **数据** panel owns the recognized controller section of `src/pages/index.html.data.js`. Keep project hooks outside that section.
+1. Run `netba studio dev` and open the workbench. The **数据** panel owns the recognized controller section of `src/pages/index.html.data.js`. Keep project hooks outside that section.
 2. The detail table writes to `rows`. Choices come from `catalog`. Product selection fills the price and multiplication computes a two-place line amount. Quantities are positive integers. The server independently checks the current price, unique products and total in integer cents.
 3. Select an approver and at least one item. Save, reload, select the row and reopen it. Submitting locks the request. A different, assigned administrator may approve or reject it. Rejection requires a reason. Reopen the returned request as its owner, edit and submit again. Query by status, name or ID. Totals cover all visible matches, with 50 headers by default and up to 200 per batch. Load lines on demand.
 4. A write includes the request ID and expected version. The server records the original payload in the same transaction. Replay of the most recent identical action is safe. A stale or changed action returns 409. Reload the list and verify before resubmitting. Session expiration requires signing in again. Approval records a decision and does not move stock.

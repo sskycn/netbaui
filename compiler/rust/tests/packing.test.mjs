@@ -11,6 +11,13 @@ import { crc32 } from 'node:zlib';
 import { project } from '../../src/index.mjs';
 import { binary, root } from '../../src/native.mjs';
 
+// The legacy mode permits edited component files for SDK optimization tests.
+function customCompiler(cwd) {
+  const path=join(cwd,process.platform==='win32'?'netbaui-rs.exe':'netbaui-rs');
+  if (!existsSync(path)) cpSync(binary,path);
+  return path;
+}
+
 function fixture(t) {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(),'netbaui-packing-')));
   t.after(()=>rmSync(cwd,{recursive:true,force:true}));
@@ -417,7 +424,7 @@ test('reviewed controllers keep runtime classes, public tokens and author styles
   cpSync(join(root,'package.json'),join(ui,'package.json'));
   const select=join(ui,'dist/components/select.js');
   writeFileSync(select,readFileSync(select,'utf8')+'\n// Local UI edit');
-  const result=spawnSync(binary,['build','--no-precompress','--ui-root',ui],{cwd:f.cwd,encoding:'utf8'});
+  const result=spawnSync(customCompiler(f.cwd),['build','--no-precompress','--ui-root',ui],{cwd:f.cwd,encoding:'utf8'});
   assert.equal(result.status,0,result.stderr);
   assert.equal(sheet(),full);
 });
@@ -1080,7 +1087,7 @@ test('reviewed bindings survive comments and reject changed code only for the af
     'createTable("#g",{data:[],columns:[],pagination:false});createSelect("#s",{})');
   const analyze=code=>{
     writeFileSync(file,code);
-    const run=spawnSync(binary,['build','--analyze','--json','--no-precompress','--ui-root',ui],{
+    const run=spawnSync(customCompiler(f.cwd),['build','--analyze','--json','--no-precompress','--ui-root',ui],{
       cwd:f.cwd,encoding:'utf8',env:{...process.env,PATH:''}
     });
     assert.equal(run.status,0,run.stderr);

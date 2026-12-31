@@ -10,7 +10,7 @@ Fleetdesk passes its Table factory to a shared resource handler. Previously, ins
 
 The 11-page examples mix generated options, an Agri list wrapper, a local Select and an existing HTML form. They share modules across entries. The combined use of Table requires local processing, pagination and search. It does not require remote loading or selection. Uncertain column definitions still keep filter and sorting controls. The Select can lose remote lookup and the form can lose schema rendering and custom rule evaluation.
 
-Run `netbaui-rs build --manifest --analyze --json` from each application with the matching kit. Inspect `analysis.decisions` for retained features, `analysis.css` for shared stylesheets and `transfer` for per-page totals. An unchanged ordinary build can reuse its journal without repeating this analysis.
+Run `netba ui build --manifest --analyze --json` from each application with the matching kit. Inspect `analysis.decisions` for retained features, `analysis.css` for shared stylesheets and `transfer` for per-page totals. An unchanged ordinary build can reuse its journal without repeating this analysis.
 
 ## Production comparisons
 

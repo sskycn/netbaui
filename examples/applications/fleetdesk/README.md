@@ -2,18 +2,18 @@
 
 [简体中文](README.zh-CN.md)
 
-A native NetbaUI operations console for a fictional water treatment plant. It started as an empty `netbaui-rs init fleetdesk --template shell` project with the 0.12.0 native kit. The hand-authored sources also work with 0.13.0. The interface is in Simplified Chinese.
+A native NetbaUI operations console for a fictional water treatment plant. It started as an empty `netba ui init fleetdesk --template shell` project with the 0.12.0 native kit. The hand-authored sources also work with 0.13.0. The interface is in Simplified Chinese.
 
 ## Run locally
 
-Copy the entire example with generated sources and run `netbaui-rs dev --reload` for preview. For optional contract sync and visual editing, install [Netba Studio](https://github.com/sskycn/NetbaStudio) and run these commands in the copy.
+Copy the entire example with generated sources and run `netba ui dev --reload` for preview. For optional contract sync and visual editing, install [Netba Studio](https://github.com/sskycn/NetbaStudio) and run these commands in the copy.
 
 ```sh
-netbastudio openapi operations.yaml --list
-netbastudio openapi
-netbastudio openapi --write
-netbastudio openapi --check
-netbastudio dev --reload
+netba studio openapi operations.yaml --list
+netba studio openapi
+netba studio openapi --write
+netba studio openapi --check
+netba studio dev --reload
 ```
 
 Open the application URL printed in the terminal, including `/ops/`. Studio runs at a different local URL. Select the saved devices or orders page to edit its fields, theme or actions. Review the changes before writing. Run `openapi --check` again after editing. Keep `.netbaui/studio.json` with the generated sources. The page entries, scripts next to `api.js` and shared layouts belong to the application. Edit generated fragments and request modules through the contract or Studio.
@@ -46,21 +46,21 @@ export { request } from './http.js';
 Stop development with Ctrl+C. Use a new destination for each release.
 
 ```sh
-netbaui-rs check
-netbaui-rs test
-netbaui-rs analyze --json
-netbaui-rs build
-netbaui-rs release site-v1
-netbaui-rs preview --out-dir site-v1 --check
-netbaui-rs preview --out-dir site-v1
+netba ui check
+netba ui test
+netba ui analyze --json
+netba ui build
+netba ui release site-v1
+netba ui preview --out-dir site-v1 --check
+netba ui preview --out-dir site-v1
 ```
 
 Mount only public static assets at `/ops/` on a static host. Exclude the manifest from public access. Keep the full release directory for the native server. To enable SSR, set the upstream and run the following from the project folder.
 
 ```sh
 export FLEETDESK_ORIGIN=http://127.0.0.1:9090
-netbaui-rs release site-ssr --ssr netbaui.ssr.json
-netbaui-rs serve --out-dir site-ssr --ssr netbaui.ssr.json
+netba ui release site-ssr --ssr netbaui.ssr.json
+netba ui serve --out-dir site-ssr --ssr netbaui.ssr.json
 ```
 
 Keep [the route file](netbaui.ssr.json) private. Both `/ops/brief.html` and `/ops/shifts/8` now need a running upstream. Verification checks the configuration without calling it. No backend is bundled.

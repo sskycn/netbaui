@@ -36,7 +36,7 @@ NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具。使�
 
 ## 按页渲染与导航
 
-复制[工作坊项目](workflow-example/)到空目录，运行 `netbaui-rs build`、`netbaui-rs serve`，打开打印的网址。日程和 404 页零脚本，计数器通过一个原生模块更新页面。
+复制[工作坊项目](workflow-example/)到空目录，运行 `netba ui build`、`netba ui serve`，打开打印的网址。日程和 404 页零脚本，计数器通过一个原生模块更新页面。
 
 - 在 .nbhtml 的 YAML 头中设置 `render: ssg`，可选 `model: ../data/sessions.json`。模型为相对当前页、位于 src 内且不经过符号链接的 JSON 对象，大小受 maxBytes 限制。缺省为空对象。构建时执行条件与循环，转义输出。数据文件只作为依赖，修改后重建引用页。不要在公开内容中放入敏感数据。
 - 省略 render 或指定 `render: ssr` 沿用[私有路由](serve-cli.zh-CN.md)和显式 base、manifest。只有这些页面进入 SSR 计划。静态托管显示预览。
@@ -56,7 +56,7 @@ OpenAPI 每页生成受管的 `scripts/generated/<slug>.types.d.ts`。可通过 
 
 ## 单页传输与增量编译
 
-`netbaui-rs analyze --json` 的 transfer 按页面列出 HTML 和去重资源 URL 的原始、Brotli、Gzip 字节，包含未压缩回退、延迟模块和显式额外文件。SSR 统计的是静态预览。外部资源、接口响应和响应头另计。
+`netba ui analyze --json` 的 transfer 按页面列出 HTML 和去重资源 URL 的原始、Brotli、Gzip 字节，包含未压缩回退、延迟模块和显式额外文件。SSR 统计的是静态预览。外部资源、接口响应和响应头另计。
 
 在 macOS arm64、Rust 1.100.0 上，`pnpm benchmark:compiler:rust` 的 200 页 SSG 单模型编辑中位数从 9.51 ms 降至 1.30 ms，5 次编辑后与全量构建的清单一致。只有依赖节点未变且最终打包哈希相同才复用结果。每代图额外保留的模板输出不超过 maxBytes，一次性构建不保留。
 
@@ -67,16 +67,16 @@ OpenAPI 每页生成受管的 `scripts/generated/<slug>.types.d.ts`。可通过 
 将原生工具所在目录加入 PATH，在可写目录下执行以下命令。在检查前用 Ctrl+C 停止开发服务。
 
 ```sh
-netbaui-rs init site --template workshop
+netba ui init site --template workshop
 cd site
-netbaui-rs dev --reload
-netbaui-rs check
-netbaui-rs test --json
-netbaui-rs analyze
-netbaui-rs build --manifest
-netbaui-rs preview --check
-netbaui-rs release site-v1
-netbaui-rs preview --out-dir site-v1
+netba ui dev --reload
+netba ui check
+netba ui test --json
+netba ui analyze
+netba ui build --manifest
+netba ui preview --check
+netba ui release site-v1
+netba ui preview --out-dir site-v1
 ```
 
 打开终端打印的 /workshop/ 地址。默认开发响应保留产物原文。开启 `--reload` 只在开发 HTML 响应中加入外部模块。可见页面通过 GET 长轮询发送当前版本。相关改动成功发布时服务器立即响应，空闲时每 20 秒续订。重连时若已错过改动，服务器立即返回最新版本。不带版本的查询仍会立即返回。每页只跟踪自己的 HTML 和发布资源，包括共享资源和间接导入。只修改导航目标页面不会刷新当前页面或清空表单。仅样式变更时，先加载启用的同源外链样式，全部成功后再一起替换并确认版本。加载失败或超时会保留旧样式和旧版本，500 毫秒后重试。当前页面的其他依赖发生变化时刷新文档。构建失败保留上一次成功版本。页面隐藏时暂停。使用此选项时请在 base 下保留 `_netbaui/reload.js` 和 `_netbaui/revision` 路径。项目 CSP 可能限制模块或请求。更改监听地址要重启，更改 base 后请打开新网址。
@@ -90,17 +90,17 @@ netbaui-rs preview --out-dir site-v1
 `preview` 是只读 [serve](serve-cli.zh-CN.md) 的别名。`release DIRECTORY` 从源码重新构建，在已存在的父目录下暂存并验证完整清单与文件，成功后安装到相对配置文件的**新目录**，保留 dist 和旧版。不要同时传入 --out-dir、--no-manifest 或监听参数。命令只生成本地版本。CI 中先运行 test，按版本区分目录。
 
 - 静态托管时按 base 部署公开资源，配置[预压缩协商](compiler-rust.zh-CN.md)和错误页状态，保留清单供内部使用。
-- 独立 SSR 使用 `netbaui-rs release site-v1 --ssr netbaui.ssr.json`，然后运行 `netbaui-rs serve --out-dir site-v1 --ssr netbaui.ssr.json`。保留站点清单，私有路由与上游环境变量留在服务端。验证不发出上游请求，切换流量前需实测动态路由。
+- 独立 SSR 使用 `netba ui release site-v1 --ssr netbaui.ssr.json`，然后运行 `netba ui serve --out-dir site-v1 --ssr netbaui.ssr.json`。保留站点清单，私有路由与上游环境变量留在服务端。验证不发出上游请求，切换流量前需实测动态路由。
 - Rust 宿主可复用 [Cargo embed](compiler-rust.zh-CN.md)。[NetbaServer 示例](../compiler/examples/cargo/netbaserver.rs) 使用编译生成的资源表。在使用 NetbaServer 0.1、bytes 1 和 http 1 的宿主中复用示例 build.rs、web/ 与配置，将文件复制为 src/website.rs 并声明 `mod website;`。规划前调用 `registry.register(website::Website)?;`，为 website 实例设置 HTTP 或 HTTPS 端点。示例使用配套编译器生成的 `site::BASE` 和 `site::select_encoding`，在配置的 `base`（默认 `/`）下按 ASCII 路径精确处理 GET 与 HEAD。按请求选择可用的预压缩文件，设置 `Vary: Accept-Encoding`，无可用表示时返回 406，挂载路径之外返回 404。宿主管理访问策略和接口。动态渲染也可将私有 SSR 上游指向应用提供的 HTTP 接口。
 
 同一台 macOS 主机清空 PATH，以绝对路径运行三页工作坊，预热一次、测量五次，含进程启动的中位数为 check 44.87 ms、test 45.01 ms、带清单的 build 44.88 ms、新目录 release 47.49 ms。
 
 ## 升级到 0.12.0
 
-1. 保存源码、手写修改、旧产物和配套工具。当前为私有发行包。核对压缩包校验值后解压到新目录，保留可执行文件旁的 ui/。可选 Node 包与 CI 使用同一版。检查 `netbaui-rs --version` 以及 NETBAUI_RS 指向。
+1. 保存源码、手写修改、旧产物和配套工具。当前为私有发行包。核对压缩包校验值后解压到新目录，保留可执行文件旁的 ui/。可选 Node 包与 CI 使用同一版。检查 `netba ui --version` 以及 NETBA_BIN 指向。
 2. 普通 HTML、已有 CSS 类、控制器导入和项目配置可以继续使用。新增状态与请求模块按需引入。模板仍默认 SSR。早期使用 data-nb-ssr 占位符的项目需[迁移到 .nbhtml](ssr-templates.zh-CN.md)，私有路由独立保存，SSR 使用显式 base 和清单重建。
 3. Rust 调用者用结构体字面量创建 PageRecord 时需补上 `render: None`。清单读取器需接受可选 render 字段。渲染计划保持 v2，私有路由保持 v1，Node 桥接协议保持 1 并校验包版本。工具、UI 或清单不匹配时请配套升级并重建，避免手改版本字段。
-4. 共享新编辑器元数据前先升级团队和 CI 工具。若有批量配置，运行 `netbastudio openapi --batch netbaui.openapi.json` 查看计划，检查新增声明和本地差异，确认后加 --write。遇到归属冲突时先保留手写代码，在源码项目中处理。手写适配器和页面独立维护，CI 使用 --check。
+4. 共享新编辑器元数据前先升级团队和 CI 工具。若有批量配置，运行 `netba studio openapi --batch netbaui.openapi.json` 查看计划，检查新增声明和本地差异，确认后加 --write。遇到归属冲突时先保留手写代码，在源码项目中处理。手写适配器和页面独立维护，CI 使用 --check。
 5. 运行 check、test、analyze 后发布到新目录，预览并验证导航与接口。回滚时使用整套旧工具、源码和产物。公开入口以 [API 清单](public-api.md) 为准，入口调整需同步兼容测试、清单审阅和迁移说明。
 
 已用 NetbaServer 0.1 的 `4c4c414` 和锁定的 NetbaRuntime `7769724` 在回环地址验证可选宿主示例。GET / 和 HEAD /index.html 返回 200，未知路径返回 404，POST / 返回 405。未修改外部服务配置。
@@ -126,7 +126,7 @@ netbaui-rs preview --out-dir site-v1
 开发者可选择复测宿主集成。准备 Rust 测试所需的贡献者工具、已解压的原生包和可解析 Cargo 依赖的本地 NetbaServer 0.1 源码。在 NetbaUI 仓库根目录运行以下命令。
 
 ```sh
-NETBAUI_RS=/path/to/netbaui-rs node scripts/review/netbaserver.mjs /path/to/netbaserver
+NETBA_BIN=/path/to/netba node scripts/review/netbaserver.mjs /path/to/netbaserver
 ```
 
 脚本使用当前仓库的适配器示例和指定的原生编译器，在临时 Cargo 项目中嵌入澄川运维，核对 HTTP 实际长度，再让独立 SSR 服务请求回环地址上的 NetbaServer 测试接口。过程不连接生产服务。已有宿主需复制新版 `example/netbaserver.rs` 后重新编译。运行时通过共享的静态字节计算 GET 与 HEAD 长度，仅为 GET 发送正文。

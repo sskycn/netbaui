@@ -1,11 +1,11 @@
 use std::{env, process::Command};
 
 fn main() {
-    println!("cargo::rerun-if-env-changed=NETBAUI_RS");
-    let compiler = env::var_os("NETBAUI_RS").unwrap_or_else(|| "netbaui-rs".into());
+    println!("cargo::rerun-if-env-changed=NETBA_BIN");
+    let compiler = env::var_os("NETBA_BIN").unwrap_or_else(|| "netba".into());
     let status = Command::new(compiler)
-        .args(["embed", "--config", "netbaui.config.json"])
+        .args(["ui", "embed", "--config", "netbaui.config.json"])
         .status()
-        .expect("install the native compiler or set NETBAUI_RS");
+        .expect("install the Netba CLI or set NETBA_BIN");
     assert!(status.success(), "NetbaUI compilation failed");
 }

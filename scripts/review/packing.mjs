@@ -112,11 +112,11 @@ function prepare(cwd,site) {
 
 async function compiler(kit,index) {
   // One native bridge per kit. Pass each bridge its own matching UI distribution.
-  const prev=process.env.NETBAUI_RS;
-  process.env.NETBAUI_RS=join(kit,process.platform==='win32'?'netbaui-rs.exe':'netbaui-rs');
+  const prev=process.env.NETBA_BIN;
+  process.env.NETBA_BIN=join(kit,process.platform==='win32'?'netba.exe':'netba');
   const api=await import('../../compiler/src/native.mjs?packing='+index);
-  if(prev===undefined) delete process.env.NETBAUI_RS;
-  else process.env.NETBAUI_RS=prev;
+  if(prev===undefined) delete process.env.NETBA_BIN;
+  else process.env.NETBA_BIN=prev;
   api.checkCompiler();
   return api;
 }

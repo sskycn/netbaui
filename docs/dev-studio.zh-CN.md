@@ -2,4 +2,4 @@
 
 [新版指南](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.zh-CN.md)
 
-[Netba Studio](https://github.com/sskycn/NetbaStudio) 已拆分为独立项目。使用 `netbastudio dev` 进行可视化设计。仅使用框架时，`netbaui-rs dev` 仍可构建并预览。兼容旧命令时，将环境变量 `NETBASTUDIO_BIN` 设为配套可执行文件的绝对路径，或把它与 netbaui-rs 放在同一目录并保留匹配的 ui/。此时 dev、studio、openapi、upgrade、content、publish 会转交给独立版。`dev --no-studio` 始终只启动应用预览。参阅 [Rust SDK](sdk.md)。
+命令统一由 [Netba CLI](https://github.com/sskycn/netbacli) 提供。把含有 `netba` 和配套 `ui/` 的目录加入 PATH。用 `netba ui dev` 预览，使用完整包的 `netba studio dev` 打开编辑器。npm 包提供浏览器资源和 Node 编程接口，不再安装命令。

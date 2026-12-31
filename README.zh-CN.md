@@ -4,9 +4,9 @@ NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具，覆�
 
 [快速入门与文档导航](docs/getting-started.zh-CN.md) · [开发流程与架构](docs/workflow.zh-CN.md) · [原生工具安装](docs/compiler-rust.zh-CN.md) · [版本变更与兼容性](CHANGELOG.md) · [TypeScript 使用指南](docs/typescript.md) · [持续集成](docs/development.md#continuous-integration)
 
-安装配套的原生工具后，运行 `netbaui-rs init site --template workshop`，进入 site 目录并执行 `netbaui-rs dev --reload`。已有项目请阅读 [从 0.12.0 升级](docs/audit-0.12.0.zh-CN.md#升级与后续验收顺序)。
+安装 [Netba CLI](https://github.com/sskycn/netbacli) 后，运行 `netba ui init site --template workshop`，进入 site 目录并执行 `netba ui dev --reload`。已有项目请阅读 [从 0.12.0 升级](docs/audit-0.12.0.zh-CN.md#升级与后续验收顺序)。
 
-要试用完整后台，可复制原生包中的 `fleetdesk/`，在副本执行 `netbaui-rs dev --reload`。[澄川运维](examples/applications/fleetdesk/README.zh-CN.md)包含 TypeScript 总览、自动生成的设备和工单页面、静态值班手册及可选的 SSR 交班简报。[七阶段代码复审](docs/audit-0.12.0.zh-CN.md)列出逐项结论、实测数据和当前限制。
+要试用完整后台，可复制NetbaUI 仓库中的 `examples/applications/fleetdesk/`，在副本执行 `netba ui dev --reload`。[澄川运维](examples/applications/fleetdesk/README.zh-CN.md)包含 TypeScript 总览、自动生成的设备和工单页面、静态值班手册及可选的 SSR 交班简报。[七阶段代码复审](docs/audit-0.12.0.zh-CN.md)列出逐项结论、实测数据和当前限制。
 
 安装包已为全部 38 个控制器、手动初始化和自动绑定入口提供类型声明。升级时保留现有 CSS 和 JavaScript 导入路径即可。TypeScript 项目可从组件子路径导入类型，例如 `import type { CursorTableOptions } from '@netba/ui/table'`。使用 NodeNext 或 Bundler 解析模块。若启用样式副作用导入检查，请同时开启 `allowArbitraryExtensions`。静态部署仍只需浏览器资源。
 
@@ -20,21 +20,21 @@ NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具，覆�
 
 ## 可选 HTML 编译器
 
-[Netba Studio](https://github.com/sskycn/NetbaStudio) 已拆分为独立项目。使用 `netbastudio dev` 进行可视化设计。仅使用框架时，`netbaui-rs dev` 仍可构建并预览。兼容旧命令时，将环境变量 `NETBASTUDIO_BIN` 设为配套可执行文件的绝对路径，或把它与 netbaui-rs 放在同一目录并保留匹配的 ui/。此时 dev、studio、openapi、upgrade、content、publish 会转交给独立版。`dev --no-studio` 始终只启动应用预览。参阅 [Rust SDK](docs/sdk.md)。
+命令统一由 [Netba CLI](https://github.com/sskycn/netbacli) 提供。把含有 `netba` 和配套 `ui/` 的目录加入 PATH。用 `netba ui dev` 预览，使用完整包的 `netba studio dev` 打开编辑器。npm 包提供浏览器资源和 Node 编程接口，不再安装命令。
 
 在[可视化工作台](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.zh-CN.md#可视化工作台)中拖拽组件制作响应式页面、编辑源码，并在保存前审阅改动。
 
-运行 `netbastudio dev`，打开终端中的 [Netba Studio](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.zh-CN.md) 地址，即可调整主题、从文件或 URL 导入 OpenAPI 或 Swagger 文档（JSON、YAML），在[页面设计](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.zh-CN.md#设计生成页面)中配置表格列、查询条件、表单字段和操作按钮，用模拟数据实时预览。通过[数据字典和关联接口](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.zh-CN.md#数据字典和关联接口)配置枚举名称、远程下拉和多级联动。接口变更后可同步页面和请求逻辑，审阅差异后写入项目。仅需应用预览时使用 `netbaui dev --no-studio`。
+运行 `netba studio dev`，打开终端中的 [Netba Studio](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.zh-CN.md) 地址，即可调整主题、从文件或 URL 导入 OpenAPI 或 Swagger 文档（JSON、YAML），在[页面设计](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.zh-CN.md#设计生成页面)中配置表格列、查询条件、表单字段和操作按钮，用模拟数据实时预览。通过[数据字典和关联接口](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.zh-CN.md#数据字典和关联接口)配置枚举名称、远程下拉和多级联动。接口变更后可同步页面和请求逻辑，审阅差异后写入项目。仅需应用预览时使用 `netba ui dev --no-studio`。
 
-用 [`netbastudio upgrade`](docs/compiler-rust.zh-CN.md#离线升级生成项目) 离线预览接口页升级，写入前核对计划，需要时可按备份回滚。
+用 [`netba studio upgrade`](docs/compiler-rust.zh-CN.md#离线升级生成项目) 离线预览接口页升级，写入前核对计划，需要时可按备份回滚。
 
-在 [Studio 的批量生成面板](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.zh-CN.md#可视化编辑批次清单)编辑 `netbaui.openapi.json`，按资源勾选接口、设置页面和菜单，预览并增量同步。也可运行 [`netbastudio openapi api.yaml --menu`](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.zh-CN.md) 预览后台页面、菜单和请求逻辑，加 `--write` 写入。可用[批次清单](docs/openapi-example/netbaui.openapi.json)指定多个来源，在 CI 中运行 `netbastudio openapi --check --json` 检查是否需要同步。
+在 [Studio 的批量生成面板](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.zh-CN.md#可视化编辑批次清单)编辑 `netbaui.openapi.json`，按资源勾选接口、设置页面和菜单，预览并增量同步。也可运行 [`netba studio openapi api.yaml --menu`](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.zh-CN.md) 预览后台页面、菜单和请求逻辑，加 `--write` 写入。可用[批次清单](docs/openapi-example/netbaui.openapi.json)指定多个来源，在 CI 中运行 `netba studio openapi --check --json` 检查是否需要同步。
 
-执行 `netbaui build --manifest` 和 [`netbaui serve`](docs/serve-cli.zh-CN.md)，即可在 `127.0.0.1:4177` 访问发布产物。需要服务端渲染时，用类 Razor 表达式和可选的 YAML Front Matter 编写 [`.nbhtml` 模板](docs/ssr-templates.zh-CN.md)，构建时显式设置 `base`，再运行 `netbaui serve --ssr netbaui.ssr.json`。原生服务直接返回完整 HTML，无需客户端水合或 Node.js 服务。
+执行 `netba ui build --manifest` 和 [`netba ui serve`](docs/serve-cli.zh-CN.md)，即可在 `127.0.0.1:4177` 访问发布产物。需要服务端渲染时，用类 Razor 表达式和可选的 YAML Front Matter 编写 [`.nbhtml` 模板](docs/ssr-templates.zh-CN.md)，构建时显式设置 `base`，再运行 `netba ui serve --ssr netbaui.ssr.json`。原生服务直接返回完整 HTML，无需客户端水合或 Node.js 服务。
 
-[原生编译器](docs/compiler-rust.zh-CN.md)可以在没有 Node 的使用端构建静态站点。在源码仓库运行 `pnpm pack:compiler` 即可生成适用于当前构建机器的工具包，包含配套的 UI 文件和 [Cargo 嵌入示例](docs/compiler-rust.zh-CN.md#将站点嵌入-rust-应用)。
+在 Netba CLI 仓库执行 `node scripts/build.mjs --pack` 可生成当前平台的工具包。[Cargo 嵌入示例](docs/compiler-rust.zh-CN.md#将站点嵌入-rust-应用)保留在本仓库。
 
-[编译器教程](docs/compiler.md)介绍了如何用 [35 个组件映射](docs/compiler-components.md)、布局、本地片段和插槽生成静态页面。依次执行 `pnpm build`、`pnpm build:compiler` 和 `pnpm netbaui dev --config compiler/examples/netbaui.config.json`，即可打开[编译示例](http://127.0.0.1:4177/)和[虚构的青禾农场应用](http://127.0.0.1:4177/agri/)。部署只需复制 `compiler/examples/site/` 内的文件。直接使用 HTML、CSS 和 ES 模块的项目可以跳过编译器。详见[性能和产物体积](docs/compiler-performance.md)。
+[编译器教程](docs/compiler.md)介绍了如何用 [35 个组件映射](docs/compiler-components.md)、布局、本地片段和插槽生成静态页面。依次执行 `pnpm build`、`pnpm build:compiler` 和 `netba ui dev --config compiler/examples/netbaui.config.json`，即可打开[编译示例](http://127.0.0.1:4177/)和[虚构的青禾农场应用](http://127.0.0.1:4177/agri/)。部署只需复制 `compiler/examples/site/` 内的文件。直接使用 HTML、CSS 和 ES 模块的项目可以跳过编译器。详见[性能和产物体积](docs/compiler-performance.md)。
 
 [Rust 和 SWC 原生构建](docs/compiler-rust.zh-CN.md)可独立生成 UI 发行包与站点，无需 Node.js。生产命令默认启用精简 HTML、按需样式、共享脚本以及 Brotli 和 Gzip 预压缩。详见[中文配置指南](docs/compiler-optimization.zh-CN.md)和[体积、浏览器传输与构建性能对照](docs/compiler-benchmark.md)。
 
@@ -174,8 +174,8 @@ const shell = createAppLayout('#app', { mobileDrawer: true });
 ```
 
 - [静态管理页与列表编辑教程](docs/applications.md) · [分发和性能](docs/layout-performance.md) · `pnpm benchmark:layout`
-- 用 `netbaui init my-app --template shell` 创建[精简版 App Shell](docs/app-shell.zh-CN.md#从空白工作台开始)，仅包含响应式布局、导航、主题和一个空白工作台。首次构建后可运行 `pnpm dev:shell` 预览。
-- 在新目录运行 `netbaui init --template admin`，即可[创建 App Shell 后台项目](docs/app-shell.zh-CN.md#创建后台项目)。要预览仓库里的九页示例，首次构建后运行 `pnpm dev:admin` 并打开[设备列表](http://127.0.0.1:4178/devices.html)。
+- 用 `netba ui init my-app --template shell` 创建[精简版 App Shell](docs/app-shell.zh-CN.md#从空白工作台开始)，仅包含响应式布局、导航、主题和一个空白工作台。首次构建后可运行 `pnpm dev:shell` 预览。
+- 在新目录运行 `netba ui init --template admin`，即可[创建 App Shell 后台项目](docs/app-shell.zh-CN.md#创建后台项目)。要预览仓库里的九页示例，首次构建后运行 `pnpm dev:admin` 并打开[设备列表](http://127.0.0.1:4178/devices.html)。
 - [原生布局](examples/applications/index.html) · [响应式示例](examples/applications/patterns.html) · [Agri 农业管理](examples/applications/agri/index.html) · [Atlas 管理后台](examples/applications/admin/index.html)
 
 ## 开发和验证

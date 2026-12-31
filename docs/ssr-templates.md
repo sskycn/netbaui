@@ -133,10 +133,10 @@ Allow `@section` only at the top level of pages declaring a layout. Keep layout 
 Set an explicit `base` such as `/` or `/guide/` and enable `"manifest": true` or pass `--manifest`. Run these commands in the [example directory](serve-example/) with the CLI installed.
 
 ```sh
-netbaui check --manifest
-netbaui build --manifest
+netba ui check --manifest
+netba ui build --manifest
 export FARM_API_ORIGIN=http://127.0.0.1:9090
-netbaui serve --ssr netbaui.ssr.json --check
+netba ui serve --ssr netbaui.ssr.json --check
 ```
 
 1. **Validate the source.** Project `check` and `build` process the same syntax. Single-file `compile` rejects `.nbhtml`. The compiler expands static parameters, layouts, slots and components, then checks that interpolation and block boundaries survive HTML parsing and packing. Reserve `__nb_ssr_` for internal markers. Source locations count the header and use one-based lines and UTF-16 columns.

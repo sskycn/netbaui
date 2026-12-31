@@ -4,6 +4,8 @@ This is the release history for the private `@netba/ui` package. Each version li
 
 ## Unreleased
 
+- Breaking change for command-line users. Install [Netba CLI](https://github.com/sskycn/netbacli) and replace `netbaui` or `netbaui-rs` with `netba ui`. Use `netba studio dev` to open the editor. The Rust SDK is a library and the portable npm package no longer installs binaries. The Node adapter uses `NETBA_BIN` or PATH.
+
 - [Native build analysis](docs/compiler-rust.md#feature-and-name-optimization) adds `build --analyze` with text and JSON output. The minified linker can isolate independent module groups, trace forwarded Table factories and propagate constants through named re-exports and static property reads.
 - Pages can opt into shared private names across local CSS and simple DOM scripts. The packer ranks eager hints by transfer cost and retries individual images. See [real-site measurements and CI budgets](docs/graph-packing.md).
 

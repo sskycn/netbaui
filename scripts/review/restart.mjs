@@ -10,7 +10,7 @@ import { performance } from 'node:perf_hooks';
 const kits=process.argv.slice(2);
 assert.equal(kits.length,2,'Usage: node scripts/review/restart.mjs BASELINE_KIT CANDIDATE_KIT');
 const work=mkdtempSync(join(tmpdir(),'netbaui-restart-'));
-const cli=process.platform==='win32'?'netbaui-rs.exe':'netbaui-rs';
+const cli=process.platform==='win32'?'netba.exe':'netba';
 const env={...process.env,PATH:''};
 const median=values=>{
   const sorted=[...values].sort((a,b)=>a-b);

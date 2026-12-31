@@ -1,32 +1,20 @@
 # NetbaUI native compiler and Cargo example
 
-Extract the archive for the build host. Keep `netbaui-rs` and its matching `ui/` directory together. The executable runs on the build machine. Generated pages contain ordinary HTML, CSS, ES modules and static files. Do not deploy this toolchain as a website.
+[Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` in the full kit for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
 
-From the archive root on macOS or Linux, try a static build with no Node or Rust installation.
+From `compiler/examples/cargo`, run the following commands.
 
 ```sh
-export NETBAUI_RS="$PWD/netbaui-rs"
-cd example
-"$NETBAUI_RS" --version
-"$NETBAUI_RS" check
-"$NETBAUI_RS" build --manifest --max-compress
+netba ui --version
+netba ui check
+netba ui build --manifest --max-compress
 ```
 
-On Windows x64, start PowerShell in the extracted archive root.
-
-```powershell
-$env:NETBAUI_RS = (Resolve-Path ./netbaui-rs.exe).Path
-Set-Location example
-& $env:NETBAUI_RS --version
-& $env:NETBAUI_RS check
-& $env:NETBAUI_RS build --manifest --max-compress
-```
-
-Serve the generated `dist/` over HTTP. For a separate project run `netbaui-rs init` in an empty directory, then `netbaui-rs dev` to preview local changes.
+Serve the generated `dist/` over HTTP. For a separate project run `netba ui init` in an empty directory, then `netba ui dev` to preview local changes.
 
 ## Embed the same site
 
-With Cargo installed, run these commands in the example project. In a source checkout, set `NETBAUI_RS` to the absolute path to the executable from the extracted archive first.
+With Cargo installed, run these commands in the example project. In a source checkout, set `NETBA_BIN` to the absolute path to the executable from the extracted archive first.
 
 ```sh
 cargo run --locked --offline -- index.html
@@ -40,14 +28,14 @@ The example writes the response body to stdout and header information to stderr.
 
 ## Create and release a project
 
-Add the extracted tool directory to PATH. Run `netbaui-rs init site --template workshop`, enter site and use `netbaui-rs dev --reload` to edit the SSG schedule and client counter. Use `--template shell` for the Studio workbench or `--template admin` for a sample console. Stop dev with Ctrl+C before switching to a production build.
+Add the extracted tool directory to PATH. Run `netba ui init site --template workshop`, enter site and use `netba ui dev --reload` to edit the SSG schedule and client counter. Use `--template shell` for the Studio workbench or `--template admin` for a sample console. Stop dev with Ctrl+C before switching to a production build.
 
 ```sh
-netbaui-rs check
-netbaui-rs test
-netbaui-rs analyze
-netbaui-rs release site-v1
-netbaui-rs preview --out-dir site-v1
+netba ui check
+netba ui test
+netba ui analyze
+netba ui release site-v1
+netba ui preview --out-dir site-v1
 ```
 
 Test includes static accessibility and obsolete element checks. Release builds and verifies a new directory relative to the configuration. Use a fresh name for each version. Keep the manifest for the read-only server and private SSR configuration outside the public site. Update the entire tool directory as a unit. Rebuild with the matching compiler before switching a site to a new server. Keep the previous release and tool together for rollback.
@@ -56,4 +44,4 @@ For a NetbaServer 0.1 application, use the optional example/netbaserver.rs modul
 
 ## Fleetdesk operations console
 
-Copy the included `fleetdesk/` directory into a workspace. From the copy, run `netbaui-rs openapi --check` and `netbaui-rs dev --reload` with this kit on PATH. The `fleetdesk/README.md` guide describes the six pages, fictional data, HTTP adapter and optional SSR. No installation of Node or Cargo is needed.
+Copy `examples/applications/fleetdesk/` from the NetbaUI repository into a workspace. From the copy, run `netba ui openapi --check` and `netba ui dev --reload` with this kit on PATH. The `fleetdesk/README.md` guide describes the six pages, fictional data, HTTP adapter and optional SSR. No installation of Node or Cargo is needed.

@@ -1,3 +1,4 @@
+import { binary as cli } from '../src/native.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -230,9 +231,8 @@ test('real watcher coalesces rapid edits, handles errors and releases the previe
 
 test('CLI scaffolds without replacement, reports, validates and compiles independently', t => {
   const {cwd,read,put,path} = fixture(t);
-  const cli = fileURLToPath(new URL('../src/cli.mjs',import.meta.url));
   function run(args,expected = 0) {
-    const result = spawnSync(process.execPath,[cli,...args.split(' ')],{cwd,encoding:'utf8'});
+    const result = spawnSync(cli,['ui',...args.split(' ')],{cwd,encoding:'utf8'});
     assert.equal(result.status,expected,result.stderr);
     return result.stdout + result.stderr;
   }
@@ -251,7 +251,7 @@ test('CLI scaffolds without replacement, reports, validates and compiles indepen
   assert.match(run('check',1),/NB5002/);
   put('netbaui.config.json','{');
   assert.match(run('build',1),/NB5002/);
-  assert.match(run('compile',1),/compiler/);
+  assert.match(run('compile',1),/NB5002 Unsupported compile arguments/);
 });
 
 for (const [template, directory, count, name, content] of [
@@ -260,9 +260,8 @@ for (const [template, directory, count, name, content] of [
 ]) {
   test(template + ' init ships the editable sources and the documented extension works', t => {
     const {cwd, path, read, put} = fixture(t);
-    const cli = fileURLToPath(new URL('../src/cli.mjs',import.meta.url));
     const run = (...args) => {
-      const result = spawnSync(process.execPath,[cli,...args],{cwd,encoding:'utf8'});
+      const result = spawnSync(cli,['ui',...args],{cwd,encoding:'utf8'});
       assert.equal(result.status,0,result.stderr);
       return result.stdout;
     };

@@ -1,3 +1,4 @@
+import { binary as cli } from '../src/native.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,7 +10,6 @@ import { parse, parseFragment, serialize } from '../review/dom.mjs';
 import { project, compileHTML } from '../src/index.mjs';
 import { watchProject } from '../src/dev.mjs';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 
 const first = 'pages/a.html', second = 'pages/b.html';
 function setup(t) {
@@ -58,9 +58,8 @@ test('source fast path preserves HTML-decoded static parameters', async t => {
 test('CLI preset respects explicit CLI and JSON values, check is read-only', t => {
   const {cwd,put,read,path} = setup(t);
   put('netbaui.config.json','{"htmlMode":"readable","minify":false}');
-  const cli = fileURLToPath(new URL('../src/cli.mjs',import.meta.url));
   const run = (...args) => {
-    const r = spawnSync(process.execPath,[cli,...args],{cwd,encoding:'utf8'});
+    const r = spawnSync(cli,['ui',...args],{cwd,encoding:'utf8'});
     assert.equal(r.status,0,r.stderr);
   };
   run('check','--optimize');

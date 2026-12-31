@@ -15,7 +15,7 @@ import { chromium } from '@playwright/test';
 
 const ui = realpathSync(process.argv[2] || resolve(import.meta.dirname, '../..'));
 const release = realpathSync(process.argv[3] || join(ui, 'compiler/rust/target/release'));
-const binary = join(release, 'netbaui-rs');
+const binary = resolve(process.env.NETBA_BIN || join(release, 'netba'));
 const nativeEnv = { ...process.env, LC_ALL: 'C', PATH: '' };
 const runs = 5;
 const sha = data => createHash('sha256').update(data).digest('hex');

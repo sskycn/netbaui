@@ -2,4 +2,4 @@
 
 [Current guide](https://github.com/sskycn/NetbaStudio/blob/main/docs/studio-modules.md)
 
-[Netba Studio](https://github.com/sskycn/NetbaStudio) is installed separately. Use `netbastudio dev` for visual editing. The framework can build and preview with `netbaui-rs dev` alone. To keep old scripts, set `NETBASTUDIO_BIN` to the absolute executable path or install it beside netbaui-rs with matching ui/ assets. The CLI can then forward dev, studio, openapi, upgrade, content and publish. Use `dev --no-studio` for preview only. See the [Rust SDK](sdk.md).
+[Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` in the full kit for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.

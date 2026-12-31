@@ -2,9 +2,7 @@
 
 [简体中文](npm.zh-CN.md)
 
-Once a version is published, install it with `npm install @netba/ui`. Run `npx netbaui --version` to check the CLI. Browser imports such as `@netba/ui/styles.css` and `@netba/ui/table` do not load the compiler.
-
-One download includes native executables for macOS (ARM64 and x64), Linux (ARM64 and x64, built on Ubuntu 24.04 with glibc) and Windows x64. This costs more disk space but needs no install script, secondary download or platform package. The Node wrapper selects the host binary. For other systems, set `NETBAUI_RS` to a compatible executable of the same version. Alpine/musl is not a build target.
+Install the browser library with `npm install @netba/ui`. [Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` in the full kit for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
 
 ## First publication
 
@@ -22,4 +20,4 @@ One download includes native executables for macOS (ARM64 and x64), Linux (ARM64
 
 Update the package version, changelog, README files and API inventory together. Publish a stable GitHub Release from the reviewed commit with a matching unused tag such as `v0.13.1` for version `0.13.1`. A push, tag alone or prerelease does not publish. Never reuse the initial version.
 
-The workflow runs CI, compares the native and private archives, then assembles one public tarball. Each runner installs it offline with scripts disabled and builds a sample. Only the final job receives OIDC permission. It publishes the same archive to the public registry under `latest`. Check with `npm view @netba/ui version --registry=https://registry.npmjs.org/`. The checkout and [single-platform packages](compiler.md#install-from-a-private-archive) remain private.
+The workflow runs CI, compares paths and file hashes from five builds, then assembles one public tarball. Each runner installs it offline with scripts disabled and checks exports and absence of native executables. Only the final job receives OIDC permission. It publishes the same archive to the public registry under `latest`. Check with `npm view @netba/ui version --registry=https://registry.npmjs.org/`. The checkout and [single-platform packages](compiler.md#install-from-a-private-archive) remain private.

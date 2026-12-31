@@ -1,13 +1,21 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 
 export const root = fileURLToPath(new URL('../../',import.meta.url));
-export const executable = process.platform === 'win32' ? 'netbaui-rs.exe' : 'netbaui-rs';
-export const packaged = join(root,'compiler/bin',process.platform+'-'+process.arch,executable);
-export const binary = process.env.NETBAUI_RS ? resolve(process.env.NETBAUI_RS) : packaged;
+// Resolve once so subprocesses can change cwd and clear PATH.
+function locate() {
+  if (process.env.NETBA_BIN) return resolve(process.env.NETBA_BIN);
+  const name = process.platform === 'win32' ? 'netba.exe' : 'netba';
+  for (const dir of (process.env.PATH || '').split(delimiter).filter(Boolean)) {
+    const candidate = resolve(dir, name);
+    try { accessSync(candidate, constants.X_OK); return candidate; } catch {}
+  }
+  throw Error('Install Netba CLI on PATH or set NETBA_BIN to the netba executable.');
+}
+export const binary = locate();
 export const version = JSON.parse(readFileSync(join(root,'package.json'))).version;
 const api = '1@' + version;
 
@@ -21,7 +29,7 @@ export function checkCompiler(path = binary) {
   if (result.status !== 0 || result.stdout.trim() !== api) {
     const actual = result.status === 0 ? result.stdout.trim() : 'unsupported';
     throw Object.assign(Error('NB5003 Expected NetbaUI Node API '+api+', found '+actual+' at '+path+
-      '. Rebuild the package or set NETBAUI_RS to the matching executable.'),{code:'NB5003'});
+      '. Install a matching Netba CLI kit or set NETBA_BIN to the matching executable.'),{code:'NB5003'});
   }
   checked = {path,ino:file.ino,mtimeNs:file.mtimeNs};
 }

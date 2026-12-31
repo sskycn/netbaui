@@ -118,12 +118,4 @@ The private archive now includes a host binary. Browser consumers fetch only the
 
 ## Repeat the package check
 
-Use matching trusted archives from one revision. From a clean checkout on each host, run `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm pack:compiler` and `pnpm pack --pack-destination artifacts`. Copy the other host's UI package into a separate directory.
-
-```sh
-node compiler/benchmark-production/check-packages.mjs \
-  artifacts/netbaui-rs-*.tar.gz artifacts/netba-ui-*.tgz \
-  other-host/netba-ui-*.tgz
-```
-
-The optional third argument enables the foreign-host check. The script installs offline with lifecycle scripts disabled, uses an empty tool search path for compilation, exercises TypeScript and a dialog, compares manifests, and decodes Brotli and Gzip. To repeat the benchmark, follow the [paired method](compiler-benchmark.md#reproduce) with the baseline checkout at `aae8bbc` and the candidate at `82551ee`. Keep each distribution beside its own executable and use each revision's release library for incremental measurements.
+For the current portable package, install [Netba CLI](https://github.com/sskycn/netbacli), run `pnpm build` and `node scripts/check-release.mjs` in a clean checkout. See [npm releases](npm.md) for cross-platform verification. The binary sizes above describe the earlier distribution.

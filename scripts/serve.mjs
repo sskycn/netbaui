@@ -8,6 +8,8 @@ const types = { '.svg': 'image/svg+xml', '.json': 'application/json', '.html': '
 
 createServer(async (request, response) => {
   let path = new URL(request.url, 'http://localhost').pathname;
+  // Browsers may request a favicon even on a page with no linked assets.
+  if (path === '/favicon.ico') return response.writeHead(204).end();
   if (!site && path === '/') {
     response.writeHead(302, { Location: '/examples/showcase/' }).end();
     return;

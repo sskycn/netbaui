@@ -34,6 +34,7 @@ jobs:
 
   build:
     needs: prepare
+    secrets: inherit
     uses: ./.github/workflows/ci.yml
     with:
       npm_release: true
@@ -53,17 +54,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: npm-package
-      - name: Install the final archive offline and build a new project
+      - name: Install the final archive offline and verify portable exports
         shell: bash
         run: |
           set -euo pipefail
           npm install --offline --no-audit --no-fund --ignore-scripts ./netba-ui-*.tgz
-          version=$(node -p 'require("./node_modules/@netba/ui/package.json").version')
-          test "$(node_modules/.bin/netbaui --version)" = "$version"
-          node_modules/.bin/netbaui init demo
-          cd demo
-          ../node_modules/.bin/netbaui build
-          grep -q nb-button-primary dist/index.html
+          node -e 'const assert=require("node:assert/strict"); assert.equal(require("./node_modules/@netba/ui/package.json").bin, undefined); require.resolve("@netba/ui/styles.css"); require.resolve("@netba/ui/table")'
+          test ! -d node_modules/@netba/ui/compiler/bin
 
   publish:
     needs: install

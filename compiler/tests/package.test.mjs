@@ -6,6 +6,16 @@ import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { binary, version } from '../src/native.mjs';
 
+test('the SDK and npm package leave executable targets to Netba CLI', () => {
+  const pkg = JSON.parse(readFileSync('package.json'));
+  assert.equal(pkg.bin, undefined);
+  assert.ok(!pkg.files.includes('compiler/bin'));
+  assert.doesNotMatch(readFileSync('compiler/rust/Cargo.toml','utf8'), /\[\[bin\]\]/);
+  for (const file of ['compiler/rust/src/main.rs','compiler/src/cli.mjs','scripts/pack-compiler.mjs']) {
+    assert.equal(existsSync(file),false,file);
+  }
+});
+
 test('native bridge rejects missing, incompatible and stale clients before reading requests', () => {
   const api = execFileSync(binary, ['__node_api'], {encoding:'utf8'}).trim();
   assert.equal(api, '1@'+version);
@@ -17,18 +27,14 @@ test('native bridge rejects missing, incompatible and stale clients before readi
   }
 });
 
-test('a mismatched Node package cannot initialize, compile, or start a builder', t => {
+test('a mismatched Node package cannot compile, or start a builder', t => {
   const cwd = mkdtempSync(join(tmpdir(), 'netbaui version '));
   t.after(()=>rmSync(cwd,{recursive:true,force:true}));
   cpSync('compiler/src',join(cwd,'compiler/src'),{recursive:true});
   writeFileSync(join(cwd,'package.json'),JSON.stringify({version:'0.10.0'}));
   const run = args => spawnSync(process.execPath,args,{
-    cwd,encoding:'utf8',env:{...process.env, NETBAUI_RS:binary}
+    cwd,encoding:'utf8',env:{...process.env, NETBA_BIN:binary}
   });
-  const cli = run(['compiler/src/cli.mjs','init','site']);
-  assert.equal(cli.status,1);
-  assert.match(cli.stderr,/NB5003.*NETBAUI_RS/);
-  assert.equal(existsSync(join(cwd,'site')),false);
   const api = run(['--input-type=module','-e',`
     import assert from 'node:assert/strict';
     import {compileHTML,project} from './compiler/src/index.mjs';
@@ -40,18 +46,20 @@ test('a mismatched Node package cannot initialize, compile, or start a builder',
   assert.equal(api.status,0,api.stderr);
 });
 
-test('shipped files support the CLI outside a checkout without build peers', () => {
+test('a consumer uses the external Netba CLI without a package executable', () => {
   const pkg = JSON.parse(readFileSync('package.json'));
   assert.deepEqual(pkg.peerDependencies ?? {},{});
   const cwd = mkdtempSync(join(tmpdir(), 'netbaui-consumer-'));
   try {
     const root = join(cwd, 'node_modules/@netba/ui');
     mkdirSync(root, { recursive:true });
-    for (const file of ['package.json', 'dist', 'compiler/src', 'compiler/bin']) {
+    for (const file of ['package.json', 'dist', 'compiler/src']) {
       cpSync(file, join(root,file), { recursive:true });
     }
-    const run = (...args) => execFileSync(process.execPath, [join('node_modules/@netba/ui',pkg.bin.netbaui),...args], {
-      cwd, env: { ...process.env, NETBAUI_RS: '', PATH: '' }
+    assert.equal(pkg.bin, undefined);
+    assert.equal(existsSync(join(root, 'compiler/src/cli.mjs')), false);
+    const run = (...args) => execFileSync(binary, ['ui',...args], {
+      cwd, env: { ...process.env, NETBA_BIN: '', PATH: '' }
     });
     run('init');
     run('build');

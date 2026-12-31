@@ -1,4 +1,4 @@
-// Run after building the host tool and native archive in a fresh checkout.
+import { binary } from '../compiler/src/native.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -23,7 +23,7 @@ const contents = execFileSync('tar', ['-tzf', join('artifacts', file)], { encodi
   .split(/\r?\n/).map(path => path.replace(/^package\//, '')).filter(inventory);
 assert.deepEqual(contents.sort(), files.filter(inventory).sort(), 'Unexpected inventory release files');
 for (const dir of ['compiler/examples', 'examples/applications/shell', 'examples/applications/console']) {
-  execFileSync(process.execPath, ['compiler/src/cli.mjs', 'build', '--config', dir + '/netbaui.config.json']);
+  execFileSync(binary, ['ui', 'build', '--config', dir + '/netbaui.config.json']);
   assert.ok(existsSync(dir + '/site/index.html'));
   assert.ok(existsSync(dir + '/.site.netbaui-state.json'));
 }

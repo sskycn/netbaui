@@ -11,9 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { listen, startSite } from '../../../tests/serve-site.mjs';
 
 const root = fileURLToPath(new URL('../../../',import.meta.url));
-const bin = process.env.NETBAUI_RS || join(resolve(process.env.CARGO_TARGET_DIR || join(root,'compiler/rust/target')),
-  'debug',process.platform==='win32'?'netbaui-rs.exe':'netbaui-rs');
-const wrapper = join(root,'compiler/src/cli.mjs');
+import { binary as bin } from '../../src/native.mjs';
 const ssr = ['--ssr','netbaui.ssr.json'];
 const check = ['serve',...ssr,'--check'];
 const manifest = 'dist/netbaui-manifest.json';
@@ -29,16 +27,16 @@ function fixture(t) {
   const json = file=>JSON.parse(read(file));
   const put = (file,value)=>writeFileSync(path(file),typeof value==='string'?value:JSON.stringify(value));
   const env = {FARM_API_ORIGIN:'http://127.0.0.1:9090'};
-  const cli = (args,error,node=false)=>{
-    const flags = node ? [wrapper] : args[0]==='serve' ? [] : ['--ui-root',root];
-    const proc=spawnSync(node?process.execPath:bin,[...flags,...args],
-      {cwd,env:{...process.env,...env,NETBAUI_RS:bin,PATH:''},timeout:20000,encoding:'utf8'});
+  const cli = (args,error,grouped=false)=>{
+    const flags = grouped ? ['ui'] : args[0]==='serve' ? [] : ['--ui-root',root];
+    const proc=spawnSync(bin,[...flags,...args],
+      {cwd,env:{...process.env,...env,PATH:''},timeout:20000,encoding:'utf8'});
     assert.equal(proc.status,error?1:0,args.join(' ')+'\n'+(proc.error || proc.stderr));
     if(error) assert.match(proc.stderr,error);
     return proc.stdout;
   };
-  const start = async (flags=ssr,port,node=false)=>{
-    const site = await startSite(bin,cwd,env,flags,port,node?wrapper:null);
+  const start = async (flags=ssr,port,grouped=false)=>{
+    const site = await startSite(bin,cwd,env,flags,port,grouped);
     t.after(()=>site.stop());
     return site;
   };
@@ -624,46 +622,3 @@ test('static deployment plans verify owned files, omit private plans and never r
   f.put('site/index.html','modified');
   f.cli(args,/mismatch/);
 });
-
-test('Linux static activation verifies releases before switching and leaves foreign files alone',
-  {skip:process.platform!=='linux' && 'requires Linux deployment tools'},t=>{
-    const rootDir=realpathSync(mkdtempSync(join(tmpdir(),'nb-activate-')));
-    t.after(()=>rmSync(rootDir,{recursive:true,force:true}));
-    const site=join(rootDir,'site');
-    const page=join(site,'current/index.html');
-    mkdirSync(site);
-    mkdirSync(join(rootDir,'public'));
-    const sha=data=>createHash('sha256').update(data).digest('hex');
-    function make(body) {
-      const sums=sha(body)+'  public/index.html\n';
-      writeFileSync(join(rootDir,'sums'),sums);
-      writeFileSync(join(rootDir,'public/index.html'),body);
-      const tar=spawnSync('tar',['-cf','-','sums','public'],{cwd:rootDir});
-      assert.equal(tar.status,0);
-      return {id:sha(sums),archive:tar.stdout};
-    }
-    function activate({id,archive},error) {
-      const r=spawnSync('sh',[join(root,'compiler/rust/src/serve/deploy.sh'),site,id,archive?'install':'rollback'],
-        {encoding:'utf8',input:archive,timeout:10000});
-      if (error) {
-        assert.notEqual(r.status,0);
-        assert.match(r.stderr,error);
-      } else assert.equal(r.status,0,r.stderr);
-      return r.stdout.trim();
-    }
-    const first=make('First');
-    const second=make('Second');
-    const owner=join(site,'mine');
-    writeFileSync(owner,'keep');
-    activate(first,/empty directory/);
-    assert.equal(readFileSync(owner,'utf8'),'keep');
-    renameSync(owner,join(rootDir,'mine'));
-    assert.equal(activate(first),'');
-    assert.equal(activate(second),first.id);
-    assert.equal(readFileSync(page,'utf8'),'Second');
-    assert.equal(activate({id:first.id}),second.id);
-    assert.equal(readFileSync(page,'utf8'),'First');
-    writeFileSync(join(site,'.netbaui-releases',second.id,'public/index.html'),'changed');
-    activate({id:second.id},/Release contents differ/);
-    assert.equal(readFileSync(page,'utf8'),'First');
-  });

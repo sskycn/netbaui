@@ -2,18 +2,18 @@
 
 [English](README.md)
 
-这是一个水厂设备和维护工单管理前端，用 NetbaUI 0.12.0 原生安装包执行 `netbaui-rs init fleetdesk --template shell` 后从空白工作台搭建。手写部分也兼容 0.13.0。界面使用简体中文。
+这是一个水厂设备和维护工单管理前端，用 NetbaUI 0.12.0 原生安装包执行 `netba ui init fleetdesk --template shell` 后从空白工作台搭建。手写部分也兼容 0.13.0。界面使用简体中文。
 
 ## 启动
 
-复制完整示例目录到工作区，保留已生成源码，运行 `netbaui-rs dev --reload` 预览。可选的契约同步和可视化编辑需要独立安装 [Netba Studio](https://github.com/sskycn/NetbaStudio)。
+复制完整示例目录到工作区，保留已生成源码，运行 `netba ui dev --reload` 预览。可选的契约同步和可视化编辑需要独立安装 [Netba Studio](https://github.com/sskycn/NetbaStudio)。
 
 ```sh
-netbastudio openapi operations.yaml --list
-netbastudio openapi
-netbastudio openapi --write
-netbastudio openapi --check
-netbastudio dev --reload
+netba studio openapi operations.yaml --list
+netba studio openapi
+netba studio openapi --write
+netba studio openapi --check
+netba studio dev --reload
 ```
 
 打开终端显示的应用地址，保留 `/ops/` 前缀。另一个本机地址是 Studio。选择已保存的设备或工单页，调整字段、主题、操作，先查看变更再应用。编辑后重跑 `openapi --check`。把 `.netbaui/studio.json` 与生成源码一起保存。页面入口、与 `api.js` 同级的脚本和布局由项目维护，生成片段及请求模块通过契约或 Studio 更新。
@@ -46,21 +46,21 @@ export { request } from './http.js';
 用 Ctrl+C 停止开发服务，每次发布使用新目录。
 
 ```sh
-netbaui-rs check
-netbaui-rs test
-netbaui-rs analyze --json
-netbaui-rs build
-netbaui-rs release site-v1
-netbaui-rs preview --out-dir site-v1 --check
-netbaui-rs preview --out-dir site-v1
+netba ui check
+netba ui test
+netba ui analyze --json
+netba ui build
+netba ui release site-v1
+netba ui preview --out-dir site-v1 --check
+netba ui preview --out-dir site-v1
 ```
 
 纯静态托管只需把公开资源挂到 `/ops/`，禁止对外提供清单。原生服务需要保留完整发布目录。需要 SSR 时，在项目目录中设置上游并运行以下命令。
 
 ```sh
 export FLEETDESK_ORIGIN=http://127.0.0.1:9090
-netbaui-rs release site-ssr --ssr netbaui.ssr.json
-netbaui-rs serve --out-dir site-ssr --ssr netbaui.ssr.json
+netba ui release site-ssr --ssr netbaui.ssr.json
+netba ui serve --out-dir site-ssr --ssr netbaui.ssr.json
 ```
 
 [路由文件](netbaui.ssr.json)留在公开目录外。此时 `/ops/brief.html` 和 `/ops/shifts/8` 都需要运行中的上游接口。发布校验只检查配置，不会访问业务接口。项目未内置后端。

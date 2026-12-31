@@ -125,8 +125,7 @@ const initialization = {
 const { definitions } = await import(pathToFileURL(resolve(root, 'compiler/src/components.mjs')));
 const compiler = {
   definitions, examples: 'compiler/tests/mappings.json',
-  commands: ['init','compile','build','check','test','analyze','watch','dev','serve','preview','release','dist','embed','deploy','rollback'],
-  options: matches(read('compiler/rust/src/main.rs'), /--([a-z][a-z-]*)/g)
+  entry: 'netba ui'
 };
 const data = { compiler, version: pkg.version, metrics, initialization, packageExports, components, classes, properties, tokens,
   attributes: [...attributes].sort(), exports, graph, listeners, utilities, development };

@@ -2,38 +2,13 @@
 
 [简体中文](compiler-rust.zh-CN.md) · [Project configuration](compiler.md) · [Component reference](compiler-components.md)
 
-The [native CLI](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/main.rs) builds both the NetbaUI distribution and sites that use it. SWC handles HTML, CSS, JavaScript and TypeScript. The NetbaUI compiler expands components, resolves dependencies and publishes static files. Neither production build needs Node.js. The browser uses HTML, CSS and native ES modules without a runtime loader.
+The [native CLI](https://github.com/sskycn/netbacli) builds both the NetbaUI distribution and sites that use it. SWC handles HTML, CSS, JavaScript and TypeScript. The NetbaUI compiler expands components, resolves dependencies and publishes static files. Neither production build needs Node.js. The browser uses HTML, CSS and native ES modules without a runtime loader.
 
 ## Install the native compiler
 
-Use an archive for the OS and CPU of the **build host**, including when cross-compiling a Rust application. To produce one from a NetbaUI checkout, install the locked development tools, Rust 1.100.0 via rustup and tar. Run `pnpm pack:compiler`. This creates `artifacts/netbaui-rs-<version>-<platform>-<arch>.tar.gz` and a sibling `.sha256` file. CI retains macOS, Linux x64 and Windows x64 archives and per-host file manifests for seven days.
+[Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` in the full kit for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
 
-Keep the 0.13.0 SWC compiler, UI assets and optional Node wrapper together. The wrapper checks the executable's release and bridge protocol before use. If it reports `NB5003`, install a matching build or remove a stale `NETBAUI_RS` override and restart Node. Store private `.tgz` packages in separate platform directories because their filenames match.
-
-On Windows x64, place one archive and checksum in a directory and run PowerShell from that directory.
-
-```powershell
-$archive = Get-Item netbaui-rs-*-win32-x64.tar.gz
-$sha = (Get-Content "$($archive.FullName).sha256").Split(' ')[0]
-if ((Get-FileHash $archive).Hash -ne $sha) { throw 'Archive digest mismatch' }
-tar -xzf $archive.FullName
-Set-Location netbaui-rs-*-win32-x64/example
-$env:NETBAUI_RS = (Resolve-Path ../netbaui-rs.exe).Path
-& $env:NETBAUI_RS build --manifest
-```
-
-From a directory containing one archive and its checksum, verify the archive, then try the included project. On macOS use `shasum -a 256 -c` in place of `sha256sum -c`.
-
-```sh
-sha256sum -c netbaui-rs-*.tar.gz.sha256
-tar -xzf netbaui-rs-*.tar.gz
-cd netbaui-rs-*/example
-export NETBAUI_RS="$PWD/../netbaui-rs"
-"$NETBAUI_RS" check
-"$NETBAUI_RS" build --manifest --max-compress
-```
-
-Keep the executable and `ui/` directory together. The native build needs neither Node nor Cargo on the consumer's machine. Ship the site under `dist/`. A Linux build may depend on host system libraries. Validate the archive on your build machines.
+Build a host kit with `node scripts/build.mjs --pack` in the Netba CLI checkout. For `NB5003`, check that `NETBA_BIN` selects the expected executable and `netba ui --version` matches the Node package.
 
 ## Upgrade a generated project offline
 
@@ -42,10 +17,10 @@ Install [Netba Studio](https://github.com/sskycn/NetbaStudio) for offline upgrad
 Run the candidate kit in a trusted project copy. Keep the previous kit, a source backup and the last verified release. Stop other writers. Use the same `--config FILE` for every step when the project has a custom configuration path.
 
 ```sh
-netbastudio upgrade --json
-netbastudio upgrade --write --expect "$PLAN_HASH" --json
-netbastudio upgrade --check
-netbaui-rs test
+netba studio upgrade --json
+netba studio upgrade --write --expect "$PLAN_HASH" --json
+netba studio upgrade --check
+netba ui test
 ```
 
 The first command reads the saved version 1 Studio mappings, regenerates API pages in staging and reports file names and digests. Review the proposed changes. Set `PLAN_HASH` to the exact `planHash` from this preview. A project with no saved API pages gets a normal project check. No contract, application endpoint or installer is fetched. To change the contract use [OpenAPI sync](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.md) separately. `--check` exits 0 for clean, 2 for pending changes and 1 on error.
@@ -53,54 +28,52 @@ The first command reads the saved version 1 Studio mappings, regenerates API pag
 Only generated outputs and `.netbaui/studio.json` are eligible. Conflicts, missing project-owned entries, unsafe paths and stale plans stop the write. A failed final check attempts to restore the preceding contents and reports concurrent edits. Retain the `backup` ID from the write report. Keep `.netbaui/upgrades/` private and exclude it from commits and deployments. The snapshot contains prior project settings and changed generated source, with a 4 MiB limit for the entire serialized snapshot. Staging accepts up to 128 MiB of regular source files. Keep an independent backup for interruptions or disk failures.
 
 ```sh
-netbastudio upgrade --rollback "$BACKUP_ID" --json
-netbastudio upgrade --rollback "$BACKUP_ID" --write --expect "$RESTORE_HASH"
+netba studio upgrade --rollback "$BACKUP_ID" --json
+netba studio upgrade --rollback "$BACKUP_ID" --write --expect "$RESTORE_HASH"
 ```
 
 Use the candidate kit and the **new** rollback `planHash` for `RESTORE_HASH`. Restoration checks the snapshot digest, current settings and each affected file. It restores the previous bytes, removes unchanged files created by this upgrade and retains the snapshot for inspection. Resolve any drift manually. Recheck the restored project using the prior kit. The command leaves the installed compiler, deployment and handwritten adapters in place. See the [historical kit tests](workflow-increments.md).
 
 ## Build a project without Node
 
-From a NetbaUI source checkout, build the executable, prepare the UI distribution, then compile the example site.
+From a NetbaUI source checkout, prepare the UI distribution, then compile the example site.
 
 ```sh
-rustup toolchain install 1.100.0 --profile minimal
-cargo +1.100.0 build --locked --release --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs
-compiler/rust/target/release/netbaui-rs dist
-compiler/rust/target/release/netbaui-rs build --ui-root . --config compiler/examples/netbaui.config.json --manifest --out-dir ../../test-results/rust-site
+netba ui dist
+netba ui build --ui-root . --config compiler/examples/netbaui.config.json --manifest --out-dir ../../test-results/rust-site
 ```
 
 - `dist` reads the checkout's `src/` and writes CSS, standalone bundles, modular ES files and TypeScript declarations to `dist/`. The default report measures original, Brotli and Gzip bytes. `dist --manifest` prints a JSON map of this build's CSS and JS paths relative to `dist/` and their SHA-256 digests. The host archive includes only the runtime files from that map. The compiler embeds the UI stylesheet modules in [import order](../src/netbaui.css) for project builds. Rebuild the binary and run `dist` again after changing these sources.
-- For standalone use, copy the executable and place `package.json` and `dist/` from the same revision under a sibling `ui/` directory. Alternatively, pass `--ui-root DIR` pointing to the directory that contains both. The compiler checks the UI version shown by `--version` and reads local exports.
-- The optional [npm packaging workflow](development.md) also prepares the platform executable. The JavaScript API calls Rust. You can deploy only the site's output to a static server or embed it in another binary.
+- For standalone use, copy the executable and place `package.json` and `dist/` from the same revision under a sibling `ui/` directory. Alternatively, pass `--ui-root DIR` pointing to the directory that contains both. The compiler checks the UI version shown by `netba ui --version` and reads local exports.
+- Set `NETBA_BIN` to select an executable for the Node API.
 
 ### Start a project and preview edits
 
 With the standalone executable on your path, start in an empty directory.
 
 ```sh
-netbaui-rs init
-netbaui-rs dev --base /demo/
+netba ui init
+netba ui dev --base /demo/
 ```
 
 `init` creates `netbaui.config.json` and `src/pages/index.html`. It refuses to replace an existing config or `src`. Visit [the preview](http://127.0.0.1:4177/demo/), edit the page, then refresh after a successful build. By default `dev` serves regular output files with caching disabled. Use [`dev --reload`](workflow.md#local-development-and-delivery) to refresh linked styles and reload other changes. Use it only for local development. Restart it to change `--host` or `--port`.
 
-Create a [blank App Shell](app-shell.md#start-with-a-blank-workbench) with `netbaui-rs init my-app --template shell`, then run `cd my-app` and `netbaui-rs dev`. For the [nine-page console](app-shell.md#create-an-admin-project), use `netbaui-rs init my-admin --template admin`. Omit the directory argument to initialize the current directory. The executable embeds the sources and `APP-SHELL.md` guide for both shell templates. Use `--template workshop` for a smaller SSG and CSR example. The matching UI distribution is needed for checking, previewing and building.
+Create a [blank App Shell](app-shell.md#start-with-a-blank-workbench) with `netba ui init my-app --template shell`, then run `cd my-app` and `netba ui dev`. For the [nine-page console](app-shell.md#create-an-admin-project), use `netba ui init my-admin --template admin`. Omit the directory argument to initialize the current directory. The executable embeds the sources and `APP-SHELL.md` guide for both shell templates. Use `--template workshop` for a smaller SSG and CSR example. The matching UI distribution is needed for checking, previewing and building.
 
-[Netba Studio](https://github.com/sskycn/NetbaStudio) is installed separately. Use `netbastudio dev` for visual editing. The framework can build and preview with `netbaui-rs dev` alone. To keep old scripts, set `NETBASTUDIO_BIN` to the absolute executable path or install it beside netbaui-rs with matching ui/ assets. The CLI can then forward dev, studio, openapi, upgrade, content and publish. Use `dev --no-studio` for preview only. See the [Rust SDK](sdk.md).
+[Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` in the full kit for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
 
-Run [`netbastudio openapi api.yaml --menu`](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.md) to preview batch page generation without starting a server. Add `--write` to sync or `--check --json` to check for drift in CI. The native CLI handles local files and HTTP(S) URLs without Node.js.
+Run [`netba studio openapi api.yaml --menu`](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.md) to preview batch page generation without starting a server. Add `--write` to sync or `--check --json` to check for drift in CI. The native CLI handles local files and HTTP(S) URLs without Node.js.
 
-After `netbaui-rs build --manifest`, run [`netbaui-rs serve`](serve-cli.md) to serve the published files without a watcher or Studio. Add `--ssr netbaui.ssr.json` to render [`.nbhtml` templates](ssr-templates.md) on demand. The server can run from a deployment directory with the executable and release files alone. Keep the optional route file outside the web root.
+After `netba ui build --manifest`, run [`netba ui serve`](serve-cli.md) to serve the published files without a watcher or Studio. Add `--ssr netbaui.ssr.json` to render [`.nbhtml` templates](ssr-templates.md) on demand. The server can run from a deployment directory with the executable and release files alone. Keep the optional route file outside the web root.
 
 `watch` rebuilds without starting a server. Both commands follow source and configuration changes. After a build error, fix the input and save again. Press Ctrl+C to stop before writing to the same output directory from another process.
 
 ```sh
-netbaui-rs check
-netbaui-rs analyze
-netbaui-rs build --manifest --analyze
-netbaui-rs build --analyze --json > build-report.json
-netbaui-rs compile src/pages/index.html -o preview/index.html
+netba ui check
+netba ui analyze
+netba ui build --manifest --analyze
+netba ui build --analyze --json > build-report.json
+netba ui compile src/pages/index.html -o preview/index.html
 ```
 
 `check` and `analyze` validate the output plan and file ownership without publishing. `analyze` also reports dependencies, component use, script-free pages and sizes. `build` discovers `.html`, `.htm` and `.nbhtml` pages under `src/pages/` and preserves their directory structure in `dist/`. Use `compile` for one static entry with its dependencies. Use `build` for templates and sites with cross-page links. SSR templates require an explicit `base` and a manifest. See [per-page rendering](workflow.md#per-page-rendering-and-navigation) for SSG and CSR.
@@ -127,9 +100,9 @@ With `--json` the normal report gains `transfer` (each page including lazy asset
 `build`, `check`, `analyze`, `compile` and `Project::production` select `maxCompress: true` when neither `optimize` nor `maxCompress` is set. Setting either key explicitly, even to `false`, disables that implicit choice. CLI flags override the corresponding JSON keys. Presets fill only missing fields. For example, `--no-minify` alone leaves the HTML mode, sharing and precompression settings in place.
 
 ```sh
-netbaui-rs build --no-precompress
-netbaui-rs build --no-max-compress --no-optimize --out-dir readable
-netbaui-rs dev --max-compress
+netba ui build --no-precompress
+netba ui build --no-max-compress --no-optimize --out-dir readable
+netba ui dev --max-compress
 ```
 
 - With maximum compression, minification and **minimal HTML**, the [SWC writer](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/markup.rs) uses the expanded tree, shortens eligible markup and optimizes eligible inline scripts and styles. It avoids blanket whitespace collapse. Templates, preformatted text, foreign content, event handlers, CSP metadata, nonce or integrity attributes and tight byte limits can select the compatibility writer. For CSP hashes supplied by HTTP headers, compute them from the final output. Treat source HTML as trusted.
@@ -226,8 +199,8 @@ The cost model weights Gzip and Brotli equally and estimates 96 bytes per extra 
 ### Verify a publication
 
 ```sh
-netbaui-rs build --manifest
-netbaui-rs check --deep --manifest --json
+netba ui build --manifest
+netba ui check --deep --manifest --json
 ```
 
 Use the same project, UI distribution and build options. This read-only command bypasses restart reuse, builds a fresh plan, compares managed files byte for byte and decodes each published encoding. It checks the output list against the ownership journal when present. It parses the verified final HTML, inline styles and scripts, CSS and JS again and checks static edges against page manifests. The command also works without a public manifest. Unknown runtime paths, external origins and server responses need separate tests. Missing or mismatched output fails without repairing or deleting it. Ordinary `check` still works before a first build. Rust callers can use `Project::production(options)?.verify()?`.
@@ -240,7 +213,7 @@ A successful multi-page build without warnings can record a private `graph` in t
 
 Imports of `@netba/options` also record a digest of the original script. Each page keeps its own resolved options. Adding a conflicting consumer or changing its source still forces validation. The [packing benchmark](packing-review.md) includes a site with these contextual imports.
 
-Run `netbaui-rs build --json` twice. An empty `rebuilt` list on the second run means the compiler verified the same configuration, compiler build, discovered entries, source files, UI inputs and managed outputs. It re-reads and hashes files even when timestamps match. A page change can still reuse linked JavaScript if the ordered module inputs and loading groups match. A changed compiler, incompatible graph, untracked contextual dependency or missing file falls back to compilation and the existing ownership checks.
+Run `netba ui build --json` twice. An empty `rebuilt` list on the second run means the compiler verified the same configuration, compiler build, discovered entries, source files, UI inputs and managed outputs. It re-reads and hashes files even when timestamps match. A page change can still reuse linked JavaScript if the ordered module inputs and loading groups match. A changed compiler, incompatible graph, untracked contextual dependency or missing file falls back to compilation and the existing ownership checks.
 
 `check` and `analyze` can reuse verified results. `test` always reconstructs the tree and source locations. Single-file compilation bypasses the graph. Development sessions keep their own in-memory graph. Keep the journal private and pair it with its output directory. To force a clean comparison, build into a fresh sibling directory.
 
@@ -256,7 +229,7 @@ Rust tools that only need a final report can call `project.build_once(BuildReque
 
 ## Embed a site in a Rust application
 
-In the extracted example, run `cargo run --locked --offline -- index.html`. The [build script](../compiler/examples/cargo/build.rs) invokes `netbaui-rs embed --config netbaui.config.json`, inheriting Cargo's `OUT_DIR`. It reads `NETBAUI_RS` or looks up `netbaui-rs` on `PATH`. Copy the build script, configuration and `web/` tree to your crate. No additional Cargo dependency is needed.
+In `compiler/examples/cargo`, run `cargo run --locked --offline -- index.html`. The [build script](../compiler/examples/cargo/build.rs) invokes `netba ui embed --config netbaui.config.json`, inheriting Cargo's `OUT_DIR`. It reads `NETBA_BIN` or looks up `netba` on `PATH`. Copy the build script, configuration and `web/` tree to your crate. No additional Cargo dependency is needed.
 
 `embed` uses the defaults from `Project::open`. The example explicitly enables `optimize` and `precompress` in JSON. To select maximum compression for a release, add `--max-compress` to the build script's `embed` invocation or set `"maxCompress": true` in the project's configuration. Cargo's `--release` flag alone leaves the site preset unchanged.
 

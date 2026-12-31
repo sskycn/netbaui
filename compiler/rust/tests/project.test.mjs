@@ -20,12 +20,13 @@ import { parse, serialize } from '../../review/dom.mjs';
 import { analyze, project, version } from '../../src/index.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const target = resolve(process.env.CARGO_TARGET_DIR || join(root,'compiler/rust/target'));
+import { binary as installed } from '../../src/native.mjs';
 const work = realpathSync(mkdtempSync(join(tmpdir(),'netbaui-native-')));
 after(() => rmSync(work,{recursive:true,force:true}));
 const exe = process.platform === 'win32' ? 'netbaui-rs.exe' : 'netbaui-rs';
 const binary = join(work,exe);
-copyFileSync(process.env.NETBAUI_RS || join(target,'debug',exe),binary);
+// Exercise the legacy compiler name using the same unified Netba CLI executable.
+copyFileSync(installed,binary);
 const ui = join(work,'ui');
 mkdirSync(ui);
 copyFileSync(join(root,'package.json'),join(ui,'package.json'));
@@ -290,10 +291,9 @@ test('case-only renames transfer managed outputs between Node and Rust', async (
   assert.equal(f.read('dist/Farm.html'), 'external edit');
 });
 
-test('init matches Node and refuses existing directories, files and dangling links',async () => {
+test('legacy init matches netba ui and refuses existing directories, files and dangling links',async () => {
   const f = fixture(), reference = fixture();
-  const cli = join(root,'compiler/src/cli.mjs');
-  const result = spawnSync(process.execPath,[cli,'init'],{cwd:reference.cwd,encoding:'utf8'});
+  const result = spawnSync(installed,['ui','init'],{cwd:reference.cwd,encoding:'utf8'});
   assert.equal(result.status,0,result.stderr);
   f.run(['init','--ui-root','absent']);
   for (const file of ['netbaui.config.json','src/pages/index.html']) {
@@ -490,18 +490,6 @@ test('dev supports preview-only operation without a Studio installation',watchTe
   assert(!dev.lines.some(line=>line.includes('Studio')));
   await dev.stop('SIGTERM');
   assert(!existsSync(f.path('.netbaui/studio.json')));
-});
-
-test('optional editor commands require a companion and preserve arguments',()=>{
-  const call=(bin,args)=>spawnSync(binary,args,{cwd:work,encoding:'utf8',
-    env:{PATH:'',NETBASTUDIO_BIN:bin},timeout:5000});
-  for (const cmd of ['openapi','upgrade','studio','publish','content']) {
-    const absent=call(join(work,'missing'),[cmd]);
-    assert.equal(absent.status,1);
-    assert.match(absent.stderr,/NETBASTUDIO_BIN/);
-  }
-  assert.match(call(binary,['dev']).stderr,/NETBASTUDIO_BIN/);
-  assert.match(call('./netbastudio',['studio','a']).stderr,/NETBASTUDIO_BIN/);
 });
 
 test('dev serves the published base, switches roots on config replacement and releases its port',watchTest,async t => {
@@ -1195,7 +1183,7 @@ test('the offline Cargo example embeds only public originals and rebuilds after 
   f.put('netbaui.config.json',JSON.stringify({...config,extra,manifest:true}));
   const build = () => {
     const result = spawnSync('cargo',['build','--quiet','--locked','--offline'],{
-      cwd:f.cwd,encoding:'utf8',env:{...process.env,NETBAUI_RS:binary,CARGO_TARGET_DIR:f.path('target')}
+      cwd:f.cwd,encoding:'utf8',env:{...process.env,NETBA_BIN:installed,CARGO_TARGET_DIR:f.path('target')}
     });
     assert.equal(result.status,0,String(result.error || result.stderr));
   };

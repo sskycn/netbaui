@@ -2,23 +2,21 @@
 
 Run commands from the repository root. Rust builds the library and compiles sites. The browser loads plain CSS, JavaScript and static assets.
 
-[Netba Studio](https://github.com/sskycn/NetbaStudio) is installed separately. Use `netbastudio dev` for visual editing. The framework can build and preview with `netbaui-rs dev` alone. To keep old scripts, set `NETBASTUDIO_BIN` to the absolute executable path or install it beside netbaui-rs with matching ui/ assets. The CLI can then forward dev, studio, openapi, upgrade, content and publish. Use `dev --no-studio` for preview only. See the [Rust SDK](sdk.md).
+[Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` in the full kit for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
 
-Use [Studio's visual editor](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.md#edit-a-batch-visually) or [`netbastudio openapi`](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.md) ([中文指南](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.zh-CN.md)) for batch generation, menu integration and incremental sync. The [example batch](openapi-example/netbaui.openapi.json) combines [OpenAPI](openapi-example/projects.yaml) and [Swagger](openapi-example/teams.json). Check for pending changes in CI with `netbastudio openapi --check --json`.
+Use [Studio's visual editor](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.md#edit-a-batch-visually) or [`netba studio openapi`](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.md) ([中文指南](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.zh-CN.md)) for batch generation, menu integration and incremental sync. The [example batch](openapi-example/netbaui.openapi.json) combines [OpenAPI](openapi-example/projects.yaml) and [Swagger](openapi-example/teams.json). Check for pending changes in CI with `netba studio openapi --check --json`.
 
-Use [`netbaui serve`](serve-cli.md) ([中文指南](serve-cli.zh-CN.md)) after `build --manifest` to serve a read-only release. The [example](serve-example/) includes two pages and a local JSON data source for testing SSR. Run `pnpm exec playwright test tests/serve.spec.mjs` after building to check native navigation and progressive enhancement.
+Use [`netba ui serve`](serve-cli.md) ([中文指南](serve-cli.zh-CN.md)) after `build --manifest` to serve a read-only release. The [example](serve-example/) includes two pages and a local JSON data source for testing SSR. Run `pnpm exec playwright test tests/serve.spec.mjs` after building to check native navigation and progressive enhancement.
 
 The [SSR template guide](ssr-templates.md) ([简体中文](ssr-templates.zh-CN.md)) covers Razor-style expressions, control flow, YAML Front Matter and release validation. Run the [farm example](serve-cli.md#run-from-the-source-checkout) to compare the static preview and rendered pages.
 
 ## Native library build
 
-Use Rustup and the pinned Rust toolchain. These commands require no Node.js installation.
+Install the matching Netba CLI kit. These commands require no Node.js installation.
 
 ```sh
-rustup toolchain install 1.100.0 --profile minimal
-cargo +1.100.0 build --locked --release --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs
-compiler/rust/target/release/netbaui-rs dist
-compiler/rust/target/release/netbaui-rs build --ui-root . --config compiler/examples/netbaui.config.json
+netba ui dist
+netba ui build --ui-root . --config compiler/examples/netbaui.config.json
 ```
 
 The `dist` command reads this checkout’s `src/` tree. It emits readable and minified CSS and standalone ESM, preserves the modular ESM tree and writes TypeScript declarations. It reports raw, Gzip and Brotli bytes per standalone file, with the original size as fallback for ineffective compression. The shared utility estimate is computed in memory. Project builds can write precompressed assets as described in the [compiler guide](compiler-rust.md).
@@ -27,14 +25,22 @@ After editing UI CSS, rebuild the executable as well as the distribution. Site c
 
 ## Development tools
 
-For tests, packaging and the optional Node API, use Node.js 22 or 24 and the pnpm version pinned in `package.json`. `pnpm build` prepares the native release binary, copies it into `compiler/bin/<platform>-<arch>/` and invokes `dist`. Set `NETBAUI_RS` to the absolute path of an existing compatible executable to skip Cargo. Build the private package separately on each supported host platform. The [npm release workflow](npm.md) assembles the verified host packages into one public archive.
+Use Node 22 or 24 with the pinned pnpm. `pnpm build` runs `netba ui dist`. The Node bridge accepts an absolute `NETBA_BIN` override. Package scripts also need the kit on PATH. To test changes to the SDK, run the following from this checkout with Netba CLI in a sibling directory. Release builds use pinned dependencies.
+
+```sh
+NETBAUI_SOURCE="$PWD" node ../netbacli/scripts/build.mjs --headless
+export PATH="$PWD/../netbacli/kit-headless:$PATH"
+pnpm build
+```
+
+CI checks out netbacli and runs the same integration build. Private repositories require a read-only `NETBA_READ_TOKEN` with access to all three repositories.
 
 | Command | Result |
 | --- | --- |
 | `pnpm install --frozen-lockfile` | Install the locked development tools |
 | `pnpm exec playwright install chromium firefox webkit` | Download the browser engines for the current platform |
 | `pnpm build` | Generate four CSS files, twenty-four standalone ESM files, modular ESM and their declarations, then report runtime sizes |
-| `pnpm pack:compiler` | Build and test a [native host archive](compiler-rust.md#install-the-native-compiler) with Rust 1.100.0 and tar |
+| `pnpm pack` | Verify the generated assets and pack the portable UI |
 | `pnpm test:compiler:project` | Test the Rust project builder, standalone CLI, preview server and offline Cargo embedding |
 | `pnpm dev` | Build the UI and both App Shell examples once, then serve all examples on loopback port 4173. Set PORT to change it |
 | `pnpm dev:shell` | After the UI build, preview the [blank workbench](app-shell.md#start-with-a-blank-workbench) on port 4179 |
@@ -67,19 +73,19 @@ Use `pnpm benchmark` for the Chromium [data benchmark](data-performance.md). It 
 
 [GitHub Actions](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/.github/workflows/ci.yml) runs on pull requests, pushes to main and manual dispatch. It builds the release binary with Rust 1.100.0 and exercises both distribution and site compilation with an empty `PATH`. Development checks use Node 24, the package manager from `package.json`, a frozen install and the Linux Playwright image matching `@playwright/test`. Keep the image and dependency versions aligned. The workflow has read-only repository permissions. Failure diagnostics under `test-results/` are retained for seven days.
 
-The Rust job checks formatting, Clippy, compiler parity and an offline Cargo consumer. It unpacks the release archive, checks its digest, runs the example and retains the Linux x64 archive and checksum for seven days. A separate job runs the generated full, per-page, shared and maximum-compression sites in all three engines.
+The Rust job checks formatting, Clippy, compiler parity and offline Cargo embedding. Full, per-page, shared and maximum-compression sites run in three engines.
 
 The Playwright 1.56.1 Noble container supplies JPEG XL 0.7 while its WebKit binary links to 0.8. The [CI helper](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/.github/scripts/webkit-noble.sh) verifies a pinned conda-forge archive and extracts only the required shared library inside the disposable x64 container. Recheck this step when upgrading Playwright.
 
 To reproduce with the three browsers installed, run `pnpm check`, then `pnpm review:api`, `cmp docs/public-api.json test-results/review/public-api.json`, `cmp docs/public-api.md test-results/review/public-api.md` and `pnpm review:consumer`. The last command rebuilds into an empty directory, checks reproducibility and exercises static assets in Chromium. The type tests check package resolution outside this checkout, including invalid calls that must stay rejected.
 
-The Windows x64 job builds the MSVC executable on a native Windows runner. It checks the standalone archive, runs the CLI and HTML bridge from an offline private package installation, and builds the embedded Cargo example offline. The native and private packages are retained for seven days. For a local comparison, run [the package check](swc-validation.md#repeat-the-package-check) outside the application.
+Windows, macOS and Linux check portable archives. The [npm release workflow](npm.md) compares the hashes from all five platforms.
 
-The macOS job exercises the Node and native watchers, including simultaneous atomic saves during startup, renames, config replacement and shutdown. Each host packs the UI before and after building the compiler, shell and admin examples. The two SHA-256 digests must agree. Run `node scripts/check-release.mjs` after `pnpm build` in a fresh checkout to repeat this check. Packing verifies the host binary and compares the entire distribution with a clean build. If stale files are present, use a clean checkout. The check leaves existing files in place.
+The macOS job exercises the Node and native watchers, including simultaneous atomic saves during startup, renames, config replacement and shutdown. Each host packs the UI before and after building the compiler, shell and admin examples. The two SHA-256 digests must agree. Run `node scripts/check-release.mjs` after `pnpm build` in a fresh checkout to repeat this check. Packing verifies the Node API version and compares the entire distribution with a clean build. If stale files are present, use a clean checkout. The check leaves existing files in place.
 
-The release comparison downloads both archives and their checksums into separate `artifacts/platforms/native-compiler-<platform>-<arch>/` directories. Run `node scripts/compare-releases.mjs` with those directories populated to check that each host ships the same executable in both archives and that all other paths and file hashes agree across hosts. CI retains the per-host manifests with the version, revision and archive hashes for seven days.
+Download private UI archives and checksums into `artifacts/platforms/ui-package-<platform>-<arch>/`. Run `node scripts/compare-releases.mjs` to verify matching paths and digests. Add `--npm` with all five platforms to assemble the public package.
 
-Keep the protocol identifier in `compiler/src/native.mjs` and `compiler/rust/src/main.rs` in sync when the JSON bridge changes. The UI version comes from `package.json`. On macOS, the internal Node watcher compares source metadata around the first build on each new source root. It queues a full refresh if files changed during startup or an editor reports only a retired temporary name.
+Keep the bridge protocol identifier in `compiler/src/native.mjs` and Netba CLI in sync. The UI version comes from `package.json`.
 
 See the [0.13.0 review and upgrade](audit-0.12.0.md) for Fleetdesk and the new generated bindings. Set `FLEETDESK_KIT` to an absolute path to an extracted binary to test the original 0.12.0 kit with `pnpm exec playwright test tests/fleetdesk.spec.mjs` or `pnpm benchmark:workflow`. The native CLI runs with an empty PATH. The test harness and browser run separately.
 

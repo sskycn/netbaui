@@ -9,15 +9,15 @@ export async function listen(server) {
   return 'http://127.0.0.1:'+server.address().port;
 }
 
-export async function startSite(binary,cwd,env,flags,port,wrapper) {
+export async function startSite(binary,cwd,env,flags,port,grouped) {
   if (!port) {
     const probe = createServer();
     port = new URL(await listen(probe)).port;
     await new Promise(resolve => probe.close(resolve));
   }
   const args = ['serve','--port',String(port),...flags];
-  const child = spawn(wrapper ? process.execPath : binary,wrapper ? [wrapper,...args] : args,
-    { cwd, env:{...process.env,...env,NETBAUI_RS:binary,PATH:''} });
+  const child = spawn(binary,grouped ? ['ui',...args] : args,
+    { cwd, env:{...process.env,...env,PATH:''} });
   let log = '';
   child.stderr.on('data',chunk=>{ log+=chunk; });
   const exited = once(child,'exit');

@@ -16,7 +16,7 @@ This update starts at main `4e617e7`. Version fields remain at 0.13.0. The histo
 | 4 Studio | The [project launcher](dev-studio.md) creates, starts, switches and stops projects. Editor and preview origins and draft state are isolated. All eight static blocks round-trip. Theme history covers continuous changes and reset. | Direct child projects only. No arbitrary handwritten HTML import, reference-aware page renaming or general event editor. |
 | 5 Compilation | Verified encoding pairs can be reused on restart. Tests cover old records, missing variants, corruption, unmanaged edits and single-page changes. Every file is compared to a clean build. | Parsing, transforms and linking still run. Applications manage computed resource URLs. |
 | 6 Delivery | `test` checks visible frames and disclosure summaries. NetbaServer 0.1 `4c4c414` and NetbaRuntime `7769724` passed root and `/ops/` tests for identity, Brotli, Gzip, 406, HEAD wire lengths, mount boundaries and standalone SSR. | No general JS hot replacement, production source maps or remote traffic switch. The host example serves static files. |
-| 7 Compatibility | `scripts/pack-compiler.mjs` compares a new release with two separate builds with an empty PATH. The rollback check verifies original assets, routes and the exact generator write set. | Private pre-1.0 distribution. No universal upgrade command, public installation channel or 1.0 deprecation schedule. |
+| 7 Compatibility | Netba CLI checks a staged build with an empty PATH. The rollback check verifies original assets, routes and the exact generator write set. | Private pre-1.0 distribution. No universal upgrade command, public installation channel or 1.0 deprecation schedule. |
 
 ## Check upgrades and rollback
 

@@ -133,10 +133,10 @@ header    = "@if" "(" condition ")" "{"
 项目必须显式设置 `base`（如 `/` 或 `/guide/`），并配置 `"manifest": true` 或传入 `--manifest`。安装 CLI 后，在[示例目录](serve-example/)中执行以下命令。
 
 ```sh
-netbaui check --manifest
-netbaui build --manifest
+netba ui check --manifest
+netba ui build --manifest
 export FARM_API_ORIGIN=http://127.0.0.1:9090
-netbaui serve --ssr netbaui.ssr.json --check
+netba ui serve --ssr netbaui.ssr.json --check
 ```
 
 1. **检查源码。** 项目模式的 `check` 和 `build` 使用相同的语法检查。单文件 `compile` 拒绝 `.nbhtml`。编译器展开静态参数、布局、插槽和组件，在解析和精简 HTML 后校验插值位置和块边界。`__nb_ssr_` 是内部保留前缀。源码诊断的行号和 UTF-16 列号从 1 开始，计入文件头。

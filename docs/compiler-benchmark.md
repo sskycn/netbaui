@@ -249,25 +249,26 @@ pnpm exec playwright install chromium
 rustup toolchain install 1.100.0 --profile minimal
 build_release() {
   cargo +1.100.0 build --locked --release --features project \
-    --manifest-path compiler/rust/Cargo.toml --lib --bin netbaui-rs
+    --manifest-path compiler/rust/Cargo.toml --lib
 }
 before=$(mktemp -d)
 git archive c38328a | tar -xf - -C "$before"
 (
   cd "$before" &&
   build_release &&
+  cargo +1.100.0 build --locked --release --features project --manifest-path compiler/rust/Cargo.toml --bin netbaui-rs &&
   compiler/rust/target/release/netbaui-rs dist
 )
 build_release
-compiler/rust/target/release/netbaui-rs dist
-NETBAUI_BENCH_LTO=off node compiler/benchmark-production/run.mjs "$before" > "$before/before.json"
-NETBAUI_BENCH_PAIR_LTO=off NETBAUI_BENCH_PAIR="$before" \
+netba ui dist
+NETBA_BIN="$before/compiler/rust/target/release/netbaui-rs" NETBAUI_BENCH_LTO=off node compiler/benchmark-production/run.mjs "$before" > "$before/before.json"
+NETBA_BIN="$(command -v netba)" NETBAUI_BENCH_PAIR_LTO=off NETBAUI_BENCH_PAIR="$before" \
   node compiler/benchmark-production/run.mjs . compiler/rust/target/release \
   "$before/before.json" > "$before/after.json"
 echo "$before"
 ```
 
-For separate release timings, use fresh source trees with no existing target directories. Invoke [release.sh](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/benchmark-production/release.sh) from the updated checkout, passing each source tree in turn. The script times Cargo, the project library and the binary target with `/usr/bin/time` and reports executable bytes. It updates only the timestamp of `compiler/rust/src/main.rs` for the two rebuilds. Keep the same Cargo cache and power settings for both trees.
+For current SDK release timings, run `compiler/benchmark-production/release.sh` against clean checkouts. It times the library, touches `compiler/rust/src/lib.rs` between builds and reports library bytes. Historical binary timings use the original revisions.
 
 The arguments select the UI root, release directory and optional reference JSON. The default release directory is `compiler/rust/target/release` under the given root. The Rust driver defaults to the current `compact` profile. Set `NETBAUI_BENCH_LTO=off` for the four-unit release, `fat` for the full LTO control or `0` for a pre-LTO control. Driver compilation is outside the timed region. With a reference, different fixture hashes, screenshots or accessibility snapshots fail the run. Keep the browser version, fonts, display settings and host identical.
 

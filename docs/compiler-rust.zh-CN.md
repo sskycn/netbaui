@@ -2,38 +2,13 @@
 
 [English](compiler-rust.md) · [项目配置](compiler.md) · [组件参考](compiler-components.md)
 
-[原生 CLI](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/main.rs) 可以构建 NetbaUI 发行包，也可以编译使用它的网站。SWC 处理 HTML、CSS、JavaScript 和 TypeScript。NetbaUI 编译器负责展开组件、解析资源依赖和发布静态文件。两种生产构建均无需 Node.js。浏览器直接使用 HTML、CSS 和原生 ES 模块，无需运行时加载器。
+[原生 CLI](https://github.com/sskycn/netbacli) 可以构建 NetbaUI 发行包，也可以编译使用它的网站。SWC 处理 HTML、CSS、JavaScript 和 TypeScript。NetbaUI 编译器负责展开组件、解析资源依赖和发布静态文件。两种生产构建均无需 Node.js。浏览器直接使用 HTML、CSS 和原生 ES 模块，无需运行时加载器。
 
 ## 安装原生编译器
 
-按**运行编译器的机器**选择系统和 CPU 架构，交叉编译 Rust 应用时也按构建机选择。在 NetbaUI 仓库中安装锁定的开发工具、rustup 管理的 Rust 1.100.0 和 tar，运行 `pnpm pack:compiler`。产物为 `artifacts/netbaui-rs-<版本>-<系统>-<架构>.tar.gz` 及同名的 `.sha256` 文件。CI 将 macOS、Linux x64 和 Windows x64 工具包及各平台文件摘要清单保留七天。
+命令统一由 [Netba CLI](https://github.com/sskycn/netbacli) 提供。把含有 `netba` 和配套 `ui/` 的目录加入 PATH。用 `netba ui dev` 预览，使用完整包的 `netba studio dev` 打开编辑器。npm 包提供浏览器资源和 Node 编程接口，不再安装命令。
 
-请配套使用 0.13.0 的 SWC 编译器、UI 资源和可选的 Node 包。Node 调用前会校验编译器版本与桥接协议。遇到 `NB5003` 时，请安装配套的工具，或清除过期的 `NETBAUI_RS` 设置后重启 Node。不同平台的私有 `.tgz` 包同名，请分目录存放。
-
-在 Windows x64 上，将工具包和校验文件放在同一目录，打开 PowerShell 并执行以下命令。
-
-```powershell
-$archive = Get-Item netbaui-rs-*-win32-x64.tar.gz
-$sha = (Get-Content "$($archive.FullName).sha256").Split(' ')[0]
-if ((Get-FileHash $archive).Hash -ne $sha) { throw 'Archive digest mismatch' }
-tar -xzf $archive.FullName
-Set-Location netbaui-rs-*-win32-x64/example
-$env:NETBAUI_RS = (Resolve-Path ../netbaui-rs.exe).Path
-& $env:NETBAUI_RS build --manifest
-```
-
-将一个工具包及其校验文件放在同一目录中，校验后运行内置示例。macOS 可将 `sha256sum -c` 换成 `shasum -a 256 -c`。
-
-```sh
-sha256sum -c netbaui-rs-*.tar.gz.sha256
-tar -xzf netbaui-rs-*.tar.gz
-cd netbaui-rs-*/example
-export NETBAUI_RS="$PWD/../netbaui-rs"
-"$NETBAUI_RS" check
-"$NETBAUI_RS" build --manifest --max-compress
-```
-
-保留可执行文件和同级的 `ui/` 目录。使用工具包构建静态站点无需安装 Node 或 Cargo，部署时只需 `dist/` 内的资源。Linux 版本可能依赖构建机的系统库，请在实际使用的构建环境中验证。
+在 Netba CLI 源码目录执行 `node scripts/build.mjs --pack` 可构建当前平台的工具包。遇到 `NB5003` 时，检查 `NETBA_BIN` 和 `netba ui --version` 是否与 Node 包匹配。
 
 ## 离线升级生成项目
 
@@ -42,10 +17,10 @@ export NETBAUI_RS="$PWD/../netbaui-rs"
 在可信项目的副本中运行候选原生包，先保留旧包、源码备份和已验证的发布目录。暂停其他写入。配置路径自定义时，每一步都传入同一个 `--config FILE`。
 
 ```sh
-netbastudio upgrade --json
-netbastudio upgrade --write --expect "$PLAN_HASH" --json
-netbastudio upgrade --check
-netbaui-rs test
+netba studio upgrade --json
+netba studio upgrade --write --expect "$PLAN_HASH" --json
+netba studio upgrade --check
+netba ui test
 ```
 
 第一步读取版本 1 的 Studio 已存映射，在临时副本重新生成接口页面，报告文件名和摘要。核对后将这次的 `planHash` 填入 `PLAN_HASH`。没有已存接口页时仅检查项目。命令不下载接口文档、调用业务接口或安装新包。修改接口契约时另用 [OpenAPI 同步](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.zh-CN.md)。`--check` 在无变化时返回 0，有待写入变更时返回 2，出错时返回 1。
@@ -53,54 +28,52 @@ netbaui-rs test
 可变更范围限于生成文件和 `.netbaui/studio.json`。手改冲突、缺少项目维护的入口、路径不安全或计划过期都会阻止写入。写入后检查失败会尝试恢复之前的内容，并报告并发修改。保存写入结果中的 `backup` 编号。`.netbaui/upgrades/` 含旧项目配置和发生变化的生成源码，请保存在本地并排除在提交和部署之外。单次序列化后的完整备份上限为 4 MiB，暂存支持最多 128 MiB 常规源码文件。另存独立备份以应对中断或磁盘故障。
 
 ```sh
-netbastudio upgrade --rollback "$BACKUP_ID" --json
-netbastudio upgrade --rollback "$BACKUP_ID" --write --expect "$RESTORE_HASH"
+netba studio upgrade --rollback "$BACKUP_ID" --json
+netba studio upgrade --rollback "$BACKUP_ID" --write --expect "$RESTORE_HASH"
 ```
 
 使用候选原生包，将回滚预览返回的**新** `planHash` 填入 `RESTORE_HASH`。回滚核对备份摘要、当前配置和每个受影响文件，恢复原始字节，仅移除本次升级新增且内容未变的文件，保留备份供复核。有冲突时手工合并。恢复后用旧包复验。此命令保留已安装的编译器、线上部署和手写适配器。参见[历史版本验证](workflow-increments.zh-CN.md)。
 
 ## 使用 Rust 完成构建
 
-在 NetbaUI 仓库根目录构建可执行文件，生成 UI 发行包，再编译示例站点。
+在 NetbaUI 仓库根目录生成 UI 发行包，再编译示例站点。
 
 ```sh
-rustup toolchain install 1.100.0 --profile minimal
-cargo +1.100.0 build --locked --release --manifest-path compiler/rust/Cargo.toml --features project --bin netbaui-rs
-compiler/rust/target/release/netbaui-rs dist
-compiler/rust/target/release/netbaui-rs build --ui-root . --config compiler/examples/netbaui.config.json --manifest --out-dir ../../test-results/rust-site
+netba ui dist
+netba ui build --ui-root . --config compiler/examples/netbaui.config.json --manifest --out-dir ../../test-results/rust-site
 ```
 
 - `dist` 读取当前仓库的 `src/`，向 `dist/` 写入 CSS、可独立使用的脚本包、按模块组织的 ES 文件和 TypeScript 声明。默认报告原始、Brotli 和 Gzip 体积。`dist --manifest` 改为向标准输出写入 JSON，将本次构建的 CSS 和 JS 文件相对于 `dist/` 的路径映射到 SHA-256 摘要。工具包仅收录这份清单中的运行时文件。项目构建时按需选择的 UI 样式模块已按[导入顺序](../src/netbaui.css)嵌入可执行文件。修改这些源码后请重新编译可执行文件并运行 `dist`。
-- 如需独立使用，复制可执行文件，在它旁边创建 `ui/` 目录，放入同一源码版本的 `package.json` 和 `dist/`。也可以通过 `--ui-root DIR` 指向包含这两项的目录。编译器会按 `--version` 显示的 UI 版本进行校验，并读取本地导出配置。
-- [npm 打包流程](development.md)也会准备对应平台的可执行文件。JavaScript API 通过它调用 Rust。部署时只需将站点产物交给静态服务器，或嵌入其他程序。
+- 如需独立使用，复制可执行文件，在它旁边创建 `ui/` 目录，放入同一源码版本的 `package.json` 和 `dist/`。也可以通过 `--ui-root DIR` 指向包含这两项的目录。编译器会按 `netba ui --version` 显示的 UI 版本进行校验，并读取本地导出配置。
+- 通过 `NETBA_BIN` 指定 Node 接口调用的可执行文件。
 
 ### 创建项目与本地预览
 
 将独立安装的可执行文件加入搜索路径后，在空目录中执行以下命令。
 
 ```sh
-netbaui-rs init
-netbaui-rs dev --base /demo/
+netba ui init
+netba ui dev --base /demo/
 ```
 
 `init` 会创建 `netbaui.config.json` 和 `src/pages/index.html`，已有配置文件或 `src` 时会拒绝覆盖。打开[本地预览](http://127.0.0.1:4177/demo/)，编辑页面，构建成功后刷新浏览器。`dev` 默认直接提供输出文件并禁用缓存。[`dev --reload`](workflow.zh-CN.md#本地开发与交付) 可自动更新样式和刷新页面，仅适合本地开发。更改 `--host` 或 `--port` 后需要重启。
 
-使用 `netbaui-rs init my-app --template shell` 创建[空白工作台](app-shell.zh-CN.md#从空白工作台开始)，进入 `my-app` 后运行 `netbaui-rs dev`。需要[九页后台示例](app-shell.zh-CN.md#创建后台项目)时，使用 `netbaui-rs init my-admin --template admin`。省略目录参数时会在当前目录创建。可执行文件内置了两套模板的源码和各自的接入指南 `APP-SHELL.md`。使用 `--template workshop` 可创建 SSG 和 CSR 混合示例。检查、预览和构建需要配套的 UI 发行包。
+使用 `netba ui init my-app --template shell` 创建[空白工作台](app-shell.zh-CN.md#从空白工作台开始)，进入 `my-app` 后运行 `netba ui dev`。需要[九页后台示例](app-shell.zh-CN.md#创建后台项目)时，使用 `netba ui init my-admin --template admin`。省略目录参数时会在当前目录创建。可执行文件内置了两套模板的源码和各自的接入指南 `APP-SHELL.md`。使用 `--template workshop` 可创建 SSG 和 CSR 混合示例。检查、预览和构建需要配套的 UI 发行包。
 
-[Netba Studio](https://github.com/sskycn/NetbaStudio) 已拆分为独立项目。使用 `netbastudio dev` 进行可视化设计。仅使用框架时，`netbaui-rs dev` 仍可构建并预览。兼容旧命令时，将环境变量 `NETBASTUDIO_BIN` 设为配套可执行文件的绝对路径，或把它与 netbaui-rs 放在同一目录并保留匹配的 ui/。此时 dev、studio、openapi、upgrade、content、publish 会转交给独立版。`dev --no-studio` 始终只启动应用预览。参阅 [Rust SDK](sdk.md)。
+命令统一由 [Netba CLI](https://github.com/sskycn/netbacli) 提供。把含有 `netba` 和配套 `ui/` 的目录加入 PATH。用 `netba ui dev` 预览，使用完整包的 `netba studio dev` 打开编辑器。npm 包提供浏览器资源和 Node 编程接口，不再安装命令。
 
-运行 [`netbastudio openapi api.yaml --menu`](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.zh-CN.md) 预览批量生成的页面、菜单和请求。加 `--write` 同步，或加 `--check --json` 在 CI 检查变更。原生 CLI 可直接处理本地文件和 HTTP(S) 地址，无需 Node.js 或开发服务器。
+运行 [`netba studio openapi api.yaml --menu`](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.zh-CN.md) 预览批量生成的页面、菜单和请求。加 `--write` 同步，或加 `--check --json` 在 CI 检查变更。原生 CLI 可直接处理本地文件和 HTTP(S) 地址，无需 Node.js 或开发服务器。
 
-执行 `netbaui-rs build --manifest` 后，用 [`netbaui-rs serve`](serve-cli.zh-CN.md) 提供静态服务，不监听源码变化，也不启动 Studio。加 `--ssr netbaui.ssr.json` 即可按请求渲染 [`.nbhtml` 模板](ssr-templates.zh-CN.md)。部署只需可执行文件和站点产物。可选的路由文件放在发布目录外。
+执行 `netba ui build --manifest` 后，用 [`netba ui serve`](serve-cli.zh-CN.md) 提供静态服务，不监听源码变化，也不启动 Studio。加 `--ssr netbaui.ssr.json` 即可按请求渲染 [`.nbhtml` 模板](ssr-templates.zh-CN.md)。部署只需可执行文件和站点产物。可选的路由文件放在发布目录外。
 
 已有服务器时可以用 `watch` 监听并重新构建。两条命令都会跟踪源码和配置文件的变化。构建出错后，修复输入并重新保存即可。用其他进程写入同一个输出目录前，请按 Ctrl+C 停止监听。
 
 ```sh
-netbaui-rs check
-netbaui-rs analyze
-netbaui-rs build --manifest --analyze
-netbaui-rs build --analyze --json > build-report.json
-netbaui-rs compile src/pages/index.html -o preview/index.html
+netba ui check
+netba ui analyze
+netba ui build --manifest --analyze
+netba ui build --analyze --json > build-report.json
+netba ui compile src/pages/index.html -o preview/index.html
 ```
 
 `check` 和 `analyze` 会校验输出计划和文件归属，不写入文件。`analyze` 还会报告依赖、组件使用情况、无脚本页面和产物体积。`build` 从 `src/pages/` 发现 `.html`、`.htm` 和 `.nbhtml` 页面，并在 `dist/` 中保留其目录结构。单个静态入口及其依赖可以用 `compile` 编译。使用模板或跨页链接的站点请用 `build`。SSR 模板要求显式指定 `base` 并开启清单。其他模式见[按页渲染](workflow.zh-CN.md#按页渲染与导航)。
@@ -127,9 +100,9 @@ netbaui-rs compile src/pages/index.html -o preview/index.html
 `build`、`check`、`analyze`、`compile` 和 `Project::production` 在未指定 `optimize` 和 `maxCompress` 时自动启用 `maxCompress: true`。只要显式设置其中任一项，即使值为 `false`，也不会自动套用该预设。CLI 参数优先于同名 JSON 设置。预设只填充未指定的字段。例如，仅传入 `--no-minify` 会保留 HTML 模式、资源共享与预压缩设置。
 
 ```sh
-netbaui-rs build --no-precompress
-netbaui-rs build --no-max-compress --no-optimize --out-dir readable
-netbaui-rs dev --max-compress
+netba ui build --no-precompress
+netba ui build --no-max-compress --no-optimize --out-dir readable
+netba ui dev --max-compress
 ```
 
 - 在最大压缩、代码压缩和**最简 HTML** 同时启用时，[SWC 输出器](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/markup.rs)直接处理展开后的树，精简符合条件的标记、内联脚本和样式，不统一折叠文本空白。遇到模板、预格式化文本、外部命名空间、事件处理属性、CSP 元数据、nonce 或 integrity 属性，或接近字节上限时，可能回退到兼容输出方式。若通过 HTTP 响应头配置 CSP 哈希，请基于最终产物计算。只编译可信 HTML 源码。
@@ -230,8 +203,8 @@ HTML 相对资源路径以声明它的源文件为基准，包括布局和片段
 ### 深度校验发布产物
 
 ```sh
-netbaui-rs build --manifest
-netbaui-rs check --deep --manifest --json
+netba ui build --manifest
+netba ui check --deep --manifest --json
 ```
 
 使用相同的项目、UI 发行文件和构建选项。此命令只读，跳过跨进程缓存，重新计算输出，逐字节比对受管理的文件并解压核验每份压缩副本。有归属记录时也会核对受管理路径及摘要。随后重新解析已比对的最终 HTML、内联样式和脚本、CSS 与 JS，核对静态依赖和页面清单。无公开清单也能运行。动态路径、外部站点和后端响应需要另测。发现文件缺失或不一致时返回失败，保留原文件。首次构建前仍可执行普通 `check`。Rust 可调用 `Project::production(options)?.verify()?`。
@@ -244,7 +217,7 @@ netbaui-rs check --deep --manifest --json
 
 引用 `@netba/options` 的脚本也记录原始输入摘要，各页独立解析选项。源文件变化或新增冲突使用者时重新验证。参见[打包对照测试](packing-review.zh-CN.md)。
 
-连续执行两次 `netbaui-rs build --json`。第二次 `rebuilt` 为空表示编译器已核对配置、编译器构建版本、页面入口、源码、UI 输入和受管产物。即使时间戳相同也会重新读取并核对内容摘要。只修改页面时，只要模块输入顺序和加载分组等条件一致，仍可复用链接后的 JavaScript。编译器变化、图不兼容、上下文依赖不完整或文件缺失时，回到正常编译及文件归属检查。
+连续执行两次 `netba ui build --json`。第二次 `rebuilt` 为空表示编译器已核对配置、编译器构建版本、页面入口、源码、UI 输入和受管产物。即使时间戳相同也会重新读取并核对内容摘要。只修改页面时，只要模块输入顺序和加载分组等条件一致，仍可复用链接后的 JavaScript。编译器变化、图不兼容、上下文依赖不完整或文件缺失时，回到正常编译及文件归属检查。
 
 `check` 和 `analyze` 可读取验证后的结果。`test` 始终重建语法树与源码位置。单文件编译不使用该图。开发服务继续使用内存依赖图。请保管私有状态文件并与其输出目录配套使用。需要做全量对比时可指定新的同级输出目录。
 
@@ -260,7 +233,7 @@ netbaui-rs check --deep --manifest --json
 
 ## 将站点嵌入 Rust 应用
 
-在上面的示例目录运行 `cargo run --locked --offline -- index.html`。[构建脚本](../compiler/examples/cargo/build.rs) 会调用 `netbaui-rs embed --config netbaui.config.json`，沿用 Cargo 提供的 `OUT_DIR`。脚本优先使用 `NETBAUI_RS` 指定的路径，未设置时从 `PATH` 查找。将脚本、配置和 `web/` 目录复制到应用即可，无需新增 Cargo 依赖。
+在上面的示例目录运行 `cargo run --locked --offline -- index.html`。[构建脚本](../compiler/examples/cargo/build.rs) 会调用 `netba ui embed --config netbaui.config.json`，沿用 Cargo 提供的 `OUT_DIR`。脚本优先使用 `NETBA_BIN` 指定的路径，未设置时从 `PATH` 查找。将脚本、配置和 `web/` 目录复制到应用即可，无需新增 Cargo 依赖。
 
 `embed` 使用 `Project::open` 的默认设置。示例配置显式开启 `optimize` 和 `precompress`。如需在发布构建中启用最大压缩，请在构建脚本的 `embed` 命令中加入 `--max-compress`，或在对应的项目配置中设置 `"maxCompress": true`。Cargo 的 `--release` 参数本身不会更改站点预设。
 

@@ -9,9 +9,9 @@ From this directory run the following commands with the native CLI available. Re
 ```sh
 python3 -B assemble.py /path/to/inventory /path/to/erp
 cd /path/to/erp
-netbaui-rs build
-netbaui-rs test
-netbaui-rs check --deep
+netba ui build
+netba ui test
+netba ui check --deep
 python3 -B erp.py --db ../erp.sqlite --account reviewer --role admin
 python3 -B erp.py --db ../erp.sqlite --account buyer --role clerk
 python3 -B erp.py --db ../erp.sqlite --root dist

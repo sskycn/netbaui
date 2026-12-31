@@ -4,4 +4,4 @@ import { prepare } from './compiler.mjs';
 import { binary } from '../compiler/src/native.mjs';
 
 prepare();
-execFileSync(binary, ['dist'], { stdio: 'inherit' });
+execFileSync(binary, ['ui', 'dist'], { stdio: 'inherit' });

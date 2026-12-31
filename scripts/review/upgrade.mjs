@@ -12,7 +12,7 @@ assert.ok(previous && candidate && fixture,
   'Usage: node scripts/review/upgrade.mjs KIT_012 NEW_KIT FLEETDESK_012 [KIT_0111]');
 const work = mkdtempSync(join(tmpdir(),'netbaui-upgrade-'));
 const env = {...process.env, PATH:'', FLEETDESK_ORIGIN:'http://127.0.0.1:9090'};
-const exe = process.platform==='win32' ? 'netbaui-rs.exe' : 'netbaui-rs';
+const exe = process.platform==='win32' ? 'netba.exe' : 'netba';
 function run(kit,cwd,...args) {
   return execFileSync(resolve(kit,exe),args,{cwd,env,encoding:'utf8',timeout:60000}).trim();
 }

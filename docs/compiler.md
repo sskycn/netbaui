@@ -4,9 +4,9 @@ Use this build tool when shared HTML layouts, repeated controls or generated acc
 
 [Mappings and native output](compiler-components.md) · [Production benchmarks](compiler-benchmark.md) · [中文配置指南](compiler-optimization.zh-CN.md) · [Example sources](../compiler/examples/src/)
 
-The [Rust compiler](compiler-rust.md) ([中文说明](compiler-rust.zh-CN.md)) uses SWC and the NetbaUI project packer for all 35 mappings. The [native build](compiler-rust.md#build-a-project-without-node) produces both the UI distribution and sites without Node.js. It also supports [embedding in Cargo](compiler-rust.md#embed-a-site-in-a-rust-application). The tutorial below uses the optional Node wrapper around that same executable.
+The [Rust compiler](compiler-rust.md) ([中文说明](compiler-rust.zh-CN.md)) uses SWC and the NetbaUI project packer for all 35 mappings. The [native build](compiler-rust.md#build-a-project-without-node) produces both the UI distribution and sites without Node.js. It also supports [embedding in Cargo](compiler-rust.md#embed-a-site-in-a-rust-application).
 
-For a published version, use `npm install -D @netba/ui` and `npx netbaui --version`. See [npm platform support](npm.md).
+[Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` in the full kit for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
 
 ## Install from a private archive
 
@@ -18,19 +18,19 @@ pnpm build
 pnpm pack --pack-destination ../
 ```
 
-Package the executable for the consumer's build OS and CPU. Install the matching private archive as a development dependency in a separate application. The wrapper uses the bundled binary or the path in `NETBAUI_RS`. Browser imports work across platforms.
+Install the portable archive in your application. The optional Node API uses `NETBA_BIN` or finds `netba` on PATH.
 
 ```sh
 pnpm add -D --save-exact ../netba-ui-0.13.0.tgz
-pnpm exec netbaui init
-pnpm exec netbaui check
-pnpm exec netbaui build
-pnpm exec netbaui watch
+netba ui init
+netba ui check
+netba ui build
+netba ui watch
 ```
 
 Initialize only a new project. Commit the versioned archive or use a controlled artifact store, then commit the lockfile. Deploy just the application output. Use a new archive path for a changed candidate so dependency integrity is checked again.
 
-For a [blank App Shell](app-shell.md#start-with-a-blank-workbench), use `pnpm exec netbaui init --template shell` in place of the plain `init` step above. Use `--template admin` for the [nine-page console](app-shell.md#create-an-admin-project). Both templates are built into the executable. Rebuild older private archives to include them.
+For a [blank App Shell](app-shell.md#start-with-a-blank-workbench), use `netba ui init --template shell` in place of the plain `init` step above. Use `--template admin` for the [nine-page console](app-shell.md#create-an-admin-project). Both templates are built into the executable. Rebuild older private archives to include them.
 
 ## Build a two-page site
 
@@ -114,7 +114,7 @@ node "$cli" dev
 
 Open [Home](http://127.0.0.1:4177/), follow About, open the dialog and press Escape. Refresh after edits. Stop with Ctrl+C. To serve independently, point any ordinary static HTTP server at `field-guide/dist/`, for example `python3 -m http.server 8080 --bind 127.0.0.1 --directory dist`. Home loads a stylesheet only. About loads an interaction module. Production builds can share its generated path under `_netba/`. Development builds use `about.init.js` by default.
 
-From the NetbaUI root, `pnpm build:compiler` builds the larger examples. Run `pnpm netbaui dev --config compiler/examples/netbaui.config.json`. Try [the lookup form](http://127.0.0.1:4177/), [handwritten controls](http://127.0.0.1:4177/native.html), [the static guide](http://127.0.0.1:4177/static/), [interactions](http://127.0.0.1:4177/interactive.html), [searchable selection](http://127.0.0.1:4177/select.html) and [Agri](http://127.0.0.1:4177/agri/). Agri uses fictional data and stores demonstration preferences in session storage. Copy the entire site, including sibling assets used by nested pages.
+From the NetbaUI root, `pnpm build:compiler` builds the larger examples. Run `netba ui dev --config compiler/examples/netbaui.config.json`. Try [the lookup form](http://127.0.0.1:4177/), [handwritten controls](http://127.0.0.1:4177/native.html), [the static guide](http://127.0.0.1:4177/static/), [interactions](http://127.0.0.1:4177/interactive.html), [searchable selection](http://127.0.0.1:4177/select.html) and [Agri](http://127.0.0.1:4177/agri/). Agri uses fictional data and stores demonstration preferences in session storage. Copy the entire site, including sibling assets used by nested pages.
 
 ## CLI and configuration
 
@@ -130,8 +130,8 @@ Invoke `node "$cli"` in the project or `pnpm netbaui` in the checkout. A success
 | `release DIRECTORY` | Build with a manifest, verify, then install a new directory. Add `--ssr FILE` for private route checks. |
 | `analyze` | Perform the same checks and print expansion counts, shared types, per-page dependencies, asset reasons, script-free pages and bytes. |
 | `watch` | Build, then watch the source tree. |
-| `dev` | Watch and serve the output tree. Only `dev --reload` injects the refresh module. [Studio](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.md) runs separately on a loopback port when installed and configured via NETBASTUDIO_BIN. Use `dev --no-studio` to disable it. |
-| [`openapi`](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.md) | Requires Netba Studio. Preview pages and requests from local files or URLs. Add `--menu` for navigation, `--write` to apply, or `--check --json` in CI. Checks exit with 0 when clean, 2 for pending changes and 1 on error. |
+| `dev` | Watch and serve the output tree. Only `dev --reload` injects the refresh module. [Studio](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.md) runs on a separate loopback port with `netba studio dev`. |
+| [`openapi`](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.md) | Preview pages and requests from local files or URLs. Add `--menu` for navigation, `--write` to apply, or `--check --json` in CI. Checks exit with 0 when clean, 2 for pending changes and 1 on error. |
 | [`serve`](serve-cli.md) | Serve a completed `build --manifest` release. The alias `preview` accepts the same options. Use `--ssr FILE` to render templates with application data on selected routes. Add `--check` to validate without opening a port. |
 | `--help`, `--version` | Display usage or the checkout version. |
 
@@ -200,7 +200,7 @@ Source diagnostics include a relative location, severity, code, excerpt and expa
 | NB7009 | Give an exposed iframe a title or an accessible name. |
 | NB7010 | Give the first visible summary of a disclosure text or an accessible name. |
 | NB7101 | Replace obsolete elements with standard HTML and CSS. |
-| NB5003 | Install the Node package and compiler from the same build. Check or unset `NETBAUI_RS`, then restart the Node process. |
+| NB5003 | Install the Node package and compiler from the same build. Check or unset `NETBA_BIN`, then restart the Node process. |
 
 For automation, import `compileHTML(source, {cwd, filename})` or `project({cwd, config})` from `compiler/src/index.mjs`. The former returns `html`, `actions`, `options` and `warnings` without asset injection. The latter returns a configured builder. Await `build()` for a complete build, `build({check:true})` for validation or `build({changes:["pages/index.html"]})` with all changed source-relative names for incremental work. Results include `rebuilt`, `manifest` and `warnings`. Include both old and new names for moves. If the change set is uncertain, call `build()`. Await each build before starting another. Use `stats()` for graph counts. Call `dispose()` when finished to release builder caches. A disposed builder cannot be reused.
 
@@ -217,8 +217,8 @@ Maximum compression can add [module preload hints](compiler-rust.md#share-javasc
 Start with `pnpm build` in the checkout. Test in an independent destination.
 
 ```sh
-pnpm netbaui build --config compiler/examples/netbaui.config.json --optimize --js-mode shared --out-dir "$PWD/test-results/optimized"
-pnpm netbaui analyze --config compiler/examples/netbaui.config.json --optimize --css-mode page --out-dir "$PWD/test-results/by-page"
+netba ui build --config compiler/examples/netbaui.config.json --optimize --js-mode shared --out-dir "$PWD/test-results/optimized"
+netba ui analyze --config compiler/examples/netbaui.config.json --optimize --css-mode page --out-dir "$PWD/test-results/by-page"
 ```
 
 The CLI commands `build`, `compile`, `check` and `analyze` default to maximum compression when neither preset key is present. The Rust API offers `Project::production` for those defaults. The Node builder, `Project::open`, Cargo embedding, `dev` and `watch` retain development defaults unless configured. Either preset key, including an explicit false value, selects the caller's policy. CLI flags override their JSON counterparts and presets supply only missing fields.
