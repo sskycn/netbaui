@@ -178,11 +178,12 @@ export async function application({tree,tabs,ask,commit,changed,notice}){
     for(const [id,name] of [['field','来自现场的三条建议'],['ledger','把库存放到一张表里'],['team','团队协作的第一步']])docs.set('content/'+id+'.md',starter(name,id,today));
   }
   let selected=docs.keys().next().value;
-  const root=node('div','data-center'),nav=node('div','data-index'),panel=node('div','data-settings');
+  const root=node('div','data-center'),nav=node('div','data-index');
+  let panel;
   const error=node('p','error');
   error.setAttribute('role','alert');
   const notify=text=>error.textContent=text;
-  root.append(nav,panel);
+  root.append(nav);
   let page='项目概览',pending;
   const close=()=>document.getElementById('modal').close('apply');
   function stage(files,version){pending={files,version};close();}
@@ -279,7 +280,12 @@ export async function application({tree,tabs,ask,commit,changed,notice}){
   async function draw(){
     cancelPreview?.();
     const current=++revision;
-    nav.replaceChildren();panel.replaceChildren();notify('');
+    // Each asynchronous view owns its DOM until the next navigation.
+    panel=node('div','data-settings');
+    root.replaceChildren(nav,panel);
+    nav.replaceChildren();notify('');
+    const active=fn=>(...args)=>{if(current===revision)return fn(...args);};
+    const tools={tree,read,notify:active(notify),commit:active(stage),button,details,field,select,download};
     const admin=config.template==='inventory';
     const entries={'项目概览':overview,'路由与布局':async()=>{
         const articles=await collection();
@@ -288,23 +294,24 @@ export async function application({tree,tabs,ask,commit,changed,notice}){
       [admin?'登录与权限':'内容集合']:admin?access:content,
       '业务模块':async()=>{
         const {modules}=await import('./modules.js');
-        if(current===revision)await modules(panel,{tree,read,notify,commit:stage,button,details,field,select,download,digest});
+        if(current===revision)await modules(panel,{...tools,digest});
       },
-      '组件版本':()=>library(panel,{tree,read,notify,commit:stage,button,details,field,select,download}),
-      '构建与交付':()=>delivery(panel,{tree,exists,changed,notify})};
+      '组件版本':()=>library(panel,tools),
+      '构建与交付':()=>delivery(panel,{tree,exists,changed,notify:active(notify)})};
     for(const name of Object.keys(entries)){
       const b=button(name,()=>{page=name;draw();});
       b.classList.toggle('active',name===page);
       nav.append(b);
     }
     panel.append(node('h3','',page));
-    try{await entries[page]();}catch(e){notify(e.message);}
+    try{await entries[page]();}catch(e){if(current===revision)notify(e.message);}
   }
   await draw();
   const answer=ask('应用管理',[root,error],'生成并审阅',[],true);
   const primary=document.querySelector('#actions .primary');
   nav.addEventListener('click',()=>{primary.textContent=['组件版本','构建与交付','业务模块'].includes(page)?'关闭':'生成并审阅';});
   const result=await answer;
+  revision++;
   cancelPreview?.();
   if(result==='apply' && pending)return commit(pending.files,[],[],pending.version);
   if(result!=='yes' || page==='构建与交付' || page==='组件版本' || page==='业务模块')return;

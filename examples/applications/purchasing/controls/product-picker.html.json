@@ -1,0 +1,8 @@
+{
+  "entry": "components/product-picker.html",
+  "version": "1.0.0",
+  "text": "<section id=\"&#123;&#123;nb:element-id-1&#125;&#125;\"><label>商品 <select id=\"&#123;&#123;nb:element-id-2&#125;&#125;\" required></select></label><output id=\"&#123;&#123;nb:element-id-3&#125;&#125;\"></output></section>\n",
+  "files": {
+    "components/product-picker.html.bindings.json": "{\n  \"version\": 1,\n  \"ids\": [\n    \"product-picker\",\n    \"sku\",\n    \"sku-result\"\n  ],\n  \"classes\": [],\n  \"defaults\": {\n    \"element-id-1\": {\n      \"type\": \"id\",\n      \"value\": \"product-picker\"\n    },\n    \"element-id-2\": {\n      \"type\": \"id\",\n      \"value\": \"sku\"\n    },\n    \"element-id-3\": {\n      \"type\": \"id\",\n      \"value\": \"sku-result\"\n    }\n  },\n  \"model\": {\n    \"sources\": [\n      {\n        \"name\": \"catalog\",\n        \"type\": \"api\",\n        \"url\": \"/api/catalog\",\n        \"method\": \"GET\",\n        \"manual\": false,\n        \"params\": {},\n        \"body\": {},\n        \"maxAge\": 0\n      },\n      {\n        \"name\": \"product\",\n        \"type\": \"state\"\n      }\n    ],\n    \"bindings\": [\n      {\n        \"target\": \"sku\",\n        \"kind\": \"options\",\n        \"source\": \"catalog\",\n        \"label\": \"name\",\n        \"key\": \"id\"\n      },\n      {\n        \"target\": \"sku\",\n        \"kind\": \"value\",\n        \"source\": \"product\"\n      },\n      {\n        \"target\": \"sku-result\",\n        \"kind\": \"text\",\n        \"source\": \"product\"\n      }\n    ],\n    \"events\": []\n  },\n  \"links\": [],\n  \"styles\": []\n}\n"
+  }
+}

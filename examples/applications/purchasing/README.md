@@ -33,3 +33,16 @@ Reopening a draft or a rejected request retains the saved price. **核对最新�
 The list accepts `status`, `q`, `offset` and `limit`. The response returns the effective position. Exact status and unfiltered totals use transactional counters. Free text scans matching headers. Check or rebuild derived counters with `python3 -B host.py --db ../requests.sqlite --totals check` or `--totals rebuild`. Run `python3 -B test_http.py` and `python3 -B benchmark.py` for disposable multi-client and 100,000-record checks.
 
 When copying this project independently, put `server.py` and `ledger.py` from the `examples/inventory` directory alongside `host.py`. Only serve the built directory.
+
+## Import the four business controls
+
+Open **Application → Component versions** in a second project. Import each JSON file under `controls/`, review the proposed files and build. Select a container on an editable page and insert the imported HTML fragment from the component panel. Accept private variables for independent instances. Reuse the catalog when both controls should share one source. Use the data panel to connect the inputs to your own endpoints before deployment.
+
+| Version package | Inputs and outputs |
+| --- | --- |
+| `person-picker.html.json` | Approvers from `GET /api/people`. The selection writes the person's name to `person`. |
+| `product-picker.html.json` | Product options from `GET /api/catalog`. The selection writes the product ID to `product`. |
+| `order-lines.html.json` | Editable `rows` with quantity, catalog price confirmation and exact totals. |
+| `request-table.html.json` | Filters, paging and totals from `GET /api/applications`. The selected record ID is available as `selected`. |
+
+These source packages use the purchasing service contract. The host page owns login, styling and submission. Repeated instances receive fresh element IDs and variable names. Connect their outputs in the data panel. Keep the packages outside the public directory. The purchasing browser test imports all four into an empty project, inserts two people pickers, builds and runs against SQLite.

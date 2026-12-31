@@ -30,6 +30,7 @@ export async function library(panel,{tree,read,notify,commit,button,details,fiel
   }));
   const info=node('pre','');
   const files=select(panel,'项目片段',options,Object.keys(options)[0],inspect);
+  files.disabled=true;
   const version=field(panel,'版本','1.0.0',()=>{});
   const users=await post('work/uses');
   const targets=details(panel,'选择性升级 · 另存版本并更新指定使用方');
@@ -57,6 +58,7 @@ export async function library(panel,{tree,read,notify,commit,button,details,fiel
     info.textContent=prefix+'\n'+summary;
   }
   await inspect();
+  files.disabled=false;
   async function undo(latest){
     try{
       const entry=files.value;

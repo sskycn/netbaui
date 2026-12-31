@@ -1,0 +1,8 @@
+{
+  "entry": "components/person-picker.html",
+  "version": "1.0.0",
+  "text": "<section id=\"&#123;&#123;nb:element-id-1&#125;&#125;\"><label>审批人 <select id=\"&#123;&#123;nb:element-id-2&#125;&#125;\" required></select></label><output id=\"&#123;&#123;nb:element-id-3&#125;&#125;\"></output></section>\n",
+  "files": {
+    "components/person-picker.html.bindings.json": "{\n  \"version\": 1,\n  \"ids\": [\n    \"person-picker\",\n    \"person\",\n    \"person-result\"\n  ],\n  \"classes\": [],\n  \"defaults\": {\n    \"element-id-1\": {\n      \"type\": \"id\",\n      \"value\": \"person-picker\"\n    },\n    \"element-id-2\": {\n      \"type\": \"id\",\n      \"value\": \"person\"\n    },\n    \"element-id-3\": {\n      \"type\": \"id\",\n      \"value\": \"person-result\"\n    }\n  },\n  \"model\": {\n    \"sources\": [\n      {\n        \"name\": \"person\",\n        \"type\": \"state\"\n      },\n      {\n        \"name\": \"people\",\n        \"type\": \"api\",\n        \"url\": \"/api/people\",\n        \"method\": \"GET\",\n        \"manual\": false,\n        \"params\": {},\n        \"body\": {},\n        \"maxAge\": 0\n      }\n    ],\n    \"bindings\": [\n      {\n        \"source\": \"people\",\n        \"target\": \"person\",\n        \"kind\": \"options\",\n        \"key\": \"name\",\n        \"label\": \"name\"\n      },\n      {\n        \"source\": \"person\",\n        \"target\": \"person\",\n        \"kind\": \"value\"\n      },\n      {\n        \"target\": \"person-result\",\n        \"kind\": \"text\",\n        \"source\": \"person\"\n      }\n    ],\n    \"events\": []\n  },\n  \"links\": [],\n  \"styles\": []\n}\n"
+  }
+}

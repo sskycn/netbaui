@@ -33,3 +33,16 @@ python3 -B host.py --db ../requests.sqlite --root dist
 列表接受 `status`、`q`、`offset` 和 `limit`，返回纠正后的实际位置。精确状态筛选和无条件统计使用事务内维护的汇总，全文搜索仍扫描匹配范围。用 `python3 -B host.py --db ../requests.sqlite --totals check` 核对汇总，必要时改为 `--totals rebuild`。运行 `python3 -B test_http.py` 和 `python3 -B benchmark.py` 可在临时数据库中复验并发及十万条申请。
 
 单独复制本项目时，将`examples/inventory` 目录中的 `server.py` 和 `ledger.py` 一起放在 `host.py` 旁边。仅公开构建目录。
+
+## 跨项目使用四个业务组件
+
+在另一个工程打开「应用 → 组件版本」，依次导入 `controls/` 下的 JSON 文件，审阅并构建。在可编辑页面选中容器，从组件面板插入对应的 HTML 片段。使用默认的新变量即可隔离实例。商品选择器和明细表共用商品目录时，可在插入时复用已有数据源。发布前在数据面板核对实际接口。
+
+| 版本包 | 输入和输出 |
+| --- | --- |
+| `person-picker.html.json` | 从 `GET /api/people` 获取审批人，选中姓名写入 `person`。 |
+| `product-picker.html.json` | 从 `GET /api/catalog` 获取商品，选中商品编号写入 `product`。 |
+| `order-lines.html.json` | 可编辑的 `rows` 明细，支持数量编辑、商品调价确认和精确合计。 |
+| `request-table.html.json` | 按条件请求 `GET /api/applications`，显示分页结果和汇总，选中编号写入 `selected`。 |
+
+组件包沿用采购服务的字段约定，登录、页面样式和提交由宿主页负责。重复插入时会分配独立的元素 ID 和变量名，按需在数据面板连接输出。版本包无需部署到公开目录。采购浏览器测试将四个组件导入空白工程，其中人员选择器插入两次，构建后连接 SQLite 服务验收。

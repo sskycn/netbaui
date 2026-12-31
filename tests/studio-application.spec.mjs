@@ -52,6 +52,38 @@ async function verifyStandalone(page,cwd,folder){
   for(const path of files)expect(readFileSync(join(output,path)).equals(readFileSync(join(cwd,path))),path).toBe(true);
 }
 
+test('switching application panels while references load cannot leak controls or inspect partial state',async({page})=>minimal(async(studio,app,cwd)=>{
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await setup(page,studio,'company');
+  await page.reload();
+  await expect(page.locator('#data-center')).toBeEnabled();
+  await page.locator('#application').click();
+  for(const tab of ['组件版本','业务模块']){
+    let release;
+    const ready=new Promise(resolve=>{release=resolve;});
+    const request=page.waitForRequest('**/work/uses');
+    await page.route('**/work/uses',async route=>{await ready;await route.continue();},{times:1});
+    await click(page,tab);
+    await request;
+    const done=page.waitForResponse('**/work/uses');
+    try{
+      if(tab==='组件版本')await expect(field(page,'项目片段')).toBeDisabled();
+      await click(page,'项目概览');
+    }finally{release();}
+    await (await done).finished();
+    await expect(field(page,'项目模板')).toBeVisible();
+    await expect(field(page,'业务模块')).toHaveCount(0);
+    await expect(field(page,'项目片段')).toHaveCount(0);
+  }
+  await click(page,'组件版本');
+  await field(page,'项目片段').selectOption('components/product-card.html');
+  await expect(page.locator('#content pre')).toContainText('参数 title');
+  await expect(field(page,'业务模块')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'导出版本'})).toHaveCount(1);
+  expect(errors).toEqual([]);
+}));
+
 test('company pages compile reusable cards and export standalone HTML and feeds',async({page})=>minimal(async(studio,app,cwd)=>{
   await setup(page,studio,'company');
   await deliver(page);
