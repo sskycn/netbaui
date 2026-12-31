@@ -80,7 +80,7 @@ function sizes(dir,site) {
 function prepare(cwd,site) {
   const copy=(from,to)=>cpSync(from,join(cwd,to),{recursive:true});
   if(site==='fleetdesk') {
-    for(const name of ['netbaui.config.json','src']) copy(join(kits[0],'fleetdesk',name),name);
+    for(const name of ['netbaui.config.json','src']) copy(join('examples/applications/fleetdesk',name),name);
     return ['pages/brief.nbhtml','交班简报预览'];
   }
   if(site==='examples') {

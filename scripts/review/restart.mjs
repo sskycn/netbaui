@@ -29,7 +29,7 @@ try {
   const cases=kits.map((kit,index)=>{
     const cwd=join(work,String(index));
     for (const file of ['netbaui.config.json','src','operations.yaml']) {
-      cpSync(join(kits[0],'fleetdesk',file),join(cwd,file),{recursive:true});
+      cpSync(join('examples/applications/fleetdesk',file),join(cwd,file),{recursive:true});
     }
     const editor=join(cwd,'src/pages/brief.nbhtml');
     const original=readFileSync(editor,'utf8');
