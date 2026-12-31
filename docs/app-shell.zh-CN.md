@@ -8,7 +8,7 @@
 
 ## 从空白工作台开始
 
-在已安装 [NetbaUI CLI](compiler.md#install-from-a-private-archive) 的父目录运行以下命令。使用项目本地安装的工具时，在命令前加 `pnpm exec`。使用[独立工具包](compiler-rust.zh-CN.md)时，将 `netbaui` 换成 `netba`。
+安装 [Netba CLI](compiler-rust.zh-CN.md) 后，在已有的父目录运行以下命令。
 
 ```sh
 netba ui init my-app --template shell

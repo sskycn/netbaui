@@ -34,15 +34,12 @@ For a [blank App Shell](app-shell.md#start-with-a-blank-workbench), use `netba u
 
 ## Build a two-page site
 
-Start in a checkout with Node 24 and the pinned pnpm. The checkout provides the native assets in its own `dist/`. Use a separate directory for your project.
+Install Netba CLI on PATH and use a separate directory for the project.
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm build
-cli="$PWD/compiler/src/cli.mjs"
 mkdir field-guide
 cd field-guide
-node "$cli" init
+netba ui init
 mkdir src/layouts src/components
 ```
 
@@ -105,11 +102,11 @@ Add `src/pages/about.html` with an existing NetbaUI interaction.
 Check, build, inspect and serve. Run the following commands from `field-guide/` in the same shell.
 
 ```sh
-node "$cli" check
-node "$cli" build
-node "$cli" analyze
+netba ui check
+netba ui build
+netba ui analyze
 cat dist/index.html dist/about.html
-node "$cli" dev
+netba ui dev
 ```
 
 Open [Home](http://127.0.0.1:4177/), follow About, open the dialog and press Escape. Refresh after edits. Stop with Ctrl+C. To serve independently, point any ordinary static HTTP server at `field-guide/dist/`, for example `python3 -m http.server 8080 --bind 127.0.0.1 --directory dist`. Home loads a stylesheet only. About loads an interaction module. Production builds can share its generated path under `_netba/`. Development builds use `about.init.js` by default.
@@ -118,7 +115,7 @@ From the NetbaUI root, `pnpm build:compiler` builds the larger examples. Run `ne
 
 ## CLI and configuration
 
-Invoke `node "$cli"` in the project or `pnpm netbaui` in the checkout. A successful one-shot command exits 0. Invalid arguments, compilation and file errors exit 1. A watcher reports build errors and stays available for corrections.
+Run `netba ui` with one of the commands below. A successful one-shot command exits 0. Invalid arguments, compilation and file errors exit 1. A watcher reports build errors and stays available for corrections.
 
 | Command | Behavior |
 | --- | --- |

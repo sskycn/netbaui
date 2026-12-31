@@ -1,6 +1,6 @@
 # Admin App Shell
 
-Start in the directory containing `netbaui.config.json`. With the local UI package installed, use `pnpm exec netbaui` in place of `netbaui`. With the standalone toolchain, use `netba` and keep its sibling `ui/` directory.
+Install [Netba CLI](https://github.com/sskycn/netbacli) and run these commands next to `netbaui.config.json`. Use `netba studio dev` in the full kit to edit visually.
 
 ```sh
 netba ui check
@@ -36,7 +36,7 @@ Create `src/pages/reports.html`. Match `section` to the menu ID. The layout supp
 
 ## 中文快速接入
 
-在项目目录运行 `netba ui dev`，打开[工作台](http://127.0.0.1:4177/)。使用本地安装包时将命令换成 `netba ui dev`。独立工具包使用 `netba ui dev`。修改后刷新页面，发布前运行 `netba ui check` 和 `netba ui build`，将完整的 `dist/` 目录部署到静态 HTTP 服务。
+在项目目录运行 `netba ui dev`，打开[工作台](http://127.0.0.1:4177/)。需要可视化编辑时用完整包运行 `netba studio dev`。修改后刷新页面，发布前运行 `netba ui check` 和 `netba ui build`，将完整的 `dist/` 目录部署到静态 HTTP 服务。
 
 在 `src/layouts/admin.html` 修改品牌、标题后缀和全局操作。按上例在 `src/layouts/menu.html` 增加导航链接，再创建 `src/pages/reports.html`。页面的 `section` 对应菜单项的 `data-nb-id`。详情与编辑页可以共用列表的菜单归属。布局统一输出页头和正文区域。
 

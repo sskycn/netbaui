@@ -9,9 +9,9 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { listen, startSite } from '../../../tests/serve-site.mjs';
+import { binary as bin } from '../../src/native.mjs';
 
 const root = fileURLToPath(new URL('../../../',import.meta.url));
-import { binary as bin } from '../../src/native.mjs';
 const ssr = ['--ssr','netbaui.ssr.json'];
 const check = ['serve',...ssr,'--check'];
 const manifest = 'dist/netbaui-manifest.json';

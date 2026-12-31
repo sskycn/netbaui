@@ -18,9 +18,9 @@ import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { stylesheet } from '../../../scripts/compiler.mjs';
 import { parse, serialize } from '../../review/dom.mjs';
 import { analyze, project, version } from '../../src/index.mjs';
+import { binary as installed } from '../../src/native.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-import { binary as installed } from '../../src/native.mjs';
 const work = realpathSync(mkdtempSync(join(tmpdir(),'netbaui-native-')));
 after(() => rmSync(work,{recursive:true,force:true}));
 const exe = process.platform === 'win32' ? 'netbaui-rs.exe' : 'netbaui-rs';

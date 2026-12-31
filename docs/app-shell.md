@@ -8,7 +8,7 @@ The shell combines existing components. Start with document navigation and ordin
 
 ## Start with a blank workbench
 
-With the [CLI installed](compiler.md#install-from-a-private-archive), run the following commands from an existing parent directory. For a local package, prefix each command with `pnpm exec`. The [standalone archive](compiler-rust.md#install-the-native-compiler) supplies the same commands as `netba`.
+Install [Netba CLI](compiler-rust.md#install-the-native-compiler) and run the following commands in an existing parent directory.
 
 ```sh
 netba ui init my-app --template shell
