@@ -160,6 +160,39 @@ export function detailRows(table, config, change, signal, get) {
       }
     });
   }
+  // Large lookup tables share the catalog, with native options materialized
+  // only for the picker in use. Validation always uses the complete index.
+  function fillOptions(field, items, c, value, expand) {
+    const choices = [new Option('—','')];
+    const append = (key,item) => {
+      if (item) choices.push(new Option(item[c.optionLabel || 'name'] ?? key,key));
+    };
+    if (expand) {
+      for (const [key,item] of items) append(key,item);
+    } else append(value,items.get(value));
+    field.replaceChildren(...choices);
+    field.value = value;
+  }
+  if (columns.some(c => c.source)) {
+    const activate = ({target}) => {
+      if (!target.matches('select[data-nb-column]')) return;
+      const open = body.querySelector('select[data-nb-expanded]');
+      if (target === open) return;
+      if (open) {
+        delete open.dataset.nbExpanded;
+        const c = columns[open.dataset.nbColumn];
+        fillOptions(open,catalogs.get(c.name),c,open.value,false);
+      }
+      const c = columns[target.dataset.nbColumn];
+      const items = catalogs.get(c.name);
+      if (items?.size > 200) {
+        fillOptions(target,items,c,target.value,true);
+        target.dataset.nbExpanded = '';
+      }
+    };
+    body.addEventListener('pointerdown',activate,{signal});
+    body.addEventListener('focusin',activate,{signal});
+  }
   function create(entry) {
     const tr = document.createElement('tr');
     tr.dataset.nbRow = entry.position;
@@ -170,10 +203,8 @@ export function detailRows(table, config, change, signal, get) {
       const options = c.source ? catalogs.get(c.name) : null;
       const input = document.createElement(options || c.options?.length ? 'select' : 'input');
       if (options || c.options?.length) {
-        input.append(new Option('—',''));
-        if (options) {
-          for (const [key,item] of options) if (item) input.append(new Option(item[c.optionLabel || 'name'] ?? key,key));
-        } else input.append(...c.options.map(v => new Option(v,v)));
+        if (options) fillOptions(input,options,c,String(entry.row[c.name] ?? ''),options.size <= 200);
+        else input.append(new Option('—',''),...c.options.map(v => new Option(v,v)));
         input.className = 'nb-select';
       } else {
         input.className = 'nb-input';

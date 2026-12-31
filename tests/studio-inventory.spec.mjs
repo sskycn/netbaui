@@ -383,6 +383,31 @@ test('hierarchical tables reuse Table, preserve focus and reject cycles',async({
   await expect(page.locator('#goods tbody')).not.toContainText('Tea');
 }));
 
+test('large lookup columns populate a single native picker and validate against the full catalog',async({page})=>minimal(async(studio,app,cwd)=>{
+  const columns=[{name:'sku',kind:'string',source:'products',unique:true,required:true},
+    {name:'price',kind:'decimal',op:'lookup',left:'sku',right:'price',total:true}];
+  const products=Array.from({length:1000},(_,i)=>({id:String(i+1),name:'Item '+(i+1),price:i?'0.05':'0.10'}));
+  const rows=products.slice(0,500).map(({id})=>({sku:id}));
+  await build(page,studio,cwd,'<table id="lines"></table>',[state('rows',rows),state('products',products)],
+    [bind('rows','lines','details',{columns})]);
+  await page.goto(app+'index.html');
+  const table=page.locator('#lines'),first=table.locator('select').first(),second=table.locator('select').nth(1);
+  await expect(table.locator('tfoot')).toContainText('25.05');
+  await expect(table.locator('option')).toHaveCount(96);
+  await first.focus();
+  await expect(first.locator('option')).toHaveCount(1001);
+  await first.selectOption('500');
+  await expect(first).toHaveAttribute('aria-invalid','true');
+  await first.selectOption('1000');
+  await expect(table.locator('tfoot')).toContainText('25.00');
+  await second.dispatchEvent('pointerdown');
+  await expect(second.locator('option')).toHaveCount(1001);
+  await expect(first.locator('option')).toHaveCount(2);
+  await expect(first).toHaveValue('1000');
+  await expect(first.locator('option:checked')).toHaveText('Item 1000');
+  await expect(second).toHaveValue('2');
+}));
+
 test('a thousand rows validate read-only, calculated and equivalent decimal keys beyond the viewport',async({page})=>minimal(async(studio,app,cwd)=>{
   const columns=[{name:'sku',kind:'decimal',unique:true,required:true},
     {name:'qty',kind:'integer',min:1,atMost:'limit'},{name:'limit',kind:'integer',readonly:true,min:1},

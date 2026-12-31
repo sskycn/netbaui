@@ -17,6 +17,11 @@ from urllib.parse import parse_qs, urlsplit
 from ledger import execute, initialize, transaction, reconcile
 
 
+class InventoryServer(ThreadingHTTPServer):
+    # Concurrent tabs can open more connections than the default backlog.
+    request_queue_size = 32
+
+
 def derive(password, salt):
     return hashlib.pbkdf2_hmac('sha256', password.encode(), salt, 600000)
 
@@ -119,7 +124,7 @@ def serve(database, root, port, handler=Handler):
     root = root.resolve()
     if not (root/'index.html').is_file() or root in database.resolve().parents:
         raise ValueError('Specify a compiled release directory separate from the private database')
-    server = ThreadingHTTPServer(('127.0.0.1', port), handler)
+    server = InventoryServer(('127.0.0.1', port), handler)
     server.database = database
     server.assets = {'/' + p.relative_to(root).as_posix():p for p in root.rglob('*')
                      if p.is_file() and p.suffix in ('.html', '.js', '.css', '.svg', '.webp', '.png', '.woff2')

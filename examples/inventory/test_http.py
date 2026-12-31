@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from ledger import transaction, reconcile
-from server import Handler, ThreadingHTTPServer, create_account, initialize
+from server import Handler, InventoryServer, create_account, initialize
 
 
 class InventoryTest(unittest.TestCase):
@@ -28,7 +28,7 @@ class InventoryTest(unittest.TestCase):
             self.call('POST', 'login', {'username':role, 'password':password}, role, 303)
 
     def start(self):
-        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        server = InventoryServer(('127.0.0.1', 0), Handler)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         server.database = self.db
@@ -64,9 +64,13 @@ class InventoryTest(unittest.TestCase):
         self.assertEqual(self.call('GET', 'products?sort=name&direction=asc&page=2&limit=1')['data']['items'][0]['name'], 'Green')
         lines = [dict(id=1, qty=3, price='1.15'), dict(id=2, qty=2, price='0.10')]
         buy = dict(kind='purchase', requestId='a', lines=lines, supplier='1')
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            replies = list(pool.map(lambda _:self.call('POST', 'orders', buy, 'clerk', (201,204)), range(4)))
-        self.assertEqual(sorted(replies), [201,204,204,204])
+        gate = threading.Barrier(8)
+        def submit(_):
+            gate.wait(timeout=6)
+            return self.call('POST', 'orders', buy, 'clerk', (201,204))
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            replies = list(pool.map(submit, range(8)))
+        self.assertEqual(sorted(replies), [201] + [204] * 7)
         # Another process opening the same data must resolve the same request.
         self.start()
         self.call('POST', 'orders', buy, 'clerk', 204)
