@@ -2,7 +2,7 @@
 
 Run commands from the repository root. Rust builds the library and compiles sites. The browser loads plain CSS, JavaScript and static assets.
 
-[Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` in the full kit for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
+[Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` with the separately installed Studio host for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
 
 Use [Studio's visual editor](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.md#edit-a-batch-visually) or [`netba studio openapi`](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.md) ([中文指南](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.zh-CN.md)) for batch generation, menu integration and incremental sync. The [example batch](openapi-example/netbaui.openapi.json) combines [OpenAPI](openapi-example/projects.yaml) and [Swagger](openapi-example/teams.json). Check for pending changes in CI with `netba studio openapi --check --json`.
 
@@ -25,15 +25,17 @@ After editing UI CSS, rebuild the executable as well as the distribution. Site c
 
 ## Development tools
 
-Use Node 22 or 24 with the pinned pnpm. `pnpm build` runs `netba ui dist`. The Node bridge accepts an absolute `NETBA_BIN` override. Package scripts also need the kit on PATH. To test changes to the SDK, run the following from this checkout with Netba CLI in a sibling directory. Release builds use pinned dependencies.
+Use Node 22 or 24 with the pinned pnpm. `pnpm build` runs `netba ui dist`. The Node bridge accepts an absolute `NETBA_BIN` override. Package scripts also need the kit on PATH. To test changes to the SDK, run the following from this checkout with Netba CLI in a sibling directory. Release builds use pinned dependencies. The snapshot command reads Git HEAD and regenerates the compiler inputs and runtime hashes in the CLI checkout. Review both files before releasing a matching CLI.
 
 ```sh
-NETBAUI_SOURCE="$PWD" node ../netbacli/scripts/build.mjs --headless
+# Optional for committed UI changes, run in a disposable CLI checkout
+node ../netbacli/scripts/snapshot-ui.mjs .
+node ../netbacli/scripts/build.mjs --headless
 export PATH="$PWD/../netbacli/kit-headless:$PATH"
 pnpm build
 ```
 
-CI checks out netbacli and runs the same integration build. Private repositories require a read-only `NETBA_READ_TOKEN` with access to all three repositories.
+CI checks out netbacli and runs the same integration build. Private repositories require a read-only `NETBA_READ_TOKEN` with access to the CLI checkout.
 
 | Command | Result |
 | --- | --- |
@@ -41,7 +43,7 @@ CI checks out netbacli and runs the same integration build. Private repositories
 | `pnpm exec playwright install chromium firefox webkit` | Download the browser engines for the current platform |
 | `pnpm build` | Generate four CSS files, twenty-four standalone ESM files, modular ESM and their declarations, then report runtime sizes |
 | `pnpm pack` | Verify the generated assets and pack the portable UI |
-| `pnpm test:compiler:project` | Test the Rust project builder, standalone CLI, preview server and offline Cargo embedding |
+| `node ../netbacli/scripts/test-ui.mjs .` | Test the Rust project builder, standalone CLI, preview server and offline Cargo embedding |
 | `pnpm dev` | Build the UI and both App Shell examples once, then serve all examples on loopback port 4173. Set PORT to change it |
 | `pnpm dev:shell` | After the UI build, preview the [blank workbench](app-shell.md#start-with-a-blank-workbench) on port 4179 |
 | `pnpm build:shell` | Compile the blank workbench to `examples/applications/shell/site/` |

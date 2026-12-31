@@ -24,7 +24,7 @@ NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具。使�
 
 ## 模块边界
 
-`src/` 独立提供 CSS、ES 模块和类型。Rust 核心负责 HTML、组合与组件展开。`project` 功能按需加入配置、依赖图、SWC 转换、分包、压缩和文件发布。`project/ssr` 负责模板计划，`serve` 只读取发布产物和外部私有路由。[Netba Studio](https://github.com/sskycn/NetbaStudio) 通过[公开 SDK](sdk.md)使用编译器，负责 OpenAPI 导入、生成与变更审阅。Node 入口保留兼容，生产构建可以直接使用原生工具包。
+`src/` 独立提供 CSS、ES 模块和类型。NetbaCLI 中的 Rust 核心负责 HTML、组合与组件展开。`project` 功能按需加入配置、依赖图、SWC 转换、分包、压缩和文件发布。`project/ssr` 负责模板计划，`serve` 只读取发布产物和外部私有路由。[Netba Studio](https://github.com/sskycn/NetbaStudio) 通过[公开 SDK](sdk.md)使用编译器，负责可视化编辑与变更审阅。Netba CLI 负责 OpenAPI 导入与生成。Node 入口保留兼容，生产构建可以直接使用原生工具包。
 
 配置统一使用 `netbaui.config.json`，源码与输出分离。项目维护入口和业务适配器，生成器只管理独立文件。基线示例共 11 页，4 页零脚本。整站去重后原始 143,756 字节，Brotli 46,428 字节，Gzip 53,673 字节，含未压缩回退，不含清单。
 
@@ -32,7 +32,7 @@ NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具。使�
 
 `check`、`test`、`analyze`、`build`、`compile` 支持 `--json`。成功时标准输出包含 `manifest`、`rebuilt`、`warnings`，项目失败时输出 `error` 并返回 1。诊断含错误码、级别、文件、从 1 开始的行号和 UTF-16 列号、消息。命令参数错误仍使用标准错误流。检查与分析不写文件。OpenAPI 沿用已有同步报告。
 
-编译与发布共用配置读取、覆盖值和路径前缀校验。Studio 使用同一快照中的目录，开发与发布共用分段 URL 解码和目录索引。Brotli 依赖和流式对照测试归入编码子包，`pnpm test:compiler:project` 覆盖 Rust 工作区。
+编译与发布共用配置读取、覆盖值和路径前缀校验。Studio 使用同一快照中的目录，开发与发布共用分段 URL 解码和目录索引。Brotli 依赖和流式对照测试归入编码子包，`node ../netbacli/scripts/test-ui.mjs .` 覆盖 Rust 工作区。
 
 ## 按页渲染与导航
 

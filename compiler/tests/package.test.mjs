@@ -6,12 +6,11 @@ import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { binary, version } from '../src/native.mjs';
 
-test('the SDK and npm package leave executable targets to Netba CLI', () => {
+test('the framework and npm package leave Rust tooling to Netba CLI', () => {
   const pkg = JSON.parse(readFileSync('package.json'));
   assert.equal(pkg.bin, undefined);
   assert.ok(!pkg.files.includes('compiler/bin'));
-  assert.doesNotMatch(readFileSync('compiler/rust/Cargo.toml','utf8'), /\[\[bin\]\]/);
-  for (const file of ['compiler/rust/src/main.rs','compiler/src/cli.mjs','scripts/pack-compiler.mjs']) {
+  for (const file of ['compiler/rust','compiler/benchmark-production','compiler/src/cli.mjs','scripts/pack-compiler.mjs']) {
     assert.equal(existsSync(file),false,file);
   }
 });

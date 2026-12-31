@@ -6,7 +6,7 @@ Use this build tool when shared HTML layouts, repeated controls or generated acc
 
 The [Rust compiler](compiler-rust.md) ([中文说明](compiler-rust.zh-CN.md)) uses SWC and the NetbaUI project packer for all 35 mappings. The [native build](compiler-rust.md#build-a-project-without-node) produces both the UI distribution and sites without Node.js. It also supports [embedding in Cargo](compiler-rust.md#embed-a-site-in-a-rust-application).
 
-[Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` in the full kit for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
+[Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` with the separately installed Studio host for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
 
 ## Install from a private archive
 

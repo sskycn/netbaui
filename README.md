@@ -1,6 +1,6 @@
 # NetbaUI 0.13.0
 
-NetbaUI is an all-in-one front-end toolkit built with Rust, HTML, CSS and native JavaScript. Create a project, design pages and components, connect APIs, debug locally and publish optimized static or server-rendered pages. The native CLI runs without Node.js. The UI library works independently.
+NetbaUI provides the framework, components, styles, themes and browser runtime. Use the CSS and ES modules directly or build a project with [Netba CLI](https://github.com/sskycn/netbacli). Netba Studio provides the optional visual editor. Static applications run independently of both tools.
 
 [Getting started and documentation map](docs/getting-started.md) · [Workflow and architecture](docs/workflow.md) · [Native installation](docs/compiler-rust.md#install-the-native-compiler) · [Changes and compatibility](CHANGELOG.md) · [TypeScript guide](docs/typescript.md) · [Continuous integration](docs/development.md#continuous-integration)
 
@@ -20,7 +20,7 @@ Standard table filters accept `filter: 'boolean'`, `'text'`, `'number'` or `'dat
 
 ## Optional HTML compiler
 
-[Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` in the full kit for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
+[Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` with the separately installed Studio host for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
 
 Open the [visual workbench](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.md#visual-workbench) to design responsive pages, edit source files and review changes before saving.
 

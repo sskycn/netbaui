@@ -1,6 +1,6 @@
 # NetbaUI native compiler and Cargo example
 
-[Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` in the full kit for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
+[Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` with the separately installed Studio host for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
 
 From `compiler/examples/cargo`, run the following commands.
 

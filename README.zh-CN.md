@@ -1,6 +1,6 @@
 # NetbaUI 0.13.0
 
-NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具，覆盖项目创建、页面设计、组件开发、数据对接、编译优化、调试预览和构建发布。原生 CLI 无需 Node.js，UI 组件库可独立使用。
+NetbaUI 提供前端框架、控件、样式、主题和浏览器运行时。可直接加载 CSS 与 ES 模块，也可使用 [Netba CLI](https://github.com/sskycn/netbacli) 创建、编译和发布项目。Netba Studio 提供可选的可视化编辑器。静态应用可独立部署。
 
 [快速入门与文档导航](docs/getting-started.zh-CN.md) · [开发流程与架构](docs/workflow.zh-CN.md) · [原生工具安装](docs/compiler-rust.zh-CN.md) · [版本变更与兼容性](CHANGELOG.md) · [TypeScript 使用指南](docs/typescript.md) · [持续集成](docs/development.md#continuous-integration)
 
@@ -20,7 +20,7 @@ NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具，覆�
 
 ## 可选 HTML 编译器
 
-命令统一由 [Netba CLI](https://github.com/sskycn/netbacli) 提供。把含有 `netba` 和配套 `ui/` 的目录加入 PATH。用 `netba ui dev` 预览，使用完整包的 `netba studio dev` 打开编辑器。npm 包提供浏览器资源和 Node 编程接口，不再安装命令。
+命令统一由 [Netba CLI](https://github.com/sskycn/netbacli) 提供。把含有 `netba` 和配套 `ui/` 的目录加入 PATH。用 `netba ui dev` 预览，另行安装 Studio 宿主后用 `netba studio dev` 打开编辑器。npm 包提供浏览器资源和 Node 编程接口，不再安装命令。
 
 在[可视化工作台](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.zh-CN.md#可视化工作台)中拖拽组件制作响应式页面、编辑源码，并在保存前审阅改动。
 

@@ -1,5 +1,8 @@
 # Production compiler benchmark
 
+Current benchmarks live in [NetbaCLI](https://github.com/sskycn/netbacli/tree/main/compiler). Build its kit, then run `cargo run --release --locked -p netba-compiler --features project --example benchmark` in that workspace. See [the current procedure](https://github.com/sskycn/netbacli/blob/main/docs/compiler-benchmark.md). Paths and commands below describe the measured historical revisions.
+
+
 See the [0.10.0 release comparison](swc-validation.md) for the two-host measurements, package checks and application regressions.
 
 ## Cold builds and compiler memory

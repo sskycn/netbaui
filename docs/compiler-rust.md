@@ -6,7 +6,7 @@ The [native CLI](https://github.com/sskycn/netbacli) builds both the NetbaUI dis
 
 ## Install the native compiler
 
-[Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` in the full kit for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
+[Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` with the separately installed Studio host for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
 
 Build a host kit with `node scripts/build.mjs --pack` in the Netba CLI checkout. For `NB5003`, check that `NETBA_BIN` selects the expected executable and `netba ui --version` matches the Node package.
 
@@ -60,7 +60,7 @@ netba ui dev --base /demo/
 
 Create a [blank App Shell](app-shell.md#start-with-a-blank-workbench) with `netba ui init my-app --template shell`, then run `cd my-app` and `netba ui dev`. For the [nine-page console](app-shell.md#create-an-admin-project), use `netba ui init my-admin --template admin`. Omit the directory argument to initialize the current directory. The executable embeds the sources and `APP-SHELL.md` guide for both shell templates. Use `--template workshop` for a smaller SSG and CSR example. The matching UI distribution is needed for checking, previewing and building.
 
-[Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` in the full kit for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
+[Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` with the separately installed Studio host for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
 
 Run [`netba studio openapi api.yaml --menu`](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.md) to preview batch page generation without starting a server. Add `--write` to sync or `--check --json` to check for drift in CI. The native CLI handles local files and HTTP(S) URLs without Node.js.
 
@@ -105,7 +105,7 @@ netba ui build --no-max-compress --no-optimize --out-dir readable
 netba ui dev --max-compress
 ```
 
-- With maximum compression, minification and **minimal HTML**, the [SWC writer](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/markup.rs) uses the expanded tree, shortens eligible markup and optimizes eligible inline scripts and styles. It avoids blanket whitespace collapse. Templates, preformatted text, foreign content, event handlers, CSP metadata, nonce or integrity attributes and tight byte limits can select the compatibility writer. For CSP hashes supplied by HTTP headers, compute them from the final output. Treat source HTML as trusted.
+- With maximum compression, minification and **minimal HTML**, the [SWC writer](https://github.com/sskycn/netbacli/blob/main/compiler/rust/src/project/markup.rs) uses the expanded tree, shortens eligible markup and optimizes eligible inline scripts and styles. It avoids blanket whitespace collapse. Templates, preformatted text, foreign content, event handlers, CSP metadata, nonce or integrity attributes and tight byte limits can select the compatibility writer. For CSP hashes supplied by HTTP headers, compute them from the final output. Treat source HTML as trusted.
 - The compiler preserves **public names** including authored IDs outside an explicit private prefix, public `nb-` classes, `--nb-` variables, entry exports and application property names. It can shorten generated IDs and their references on an isolated static page when author code cannot observe them.
 - Pages without interactions, scripts, option modules or explicitly requested JS can ship **zero JS**. When automatic bindings are enabled, pages with the same interaction plan can share one initializer. `manual: true` leaves initialization to the application.
 
@@ -115,11 +115,11 @@ In 0.13.0 static pages with local stylesheets qualify for automatic CSS grouping
 
 `--css-mode full` uses the distribution stylesheet. `page` selects modules by class family and component actions, sharing a file for identical selections. `shared` combines selections across pages. A single-file build limits the selection to its entry.
 
-With maximum compression and no explicit `cssMode`, the [packer](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/pack.rs) compares one cold load per page and one tour that reuses cached assets. It scores the Brotli and Gzip response sizes, using fast Gzip estimates when precompression is disabled. It can give static pages a smaller sheet and exclude their private classes from the interactive sheet. If the extra sheet would cost more than the estimated cold savings, the packer also considers a compact union. Ties favor sharing. Specify `--css-mode shared` to force one union and disable automatic controller analysis.
+With maximum compression and no explicit `cssMode`, the [packer](https://github.com/sskycn/netbacli/blob/main/compiler/rust/src/project/pack.rs) compares one cold load per page and one tour that reuses cached assets. It scores the Brotli and Gzip response sizes, using fast Gzip estimates when precompression is disabled. It can give static pages a smaller sheet and exclude their private classes from the interactive sheet. If the extra sheet would cost more than the estimated cold savings, the packer also considers a compact union. Ties favor sharing. Specify `--css-mode shared` to force one union and disable automatic controller analysis.
 
-The [controller analysis](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/controllers.rs) uses the existing module trees in shared JS mode. It accepts a narrow subset of local module setup code, including named controller imports, literal data, simple render callbacks and direct calls on known DOM elements. It follows `className`, `setAttribute("class", …)` and `classList` operations through string constants, concatenation, conditional branches and template literals. Each expression is limited to 32 alternatives of at most 4,096 UTF-8 bytes. An unknown class, spread argument or oversized expansion retains the regular stylesheet. It checks the compiled-in UI module digests and stylesheet against the installed distribution. The class inventory includes states that only appear after interaction. All public custom properties survive on controller pages. External or inline scripts, untracked DOM writes, unrecognized callbacks, modified UI modules and unsupported module graphs retain the regular fallback. Rebuild the CLI after changing reviewed UI sources and check their class construction before extending the inventory.
+The [controller analysis](https://github.com/sskycn/netbacli/blob/main/compiler/rust/src/project/controllers.rs) uses the existing module trees in shared JS mode. It accepts a narrow subset of local module setup code, including named controller imports, literal data, simple render callbacks and direct calls on known DOM elements. It follows `className`, `setAttribute("class", …)` and `classList` operations through string constants, concatenation, conditional branches and template literals. Each expression is limited to 32 alternatives of at most 4,096 UTF-8 bytes. An unknown class, spread argument or oversized expansion retains the regular stylesheet. It checks the compiled-in UI module digests and stylesheet against the installed distribution. The class inventory includes states that only appear after interaction. All public custom properties survive on controller pages. External or inline scripts, untracked DOM writes, unrecognized callbacks, modified UI modules and unsupported module graphs retain the regular fallback. Rebuild the CLI after changing reviewed UI sources and check their class construction before extending the inventory.
 
-The [selector](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/styles.rs) otherwise falls back to full CSS for dynamic markup, scripts and unknown class families. If you know **all** runtime classes, declare the additional groups in JSON, for example `"styles": ["advanced", "data"]`. Unknown static families still force the full sheet. Maximum compression can remove impossible selectors and unused token dependencies when every page using a selected sheet has a known static class set. Check interactive states and themes when changing these declarations.
+The [selector](https://github.com/sskycn/netbacli/blob/main/compiler/rust/src/project/styles.rs) otherwise falls back to full CSS for dynamic markup, scripts and unknown class families. If you know **all** runtime classes, declare the additional groups in JSON, for example `"styles": ["advanced", "data"]`. Unknown static families still force the full sheet. Maximum compression can remove impossible selectors and unused token dependencies when every page using a selected sheet has a known static class set. Check interactive states and themes when changing these declarations.
 
 In mixed sites using automatic CSS grouping, declared `styles` remain on the regular sheet. The packer can still isolate verified script-free pages using their markup alone. Explicit `cssMode` selections and declared groups on a static-only site keep their existing behavior.
 
@@ -140,7 +140,7 @@ export const label: string = "Plots";
 
 The public entry becomes `scripts/app.js`. Resolved TypeScript imports use JavaScript URLs. Conflicting outputs such as `app.ts` and `app.js` are rejected. Run type checking separately. The compiler targets browser ES modules and provides no general npm resolver, CommonJS conversion or framework loader.
 
-`--js-mode modules` preserves individual module paths after URL and TypeScript conversion. In `shared` mode the [linker](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/chunks.rs) combines compatible modules based on which entries need them and their evaluation order. SWC can fold constants, inline functions, remove dead code and shorten internal bindings over multiple passes. After dead code elimination, the linker checks the surviving dynamic imports in the optimized tree. It omits unreachable private chunks and keeps their source dependencies for incremental invalidation. Private chunks use content hashes. Deploy them alongside the public entries.
+`--js-mode modules` preserves individual module paths after URL and TypeScript conversion. In `shared` mode the [linker](https://github.com/sskycn/netbacli/blob/main/compiler/rust/src/project/chunks.rs) combines compatible modules based on which entries need them and their evaluation order. SWC can fold constants, inline functions, remove dead code and shorten internal bindings over multiple passes. After dead code elimination, the linker checks the surviving dynamic imports in the optimized tree. It omits unreachable private chunks and keeps their source dependencies for incremental invalidation. Private chunks use content hashes. Deploy them alongside the public entries.
 
 In minified builds, private helpers with inert initializers can share a chunk when exactly the same pages load them through different entries. Every lazy entry is also treated as a separate visit. The linker rechecks the observable evaluation order of each entry, keeps entry namespaces separate and invalidates the plan if a page changes its set of entries.
 
@@ -255,11 +255,11 @@ fn main() {
 
 ## Use the library
 
-Add the [crate](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/lib.rs) to a sibling Rust application. Adjust the path as needed. Use `[build-dependencies]` when calling it from `build.rs`.
+Use the compiler from NetbaCLI. Pin a commit matching the installed runtime.
 
 ```toml
 [dependencies]
-netbaui-compiler = { path = "../netbaui/compiler/rust" }
+netbaui-compiler = { package = "netba-compiler", git = "https://github.com/sskycn/netbacli.git", rev = "b906412017d281d3e59f61cd1bddeca360b2d175" }
 ```
 
 ```rust
@@ -276,7 +276,7 @@ fn main() -> Result<(), Diagnostic> {
 
 ### Incremental Rust builds
 
-Add `features = ["project"]` to the dependency for the [project API](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/mod.rs). Run this example with the NetbaUI checkout as the working directory after preparing `dist/`.
+Add `features = ["project"]` to the dependency for the [project API](https://github.com/sskycn/netbacli/blob/main/compiler/rust/src/project/mod.rs). Run this example with the NetbaUI checkout as the working directory after preparing `dist/`.
 
 ```rust
 use netbaui_compiler::{BuildRequest, Diagnostic, Project, ProjectOptions};
@@ -306,4 +306,4 @@ Use one writer per output directory. Publication verifies ownership, stages chan
 
 ## Verification
 
-Run `pnpm test:compiler:rust` for the core and compatibility fixtures and `pnpm test:compiler:project` for the native project API, CLI and output tests. Follow the [development guide](development.md) for browser checks and the [benchmark guide](compiler-benchmark.md) for measurements. The test and packaging tools use Node.js.
+Run `cargo test --release --locked --workspace --all-features` in NetbaCLI and `node ../netbacli/scripts/test-ui.mjs .` in NetbaUI for the golden comparisons, builds and preview tests.

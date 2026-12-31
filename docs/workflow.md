@@ -25,11 +25,12 @@ This inventory describes main at `afda3e2`. The last column lists work to verify
 ## Ownership and dependencies
 
 - UI (`src/`) owns browser CSS, optional ESM and declarations. The package root resolves to CSS. No CLI, framework, fetch or application state is required by the root.
+- Compiler paths below refer to the [NetbaCLI workspace](https://github.com/sskycn/netbacli).
 - Compiler core (`compiler/rust/src/lib.rs`) uses SWC HTML parsing, composition (`compiler/rust/src/compose.rs`) and component expansion (`compiler/rust/src/components/`). The default Rust feature set has no HTTP server or JS linker.
 - Project (`compiler/rust/src/project/mod.rs`) adds configuration, the source graph and publication. The bundler is the existing assets, transform, chunks, styles, pack, compression and output modules. Only successful builds replace the graph. Ownership checks guard files in the output tree.
-- Renderer (`compiler/rust/src/project/ssr/`) validates typed operations against packed HTML. Serve (`compiler/rust/src/serve/`) verifies a release without requiring sources or installed UI assets. The private route file belongs outside the output directory.
-- [Netba Studio](https://github.com/sskycn/NetbaStudio) owns the local editor, OpenAPI generation, staging and review. It consumes the [public SDK](sdk.md). Application preview and the editor use different listeners.
-- [Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` in the full kit for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
+- Renderer (`compiler/rust/src/project/ssr/`) validates typed operations against packed HTML. Serve (`src/ui/serve/`) verifies a release without requiring sources or installed UI assets. The private route file belongs outside the output directory.
+- [Netba Studio](https://github.com/sskycn/NetbaStudio) owns the local editor and interactive review. The CLI owns OpenAPI generation and staging. It consumes the [public SDK](sdk.md). Application preview and the editor use different listeners.
+- [Netba CLI](https://github.com/sskycn/netbacli) provides all commands. Keep `netba` and its matching `ui/` directory together on PATH. Use `netba ui dev` for preview and `netba studio dev` with the separately installed Studio host for visual editing. The npm package ships browser assets and a programmatic Node adapter without a CLI.
 
 Use a single [project configuration](compiler.md#cli-and-configuration). Keep page entries, reusable layouts, local components, scripts and assets under the source root. Keep generated files separate from project-owned entry modules. Always publish to a separate output directory. Studio metadata and private routes are independent of public site assets.
 
@@ -41,7 +42,7 @@ On macOS arm64 the native production analyzer on `compiler/examples/netbaui.conf
 
 Use `netba ui check --json`, `test --json`, `analyze --json`, `build --json` or `compile src/pages/index.html --json`. Success writes one JSON object with `manifest`, `rebuilt` and `warnings` on stdout. Project failure writes `{"error":{…}}` and exits 1. Read `code`, `severity`, `file`, one-based `line` and UTF-16 `column`, and `message` for diagnostics. Argument errors still go to stderr. Check and analyze leave the output directory untouched. The CLI adapter forwards these options. OpenAPI retains its own sync report.
 
-The compiler and server share configuration loading, CLI overrides and base validation. Studio takes its directories from the same configuration snapshot as the project. Dev and release decode one URL segment at a time and use the same directory indexes. The Rust workspace keeps the Brotli dependency and its streaming comparison in the encoding crate. Run `pnpm test:compiler:project` to include its tests.
+The compiler and server share configuration loading, CLI overrides and base validation. Studio takes its directories from the same configuration snapshot as the project. Dev and release decode one URL segment at a time and use the same directory indexes. The Rust workspace keeps the Brotli dependency and its streaming comparison in the encoding crate. Run `node ../netbacli/scripts/test-ui.mjs .` to include its tests.
 
 ## Per-page rendering and navigation
 

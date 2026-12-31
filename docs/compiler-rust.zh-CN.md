@@ -6,7 +6,7 @@
 
 ## 安装原生编译器
 
-命令统一由 [Netba CLI](https://github.com/sskycn/netbacli) 提供。把含有 `netba` 和配套 `ui/` 的目录加入 PATH。用 `netba ui dev` 预览，使用完整包的 `netba studio dev` 打开编辑器。npm 包提供浏览器资源和 Node 编程接口，不再安装命令。
+命令统一由 [Netba CLI](https://github.com/sskycn/netbacli) 提供。把含有 `netba` 和配套 `ui/` 的目录加入 PATH。用 `netba ui dev` 预览，另行安装 Studio 宿主后用 `netba studio dev` 打开编辑器。npm 包提供浏览器资源和 Node 编程接口，不再安装命令。
 
 在 Netba CLI 源码目录执行 `node scripts/build.mjs --pack` 可构建当前平台的工具包。遇到 `NB5003` 时，检查 `NETBA_BIN` 和 `netba ui --version` 是否与 Node 包匹配。
 
@@ -60,7 +60,7 @@ netba ui dev --base /demo/
 
 使用 `netba ui init my-app --template shell` 创建[空白工作台](app-shell.zh-CN.md#从空白工作台开始)，进入 `my-app` 后运行 `netba ui dev`。需要[九页后台示例](app-shell.zh-CN.md#创建后台项目)时，使用 `netba ui init my-admin --template admin`。省略目录参数时会在当前目录创建。可执行文件内置了两套模板的源码和各自的接入指南 `APP-SHELL.md`。使用 `--template workshop` 可创建 SSG 和 CSR 混合示例。检查、预览和构建需要配套的 UI 发行包。
 
-命令统一由 [Netba CLI](https://github.com/sskycn/netbacli) 提供。把含有 `netba` 和配套 `ui/` 的目录加入 PATH。用 `netba ui dev` 预览，使用完整包的 `netba studio dev` 打开编辑器。npm 包提供浏览器资源和 Node 编程接口，不再安装命令。
+命令统一由 [Netba CLI](https://github.com/sskycn/netbacli) 提供。把含有 `netba` 和配套 `ui/` 的目录加入 PATH。用 `netba ui dev` 预览，另行安装 Studio 宿主后用 `netba studio dev` 打开编辑器。npm 包提供浏览器资源和 Node 编程接口，不再安装命令。
 
 运行 [`netba studio openapi api.yaml --menu`](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.zh-CN.md) 预览批量生成的页面、菜单和请求。加 `--write` 同步，或加 `--check --json` 在 CI 检查变更。原生 CLI 可直接处理本地文件和 HTTP(S) 地址，无需 Node.js 或开发服务器。
 
@@ -105,7 +105,7 @@ netba ui build --no-max-compress --no-optimize --out-dir readable
 netba ui dev --max-compress
 ```
 
-- 在最大压缩、代码压缩和**最简 HTML** 同时启用时，[SWC 输出器](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/markup.rs)直接处理展开后的树，精简符合条件的标记、内联脚本和样式，不统一折叠文本空白。遇到模板、预格式化文本、外部命名空间、事件处理属性、CSP 元数据、nonce 或 integrity 属性，或接近字节上限时，可能回退到兼容输出方式。若通过 HTTP 响应头配置 CSP 哈希，请基于最终产物计算。只编译可信 HTML 源码。
+- 在最大压缩、代码压缩和**最简 HTML** 同时启用时，[SWC 输出器](https://github.com/sskycn/netbacli/blob/main/compiler/rust/src/project/markup.rs)直接处理展开后的树，精简符合条件的标记、内联脚本和样式，不统一折叠文本空白。遇到模板、预格式化文本、外部命名空间、事件处理属性、CSP 元数据、nonce 或 integrity 属性，或接近字节上限时，可能回退到兼容输出方式。若通过 HTTP 响应头配置 CSP 哈希，请基于最终产物计算。只编译可信 HTML 源码。
 - **公开名称** 包括显式私有前缀之外的手写 ID、公开的 `nb-` 类、`--nb-` 变量、入口导出和应用属性名，编译器会保留这些名称。在单个独立静态页面中，若作者代码无法观察编译器生成的 ID，则可缩短这些 ID 并同步更新其引用。
 - 页面没有交互、脚本、配置模块或显式请求的 JS 时，可实现**零 JS 输出**。开启自动绑定时，交互绑定计划相同的页面可以复用初始化模块。设置 `manual: true` 后由应用自行初始化。
 
@@ -115,11 +115,11 @@ netba ui dev --max-compress
 
 `--css-mode full` 使用发行包的完整样式表。`page` 按类名前缀所属的组件和交互选择样式模块，选择结果相同的页面共用一个文件。`shared` 合并多个页面需要的样式模块。单文件编译只考虑当前入口。
 
-启用最大压缩且未显式指定 `cssMode` 时，[打包器](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/pack.rs)会估算每页独立冷启动一次、再共享缓存访问全站一次的总成本。开启预压缩时使用 Brotli 和 Gzip 的实际响应体积，关闭时使用快速 Gzip 估算。静态页可以独立使用较小的样式表，交互页无需包含静态页独有的类。如果冷加载节省的字节不足以抵消新增样式表的成本，编译器还会评估精简后的合并样式表。成本相同时优先共享。显式指定 `--css-mode shared` 可强制合并并关闭自动控制器分析。
+启用最大压缩且未显式指定 `cssMode` 时，[打包器](https://github.com/sskycn/netbacli/blob/main/compiler/rust/src/project/pack.rs)会估算每页独立冷启动一次、再共享缓存访问全站一次的总成本。开启预压缩时使用 Brotli 和 Gzip 的实际响应体积，关闭时使用快速 Gzip 估算。静态页可以独立使用较小的样式表，交互页无需包含静态页独有的类。如果冷加载节省的字节不足以抵消新增样式表的成本，编译器还会评估精简后的合并样式表。成本相同时优先共享。显式指定 `--css-mode shared` 可强制合并并关闭自动控制器分析。
 
-[控制器分析](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/controllers.rs)复用共享 JS 模式中已有的模块语法树。它只识别有限的本地初始化代码，包括具名控制器导入、字面量数据、简单的渲染回调和可识别 DOM 元素的类名操作。`className`、`setAttribute("class", …)` 和 `classList` 可使用字符串常量、拼接、条件分支与模板字符串。每个表达式最多展开 32 种结果，每种最多 4,096 个 UTF-8 字节。遇到未知类名、展开参数或超限组合时保留常规样式表。编译器会核对内置 UI 模块摘要和发行包样式表，保留交互后才会出现的类与所有公开 CSS 变量。外部或内联脚本、无法跟踪的 DOM 修改、无法识别的回调、已修改的 UI 模块及不支持的模块图都会沿用原有回退策略。修改已审查的 UI 源码后请重新构建 CLI，扩展分析范围前请检查动态类名的构造方式。
+[控制器分析](https://github.com/sskycn/netbacli/blob/main/compiler/rust/src/project/controllers.rs)复用共享 JS 模式中已有的模块语法树。它只识别有限的本地初始化代码，包括具名控制器导入、字面量数据、简单的渲染回调和可识别 DOM 元素的类名操作。`className`、`setAttribute("class", …)` 和 `classList` 可使用字符串常量、拼接、条件分支与模板字符串。每个表达式最多展开 32 种结果，每种最多 4,096 个 UTF-8 字节。遇到未知类名、展开参数或超限组合时保留常规样式表。编译器会核对内置 UI 模块摘要和发行包样式表，保留交互后才会出现的类与所有公开 CSS 变量。外部或内联脚本、无法跟踪的 DOM 修改、无法识别的回调、已修改的 UI 模块及不支持的模块图都会沿用原有回退策略。修改已审查的 UI 源码后请重新构建 CLI，扩展分析范围前请检查动态类名的构造方式。
 
-其余情况下，遇到动态标记、脚本和未知类名系列时，[样式选择器](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/styles.rs)会回退到完整 CSS。如果能确定运行时生成的**全部**类名，可以通过 JSON 声明额外的样式组，例如 `"styles": ["advanced", "data"]`。遇到未知静态类名系列时仍使用完整样式表。当共用同一份按需样式表的每个页面都能确定静态类名集合时，最大压缩模式可以移除无法匹配的选择器和未使用的设计变量依赖。修改样式组声明后请验证交互状态和主题。
+其余情况下，遇到动态标记、脚本和未知类名系列时，[样式选择器](https://github.com/sskycn/netbacli/blob/main/compiler/rust/src/project/styles.rs)会回退到完整 CSS。如果能确定运行时生成的**全部**类名，可以通过 JSON 声明额外的样式组，例如 `"styles": ["advanced", "data"]`。遇到未知静态类名系列时仍使用完整样式表。当共用同一份按需样式表的每个页面都能确定静态类名集合时，最大压缩模式可以移除无法匹配的选择器和未使用的设计变量依赖。修改样式组声明后请验证交互状态和主题。
 
 混合站点采用自动 CSS 分组时，常规样式表保留 `styles` 声明的模块。打包器仍可按已验证的无脚本页面的标记单独生成较小的样式表。显式指定 `cssMode` 或给全静态站点声明模块时，沿用原有策略。
 
@@ -140,7 +140,7 @@ export const label: string = "Plots";
 
 公开入口会输出为 `scripts/app.js`。已解析的 TypeScript 导入会改用 JavaScript URL。`app.ts` 和 `app.js` 等文件若产生相同输出路径，编译器会报错。请单独运行类型检查。编译器面向浏览器 ES 模块，不提供通用 npm 解析、CommonJS 转换或框架加载器。
 
-`--js-mode modules` 在 URL 和 TypeScript 转换后保留各个模块的路径。`shared` 模式下，[链接器](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/chunks.rs)根据各模块的使用入口和执行顺序合并兼容的模块。SWC 可以进行多轮常量折叠、函数内联、死代码消除和内部标识符缩短。消除死代码后，链接器会检查优化后的语法树中仍然存在的动态导入，移除不可达的私有分块，同时保留增量更新需要的源文件依赖。私有分块使用内容哈希命名，请与公开入口一起部署。
+`--js-mode modules` 在 URL 和 TypeScript 转换后保留各个模块的路径。`shared` 模式下，[链接器](https://github.com/sskycn/netbacli/blob/main/compiler/rust/src/project/chunks.rs)根据各模块的使用入口和执行顺序合并兼容的模块。SWC 可以进行多轮常量折叠、函数内联、死代码消除和内部标识符缩短。消除死代码后，链接器会检查优化后的语法树中仍然存在的动态导入，移除不可达的私有分块，同时保留增量更新需要的源文件依赖。私有分块使用内容哈希命名，请与公开入口一起部署。
 
 压缩模式下，即使入口不同，只要使用私有辅助模块的页面集合完全一致，且这些模块初始化时没有可观察的副作用，就可以合并分块。每个懒加载入口单独计入访问集合。链接器会再次核对各入口的执行顺序和导出边界。页面引用的入口组合发生变化时，增量构建会重新计算分包方案。
 
@@ -259,11 +259,11 @@ fn main() {
 
 ## 调用 Rust 库
 
-在与 NetbaUI 仓库并列的 Rust 应用中添加[本地依赖](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/lib.rs)，按实际目录调整路径。在 `build.rs` 中调用时请使用 `[build-dependencies]`。
+从 NetbaCLI 引用编译器，锁定与运行库匹配的提交。
 
 ```toml
 [dependencies]
-netbaui-compiler = { path = "../netbaui/compiler/rust" }
+netbaui-compiler = { package = "netba-compiler", git = "https://github.com/sskycn/netbacli.git", rev = "b906412017d281d3e59f61cd1bddeca360b2d175" }
 ```
 
 ```rust
@@ -280,7 +280,7 @@ fn main() -> Result<(), Diagnostic> {
 
 ### 增量构建
 
-在依赖项中添加 `features = ["project"]` 即可使用[项目 API](https://github.com/sskycn/netbaui/blob/2044f1d22b2b702e77a5d3c17fba66c6afb45488/compiler/rust/src/project/mod.rs)。生成 `dist/` 后，以 NetbaUI 仓库根目录为工作目录运行以下示例。
+在依赖项中添加 `features = ["project"]` 即可使用[项目 API](https://github.com/sskycn/netbacli/blob/main/compiler/rust/src/project/mod.rs)。生成 `dist/` 后，以 NetbaUI 仓库根目录为工作目录运行以下示例。
 
 ```rust
 use netbaui_compiler::{BuildRequest, Diagnostic, Project, ProjectOptions};
@@ -310,4 +310,4 @@ fn main() -> Result<(), Diagnostic> {
 
 ## 验证
 
-运行 `pnpm test:compiler:rust` 验证核心和兼容性样例，运行 `pnpm test:compiler:project` 验证原生项目 API、CLI 和输出行为。浏览器验证见[开发指南](development.md)，测量方法见[基准指南](compiler-benchmark.md)。测试和打包工具使用 Node.js。
+在 NetbaCLI 仓库执行 `cargo test --release --locked --workspace --all-features`，再从 UI 仓库执行 `node ../netbacli/scripts/test-ui.mjs .` 验证金样、构建和预览。
