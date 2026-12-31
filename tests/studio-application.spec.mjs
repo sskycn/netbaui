@@ -458,6 +458,21 @@ serve(db, root / 'release-server', 0)
     const receipts=await (await page.request.get(url+'api/orders')).json();
     expect(receipts.items).toHaveLength(1);
     expect(receipts.items[0].total).toBe('3.65');
+    const reads=[];
+    page.on('request',req=>{
+      if(req.method()==='GET' && req.url().startsWith(url+'api/orders?'))reads.push(new URL(req.url()).searchParams.get('view'));
+    });
+    await page.goto(url+'orders.html');
+    await expect(page.locator('#master tbody')).toContainText('Farm');
+    await page.locator('#term').fill('Farm');
+    await page.locator('#kind').selectOption('purchase');
+    await click(page,'查询');
+    await expect(page.locator('#master tbody')).toContainText('Farm');
+    await expect(page.locator('#term')).toHaveValue('Farm');
+    expect(reads).toEqual(['page','page']);
+    await page.locator('#master tbody input').first().check();
+    await expect(page.locator('#detail tbody')).toContainText('Black');
+    expect(reads).toEqual(['page','page','detail']);
     await page.goto(url+'report.html');
     await expect(page.locator('#qty')).toHaveText('5');
     await expect(page.locator('#value')).toHaveText('3.65');

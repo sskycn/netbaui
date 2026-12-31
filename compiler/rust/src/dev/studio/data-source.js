@@ -72,6 +72,7 @@ export function validate(model){
       for(const rule of s.order || [])check(path.test(rule.field),'排序字段无效');
     }
     if(s.contract)check(name.test(s.contract) && !s.contract.includes('-') && /^(?:\.{1,2}\/)+scripts\/data-contracts\.ts$/.test(s.catalog),'无效的项目接口');
+    if(s.waitFor)check(s.type==='api' && s.method==='GET' && name.test(s.waitFor) && own(s.waitFor) && Object.hasOwn(s.params || {},s.waitFor),'请选择需要等值的 GET 参数');
     if(s.debounce!=null)check(Number.isInteger(s.debounce) && s.debounce>=0 && s.debounce<=60000,'防抖时间超出范围');
     if(s.precision!=null)check(Number.isInteger(s.precision) && s.precision>=0 && s.precision<=30,'精度范围 0 到 30');
     if(s.type==='route'){
@@ -394,7 +395,7 @@ ${e.on==='load'?'}\nready'+i+'();':'});'}`);
     (debug?debuggerCode(debug):'')+
     (legacy?'':code.scheduling(debug))+
     (sources.some(s=>s.type==='derived')?selected.transform:'')+
-    (api?selected.transport:'')+(remote?selected.resources(debug):'')+
+    (api?selected.transport:'')+(remote?selected.resources(debug,sources.some(s=>s.waitFor)):'')+
     (bindings.length?selected.render(debug):legacy && remote?'function redraw() {}\n':'')+
     (!legacy && kinds.has('value')?code.controls:'')+
     (!legacy && kinds.has('form')?code.forms(dynamic):'')+

@@ -81,7 +81,7 @@ function compute(s, fn) {
 }
 `;
 
-export const remote=debug=>`
+export const remote=(debug,conditional)=>`
 const resources = new Map();
 const loaders = new Map();
 const ignore = () => {};
@@ -107,7 +107,11 @@ function connect(s, resource, owned) {
   loaders.set(name, async (refresh, event, owner) => {
     clearTimeout(timer);
     const map = values => Object.fromEntries(Object.entries(values || {}).map(([key, v]) => [key, resolve(v, event)]));
-    const query = map(s.params);
+    const query = map(s.params);${conditional?`
+    if (s.waitFor && (query[s.waitFor] == null || query[s.waitFor] === "")) {
+      resource.clear();
+      return;
+    }`:''}
     const body = s.method === 'GET' || !s.body ? undefined : map(s.body);
     const key = owned ? JSON.stringify({query, body}) : query.key;
     if (write && resource.get().status === 'loading') throw new DOMException('Already submitting', 'AbortError');

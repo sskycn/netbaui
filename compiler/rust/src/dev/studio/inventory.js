@@ -119,6 +119,8 @@ main a{color:#116756}output[data-feedback]{display:block;margin:auto;max-width:9
 export function watch({signal, get}) {
   const next = document.getElementById('next');
   const previous = document.getElementById('previous');
+  // Only the native GET submit commits a filter. Typing must not fetch.
+  for (const field of document.querySelectorAll('#filters [name]')) field.value = get(field.name) ?? '';
   const update = () => {
     if (signal.aborted) return;
     previous.disabled = Number(get('current')) <= 1;
@@ -137,12 +139,12 @@ export function watch({signal, get}) {
   const current=bind('current','current');
   const params={view:'page',page:'$current',limit:20};
   page('orders.html',header('单据中心','采购与销售')+
-    '<form class="bar" method="get"><label>单号或往来单位<input class="nb-input" name="term" id="term"></label><label>类型<select class="nb-select" name="kind" id="kind"><option value="">全部</option><option value="purchase">采购</option><option value="sale">销售</option></select></label><label>开始<input id="from" name="from" type="date"></label><label>结束<input id="to" name="to" type="date"></label><button class="nb-button">查询</button></form>'+panel(paged('master','orders'))+panel('<h2>单据明细</h2><p id="empty">请在主表选择单据</p>'+grid('detail'))+'<p id="missing">找不到此页面</p>',
+    '<form class="bar" method="get" id="filters"><label>单号或往来单位<input class="nb-input" name="term" id="term"></label><label>类型<select class="nb-select" name="kind" id="kind"><option value="">全部</option><option value="purchase">采购</option><option value="sale">销售</option></select></label><label>开始<input id="from" name="from" type="date"></label><label>结束<input id="to" name="to" type="date"></label><button class="nb-button">查询</button></form>'+panel(paged('master','orders'))+panel('<h2>单据明细</h2><p id="empty">请在主表选择单据</p>'+grid('detail'))+'<p id="missing">找不到此页面</p>',
     [param('current',1),...['term','kind','from','to'].map(k=>param(k)),
       query('orders',{params:{...params,q:'$term',kind:'$kind',from:'$from',to:'$to'}}),
-      query('orders',{name:'record',params:{view:'detail',id:'$route.params.id'}}),state('selected',null),{type:'route',name:'route',routes:[{path:'/orders.html',name:'list',title:'单据明细'},{path:'#/order/:id',name:'detail',title:'单据明细',params:[{name:'id',kind:'integer'}]}]},
+      query('orders',{name:'record',waitFor:'id',params:{view:'detail',id:'$route.params.id'}}),state('selected',null),{type:'route',name:'route',routes:[{path:'/orders.html',name:'list',title:'单据明细'},{path:'#/order/:id',name:'detail',title:'单据明细',params:[{name:'id',kind:'integer'}]}]},
       derive('matches','record',{filter:'id',filterValue:'$route.params.id',equal:true}),derive('lines','matches',{path:'0.lines'})],
-    [current,...['term','kind','from','to'].map(k=>bind(k,k,'value')),table('master','orders',orderFields,{selection:'selected',rowKey:'id',pagination:false}),table('detail','lines',lineFields),
+    [current,table('master','orders',orderFields,{selection:'selected',rowKey:'id',pagination:false}),table('detail','lines',lineFields),
       bind('missing','route','show',{path:'name',equals:'notFound'}),bind('empty','lines','empty')],
     [...paging,{target:'master',on:'nb:selectionchange',when:'selected',steps:[step('navigate',undefined,'#/order/{selected}')],success:[],failure:[]}]);
   page('report.html',header('经营分析','统计报表')+'<div class="metrics">'+metric('可用库存 · 件','qty')+metric('库存金额 · 元','value')+metric('销售总额 · 元','sales')+metric('平均单价 · 元','avg')+'</div>'+panel('<h2>商品明细</h2>'+paged('items','products')),

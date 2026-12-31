@@ -400,6 +400,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
     const mode=select(extra,'响应类型',{auto:'按 Content-Type',json:'JSON',text:'文本',binary:'二进制 Blob'},s.responseType);
     const successPath=input(extra,'业务状态路径',s.successPath,'code');
     const successValue=json(extra,'成功标志',s.successValue,'0 或 true');
+    const waitFor=input(extra,'等待非空参数',s.waitFor,'GET 查询参数名，例如 id');
     const debounce=input(extra,'读取防抖毫秒',s.debounce || 0,'0','number');
     const fieldsBox=group('参数映射与字段模型');
     const mapping=node('div','');
@@ -554,7 +555,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
       if(contract && !test && (!catalog?.items[contract] || !sameDefinition(current,catalog.items[contract])))
         throw new Error('共享定义已更改，请先保留项目接口或转为页面接口');
       const link=contract && !test?{contract,catalog:relative(entry,catalogFile),method:method.value}:current;
-      return clean({...link,manual:timing.value==='manual',params:parse(params),body:parse(body),maxAge:+maxAge.value,debounce:+debounce.value || undefined,module:module.value,exported:module.value?exported.value:''});
+      return clean({...link,manual:timing.value==='manual',waitFor:waitFor.value.trim(),params:parse(params),body:parse(body),maxAge:+maxAge.value,debounce:+debounce.value || undefined,module:module.value,exported:module.value?exported.value:''});
     };
     const test=group('接口测试与 Mock · 仅本窗口');
     const env=input(test,'环境名称','本地');
