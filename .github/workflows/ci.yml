@@ -152,6 +152,8 @@ jobs:
           pnpm test:compiler:rust
           pnpm test:compiler:project
           python3 -B examples/inventory/test_http.py
+          python3 -B examples/applications/purchasing/test_http.py
+          python3 -B examples/applications/purchasing/benchmark.py
           python3 -B examples/inventory/benchmark.py
           build_site() {
             PATH='' "$NETBAUI_RS" build --ui-root . --config compiler/examples/netbaui.config.json "$@"
@@ -305,6 +307,7 @@ jobs:
           cmp docs/public-api.md test-results/review/public-api.md
           pnpm review:consumer
           pnpm benchmark:workflow
+          pnpm benchmark:details
           STUDIO_BENCH_EDITS=10800 pnpm benchmark:studio
       - uses: actions/upload-artifact@v4
         if: failure()

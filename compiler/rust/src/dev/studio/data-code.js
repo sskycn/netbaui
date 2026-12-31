@@ -81,7 +81,7 @@ function compute(s, fn) {
 }
 `;
 
-export const remote=(debug,conditional)=>`
+export const remote=(debug,conditional,paged)=>`
 const resources = new Map();
 const loaders = new Map();
 const ignore = () => {};
@@ -115,7 +115,7 @@ function connect(s, resource, owned) {
     const body = s.method === 'GET' || !s.body ? undefined : map(s.body);
     const key = owned ? JSON.stringify({query, body}) : query.key;
     if (write && resource.get().status === 'loading') throw new DOMException('Already submitting', 'AbortError');
-    if (!write && refresh) resource.clear();
+    if (!write && refresh)${paged?` { if (!s.position || resource.get().status !== 'loading' || resource.get().key !== key) resource.clear(); }`:' resource.clear();'}
     ${debug?`const last = resource.get();
     const hit = !write && Object.is(last.key, key);
     trace(hit && last.status === 'loading' ? '合并请求' : hit && last.status === 'ready' && performance.now() < expires ? '缓存命中' : '请求', name, {method:s.method, path:s.url, query, body});`:''}
@@ -136,7 +136,17 @@ function connect(s, resource, owned) {
   const update = snapshot => {
     let value, error = snapshot.error;
     if (snapshot.status === 'ready') {
-      try { value = extract(snapshot.data); } catch (e) { error = e; }
+      try { value = extract(snapshot.data);${paged?`
+        if (s.position) {
+          const actual = read(snapshot.data, s.actual || s.position);
+          if (s.pageTotal) set(s.pageTotal, snapshot.data?.total);
+          if (actual != null) {
+            if (!Number.isSafeInteger(actual) || actual < s.first) throw new Error('Invalid page position');
+            syncing = true;
+            try { set(s.params[s.position].slice(1), actual); } finally { syncing = false; }
+          }
+        }
+      `:''} } catch (e) { error = e; }
     }
     publish(name, value, error ? 'error' : snapshot.status);
     if (error) message(error.message || 'Request failed', name);
@@ -153,14 +163,15 @@ function connect(s, resource, owned) {
   resource.subscribe(update, {signal});
   if (!owned) update(resource.get());
   cleanups.push(() => { clearTimeout(timer); if (owned) resource.destroy(); });
-  return task(() => {
+  ${paged?'let syncing = false;\n  const reload =':'return'} task(() => {
     const run = () => load(name).catch(ignore);
     if (s.debounce) {
       clearTimeout(timer);
       if (owned && resource.get().status === 'loading') resource.clear();
       timer = setTimeout(run, s.debounce);
     } else run();
-  }, 1);
+  }, 1);${paged?`
+  return () => { if (!syncing) reload(); };`:''}
 }
 `;
 export const bindCode=(debug,format)=>`

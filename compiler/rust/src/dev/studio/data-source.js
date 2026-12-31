@@ -42,7 +42,7 @@ function validateObject(data){
     validateObject(v);
   }
 }
-function* walkSteps(events, event, counter={size:0}) {
+export function* walkSteps(events, event, counter={size:0}) {
   function* walk(steps, depth) {
     check(Array.isArray(steps) && steps.length<=32 && depth<=10,'每个分支最多 32 个动作，嵌套最多 10 层，请检查流程循环');
     for (const a of steps) {
@@ -81,6 +81,13 @@ export function validate(model){
     check(['state','json','api','derived','query','path','resource','shared','rendered','route'].includes(s.type),'不支持的数据源');
     if(s.type==='rendered')check(s.key,'请指定页面中包含初始数据的元素 ID');
     if(s.size!=null)check(Number.isSafeInteger(s.size) && s.size>0,'每页数量应为正整数');
+    if(s.position){
+      const field=s.params?.[s.position];
+      check(s.method==='GET' && [0,1].includes(s.first) && name.test(s.position) && own(s.position) &&
+        (!s.actual || path.test(s.actual)) && field==='$'+reference(field) && ['state','query'].includes(names.get(reference(field))?.type) &&
+        (!s.pageTotal || names.get(s.pageTotal)?.type==='state' && !dependencies(s).includes(s.pageTotal)),
+        '分页需要 GET 接口、起始页码以及绑定到页面变量的分页参数');
+    }
     if(s.type==='api' && !s.contract){
       for(const match of String(s.url).matchAll(/\{([\w-]+)\}/g))check(Object.hasOwn(s.params || {},match[1]),'缺少路径参数 · '+match[1]);
       check(!/[{}]/.test(String(s.url).replace(/\{[\w-]+\}/g,'')),'无效的路径参数');
@@ -93,6 +100,8 @@ export function validate(model){
       check(!s.pipeline || s.expression && Array.isArray(s.pipeline) && s.pipeline.length<=16,'请先选择主表达式，最多追加 16 步');
       for(const op of s.expression?[s,...s.pipeline || []]:[]){
         check(['multiply','add','subtract','divide','percent','round','trim','date','concat','coalesce','less','equal'].includes(op.expression),'不支持此表达式');
+        if(op.precision!=null)check(Number.isInteger(op.precision) && op.precision>=0 && op.precision<=30,'步骤精度范围 0 到 30');
+        if(op.rounding)check(['half','truncate','even'].includes(op.rounding),'步骤舍入方式无效');
         const rhs=reference(op.operand);
         if(rhs)check(path.test(op.operand.slice(1)) && names.has(rhs),'找不到表达式变量 · '+rhs);
         if(['trim','date','coalesce','concat'].includes(op.expression))continue;
@@ -157,6 +166,10 @@ export function validate(model){
     if(b.kind==='details'){
       const fields=b.key?.split(',').map(k=>k.trim()) || [];
       check((s.type==='shared' || s.type==='state' && Array.isArray(s.value)) && !b.path && !b.lookup && !b.dictionary,'明细表需要可写数组');
+      if(b.incremental)check(s.type==='state' && bindings.every(other=>other===b || other.source!==s.name && other.lookup!==s.name) &&
+        sources.every(other=>!dependencies({...other,body:null}).includes(s.name)),'仅供提交的独立页面数组可使用行增量通知');
+      if(b.uniqueBy)check(b.columns && Array.isArray(b.uniqueBy) && b.uniqueBy.every(g=>Array.isArray(g) && g.length>1 &&
+        new Set(g).size===g.length && g.every(k=>b.columns.some(c=>c.name===k))),'组合唯一键需要多个不同的明细字段');
       if(!b.columns)check(fields.length===3 && new Set(fields).size===3 && fields.every(k=>name.test(k) && own(k)),'请设置名称、数量、单价三个字段');
       else {
         const types=new Map(),numeric=t=>['integer','decimal','number'].includes(t);
@@ -169,6 +182,7 @@ export function validate(model){
           if(c.rounding)check(['half','even','truncate'].includes(c.rounding),'无效的舍入方式');
           if(c.precision!=null)check(Number.isInteger(c.precision) && c.precision>=0 && c.precision<=30,'请检查列精度');
           if(c.source)check(!c.op && !c.options && names.has(c.source) && c.source!==b.source && [c.optionKey,c.optionLabel].every(v=>!v || name.test(v) && own(v)),'关联选项配置无效');
+          if(c.snapshot)check(c.op==='lookup' && name.test(c.snapshot) && own(c.snapshot) && !b.columns.some(col=>col.name===c.snapshot || col!==c && col.snapshot===c.snapshot),'快照差异字段应独立且唯一');
           if(c.op==='lookup')check(types.has(c.left) && b.columns.some(col=>col.name===c.left && col.source) && c.right && name.test(c.right) && own(c.right),'请先配置关联选项列及回填字段');
           else if(c.op)check(c.op==='copy'?types.get(c.left)===c.kind:['add','subtract','multiply','divide','percent'].includes(c.op) &&
             numeric(types.get(c.left)) && numeric(types.get(c.right)) && c.kind==='decimal','计算列请引用前面的兼容字段 · '+c.name);
@@ -335,7 +349,7 @@ function generate(model,debug,legacy,previous=false,current=true){
       if(current && s.expression){
         for(const [j,op] of [s,...s.pipeline || []].entries()){
           const term=j?ref+'.pipeline['+(j-1)+']':ref;
-          const args=['left','right',ref+'.precision',ref+'.rounding'];
+          const args=['left','right',(op.precision!=null?term:ref)+'.precision',(op.rounding?term:ref)+'.rounding'];
           const raw='calculate('+term+'.expression, '+args.join(', ')+')';
           const allow=['coalesce','concat','trim'].includes(op.expression);
           const single=['round','date'].includes(op.expression);
@@ -362,6 +376,10 @@ function generate(model,debug,legacy,previous=false,current=true){
       init.push((legacy?'':'const reload'+n+' = ')+'connect('+ref+', '+(s.type==='resource'?hook:'createResource('+loader+', {maxAge: '+(s.method==='GET' && s.maxAge || 0)+'})')+', '+(s.type==='api')+');');
       if(!s.manual && (!s.method || s.method==='GET')){
         auto.push('load('+id+').catch(ignore);');
+        if(s.position){
+          const key=reference(s.params[s.position]);
+          for(const dep of deps)if(dep!==key)observe.push('watch('+q(dep)+', () => set('+q(key)+', '+s.first+'));');
+        }
         for(const dep of deps)observe.push(legacy?'watch('+q(dep)+', () => load('+id+').catch(ignore));':'watch('+q(dep)+', reload'+n+');');
       }
     }
@@ -377,7 +395,7 @@ function generate(model,debug,legacy,previous=false,current=true){
     }
     if(kind==='details'){
       const options=new Set(b.columns?.map(c=>c.source).filter(Boolean));
-      run.push('const syncRows'+i+' = detailRows(element('+target+'), '+ref+', rows => set('+id+', rows), signal'+(options.size?', get':'')+');',
+      run.push('const syncRows'+i+' = detailRows(element('+target+'), '+ref+', '+(b.incremental?'null':'rows => set('+id+', rows)')+', signal'+(options.size?', get':'')+');',
         'bind('+ref+', (el, value) => syncRows'+i+'(value));');
       for(const source of options)run.push('watch('+q(source)+', task(syncRows'+i+'.options, 2));');
       return;
@@ -441,7 +459,7 @@ function generate(model,debug,legacy,previous=false,current=true){
     }
     if(a.kind==='reuse'){
       const index=events.findIndex(e=>e.flow===a.target);
-      body='{ '+sequence(events[index].steps,'pageData.events['+index+'].steps')+' }';
+      body='{ '+(a.value!=null?'result = '+value+'; ':'')+sequence(events[index].steps,'pageData.events['+index+'].steps')+' }';
     }
     if(a.kind==='parallel'){
       // Wait for every sibling before taking a failure branch. Ordered results
@@ -457,7 +475,10 @@ function generate(model,debug,legacy,previous=false,current=true){
         const forms=bindings.filter(b=>b.kind==='form' && b.fieldsFrom===a.target && b.writeBack);
         const inputs=Object.values(sources.find(s=>s.name===a.target)?.body || {}).map(reference);
         for(const b of bindings.filter(b=>b.kind==='details' && (current || b.columns) && inputs.includes(b.source))){
-          if(current)command='flush(); if (!syncRows'+bindings.indexOf(b)+'.reportValidity()) return; '+command;
+          if(current){
+            const sync='syncRows'+bindings.indexOf(b);
+            command='flush(); if (!'+sync+'.reportValidity()) return; '+(b.incremental?'set('+q(b.source)+', '+sync+'.snapshot()); ':'')+command;
+          }
           else command='{ const invalid = element('+q(b.target)+').querySelector(":invalid"); if (invalid) { invalid.reportValidity(); return; } } '+command;
         }
         for(const b of forms)command='if (!element('+q(b.target)+').reportValidity()) { element('+q(b.target)+').querySelector(":invalid")?.focus(); return; } '+command;
@@ -482,13 +503,14 @@ function generate(model,debug,legacy,previous=false,current=true){
         debug?'  const started = performance.now();':'',
         trace('执行',q(e.target || 'load'),'executionId'),
         debug?'  signal.addEventListener("abort", () => trace("取消", '+q(e.target || 'load')+', {executionId, reason:signal.reason?.message}), {once:true});':'',
+        e.lock?'  const lock = element('+q(e.lock)+'); if (lock.inert) return; lock.inert = true;':'',
         '  let result, pending;',
         '  try {', '    '+seq('steps'), '    '+seq('success'), '  } catch (error) {',
         '    if (signal.aborted || error?.name === "AbortError") return;',
         '    result = error?.message || String(error);',
         trace('错误',q(e.target || 'load'),'{executionId, result, kind:error?.kind}'),
         '    '+(e.failure.length?seq('failure'):'message(result, pending);'),
-        debug || e.finally?.length?'  } finally { '+(e.finally?.length?'if (!signal.aborted) { '+seq('finally')+' } ':'')+
+        debug || e.finally?.length || e.lock?'  } finally { '+(e.lock?'lock.inert = false; ':'')+(e.finally?.length?'if (!signal.aborted) { '+seq('finally')+' } ':'')+
           trace('执行结束',q(e.target || 'load'),'{executionId, ms:Math.round((performance.now()-started)*10)/10, aborted:signal.aborted}')+' }':'  }','}, signal, error => message(error.message));',
         e.on==='load'?(e.when?'if (get('+q(e.when)+')) ':'')+handle+'();':
         'listen('+q(e.target)+', '+q(e.on)+', event => { '+(e.on==='submit'?'event.preventDefault(); ':'')+
@@ -520,7 +542,7 @@ ${e.on==='load'?'}\nready'+i+'();':'});'}`);
     (debug?debuggerCode(debug)+(events.length?pauseCode(debug):''):'')+
     (legacy?'':code.scheduling(debug))+
     (sources.some(s=>s.type==='derived')?selected.transform:'')+
-    (api?selected.transport:'')+(remote?selected.resources(debug,sources.some(s=>s.waitFor)):'')+
+    (api?selected.transport:'')+(remote?selected.resources(debug,sources.some(s=>s.waitFor),sources.some(s=>s.position)):'')+
     (bindings.length?selected.render(debug):legacy && remote?'function redraw() {}\n':'')+
     (!legacy && kinds.has('value')?code.controls:'')+
     (!legacy && kinds.has('form')?code.forms(dynamic):'')+

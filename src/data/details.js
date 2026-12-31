@@ -21,9 +21,19 @@ export function detailRows(table, config, change, signal, get) {
   table.replaceChildren(head, body, foot);
   const header = head.insertRow(), summary = foot.insertRow();
   const indexes = columns.map(c => c.unique && new Map());
+  const groups = (config.uniqueBy || []).map(names => {
+    const fields = names.map(name => columns.findIndex(c => c.name === name));
+    if (!fields.length || fields.includes(-1)) throw new Error('Unknown unique key');
+    indexes.push(new Map());
+    return fields;
+  });
   const totals = columns.map(c => c.total && decimalTotal(c.precision ?? precision,c.rounding));
   const comparisons = columns.map(c => c.atMost && compareField(c.kind === 'integer' ? 'decimal' : c.kind));
   const invalid = new Set(), visible = new Map(), catalogs = new Map();
+  // Remember saved values across deletion/reselection of the same unique key.
+  // A catalog refresh must never silently redefine this document baseline.
+  const saved = new Map(columns.filter(c => c.snapshot && columns.some(k => k.name === c.left && k.unique))
+    .map(c => [c, new Map()]));
   function catalogsForRows() {
     catalogs.clear();
     for (const c of columns) {
@@ -68,7 +78,7 @@ export function detailRows(table, config, change, signal, get) {
   proxy.setAttribute('aria-label','明细校验');
   proxy.addEventListener('invalid', e => { e.preventDefault(); reveal(); }, {signal});
 
-  function project(raw) {
+  function project(raw, changed) {
     const row = {...raw}, values = [], errors = [], keys = [];
     columns.forEach((c,i) => {
       const left = row[c.left], right = row[c.right];
@@ -76,7 +86,11 @@ export function detailRows(table, config, change, signal, get) {
         let value = row[c.name];
         if (c.op === 'lookup') {
           const parent = catalogs.get(c.left)?.get(String(left));
-          value = row[c.name] = parent && Object.hasOwn(parent,c.right) ? parent[c.right] : null;
+          if (!c.snapshot || changed === c.left || value == null) {
+            const historical = saved.get(c)?.get(String(left));
+            value = row[c.name] = historical ?? (parent && Object.hasOwn(parent,c.right) ? parent[c.right] : null);
+            if (c.snapshot) delete row[c.snapshot];
+          }
         } else if (c.op) {
           value = left == null || left === '' || (c.op !== 'copy' && (right == null || right === ''))
             ? null : calculate(c.op,left,right,c.precision ?? precision,c.rounding);
@@ -98,14 +112,18 @@ export function detailRows(table, config, change, signal, get) {
         errors[i] = '不能大于 ' + c.atMost;
       }
     });
+    groups.forEach((fields,n) => {
+      if (fields.every(i => values[i] != null)) keys[columns.length+n] = JSON.stringify(
+        fields.map(i => columns[i].kind === 'decimal' ? decimalKey(values[i]) : values[i]));
+    });
     return {row,values,keys,errors};
   }
   function index(entry, sign, dirty) {
     entry.values.forEach((value,i) => {
       if (totals[i]) totals[i].add(value,sign);
+    });
+    entry.keys.forEach((key,i) => {
       const map = indexes[i];
-      if (!map) return;
-      const key = entry.keys[i];
       let group = map.get(key);
       if (!group) map.set(key,group = new Set());
       if (sign === 1) group.add(entry);
@@ -118,7 +136,9 @@ export function detailRows(table, config, change, signal, get) {
   function refresh(entry) {
     const errors = entry.errors.slice();
     entry.keys.forEach((k,i) => {
-      if (indexes[i].get(k)?.size > 1) errors[i] ||= '不能与其他行重复';
+      if (indexes[i].get(k)?.size > 1) {
+        for (const col of groups[i-columns.length] || [i]) errors[col] ||= '不能与其他行重复';
+      }
     });
     entry.issues = errors;
     if (errors.some(Boolean)) invalid.add(entry);
@@ -145,10 +165,18 @@ export function detailRows(table, config, change, signal, get) {
   }
   function paint(tr,entry) {
     columns.forEach((c,i) => {
-      const cell = tr.cells[i], field = cell.firstElementChild, message = entry.issues[i] || '';
+      const cell = tr.cells[i], field = c.op ? null : cell.firstElementChild, message = entry.issues[i] || '';
       if (!field) {
         const text = String((c.name ? entry.row[c.name] : entry.values[i]) ?? '');
         if (cell.textContent !== text) cell.textContent = text;
+        if (c.snapshot) {
+          const current = catalogs.get(c.left)?.get(String(entry.row[c.left]))?.[c.right];
+          if (current != null && String(current) !== text) {
+            const confirm = button(cell,'确认改为 ' + current,'accept');
+            confirm.dataset.nbLookup = i;
+            confirm.setAttribute('aria-label','第 ' + (entry.position+1) + ' 行 · ' + (c.label || c.name) + ' ' + text + ' → ' + current + ' · 确认');
+          }
+        }
       } else field.setCustomValidity(message);
       const el = field || cell;
       if (message) {
@@ -286,13 +314,44 @@ export function detailRows(table, config, change, signal, get) {
     if (first) focus(first,first.issues.findIndex(Boolean));
     return !first;
   }
-  function commit() {
-    published = entries.map(e => e.row);
-    change(published);
-    table.dispatchEvent(new CustomEvent('nb:change', {bubbles:true}));
+  const pending = new Set(), removed = [];
+  let queued = false, snapshot;
+  update.snapshot = () => snapshot ??= entries.map(e => e.row);
+  function notify() {
+    queued = false;
+    if (signal.aborted || invalid.size || !pending.size && !removed.length) return;
+    const patch = {removed:removed.splice(0), changes:Array.from(pending, e => ({index:e.position,row:e.row})),
+      length:entries.length, snapshot:update.snapshot};
+    pending.clear();
+    change?.(patch);
+    table.dispatchEvent(new CustomEvent('nb:change', {bubbles:true,detail:patch}));
   }
-  function update(next) {
-    if (next === published && next != null) return;
+  function commit(entry) {
+    snapshot = undefined;
+    if (config.incremental) {
+      published = undefined;
+      if (entry) pending.add(entry);
+      if (!queued && !invalid.size) {
+        queued = true;
+        queueMicrotask(notify);
+      }
+    } else if (!invalid.size) {
+      published = update.snapshot();
+      change(published);
+      table.dispatchEvent(new CustomEvent('nb:change', {bubbles:true}));
+    }
+  }
+  function update(next, optionsOnly = false) {
+    if (!optionsOnly && next != null && (next === published || next === snapshot)) return;
+    if (!optionsOnly) for (const [c,values] of saved) {
+      values.clear();
+      for (const row of next || []) if (row[c.name] != null) {
+        values.set(String(row[c.left]),row[c.snapshot]?.from ?? row[c.name]);
+      }
+    }
+    pending.clear();
+    removed.length = 0;
+    snapshot = undefined;
     published = next;
     indexes.forEach(map => { if (map) map.clear(); });
     entries.forEach(entry => entry.values.forEach((v,i) => { if (totals[i]) totals[i].add(v,-1); }));
@@ -304,7 +363,7 @@ export function detailRows(table, config, change, signal, get) {
     if (viewport) viewport.scrollTop = 0;
     render();
     summarize();
-    if (!invalid.size && config.columns && next && entries.some((e,n) => columns.some(c => c.op && next[n][c.name] !== e.row[c.name]))) {
+    if (!config.incremental && !invalid.size && config.columns && next && entries.some((e,n) => columns.some(c => c.op && next[n][c.name] !== e.row[c.name]))) {
       published = entries.map(e => e.row);
       change(published);
     }
@@ -316,19 +375,88 @@ export function detailRows(table, config, change, signal, get) {
     const raw = field.type === 'checkbox' ? field.checked : field.value;
     const dirty = new Set([entry]);
     index(entry,-1,dirty);
-    const next = project({...entry.row,[c.name]:raw});
+    const next = project({...entry.row,[c.name]:raw},String(entry.row[c.name]) !== String(raw) ? c.name : null);
     if (next.values[field.dataset.nbColumn] != null && raw !== '') next.row[c.name] = next.values[field.dataset.nbColumn];
     Object.assign(entry,next);
     index(entry,1,dirty);
     dirty.forEach(refresh);
     summarize();
-    if (!invalid.size) commit();
+    commit(entry);
+  }, {signal});
+  // A rectangular paste targets editable fields only. Reject overflow before
+  // touching the rows, then validate the complete batch, including hidden rows.
+  table.addEventListener('paste', event => {
+    const field = event.target;
+    const text = event.clipboardData?.getData('text/plain')?.replace(/\\r?\\n/g,'\\n').replace(/\\n$/,'');
+    if (!field.matches('[data-nb-column]:enabled') || !/[\\t\\n]/.test(text)) return;
+    event.preventDefault();
+    const offset = Number(field.closest('tr').dataset.nbRow);
+    const inputs = columns.filter((c,i) => i >= Number(field.dataset.nbColumn) && !c.readonly && !c.op);
+    const lines = text.split('\\n').map(line => line.split('\\t'));
+    if (offset+lines.length > (config.maxRows ?? 10000) || lines.some(cells => cells.length > inputs.length)) {
+      status.textContent = '粘贴内容超出可编辑范围';
+      return;
+    }
+    const dirty = new Set();
+    lines.forEach((cells,n) => {
+      const position = offset+n;
+      const entry = entries[position] || {position};
+      const raw = {...entry.row};
+      if (entry.row) index(entry,-1,dirty);
+      else {
+        for (const c of columns) if (!c.op) raw[c.name] = c.value ?? (c.kind === 'boolean' ? false : '');
+        entries.push(entry);
+      }
+      cells.forEach((value,i) => {
+        const name = inputs[i].name;
+        if (String(raw[name]) !== value) {
+          for (const c of columns) if (c.snapshot && c.left === name) {
+            delete raw[c.name];
+            delete raw[c.snapshot];
+          }
+        }
+        raw[name] = value;
+      });
+      Object.assign(entry,project(raw));
+      cells.forEach((_,i) => {
+        const c = inputs[i], value = entry.values[columns.indexOf(c)];
+        if (value != null) entry.row[c.name] = value;
+      });
+      visible.delete(entry);
+      index(entry,1,dirty);
+      dirty.add(entry);
+      if (config.incremental) pending.add(entry);
+    });
+    dirty.forEach(refresh);
+    render(start);
+    summarize();
+    commit(null);
+    focus(entries[offset],Number(field.dataset.nbColumn));
   }, {signal});
   table.addEventListener('click', event => {
     const btn = event.target.closest('button[data-nb-action]:enabled');
     if (!btn) return;
+    if (btn.dataset.nbAction === 'accept') {
+      const entry = entries[btn.closest('tr').dataset.nbRow], c = columns[btn.dataset.nbLookup];
+      const to = catalogs.get(c.left)?.get(String(entry.row[c.left]))?.[c.right];
+      if (to == null) return;
+      const from = entry.row[c.snapshot]?.from ?? entry.row[c.name];
+      const dirty = new Set([entry]);
+      index(entry,-1,dirty);
+      Object.assign(entry,project({...entry.row,[c.name]:to,[c.snapshot]:{from,to}}));
+      index(entry,1,dirty);
+      dirty.forEach(refresh);
+      summarize();
+      commit(entry);
+      focus(entry);
+      return;
+    }
     const add = btn.dataset.nbAction === 'add';
     if (add && !reveal()) return;
+    if (add && entries.length >= config.maxRows) {
+      status.textContent = '已达到最大行数';
+      return;
+    }
     const i = add ? entries.length : Number(btn.closest('tr').dataset.nbRow);
     const dirty = new Set();
     if (add) {
@@ -339,6 +467,10 @@ export function detailRows(table, config, change, signal, get) {
       dirty.add(entry);
     } else {
       const [entry] = entries.splice(i,1);
+      if (config.incremental) {
+        pending.delete(entry);
+        removed.push(i);
+      }
       index(entry,-1,dirty);
       invalid.delete(entry);
       visible.delete(entry);
@@ -350,7 +482,7 @@ export function detailRows(table, config, change, signal, get) {
     dirty.forEach(refresh);
     render(add ? i : start);
     summarize();
-    if (!invalid.size) commit();
+    commit(add ? entries[i] : null);
     focus(entries[Math.min(i,entries.length-1)]);
   }, {signal});
   signal.addEventListener('abort', () => {
@@ -363,7 +495,7 @@ export function detailRows(table, config, change, signal, get) {
   update.options = () => {
     catalogsForRows();
     const rows = entries.map(e => e.row);
-    update(rows);
+    update(rows,true);
   };
   update.reportValidity = reveal;
   return update;

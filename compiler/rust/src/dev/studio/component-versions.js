@@ -79,23 +79,58 @@ export async function library(panel,{tree,read,notify,commit,button,details,fiel
       if(!valid(version.value))throw Error('请填写三段式版本号');
       const entry=files.value,text=(await read(entry)).text;
       await signature(text);
-      download(entry.split('/').pop()+'.json',{entry,version:version.value,text});
+      const companion=await read(entry+'.bindings.json');
+      const bundle=companion?JSON.parse(companion.text):null;
+      const pending=[entry],assets={};
+      const add=p=>pending.push(new URL(p,'https://project.invalid/'+entry).pathname.slice(1));
+      if(bundle){
+        for(const link of bundle.links)add(link.href);
+        for(const s of bundle.model.sources)for(const path of [s.module,s.catalog])if(path)add(path);
+        const {walkSteps}=await import('./data-source.js');
+        for(const e of bundle.model.events)for(const a of walkSteps(bundle.model.events,e))if(a.kind==='call')add(a.target);
+        assets[entry+'.bindings.json']=companion.text;
+      }
+      const visited=new Set();
+      for(const p of pending){
+        if(visited.has(p))continue;
+        visited.add(p);
+        if(p!==entry){
+          const file=await read(p);
+          if(!file || typeof file.text!=='string' || !/\.(?:html|css|m?js|ts)$/.test(p))throw Error('请单独迁移二进制或不支持的依赖 · '+p);
+          assets[p]=file.text;
+        }
+        for(const [dep,owners] of Object.entries(users))if(owners.includes(p))pending.push(dep);
+      }
+      download(entry.split('/').pop()+'.json',{entry,version:version.value,text,...(Object.keys(assets).length?{files:assets}:{})});
     }catch(e){notify(e.message);}
   }),labelled('导入版本',pack),button('检查兼容性并审阅',async()=>{
     try{
       const file=pack.files[0];
       if(!file || file.size>262144)throw Error('请选择小于 256 KiB 的组件版本');
       const v=JSON.parse(await file.text());
-      if(!/^(components|layouts)\/[\w-]+\.html$/.test(v.entry) || !valid(v.version) || typeof v.text!=='string')throw Error('请检查片段格式');
+      if(!/^(components|layouts)\/(?:[\w-]+\/)*[\w-]+\.html$/.test(v.entry) || !valid(v.version) || typeof v.text!=='string')throw Error('请检查片段格式');
       const old=await read(v.entry),next=await signature(v.text);
       if(old && json(await signature(old.text))!==json(next))throw Error('参数或插槽不兼容，请在新路径导入');
       info.textContent=v.entry+' · '+v.version+' · 使用方 '+(users[v.entry]?.join('、') || '无');
+      const extras=[];
+      for(const [entry,text] of Object.entries(v.files || {})){
+        if(typeof text!=='string' || entry===v.entry || !(entry===v.entry+'.bindings.json' ||
+          /^(?:[\w-]+\/)+[\w.-]+\.(?:html|ts|m?js|css)$/.test(entry)))throw Error('不支持的依赖 · '+entry);
+        if(entry===v.entry+'.bindings.json'){
+          const {validate}=await import('./data-source.js');
+          validate(JSON.parse(text).model);
+        }
+        const existing=await read(entry);
+        if(existing && existing.text!==text)throw Error('依赖已存在且内容不同 · '+entry);
+        if(!existing)extras.push({entry,file:null,text});
+      }
       if(selected.size){
+        if(v.files || await read(v.entry+'.bindings.json'))throw Error('请选择完整导入，避免仅升级部分业务绑定');
         if(v.entry!==files.value)throw Error('请选择与导入文件相同的组件');
         const entry=v.entry.slice(0,-5)+'-v'+v.version.replaceAll('.','-')+'.html';
         const edits=await post('work/retarget',{entry:v.entry,to:entry,owners:[...selected]});
         await commit([{entry,file:null,text:v.text},...edits],v.version);
-      }else await commit([{entry:v.entry,file:old,text:v.text}],v.version);
+      }else await commit([{entry:v.entry,file:old,text:v.text},...extras],v.version);
     }catch(e){notify(e.message);}
   }));
 }

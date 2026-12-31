@@ -229,9 +229,13 @@ def execute(db, account, role, path, method, body, query):
                 ctx.prec = 60
                 average = str(Decimal(price) / count) if count else '0'
             return 200, {'items':[dict(qty=qty or 0, value=value or '0.00', price=average)]}
-        rows = db.execute("SELECT * FROM products ORDER BY id" + (" LIMIT ? OFFSET ?" if query else ""),
-                          bounds(query) if query else ())
-        return 200, {'items':[dict(id=r['id'], name=r['name'], category=r['category'], qty=r['qty'],
+        meta, params = {}, ()
+        if query:
+            total = db.execute("SELECT count(*) FROM products").fetchone()[0]
+            params = bounds(query, total)
+            meta = dict(total=total, page=params[1]//params[0]+1)
+        rows = db.execute("SELECT * FROM products ORDER BY id" + (" LIMIT ? OFFSET ?" if query else ""), params)
+        return 200, {**meta, 'items':[dict(id=r['id'], name=r['name'], category=r['category'], qty=r['qty'],
                                     price=money(r['cents']), value=money(r['qty'] * r['cents'])) for r in rows]}
     if path == 'orders':
         if method == 'POST':
@@ -242,9 +246,12 @@ def execute(db, account, role, path, method, body, query):
     return resources(db, path, method, body, query)
 
 
-def bounds(query):
+def bounds(query, total=None):
     size = max(1, min(200, int(query.get('limit', 20))))
-    return size, max(0, int(query.get('page', 1)) - 1) * size
+    page = max(0, int(query.get('page', 1)) - 1)
+    if total is not None:
+        page = min(page, max(0, total-1)//size)
+    return size, page * size
 
 
 class Total:
@@ -318,6 +325,7 @@ def orders(db, account, query):
     if view != 'page':
         raise ValueError
     total = db.execute('SELECT count(*)' + source, args).fetchone()[0]
+    size, offset = bounds(query, total)
     rows = db.execute('SELECT id,kind,day,partner,cents' + source + ' ORDER BY id DESC LIMIT ? OFFSET ?',
-                      (*args, *bounds(query)))
-    return {'items':[dict(id=i,kind=k,date=d,partner=p,total=money(c)) for i,k,d,p,c in rows], 'total':total}
+                      (*args, size, offset))
+    return {'items':[dict(id=i,kind=k,date=d,partner=p,total=money(c)) for i,k,d,p,c in rows], 'total':total, 'page':offset//size+1}

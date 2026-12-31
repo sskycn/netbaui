@@ -26,6 +26,7 @@ function references(bindings,events,key,id,path){
   }
   for(const e of events){
     e.target=id(e.target);
+    if(e.lock)e.lock=id(e.lock);
     if(e.when)e.when=key(e.when);
     for(const list of [e.steps,e.success,e.failure,e.finally])steps(list);
   }
@@ -37,7 +38,43 @@ function references(bindings,events,key,id,path){
   return ref;
 }
 
-export async function transfer({from,fragment,names,doc,nl,tabs,tree,relative,ask}){
+// Capture only the selected model and its transitive inputs. Keep executable
+// code in normal modules and resolve their paths at insertion time.
+export function componentData(text,part,from,relative){
+  const {model}=parseModule(text);
+  const {entry,classes,defaults,ids}=part;
+  const inside=v=>ids.includes(v.target);
+  const bindings=model.bindings.filter(inside),events=model.events.filter(inside);
+  if(!bindings.length && !events.length)return;
+  const needed=new Set();
+  const id=k=>{
+    if(!ids.includes(k))throw Error('组件依赖外部元素，请选择共同容器 · '+k);
+    return k;
+  };
+  const path=p=>relative(entry,new URL(p,'https://project.invalid/'+from).pathname.slice(1));
+  references(bindings,events,k=>{needed.add(k);return k;},id,path);
+  const sorted=order(model.sources);
+  for(const s of sorted.slice().reverse())if(needed.has(s.name)){
+    if(s.pageTotal)needed.add(s.pageTotal);
+    for(const k of dependencies(s))needed.add(k);
+  }
+  const sources=sorted.filter(s=>needed.has(s.name));
+  for(const s of sources){
+    if(s.owner)id(s.owner);
+    for(const field of ['module','catalog'])if(s[field])s[field]=path(s[field]);
+  }
+  const local={sources,bindings,events};
+  emit(local);
+  return {version:1,ids,classes,defaults,model:local};
+}
+
+export async function transfer({from,fragment,names,doc,nl,tabs,tree,relative,ask,unit}){
+  if(unit){
+    if(unit.version!==1)throw Error('组件绑定版本不兼容');
+    from=unit.entry;
+    names=unit.names;
+    fragment={ids:unit.ids,nodes:[]};
+  }
   const changes=[],files=[],review=[],snapshots=new Map();
   const exists=entry=>tabs.has(entry) || tree.files.some(f=>f.entry===entry);
   async function read(entry){
@@ -78,12 +115,13 @@ export async function transfer({from,fragment,names,doc,nl,tabs,tree,relative,as
   }
   const page=await read(from);
   if(!page)throw new Error('源页面已移动，请重新复制');
-  const original=await post('work/scan',{entry:from,text:page.text});
-  const classes=new Set(fragment.nodes.flatMap(n=>n.attrs?.class?.value.split(/\s+/) || []).filter(Boolean));
+  const original=unit?{links:unit.links,styles:unit.styles,nodes:[]}:await post('work/scan',{entry:from,text:page.text});
+  const classes=new Set(unit?.classes || fragment.nodes.flatMap(n=>n.attrs?.class?.value.split(/\s+/) || []).filter(Boolean));
   if(classes.size || fragment.ids.length){
     for(const link of original.links){
       if(!/^\.?\.?\//.test(link.href) && /[:?#]/.test(link.href))continue;
       const file=resolve(from,link.href);
+      if(unit && !exists(file))throw Error('组件缺少样式 · '+file);
       if(!exists(file) || doc.links.some(v=>resolve(doc.entry,v.href)===file))continue;
       const href=relative(doc.entry,file);
       const box=choose(file,{skip:'保留目标样式',use:'引用整份样式表'},'skip',()=>{});
@@ -108,8 +146,9 @@ export async function transfer({from,fragment,names,doc,nl,tabs,tree,relative,as
       }
     }
   }
-  const src=fragment.ids.length?await read(from+'.data.js'):null;
-  const {model}=parseModule(src?.text);
+  const src=!unit && fragment.ids.length?await read(from+'.data.js'):null;
+  const {model}=unit || parseModule(src?.text);
+  if(unit)emit(model);
   const included=v=>fragment.ids.includes(v.target);
   const bindings=model.bindings.filter(included),events=model.events.filter(included);
   const needed=new Set(),mapping=new Map(),choices=new Map();
@@ -118,11 +157,34 @@ export async function transfer({from,fragment,names,doc,nl,tabs,tree,relative,as
   const dest=bindings.length || events.length?parseModule(file?.text):null;
   if(dest){
     const target=dest.model,ordered=order(model.sources);
-    if(src.conflict)throw new Error('请先处理源页面数据文件冲突');
+    if(src?.conflict)throw new Error('请先处理源页面数据文件冲突');
     if(original.nodes.some(n=>n.tag==='script' && !n.attrs.src?.value?.endsWith('.data.js')))review.push(node('p','','页面脚本可能包含手写监听器，粘贴后请单独核对。'));
     const used=new Set([...target.sources,...ordered].map(s=>s.name));
-    for(const s of ordered.slice().reverse())if(needed.has(s.name))for(const k of dependencies(s))needed.add(k);
+    for(const s of ordered.slice().reverse())if(needed.has(s.name)){
+      if(s.pageTotal)needed.add(s.pageTotal);
+      for(const k of dependencies(s))needed.add(k);
+    }
     review.unshift(node('p','',bindings.length+' 个绑定 · '+events.length+' 个事件。复用同名配置前请核对接口和作用域。'));
+    const flows=new Set(target.events.map(e=>e.flow).filter(Boolean));
+    const aliases=new Map();
+    for(const e of events)if(e.flow){
+      let k=e.flow,i=2;
+      while(flows.has(k))k=e.flow.slice(0,70)+'_'+i++;
+      flows.add(k);
+      aliases.set(e.flow,k);
+      e.flow=k;
+    }
+    function rebind(list){
+      for(const a of list || []){
+        if(a.kind==='reuse'){
+          if(!aliases.has(a.target))throw Error('未包含公共流程 · '+a.target);
+          a.target=aliases.get(a.target);
+        }
+        rebind(a.then);rebind(a.otherwise);
+        for(const branch of a.cases || [])rebind(branch.steps);
+      }
+    }
+    for(const e of events)for(const seq of [e.steps,e.success,e.failure,e.finally])rebind(seq);
     for(const s of ordered.filter(s=>needed.has(s.name))){
       if(s.owner)s.owner=id(s.owner);
       for(const field of ['module','catalog'])if(s[field])s[field]=path(s[field]);
@@ -132,7 +194,7 @@ export async function transfer({from,fragment,names,doc,nl,tabs,tree,relative,as
       const options={[next]:'复制为 '+next};
       for(const t of target.sources)if(t.type===s.type && !t.owner)options[t.name]='复用 '+t.name;
       const same=target.sources.find(t=>!t.owner && !s.module && !s.catalog && !dependencies(s).length && JSON.stringify(s)===JSON.stringify(t));
-      const box=choose(s.name,options,same?.name || next,()=>{});
+      const box=choose(s.name,options,unit?next:same?.name || next,()=>{});
       choices.set(s,{next,box});
       review.push(labelled(s.name,box));
     }
@@ -153,6 +215,7 @@ export async function transfer({from,fragment,names,doc,nl,tabs,tree,relative,as
       if(next!==box.value)continue;
       s.name=next;
       if(s.from)s.from=key(s.from);
+      if(s.pageTotal)s.pageTotal=key(s.pageTotal);
       for(const field of ['params','body'])if(s[field])for(const k of Object.keys(s[field]))s[field][k]=remap(s[field][k]);
       for(const field of ['page','filterValue','operand'])if(s[field])s[field]=remap(s[field]);
       for(const op of s.pipeline || [])if(op.operand)op.operand=remap(op.operand);

@@ -263,7 +263,9 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
           const line=node('div','step-line');
           const fn=select(line,'追加函数',functions,op.expression);
           const value=input(line,'追加右值',op.operand,'例如 100 或 $source.value');
-          const read=()=>({expression:fn.value,operand:value.value});
+          const digits=input(line,'步骤精度',op.precision,'继承','number');
+          const rule=select(line,'步骤舍入',{'':'继承',half:'四舍五入',even:'中点取偶',truncate:'截断'},op.rounding);
+          const read=()=>({expression:fn.value,operand:value.value,...clean({precision:digits.value===''?undefined:+digits.value,rounding:rule.value})});
           line.oninput=preview;
           line.append(btn('移除运算',()=>{pipeline.delete(read);line.remove();preview();}));
           math.insertBefore(line,more);
@@ -276,6 +278,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
             return p?p.split('.').reduce((row,k)=>row?.[k],value):value;
           };
           if(!expression.value){example.textContent='将上方计算结果作为左值';return;}
+          const intermediate=[];
           let a=sample(from.value,path.value),step=0;
           try{
             for(const op of [{expression:expression.value,operand:operand.value},...[...pipeline].map(fn=>fn())]){
@@ -285,10 +288,11 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
               if(compute.value!=='raw' || a===undefined || b===undefined && !['trim','round','date'].includes(op.expression)){
                 example.textContent='运行时计算 · 在数据调试中查看';return;
               }
-              a=calculate(op.expression,a,b,precision.value===''?undefined:+precision.value,rounding.value);
+              a=calculate(op.expression,a,b,op.precision ?? (precision.value===''?undefined:+precision.value),op.rounding || rounding.value);
+              intermediate.push(String(a));
             }
             const type=typeof a==='boolean'?'布尔': ['trim','date','concat'].includes([...pipeline].at(-1)?.().expression || expression.value)?'文本':'十进制';
-            example.textContent='预览 · '+a+' · '+type;
+            example.textContent='预览 · '+a+' · '+type+(step>1?' · '+intermediate.join(' → '):'');
           }catch(err){example.textContent='第 '+step+' 步 · '+err.message;}
         }
         for(const el of [from,path,compute,expression,operand,precision,rounding])el.addEventListener('input',preview);
@@ -403,6 +407,13 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
     const mode=select(extra,'响应类型',{auto:'按 Content-Type',json:'JSON',text:'文本',binary:'二进制 Blob'},s.responseType);
     const successPath=input(extra,'业务状态路径',s.successPath,'code');
     const successValue=json(extra,'成功标志',s.successValue,'0 或 true');
+    const paging=group('服务端分页与筛选');
+    const position=input(paging,'分页参数',s.position,'例如 offset，映射到页面变量');
+    const origin=select(paging,'起始页码',{0:'0 · 偏移量或零起始',1:'1 · 页码'},s.first ?? 0);
+    const pageTotal=input(paging,'总记录数变量',s.pageTotal,'接收响应 total 的页面变量');
+    const actual=input(paging,'实际位置路径',s.actual,'同名响应字段');
+    paging.append(node('p','hint','其他查询参数或每页数量变更时回到起始页。服务端返回越界修正后的位置及对应数据。'));
+    box.append(paging);
     const waitFor=input(extra,'等待非空参数',s.waitFor,'GET 查询参数名，例如 id');
     const debounce=input(extra,'读取防抖毫秒',s.debounce || 0,'0','number');
     const fieldsBox=group('参数映射与字段模型');
@@ -558,7 +569,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
       if(contract && !test && (!catalog?.items[contract] || !sameDefinition(current,catalog.items[contract])))
         throw new Error('共享定义已更改，请先保留项目接口或转为页面接口');
       const link=contract && !test?{contract,catalog:relative(entry,catalogFile),method:method.value}:current;
-      return clean({...link,manual:timing.value==='manual',waitFor:waitFor.value.trim(),params:parse(params),body:parse(body),maxAge:+maxAge.value,debounce:+debounce.value || undefined,module:module.value,exported:module.value?exported.value:''});
+      return clean({...link,manual:timing.value==='manual',position:position.value.trim(),first:position.value.trim()?+origin.value:undefined,actual:position.value.trim() && actual.value.trim(),pageTotal:position.value.trim() && pageTotal.value.trim(),waitFor:waitFor.value.trim(),params:parse(params),body:parse(body),maxAge:+maxAge.value,debounce:+debounce.value || undefined,module:module.value,exported:module.value?exported.value:''});
     };
     const test=group('接口测试与 Mock · 仅本窗口');
     const env=input(test,'环境名称','本地');
@@ -741,13 +752,13 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
         };
       }
       if(fixed && !key.value)key.value='name,qty,price';
-      if(fixed)columns=columnForm(types,b.columns,choices());
+      if(fixed)columns=columnForm(types,b,choices());
       label=collection || lookup.value?input(types,'显示字段',b.label,'name'):null;
     }
     draw();
     return ()=>clean({source:source.value,target:b.target,kind:type.value,path:path.value.trim(),key:key?.value,label:label?.value,dictionary:parse(dictionary),lookup:lookup.value,
       ...(['text','attr'].includes(type.value)?{format:format.value,fallback:fallback.value,precision:format.value==='amount'?+precision.value:undefined}:{}),
-      ...(fixed?{fixed:fixed.value==='on',precision:+precision.value,label:b.label,columns:columns()}:{}),
+      ...(fixed?{fixed:fixed.value==='on',precision:+precision.value,label:b.label,...columns()}:{}),
       ...(selection?{search:search.value==='off'?false:undefined,pagination:pagination.value==='off'?false:undefined,titles:captions(),labels:locale.value==='keep'?b.labels:locale.value==='zh'?tableLabels:undefined}:{}),
       selection:selection?.value,record:selection?.value && record.value==='record' || undefined,rowKey:selection?.value || parentKey?rowKey.value:undefined,parentKey:parentKey?.value,equals:equals?.value,
       fieldsFrom:fieldsFrom?.value,writeBack:['repeat','form'].includes(type.value) && writeBack.value==='on' || undefined});
@@ -791,10 +802,13 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
   commit({entry,file,html:splice(before,changes),text,shared:modified && changed!==sharedBefore?{entry:catalogFile,file:shared,text:changed}:null});
 }
 
-function columnForm(parent,initial=[],choices){
+function columnForm(parent,b,choices){
+  const initial=b.columns || [];
   const box=group('自定义明细列与汇总');
   box.append(node('p','hint','留空沿用三列。计算列按顺序引用前面的字段。每张子表绑定一个数组变量。'));
   const entries=new Set();
+  const incremental=select(box,'行变更通知',{off:'立即同步完整数组',on:'行增量 · 提交时取快照'},b.incremental?'on':'off');
+  const unique=input(box,'组合唯一键',b.uniqueBy?.map(group=>group.join(',')).join(';'),'商品,批次');
   const addButton=btn('添加明细列',()=>add({}));
   function add(c){
     const row=group(c.label || c.name || '新列');
@@ -811,6 +825,7 @@ function columnForm(parent,initial=[],choices){
     const optionKey=input(lookup,'选项键',c.optionKey,'id'),optionLabel=input(lookup,'选项文案',c.optionLabel,'name');
     lookup.append(node('p','hint','可在后面的列选择关联回填，以此列为来源，第二字段填写接口属性名。'));
     row.append(lookup);
+    const snapshot=input(row,'快照差异字段',c.snapshot,'关联回填 · 如 priceChange');
     const atMost=input(row,'不超过字段',c.atMost);
     const min=input(row,'最小值',c.min),max=input(row,'最大值',c.max);
     const precision=input(row,'计算精度',c.precision,'沿用表格','number');
@@ -819,7 +834,7 @@ function columnForm(parent,initial=[],choices){
       [k,select(row,v,{off:'否',on:'是'},c[k]?'on':'off')]);
     const read=()=>clean({...c,name:field.value.trim(),label:title.value.trim(),kind:kind.value,op:op.value,
       options:options.value?options.value.split(',').map(s=>s.trim()).filter(Boolean):undefined,
-      left:left.value.trim(),right:right.value.trim(),source:source.value,optionKey:optionKey.value,optionLabel:optionLabel.value,atMost:atMost.value.trim(),min:min.value,max:max.value,precision:precision.value===''?undefined:Number(precision.value),
+      left:left.value.trim(),right:right.value.trim(),snapshot:snapshot.value.trim(),source:source.value,optionKey:optionKey.value,optionLabel:optionLabel.value,atMost:atMost.value.trim(),min:min.value,max:max.value,precision:precision.value===''?undefined:Number(precision.value),
       rounding:rounding.value==='half'?undefined:rounding.value,
       ...Object.fromEntries(flags.map(([key,el])=>[key,el.value==='on' || undefined]))});
     entries.add(read);
@@ -829,5 +844,7 @@ function columnForm(parent,initial=[],choices){
   box.append(addButton);
   initial.forEach(add);
   parent.append(box);
-  return ()=>entries.size?Array.from(entries,read=>read()):undefined;
+  return ()=>({columns:entries.size?Array.from(entries,read=>read()):undefined,
+    incremental:incremental.value==='on' || undefined,
+    uniqueBy:unique.value.trim()?unique.value.split(';').map(key=>key.split(',').map(s=>s.trim())):undefined});
 }

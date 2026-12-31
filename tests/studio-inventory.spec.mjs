@@ -495,3 +495,42 @@ test('cross-page paste brings a bound subtree and local styles through one histo
   await page.locator('#amount-2').click();
   await expect(page.locator('#amount-2')).toHaveText('changed');
 }));
+
+test('extracted business fragments carry a private controller into each instance',async({page})=>minimal(async(studio,app,cwd)=>{
+  const file=root(cwd),other=join(cwd,'src/pages/next.html');
+  writeFileSync(file,html('<article id="picker"><button class="select" id="choose">Pick</button></article>'+
+    '<script type="module" src="./index.html.data.js"></script>').replace('</head>','<style>.select { color: red; }</style></head>'));
+  writeFileSync(file+'.data.js',emit({sources:[state('value','Pick'),state('unused','Unrelated')],
+    bindings:[bind('value','choose')],events:[{target:'choose',on:'click',steps:[{kind:'set',target:'value',value:'Done'}],success:[],failure:[]}]}));
+  writeFileSync(other,html('<main id="place">Here</main>'));
+  await page.goto(studio+'workbench');
+  const frame=page.frameLocator('#canvas');
+  await page.locator('#tree').getByText('article#picker').first().click();
+  await page.locator('#inspect').getByText('提取组件').click();
+  await apply(page);
+  await expect(page.locator('#dirty')).toHaveText('3 个文件未保存');
+  await page.locator('#save').click();
+  await apply(page);
+  const pack=join(cwd,'src/components/article.html.bindings.json');
+  await expect.poll(()=>existsSync(pack)).toBe(true);
+  expect(JSON.parse(readFileSync(pack)).model.sources.map(s=>s.name)).toEqual(['value']);
+  await page.locator('[data-pane=pages]').click();
+  await page.locator('#items').getByText('next.html').first().click();
+  for(let i=0;i<2;i++){
+    await frame.locator('#place').click({position:{x:3,y:3}});
+    if(!i)await page.locator('[data-pane=library]').click();
+    await page.locator('#items').getByText('article.html',{exact:true}).first().click();
+    await page.locator('#actions .primary').click();
+    await expect(page.locator('#content')).toContainText('1 个绑定');
+    await apply(page);
+    await expect(page.locator('#dirty')).toHaveText('2 个文件未保存');
+  }
+  await page.locator('#save').click();
+  await apply(page);
+  await expect(page.locator('#dirty')).toHaveText('已保存');
+  await page.goto(app+'next.html');
+  await expect(page.locator('button')).toHaveText(['Pick','Pick']);
+  await page.locator('button').first().click();
+  await expect(page.locator('button')).toHaveText(['Done','Pick']);
+  await expect(page.locator('button').last()).toHaveCSS('color','rgb(255, 0, 0)');
+}));

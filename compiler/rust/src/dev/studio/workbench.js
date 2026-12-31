@@ -1070,8 +1070,35 @@ async function extract(n,source,model){
     const {entry,markup,template}=result;
     if(tree.files.some(f=>f.entry===entry) || tabs.has(entry))throw new Error('组件文件已存在');
     const text=splice(before,[{start:n.start,end:n.end,value:markup}]);
+    const exists=p=>tabs.has(p) || tree.files.some(f=>f.entry===p);
+    const controller=t.entry+'.data.js',bundle=entry+'.bindings.json';
+    if(exists(bundle))throw Error('已有同名组件绑定，请先核对');
+    const create=[];
+    if(result.ids.length && exists(controller)){
+      const src=tabs.get(controller) || await post('work/read',{entry:controller});
+      const {componentData}=await import('./transfer.js');
+      const unit=componentData(src.text,result,t.entry,relative);
+      if(unit){
+        unit.links=model.links.filter(l=>/^\.{1,2}\//.test(l.href)).map(l=>({
+          href:relative(entry,new URL(l.href,'https://project.invalid/'+t.entry).pathname.slice(1)),media:l.media}));
+        unit.styles=[];
+        for(const style of model.styles.filter(s=>s.plain)){
+          const bytes=encoder.encode(style.text);
+          for(const rule of await post('work/css',{text:style.text})){
+            const match=/^([.#])([\w-]+)(:hover|:focus|:active|:disabled)?$/.exec(rule.selector);
+            if(!match || !(match[1]==='#'?unit.ids:unit.classes).includes(match[2]))continue;
+            let css=decoder.decode(bytes.subarray(rule.start,rule.at+1));
+            if(/url\s*\(/i.test(css))throw Error('请将引用资源的规则放在独立样式表');
+            for(const scope of rule.scope.slice().reverse())css=scope+' { '+css+' }';
+            unit.styles.push({plain:true,text:css});
+          }
+        }
+        if(src.conflict || current!==t || before!==t.text || exists(entry) || exists(bundle))throw Error('文件已变化，请重新提取');
+        create.push({t:createTab(bundle,null),text:JSON.stringify(unit,null,2)+'\n',create:true});
+      }
+    }
     const fragment=createTab(entry,null);
-    editsHistory.commit([{t,text,pos:n.start},{t:fragment,text:template+(before.includes('\r\n')?'\r\n':'\n'),create:true}]);
+    editsHistory.commit([{t,text,pos:n.start},{t:fragment,text:template+(before.includes('\r\n')?'\r\n':'\n'),create:true},...create]);
     result.remember(notice);
     explorer();
   }catch(e){notice(e.message,'warning');}
@@ -1082,10 +1109,14 @@ async function component(n,cmd,entry){
   const before=t.text;
   try{
     const {instance}=await import('./components.js');
-    const result=await instance({t,n,cmd,entry,ask,field,relative,openFile,tabs,project,key:storageKey});
+    const pack=entry+'.bindings.json';
+    const data=!n && (tabs.get(pack) || tree.files.some(f=>f.entry===pack) && await post('work/read',{entry:pack}));
+    if(data?.conflict)throw Error('请先解决组件绑定冲突');
+    const unit=data?JSON.parse(data.text):null;
+    const result=await instance({t,n,cmd,entry,unit,ask,field,relative,openFile,tabs,project,key:storageKey});
     if(result==null || current!==t || before!==t.text)return;
     if(n)modify(splice(before,[{start:n.start,end:n.end,value:result}]),n.start);
-    else art.insert({source:result,group:'项目组件'});
+    else art.insert({...(unit?result:{source:result}),group:'项目组件'});
   }catch(e){notice(e.message,'warning');}
 }
 function componentPanel(items,q,star,favorites){

@@ -362,3 +362,28 @@ test('page data emission rejects cycles, credentials and edited controllers and 
   assert.throws(()=>parseModule(code.replace('new Map()','custom()')),/源码模式/);
   assert.equal(parseModule(code.replace('/products','/items')).model.sources[0].url,'/items');
 });
+
+test('moving module sources rebases the optional file list and rejects stale manifest writes',()=>workspace(async(studio,app,cwd)=>{
+  const headers={...await studioHeaders(studio),'Content-Type':'application/json'};
+  const call=async(path,body={},status=200)=>{
+    const response=await fetch(studio+path,{method:'POST',headers,body:JSON.stringify(body)});
+    const data=await response.json();
+    assert.equal(response.status,status,JSON.stringify(data).slice(0,400));
+    return data;
+  };
+  const file=entry=>join(cwd,'src',entry),entry='pages/catalog.html';
+  const item={id:'products',title:'Catalog',version:'1.0.0',entry,files:[entry],roles:[],depends:[]};
+  const saved=JSON.stringify({version:1,modules:[item]},null,2)+'\n';
+  writeFileSync(file(entry),'<h1>Catalog</h1>');
+  writeFileSync(file('modules.json'),saved);
+  const {revision}=await call('work/tree');
+  const to='pages/catalogue.html';
+  const move=()=>call('work/plan',{revision,operation:{kind:'move',from:entry,to}});
+  const stale=await move();
+  writeFileSync(file('modules.json'),saved.replace('Catalog','New name'));
+  await call('apply',{id:stale.id},409);
+  assert(existsSync(file(entry)));
+  await call('apply',{id:(await move()).id});
+  const updated=JSON.parse(readFileSync(file('modules.json'),'utf8')).modules[0];
+  assert.deepEqual(updated,{...item,title:'New name',entry:to,files:[to]});
+},'minimal'));

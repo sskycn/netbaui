@@ -10,6 +10,7 @@ export function eventForm(editor,e,sources,events,choices){
   const custom=input(editor,'监听事件名',e.on || 'nb:update');
   function update(){custom.parentElement.hidden=on.value!=='other';}
   update();
+  const lock=input(editor,'互斥区域',e.lock,'执行期间锁定的容器 ID');
   const policy=select(editor,'并发策略',{parallel:'Parallel · 并行',latest:'Latest · 保留最新',ignore:'Ignore · 忽略重复',queue:'Queue · 排队'},e.policy || (e.on==='submit'?'ignore':'parallel'));
   const when=select(editor,'执行条件',{'':'始终执行',...choices()},e.when);
   const shared=group('公共步骤');
@@ -89,7 +90,8 @@ export function eventForm(editor,e,sources,events,choices){
           collect=()=>({targets:[...data.querySelectorAll('input:checked')].map(el=>el.value)});
         }else if(type==='reuse'){
           const target=select(data,'公共步骤',Object.fromEntries(events.filter(f=>f!==e && f.flow).map(f=>[f.flow,f.flow])),a.target);
-          collect=()=>({target:target.value});
+          const arg=term(data,'流程入参',a.value,'可选 · 写入 $result');
+          collect=()=>clean({target:target.value,value:arg.value});
         }else{
           const source=['request','refresh','cancel','set'].includes(type);
           const target=source?select(data,'目标数据源',choices(),a.target):['message','navigate','stop'].includes(type)?null:
@@ -131,6 +133,6 @@ export function eventForm(editor,e,sources,events,choices){
   }
   const steps=branch(editor,'执行',e.steps || [{}]),success=branch(editor,'成功',e.success);
   const failure=branch(editor,'失败',e.failure),finish=branch(editor,'最终',e.finally);
-  return ()=>clean({target:e.target,on:on.value==='other'?custom.value:on.value,policy:policy.value,when:when.value,flow:flow.value,
+  return ()=>clean({target:e.target,on:on.value==='other'?custom.value:on.value,policy:policy.value,lock:lock.value.trim(),when:when.value,flow:flow.value,
     steps:steps(),success:success(),failure:failure(),finally:finish().length?finish():undefined});
 }

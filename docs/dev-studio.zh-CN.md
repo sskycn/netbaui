@@ -1,6 +1,6 @@
 # NetbaUI Studio 开发后台
 
-[English](dev-studio.md) · [精简版 App Shell](app-shell.zh-CN.md#从空白工作台开始) · [原生编译器](compiler-rust.zh-CN.md)
+[English](dev-studio.md) · [精简版 App Shell](app-shell.zh-CN.md#从空白工作台开始) · [原生编译器](compiler-rust.zh-CN.md) · [业务模块与扩展](studio-modules.zh-CN.md)
 
 Studio 随 `netbaui dev` 和 `netbaui-rs dev` 启动。可以调整项目主题，也可以从文件或 URL 导入接口文档，生成和同步后台操作页面。在已安装匹配 CLI 的环境里运行以下命令。
 

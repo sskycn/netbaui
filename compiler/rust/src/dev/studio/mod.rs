@@ -303,6 +303,13 @@ impl Studio {
                             "/inventory.js" => ("text/javascript", include_bytes!("inventory.js")),
                             "/content.js" => ("text/javascript", include_bytes!("content.js")),
                             "/data.js" => ("text/javascript", include_bytes!("data.js")),
+                            "/modules.js" => ("text/javascript", include_bytes!("modules.js")),
+                            "/module-model.js" => {
+                                ("text/javascript", include_bytes!("module-model.js"))
+                            }
+                            "/module-templates.js" => {
+                                ("text/javascript", include_bytes!("module-templates.js"))
+                            }
                             "/transfer.js" => ("text/javascript", include_bytes!("transfer.js")),
                             "/data-ui.js" => ("text/javascript", include_bytes!("data-ui.js")),
                             "/flow.js" => ("text/javascript", include_bytes!("flow.js")),

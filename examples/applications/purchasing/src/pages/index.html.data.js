@@ -45,6 +45,15 @@ const pageData = {
       "value": 0
     },
     {
+      "name": "limit",
+      "type": "state",
+      "value": "50"
+    },
+    {
+      "name": "state",
+      "type": "state"
+    },
+    {
       "name": "catalog",
       "type": "api",
       "url": "/api/catalog",
@@ -70,8 +79,12 @@ const pageData = {
       "url": "/api/applications",
       "method": "GET",
       "manual": false,
+      "position": "offset",
+      "first": 0,
       "params": {
         "q": "$search",
+        "status": "$state",
+        "limit": "$limit",
         "offset": "$offset"
       },
       "body": {},
@@ -163,6 +176,7 @@ const pageData = {
           "op": "lookup",
           "left": "product",
           "right": "price",
+          "snapshot": "priceChange",
           "required": true
         },
         {
@@ -176,7 +190,8 @@ const pageData = {
           "required": true,
           "total": true
         }
-      ]
+      ],
+      "incremental": true
     },
     {
       "source": "people",
@@ -203,6 +218,16 @@ const pageData = {
     {
       "source": "offset",
       "target": "offset",
+      "kind": "value"
+    },
+    {
+      "source": "limit",
+      "target": "limit",
+      "kind": "value"
+    },
+    {
+      "source": "state",
+      "target": "state",
       "kind": "value"
     },
     {
@@ -253,6 +278,35 @@ const pageData = {
       "target": "decision",
       "kind": "show",
       "path": "canDecide"
+    },
+    {
+      "source": "doc",
+      "target": "history",
+      "kind": "table",
+      "path": "history",
+      "key": "version,actor,action,note",
+      "search": false,
+      "pagination": false,
+      "titles": {
+        "version": "版本",
+        "actor": "处理人",
+        "action": "动作",
+        "note": "意见"
+      },
+      "labels": {
+        "empty": "暂无记录",
+        "pageSize": "每页条数",
+        "previous": "上一页",
+        "next": "下一页",
+        "page": "第",
+        "total": "共",
+        "records": "条记录",
+        "select": "选择",
+        "selected": "条已选",
+        "clearSelection": "取消选择",
+        "search": "搜索",
+        "noResults": "没有匹配记录"
+      }
     },
     {
       "source": "doc",
@@ -350,9 +404,24 @@ const pageData = {
   ],
   "events": [
     {
+      "target": "prices",
+      "on": "click",
+      "policy": "ignore",
+      "lock": "desk",
+      "steps": [
+        {
+          "kind": "refresh",
+          "target": "catalog"
+        }
+      ],
+      "success": [],
+      "failure": []
+    },
+    {
       "target": "desk",
       "on": "load",
       "policy": "ignore",
+      "lock": "desk",
       "steps": [
         {
           "kind": "refresh",
@@ -386,6 +455,7 @@ const pageData = {
       "target": "new",
       "on": "click",
       "policy": "ignore",
+      "lock": "desk",
       "steps": [
         {
           "kind": "refresh",
@@ -419,7 +489,12 @@ const pageData = {
       "target": "open",
       "on": "click",
       "policy": "ignore",
+      "lock": "desk",
       "steps": [
+        {
+          "kind": "refresh",
+          "target": "catalog"
+        },
         {
           "kind": "refresh",
           "target": "load"
@@ -452,6 +527,7 @@ const pageData = {
       "target": "draft",
       "on": "click",
       "policy": "ignore",
+      "lock": "desk",
       "steps": [
         {
           "kind": "set",
@@ -494,6 +570,7 @@ const pageData = {
       "target": "submit",
       "on": "click",
       "policy": "ignore",
+      "lock": "desk",
       "steps": [
         {
           "kind": "set",
@@ -536,6 +613,7 @@ const pageData = {
       "target": "approve",
       "on": "click",
       "policy": "ignore",
+      "lock": "desk",
       "steps": [
         {
           "kind": "set",
@@ -578,6 +656,7 @@ const pageData = {
       "target": "reject",
       "on": "click",
       "policy": "ignore",
+      "lock": "desk",
       "steps": [
         {
           "kind": "set",
@@ -755,7 +834,7 @@ function connect(s, resource, owned) {
     const body = s.method === 'GET' || !s.body ? undefined : map(s.body);
     const key = owned ? JSON.stringify({query, body}) : query.key;
     if (write && resource.get().status === 'loading') throw new DOMException('Already submitting', 'AbortError');
-    if (!write && refresh) resource.clear();
+    if (!write && refresh) { if (!s.position || resource.get().status !== 'loading' || resource.get().key !== key) resource.clear(); }
 
     const pending = resource.read(key);
     const cancel = () => {
@@ -774,7 +853,17 @@ function connect(s, resource, owned) {
   const update = snapshot => {
     let value, error = snapshot.error;
     if (snapshot.status === 'ready') {
-      try { value = extract(snapshot.data); } catch (e) { error = e; }
+      try { value = extract(snapshot.data);
+        if (s.position) {
+          const actual = read(snapshot.data, s.actual || s.position);
+          if (s.pageTotal) set(s.pageTotal, snapshot.data?.total);
+          if (actual != null) {
+            if (!Number.isSafeInteger(actual) || actual < s.first) throw new Error('Invalid page position');
+            syncing = true;
+            try { set(s.params[s.position].slice(1), actual); } finally { syncing = false; }
+          }
+        }
+       } catch (e) { error = e; }
     }
     publish(name, value, error ? 'error' : snapshot.status);
     if (error) message(error.message || 'Request failed', name);
@@ -787,7 +876,8 @@ function connect(s, resource, owned) {
   resource.subscribe(update, {signal});
   if (!owned) update(resource.get());
   cleanups.push(() => { clearTimeout(timer); if (owned) resource.destroy(); });
-  return task(() => {
+  let syncing = false;
+  const reload = task(() => {
     const run = () => load(name).catch(ignore);
     if (s.debounce) {
       clearTimeout(timer);
@@ -795,6 +885,7 @@ function connect(s, resource, owned) {
       timer = setTimeout(run, s.debounce);
     } else run();
   }, 1);
+  return () => { if (!syncing) reload(); };
 }
 
 function bind(b, update) {
@@ -886,23 +977,30 @@ state("selected", pageData.sources[4].value);
 state("mode", pageData.sources[5].value);
 state("search", pageData.sources[6].value);
 state("offset", pageData.sources[7].value);
-state("catalog", pageData.sources[8].value);
-const reload8 = connect(pageData.sources[8], createResource(async (key, {signal}) => send(pageData.sources[8], JSON.parse(key), signal), {maxAge: 0}), true);
-state("people", pageData.sources[9].value);
-const reload9 = connect(pageData.sources[9], createResource(async (key, {signal}) => send(pageData.sources[9], JSON.parse(key), signal), {maxAge: 0}), true);
-state("list", pageData.sources[10].value);
+state("limit", pageData.sources[8].value);
+state("state", pageData.sources[9].value);
+state("catalog", pageData.sources[10].value);
 const reload10 = connect(pageData.sources[10], createResource(async (key, {signal}) => send(pageData.sources[10], JSON.parse(key), signal), {maxAge: 0}), true);
-state("fresh", pageData.sources[11].value);
+state("people", pageData.sources[11].value);
 const reload11 = connect(pageData.sources[11], createResource(async (key, {signal}) => send(pageData.sources[11], JSON.parse(key), signal), {maxAge: 0}), true);
-state("load", pageData.sources[12].value);
+state("list", pageData.sources[12].value);
 const reload12 = connect(pageData.sources[12], createResource(async (key, {signal}) => send(pageData.sources[12], JSON.parse(key), signal), {maxAge: 0}), true);
-state("write", pageData.sources[13].value);
+state("fresh", pageData.sources[13].value);
 const reload13 = connect(pageData.sources[13], createResource(async (key, {signal}) => send(pageData.sources[13], JSON.parse(key), signal), {maxAge: 0}), true);
-state("decide", pageData.sources[14].value);
+state("load", pageData.sources[14].value);
 const reload14 = connect(pageData.sources[14], createResource(async (key, {signal}) => send(pageData.sources[14], JSON.parse(key), signal), {maxAge: 0}), true);
-watch("search", reload10);
-watch("offset", reload10);
-const syncRows0 = detailRows(element("lines"), pageData.bindings[0], rows => set("rows", rows), signal, get);
+state("write", pageData.sources[15].value);
+const reload15 = connect(pageData.sources[15], createResource(async (key, {signal}) => send(pageData.sources[15], JSON.parse(key), signal), {maxAge: 0}), true);
+state("decide", pageData.sources[16].value);
+const reload16 = connect(pageData.sources[16], createResource(async (key, {signal}) => send(pageData.sources[16], JSON.parse(key), signal), {maxAge: 0}), true);
+watch("search", () => set("offset", 0));
+watch("state", () => set("offset", 0));
+watch("limit", () => set("offset", 0));
+watch("search", reload12);
+watch("state", reload12);
+watch("limit", reload12);
+watch("offset", reload12);
+const syncRows0 = detailRows(element("lines"), pageData.bindings[0], null, signal, get);
 bind(pageData.bindings[0], (el, value) => syncRows0(value));
 watch("catalog", task(syncRows0.options, 2));
 bind(pageData.bindings[1], (el, value, status, b) => { options(el, value, b); });
@@ -910,39 +1008,40 @@ bind(pageData.bindings[2], (el, value, status, b) => { control(el, value, b); })
 bind(pageData.bindings[3], (el, value, status, b) => { control(el, value, b); });
 bind(pageData.bindings[4], (el, value, status, b) => { control(el, value, b); });
 bind(pageData.bindings[5], (el, value, status, b) => { control(el, value, b); });
-bind(pageData.bindings[6], (el, value, status, b) => { el.textContent = String(value ?? ""); });
-bind(pageData.bindings[7], (el, value, status, b) => { el.textContent = String(value ?? ""); });
+bind(pageData.bindings[6], (el, value, status, b) => { control(el, value, b); });
+bind(pageData.bindings[7], (el, value, status, b) => { control(el, value, b); });
 bind(pageData.bindings[8], (el, value, status, b) => { el.textContent = String(value ?? ""); });
 bind(pageData.bindings[9], (el, value, status, b) => { el.textContent = String(value ?? ""); });
 bind(pageData.bindings[10], (el, value, status, b) => { el.textContent = String(value ?? ""); });
-bind(pageData.bindings[11], (el, value, status, b) => { visible(el, b.equals == null ? !!value : String(value) === b.equals); });
-bind(pageData.bindings[12], (el, value, status, b) => { visible(el, b.equals == null ? !!value : String(value) === b.equals); });
+bind(pageData.bindings[11], (el, value, status, b) => { el.textContent = String(value ?? ""); });
+bind(pageData.bindings[12], (el, value, status, b) => { el.textContent = String(value ?? ""); });
 bind(pageData.bindings[13], (el, value, status, b) => { visible(el, b.equals == null ? !!value : String(value) === b.equals); });
-bind(pageData.bindings[14], (el, value, status, b) => { table(el, value, b); });
-bind(pageData.bindings[15], (el, value, status, b) => { table(el, value, b); });
-bind(pageData.bindings[16], (el, value, status, b) => { el.textContent = String(value ?? ""); });
-bind(pageData.bindings[17], (el, value, status, b) => { el.textContent = String(value ?? ""); });
-bind(pageData.bindings[18], (el, value, status, b) => { visible(el, status === "error"); });
-bind(pageData.bindings[19], (el, value, status, b) => { visible(el, status === "error"); });
-bind(pageData.bindings[20], (el, value, status, b) => { visible(el, status === "error"); });
+bind(pageData.bindings[14], (el, value, status, b) => { visible(el, b.equals == null ? !!value : String(value) === b.equals); });
+bind(pageData.bindings[15], (el, value, status, b) => { visible(el, b.equals == null ? !!value : String(value) === b.equals); });
+bind(pageData.bindings[16], (el, value, status, b) => { table(el, value, b); });
+bind(pageData.bindings[17], (el, value, status, b) => { table(el, value, b); });
+bind(pageData.bindings[18], (el, value, status, b) => { table(el, value, b); });
+bind(pageData.bindings[19], (el, value, status, b) => { el.textContent = String(value ?? ""); });
+bind(pageData.bindings[20], (el, value, status, b) => { el.textContent = String(value ?? ""); });
 bind(pageData.bindings[21], (el, value, status, b) => { visible(el, status === "error"); });
+bind(pageData.bindings[22], (el, value, status, b) => { visible(el, status === "error"); });
+bind(pageData.bindings[23], (el, value, status, b) => { visible(el, status === "error"); });
+bind(pageData.bindings[24], (el, value, status, b) => { visible(el, status === "error"); });
 const handle0 = actionRunner("ignore", async (event, inputValue, signal, executionId) => {
+  const lock = element("desk"); if (lock.inert) return; lock.inert = true;
   let result, pending;
   try {
-    pending = "fresh"; result = await load(pending, true, event, signal); pending = undefined; if (signal.aborted) return;
-    set("doc", resolve(pageData.events[0].steps[1].value, event, result)); if (signal.aborted) return;
-    set("rows", resolve(pageData.events[0].steps[2].value, event, result)); if (signal.aborted) return;
-    set("person", resolve(pageData.events[0].steps[3].value, event, result)); if (signal.aborted) return;
-    set("note", resolve(pageData.events[0].steps[4].value, event, result)); if (signal.aborted) return;
+    pending = "catalog"; result = await load(pending, true, event, signal); pending = undefined; if (signal.aborted) return;
 
   } catch (error) {
     if (signal.aborted || error?.name === "AbortError") return;
     result = error?.message || String(error);
     message(result, pending);
-  }
+  } finally { lock.inert = false;  }
 }, signal, error => message(error.message));
-handle0();
+listen("prices", "click", event => { handle0(event); });
 const handle1 = actionRunner("ignore", async (event, inputValue, signal, executionId) => {
+  const lock = element("desk"); if (lock.inert) return; lock.inert = true;
   let result, pending;
   try {
     pending = "fresh"; result = await load(pending, true, event, signal); pending = undefined; if (signal.aborted) return;
@@ -955,13 +1054,14 @@ const handle1 = actionRunner("ignore", async (event, inputValue, signal, executi
     if (signal.aborted || error?.name === "AbortError") return;
     result = error?.message || String(error);
     message(result, pending);
-  }
+  } finally { lock.inert = false;  }
 }, signal, error => message(error.message));
-listen("new", "click", event => { handle1(event); });
+handle1();
 const handle2 = actionRunner("ignore", async (event, inputValue, signal, executionId) => {
+  const lock = element("desk"); if (lock.inert) return; lock.inert = true;
   let result, pending;
   try {
-    pending = "load"; result = await load(pending, true, event, signal); pending = undefined; if (signal.aborted) return;
+    pending = "fresh"; result = await load(pending, true, event, signal); pending = undefined; if (signal.aborted) return;
     set("doc", resolve(pageData.events[2].steps[1].value, event, result)); if (signal.aborted) return;
     set("rows", resolve(pageData.events[2].steps[2].value, event, result)); if (signal.aborted) return;
     set("person", resolve(pageData.events[2].steps[3].value, event, result)); if (signal.aborted) return;
@@ -971,32 +1071,33 @@ const handle2 = actionRunner("ignore", async (event, inputValue, signal, executi
     if (signal.aborted || error?.name === "AbortError") return;
     result = error?.message || String(error);
     message(result, pending);
-  }
+  } finally { lock.inert = false;  }
 }, signal, error => message(error.message));
-listen("open", "click", event => { handle2(event); });
+listen("new", "click", event => { handle2(event); });
 const handle3 = actionRunner("ignore", async (event, inputValue, signal, executionId) => {
+  const lock = element("desk"); if (lock.inert) return; lock.inert = true;
   let result, pending;
   try {
-    set("mode", resolve(pageData.events[3].steps[0].value, event, result)); if (signal.aborted) return;
-    flush(); if (!syncRows0.reportValidity()) return; pending = "write"; result = await load(pending, false, event, signal); pending = undefined; if (signal.aborted) return;
+    pending = "catalog"; result = await load(pending, true, event, signal); pending = undefined; if (signal.aborted) return;
+    pending = "load"; result = await load(pending, true, event, signal); pending = undefined; if (signal.aborted) return;
     set("doc", resolve(pageData.events[3].steps[2].value, event, result)); if (signal.aborted) return;
     set("rows", resolve(pageData.events[3].steps[3].value, event, result)); if (signal.aborted) return;
     set("person", resolve(pageData.events[3].steps[4].value, event, result)); if (signal.aborted) return;
     set("note", resolve(pageData.events[3].steps[5].value, event, result)); if (signal.aborted) return;
-    pending = "list"; result = await load(pending, true, event, signal); pending = undefined; if (signal.aborted) return;
 
   } catch (error) {
     if (signal.aborted || error?.name === "AbortError") return;
     result = error?.message || String(error);
     message(result, pending);
-  }
+  } finally { lock.inert = false;  }
 }, signal, error => message(error.message));
-listen("draft", "click", event => { handle3(event); });
+listen("open", "click", event => { handle3(event); });
 const handle4 = actionRunner("ignore", async (event, inputValue, signal, executionId) => {
+  const lock = element("desk"); if (lock.inert) return; lock.inert = true;
   let result, pending;
   try {
     set("mode", resolve(pageData.events[4].steps[0].value, event, result)); if (signal.aborted) return;
-    flush(); if (!syncRows0.reportValidity()) return; pending = "write"; result = await load(pending, false, event, signal); pending = undefined; if (signal.aborted) return;
+    flush(); if (!syncRows0.reportValidity()) return; set("rows", syncRows0.snapshot()); pending = "write"; result = await load(pending, false, event, signal); pending = undefined; if (signal.aborted) return;
     set("doc", resolve(pageData.events[4].steps[2].value, event, result)); if (signal.aborted) return;
     set("rows", resolve(pageData.events[4].steps[3].value, event, result)); if (signal.aborted) return;
     set("person", resolve(pageData.events[4].steps[4].value, event, result)); if (signal.aborted) return;
@@ -1007,14 +1108,15 @@ const handle4 = actionRunner("ignore", async (event, inputValue, signal, executi
     if (signal.aborted || error?.name === "AbortError") return;
     result = error?.message || String(error);
     message(result, pending);
-  }
+  } finally { lock.inert = false;  }
 }, signal, error => message(error.message));
-listen("submit", "click", event => { handle4(event); });
+listen("draft", "click", event => { handle4(event); });
 const handle5 = actionRunner("ignore", async (event, inputValue, signal, executionId) => {
+  const lock = element("desk"); if (lock.inert) return; lock.inert = true;
   let result, pending;
   try {
     set("mode", resolve(pageData.events[5].steps[0].value, event, result)); if (signal.aborted) return;
-    pending = "decide"; result = await load(pending, false, event, signal); pending = undefined; if (signal.aborted) return;
+    flush(); if (!syncRows0.reportValidity()) return; set("rows", syncRows0.snapshot()); pending = "write"; result = await load(pending, false, event, signal); pending = undefined; if (signal.aborted) return;
     set("doc", resolve(pageData.events[5].steps[2].value, event, result)); if (signal.aborted) return;
     set("rows", resolve(pageData.events[5].steps[3].value, event, result)); if (signal.aborted) return;
     set("person", resolve(pageData.events[5].steps[4].value, event, result)); if (signal.aborted) return;
@@ -1025,10 +1127,11 @@ const handle5 = actionRunner("ignore", async (event, inputValue, signal, executi
     if (signal.aborted || error?.name === "AbortError") return;
     result = error?.message || String(error);
     message(result, pending);
-  }
+  } finally { lock.inert = false;  }
 }, signal, error => message(error.message));
-listen("approve", "click", event => { handle5(event); });
+listen("submit", "click", event => { handle5(event); });
 const handle6 = actionRunner("ignore", async (event, inputValue, signal, executionId) => {
+  const lock = element("desk"); if (lock.inert) return; lock.inert = true;
   let result, pending;
   try {
     set("mode", resolve(pageData.events[6].steps[0].value, event, result)); if (signal.aborted) return;
@@ -1043,9 +1146,28 @@ const handle6 = actionRunner("ignore", async (event, inputValue, signal, executi
     if (signal.aborted || error?.name === "AbortError") return;
     result = error?.message || String(error);
     message(result, pending);
-  }
+  } finally { lock.inert = false;  }
 }, signal, error => message(error.message));
-listen("reject", "click", event => { handle6(event); });
+listen("approve", "click", event => { handle6(event); });
+const handle7 = actionRunner("ignore", async (event, inputValue, signal, executionId) => {
+  const lock = element("desk"); if (lock.inert) return; lock.inert = true;
+  let result, pending;
+  try {
+    set("mode", resolve(pageData.events[7].steps[0].value, event, result)); if (signal.aborted) return;
+    pending = "decide"; result = await load(pending, false, event, signal); pending = undefined; if (signal.aborted) return;
+    set("doc", resolve(pageData.events[7].steps[2].value, event, result)); if (signal.aborted) return;
+    set("rows", resolve(pageData.events[7].steps[3].value, event, result)); if (signal.aborted) return;
+    set("person", resolve(pageData.events[7].steps[4].value, event, result)); if (signal.aborted) return;
+    set("note", resolve(pageData.events[7].steps[5].value, event, result)); if (signal.aborted) return;
+    pending = "list"; result = await load(pending, true, event, signal); pending = undefined; if (signal.aborted) return;
+
+  } catch (error) {
+    if (signal.aborted || error?.name === "AbortError") return;
+    result = error?.message || String(error);
+    message(result, pending);
+  } finally { lock.inert = false;  }
+}, signal, error => message(error.message));
+listen("reject", "click", event => { handle7(event); });
 load("catalog").catch(ignore);
 load("people").catch(ignore);
 load("list").catch(ignore);

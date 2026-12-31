@@ -1,6 +1,6 @@
 # NetbaUI Studio
 
-[简体中文](dev-studio.zh-CN.md) · [Blank App Shell](app-shell.md#start-with-a-blank-workbench) · [Native compiler](compiler-rust.md)
+[简体中文](dev-studio.zh-CN.md) · [Blank App Shell](app-shell.md#start-with-a-blank-workbench) · [Native compiler](compiler-rust.md) · [Business modules and extensions](studio-modules.md)
 
 Studio is a local editor included with `netbaui dev` and `netbaui-rs dev`. Use it to adjust project styles, generate operation pages from a file or URL, and update the pages when the API changes.
 

@@ -63,7 +63,10 @@ export function handles(frame,commit,getModel,notice){
         }
         const coords=edge?[...el.parentNode.children].filter(n=>n!==el).concat(el.parentNode).flatMap(s=>{
           const r=s.getBoundingClientRect();
-          return vertical?[r.top,r.bottom]:[r.left,r.right];
+          if (!r.width || !r.height) return [];
+          const low=vertical?r.top:r.left,high=vertical?r.bottom:r.right;
+          // Cache center lines and matching sibling sizes once per gesture.
+          return [low,high,(low+high)/2,(vertical?start.top:start.left)+high-low];
         }):[];
         let props,raf,pending;
         function cancel(){
@@ -95,7 +98,7 @@ export function handles(frame,commit,getModel,notice){
               size=Math.round(initial+diff+snap-at);
               guide.style.cssText=vertical?'left:0;right:0;height:1px;top:'+snap*scale+'px':'top:0;bottom:0;width:1px;left:'+snap*scale+'px';
               surface.append(guide);
-            }else size=4*Math.round(size/4);
+            }else if(!edge || !raw || /px$/.test(raw))size=4*Math.round(size/4);
           }
           size=Math.max(prop==='margin'?-1024:0,Math.min(8192,size));
           let next=flex?flex(size):resized(track?.value || raw,size,initial,el,vertical);

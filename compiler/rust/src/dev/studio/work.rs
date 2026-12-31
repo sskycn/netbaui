@@ -24,8 +24,13 @@ pub(super) fn source_file(entry: &str) -> bool {
     // Do not expose arbitrary JSON (environment files, exports or secrets).
     if matches!(
         entry,
-        "application.json" | "application.routes.json" | "sitemap.xml" | "feed.xml"
-    ) || (entry.starts_with("content/") && entry.ends_with(".md"))
+        "application.json"
+            | "modules.json"
+            | "application.routes.json"
+            | "sitemap.xml"
+            | "feed.xml"
+    ) || (entry.starts_with("components/") && entry.ends_with(".html.bindings.json"))
+        || (entry.starts_with("content/") && entry.ends_with(".md"))
         || (entry.starts_with("data/routes/") && entry.ends_with(".json"))
     {
         return valid(entry);
@@ -284,7 +289,9 @@ fn transfer(ws: &Workspace, plan: &mut Plan, from: &str, to: &str, moving: bool)
             {
                 return Err("不能转移托管文件或非源码文件".into());
             }
-            if ownership.contains_key(&entry) || entry == "application.json" {
+            if ownership.contains_key(&entry)
+                || matches!(entry.as_str(), "application.json" | "modules.json")
+            {
                 return Err(format!("请通过应用管理调整生成文件 · {entry}"));
             }
             let text = source(ws, &entry)?.ok_or(CONFLICT)?;
@@ -298,6 +305,66 @@ fn transfer(ws: &Workspace, plan: &mut Plan, from: &str, to: &str, moving: bool)
                 plan.copies.push((old, hash(&text)));
             }
         }
+    }
+    Ok(())
+}
+
+// Keep the optional ownership manifest in the same reviewed, reversible
+// transaction. Never turn an edited file into an upgradeable generated file.
+fn track_module(ws: &Workspace, plan: &mut Plan, from: &str, to: Option<&str>) -> Result<()> {
+    if from.starts_with("components/")
+        && from.ends_with(".html")
+        && source(ws, &format!("{from}.bindings.json"))?.is_some()
+    {
+        return Err("业务组件包含绑定文件，请移动整个组件目录".into());
+    }
+    let Some(before) = source(ws, "modules.json")? else {
+        return Ok(());
+    };
+    let mut model: Value = serde_json::from_str(&before).map_err(|e| e.to_string())?;
+    if model["version"] != 1 {
+        return Err("无法更新模块版本".into());
+    }
+    let canonical = serde_json::to_string_pretty(&model).map_err(|e| e.to_string())? + "\n";
+    let folder = format!("{from}/");
+    let mut changed = false;
+    for item in model["modules"].as_array_mut().ok_or("缺少模块表")? {
+        let mut edits = Vec::new();
+        let files = item["files"].as_array_mut().ok_or("缺少模块文件表")?;
+        for entry in files.iter_mut() {
+            let old = entry.as_str().ok_or("无效的模块文件")?;
+            if old == from || old.starts_with(&folder) {
+                let dest = to.ok_or("请先在业务模块中解除归属")?;
+                let path = format!("{dest}{}", &old[from.len()..]);
+                edits.push((old.to_string(), path.clone()));
+                *entry = json!(path);
+            }
+        }
+        if !edits.is_empty() {
+            files.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+            if files.windows(2).any(|pair| pair[0] == pair[1]) {
+                return Err("模块文件路径冲突".into());
+            }
+        }
+        for (old, new) in edits {
+            if item["entry"] == old {
+                if !new.starts_with(&format!("{}/", ws.pages)) {
+                    return Err("模块入口应保留在页面目录".into());
+                }
+                item["entry"] = json!(new);
+            }
+            if let Some(generated) = item.get_mut("generated").and_then(Value::as_object_mut) {
+                generated.remove(&old);
+            }
+            changed = true;
+        }
+    }
+    if changed {
+        if before != canonical {
+            return Err("保留手写模块配置，请先在业务模块中调整文件归属".into());
+        }
+        let after = serde_json::to_string_pretty(&model).map_err(|e| e.to_string())? + "\n";
+        plan.patch(ws, "modules.json", before, after)?;
     }
     Ok(())
 }
@@ -436,6 +503,7 @@ fn candidate(ws: &Workspace, body: &[u8], index: Option<&mut super::links::Index
             }
             Operation::Remove { entry, digest } => {
                 super::publish::track_page(ws, &mut plan, &entry, None)?;
+                track_module(ws, &mut plan, &entry, None)?;
                 let text = if entry.starts_with("components/")
                     && entry.ends_with(".html")
                     && !ws.managed(&entry)
@@ -471,6 +539,7 @@ fn candidate(ws: &Workspace, body: &[u8], index: Option<&mut super::links::Index
                     .ok_or("预览不支持移动")?
                     .transfer(ws, &from, &to, &mut plan, true)?;
                 super::publish::track_page(ws, &mut plan, &from, Some(&to))?;
+                track_module(ws, &mut plan, &from, Some(&to))?;
             }
             Operation::Copy { from, to } => {
                 transfer(ws, &mut plan, &from, &to, false)?;

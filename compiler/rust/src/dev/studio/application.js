@@ -286,6 +286,10 @@ export async function application({tree,tabs,ask,commit,changed,notice}){
         if(current===revision)routing(panel,config,draw,generate({...config,routes:[],entry:'index.html'},articles,exists));
       },
       [admin?'登录与权限':'内容集合']:admin?access:content,
+      '业务模块':async()=>{
+        const {modules}=await import('./modules.js');
+        if(current===revision)await modules(panel,{tree,read,notify,commit:stage,button,details,field,select,download,digest});
+      },
       '组件版本':()=>library(panel,{tree,read,notify,commit:stage,button,details,field,select,download}),
       '构建与交付':()=>delivery(panel,{tree,exists,changed,notify})};
     for(const name of Object.keys(entries)){
@@ -299,11 +303,11 @@ export async function application({tree,tabs,ask,commit,changed,notice}){
   await draw();
   const answer=ask('应用管理',[root,error],'生成并审阅',[],true);
   const primary=document.querySelector('#actions .primary');
-  nav.addEventListener('click',()=>{primary.textContent=['组件版本','构建与交付'].includes(page)?'关闭':'生成并审阅';});
+  nav.addEventListener('click',()=>{primary.textContent=['组件版本','构建与交付','业务模块'].includes(page)?'关闭':'生成并审阅';});
   const result=await answer;
   cancelPreview?.();
   if(result==='apply' && pending)return commit(pending.files,[],[],pending.version);
-  if(result!=='yes' || page==='构建与交付' || page==='组件版本')return;
+  if(result!=='yes' || page==='构建与交付' || page==='组件版本' || page==='业务模块')return;
   if(tree.pages!=='pages' || tree.layouts!=='layouts')throw Error('模板需要 pages 和 layouts 目录');
   const articles=await collection();
   if(config.template!=='inventory')config.collection=Object.keys(articles).sort();

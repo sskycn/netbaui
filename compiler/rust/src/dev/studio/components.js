@@ -92,7 +92,7 @@ export async function extract({n,source,model,ask,field,relative,key}){
     edits.push({start:start-n.start,end:end-n.start,value:content});
   }
   const template=splice(source,edits);
-  return {entry,template,markup:tag(relative(model.entry,entry),params,slots.join('')),remember(notice){
+  return {entry,template,defaults,ids:[...ids.keys()],classes:[...new Set(part.flatMap(d=>d.attrs.class?.value.split(/\s+/) || []))],markup:tag(relative(model.entry,entry),params,slots.join('')),remember(notice){
     try{localStorage.setItem(key+'-params-'+entry,JSON.stringify(defaults));}
     catch{notice('无法保存参数偏好，组件源码已保留','warning');}
   }};
@@ -130,7 +130,7 @@ async function supplies(body){
   }
   return groups;
 }
-export async function instance({t,n,cmd,entry,ask,field,relative,openFile,tabs,project,key}){
+export async function instance({t,n,cmd,entry,unit,ask,field,relative,openFile,tabs,project,key}){
   const raw=t.text;
   if(n)entry=path(t.entry,n.attrs.src?.value);
   if(entry===t.entry)throw new Error('不能嵌套当前组件自身');
@@ -143,12 +143,15 @@ export async function instance({t,n,cmd,entry,ask,field,relative,openFile,tabs,p
   }
   const info=[node('p','','定义 · '+entry),node('p','','修改定义会影响 · '+(owners.join('、') || '暂无已知依赖'))];
   const names=new Set([...text.matchAll(reference)].map(m=>m[1]));
+  // Early extractions escaped the delimiters in ID attributes. The HTML
+  // parser decodes them before expansion, so recover those parameters too.
+  for(const m of text.matchAll(/(?:&#123;){2}nb:(element-id-\d+)(?:&#125;){2}/g))names.add(m[1]);
   const outlets=slots(doc);
   const body=n?slice(raw,n.inner,n.close):'';
   const provided=await supplies(body);
   const fields=new Map(),overrides=new Map();
-  let defaults={};
-  try{defaults=JSON.parse(localStorage.getItem(key+'-params-'+entry) || '{}') || {};}catch{}
+  let defaults=unit?.defaults || {};
+  if(!unit)try{defaults=JSON.parse(localStorage.getItem(key+'-params-'+entry) || '{}') || {};}catch{}
   const taken=new Set((await scan(raw)).ids);
   for(const k of names){
     if(k==='src')throw new Error('无效的参数名 src');
@@ -252,7 +255,13 @@ export async function instance({t,n,cmd,entry,ask,field,relative,openFile,tabs,p
     });
   }
   const next=splice(body,slotEdits);
-  if(!n)return tag(relative(t.entry,entry),params,next);
+  if(!n){
+    const source=tag(relative(t.entry,entry),params,next);
+    if(!unit)return source;
+    const names=new Map(unit.ids.map((id,i)=>[id,params['element-id-'+(i+1)]]));
+    if(new Set(names.values()).size!==names.size || [...names.values()].some(id=>!id))throw Error('请核对实例 ID 参数');
+    return {source,unit:{...unit,names,entry}};
+  }
   if(next!==body)changes.push({start:n.inner,end:n.close,value:next});
   return splice(slice(raw,n.start,n.end),changes.map(c=>({...c,start:c.start-n.start,end:c.end-n.start})));
 }

@@ -124,7 +124,9 @@ export function watch({signal, get}) {
   const update = () => {
     if (signal.aborted) return;
     previous.disabled = Number(get('current')) <= 1;
-    next.disabled = (get(document.querySelector('[data-page-source]').dataset.pageSource)?.length || 0) < 20;
+    const total = get('pageTotal');
+    next.disabled = Number.isSafeInteger(total) ? Number(get('current')) * 20 >= total
+      : (get(document.querySelector('[data-page-source]').dataset.pageSource)?.length || 0) < 20;
   };
   const observer = new MutationObserver(update);
   observer.observe(document.querySelector('[data-page-source]'), {childList:true,subtree:true});
@@ -138,10 +140,11 @@ export function watch({signal, get}) {
   const param=(key,value='')=>({name:key,key,type:'query',value});
   const current=bind('current','current');
   const params={view:'page',page:'$current',limit:20};
+  const position={position:'page',first:1,pageTotal:'pageTotal'};
   page('orders.html',header('单据中心','采购与销售')+
     '<form class="bar" method="get" id="filters"><label>单号或往来单位<input class="nb-input" name="term" id="term"></label><label>类型<select class="nb-select" name="kind" id="kind"><option value="">全部</option><option value="purchase">采购</option><option value="sale">销售</option></select></label><label>开始<input id="from" name="from" type="date"></label><label>结束<input id="to" name="to" type="date"></label><button class="nb-button">查询</button></form>'+panel(paged('master','orders'))+panel('<h2>单据明细</h2><p id="empty">请在主表选择单据</p>'+grid('detail'))+'<p id="missing">找不到此页面</p>',
-    [param('current',1),...['term','kind','from','to'].map(k=>param(k)),
-      query('orders',{params:{...params,q:'$term',kind:'$kind',from:'$from',to:'$to'}}),
+    [param('current',1),state('pageTotal',null),...['term','kind','from','to'].map(k=>param(k)),
+      query('orders',{...position,params:{...params,q:'$term',kind:'$kind',from:'$from',to:'$to'}}),
       query('orders',{name:'record',waitFor:'id',params:{view:'detail',id:'$route.params.id'}}),state('selected',null),{type:'route',name:'route',routes:[{path:'/orders.html',name:'list',title:'单据明细'},{path:'#/order/:id',name:'detail',title:'单据明细',params:[{name:'id',kind:'integer'}]}]},
       derive('matches','record',{filter:'id',filterValue:'$route.params.id',equal:true}),derive('lines','matches',{path:'0.lines'})],
     [current,table('master','orders',orderFields,{selection:'selected',rowKey:'id',pagination:false}),table('detail','lines',lineFields),
@@ -149,7 +152,7 @@ export function watch({signal, get}) {
     [...paging,{target:'master',on:'nb:selectionchange',when:'selected',steps:[step('navigate',undefined,'#/order/{selected}')],success:[],failure:[]}]);
   page('report.html',header('经营分析','统计报表')+'<div class="metrics">'+metric('可用库存 · 件','qty')+metric('库存金额 · 元','value')+metric('销售总额 · 元','sales')+metric('平均单价 · 元','avg')+'</div>'+panel('<h2>商品明细</h2>'+paged('items','products'))+
     panel('<button class="nb-button" id="by-category">按过账分类汇总</button>'+grid('category-totals')),
-    [query('categoriesReport',{manual:true,params:{view:'categories'}}),param('current',1),query('stock',{params:{view:'summary'}}),query('stock',{name:'products',params}),query('orders',{params:{view:'summary'}}),derive('sold','orders',{filter:'kind',equal:true,filterValue:'销售'}),derive('qty','stock',{select:'qty',compute:'sum'}),sum('value','stock','value'),sum('sales','sold','total'),
+    [query('categoriesReport',{manual:true,params:{view:'categories'}}),param('current',1),state('pageTotal',null),query('stock',{params:{view:'summary'}}),query('stock',{...position,name:'products',params}),query('orders',{params:{view:'summary'}}),derive('sold','orders',{filter:'kind',equal:true,filterValue:'销售'}),derive('qty','stock',{select:'qty',compute:'sum'}),sum('value','stock','value'),sum('sales','sold','total'),
       derive('avg','stock',{select:'price',compute:'average',precision:2,exact:true})],
     [table('category-totals','categoriesReport',contracts.categoriesReport.fields),bind('qty','qty'),bind('value','value'),bind('sales','sales'),bind('avg','avg'),current,table('items','products',itemFields,{pagination:false})],[...paging,event('by-category',[step('refresh','categoriesReport')])]);
   return files;

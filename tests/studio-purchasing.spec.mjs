@@ -62,12 +62,27 @@ serve(db, root/'dist', 0, Purchasing)
         await tab.locator('#open').click();
         await expect(tab.locator('#status')).toHaveText(status);
       }
+      const price=async value=>expect((await reviewer.request.patch(url+'api/products/1',{headers,data:{price:value}})).status()).toBe(204);
+      await price('0.20');
       await reopen(page,'草稿');
+      await expect(page.locator('#lines tfoot')).toContainText('3.65');
+      await expect(page.locator('#lines tbody')).toContainText('确认改为 0.20');
+      const product=page.locator('#lines tbody select').first();
+      await product.selectOption('2');
+      await product.selectOption('1');
+      await expect(page.locator('#lines tfoot')).toContainText('3.65');
+      await expect(page.locator('#lines tbody')).toContainText('确认改为 0.20');
+      await page.locator('#submit').click();
+      await expect(page.locator('#update-error')).toBeVisible();
+      await expect(page.locator('#status')).toHaveText('草稿');
+      await page.locator('#lines tbody button[data-nb-action=accept]').click();
+      await expect(page.locator('#lines tfoot')).toContainText('3.85');
       await page.locator('#submit').click();
       await expect(page.locator('#status')).toHaveText('待审批');
       await expect(page.locator('#edit')).toBeHidden();
+      await price('0.30');
       await reopen(reviewer,'待审批');
-      await expect(reviewer.locator('#amount')).toHaveText('3.65');
+      await expect(reviewer.locator('#amount')).toHaveText('3.85');
       await expect(reviewer.locator('#items thead')).toHaveText(/商品.*数量.*单价.*金额/);
       await expect(reviewer.locator('#requests thead')).toContainText('申请编号');
       await reviewer.locator('#note').fill('请补一件');
@@ -75,6 +90,8 @@ serve(db, root/'dist', 0, Purchasing)
       await expect(reviewer.locator('#status')).toHaveText('已驳回');
       await reopen(page,'已驳回');
       await expect(page.locator('#feedback')).toHaveText('请补一件');
+      await expect(page.locator('#lines tfoot')).toContainText('3.85');
+      await page.locator('#lines tbody button[data-nb-action=accept]').click();
       await page.locator('#lines tbody input').first().fill('3');
       await page.locator('#submit').click();
       await expect(page.locator('#status')).toHaveText('待审批');
@@ -88,10 +105,21 @@ serve(db, root/'dist', 0, Purchasing)
       expect((await send(reviewer,body)).status()).toBe(200);
       expect((await send(reviewer,{...body,mode:'reject',note:'late'})).status()).toBe(409);
       await reopen(page,'已通过');
-      await expect(page.locator('#amount')).toHaveText('3.75');
-      await expect(page.locator('#sum')).toHaveText('3.75');
+      await expect(page.locator('#amount')).toHaveText('4.35');
+      await expect(page.locator('#sum')).toHaveText('4.35');
+      await expect(page.locator('#history tbody tr')).toHaveCount(5);
+      const offsets=[];
+      page.on('request',req=>{
+        const url=new URL(req.url());
+        if(url.pathname==='/api/applications')offsets.push(url.searchParams.get('offset'));
+      });
+      await page.locator('#offset').fill('50');
+      await expect(page.locator('#offset')).toHaveValue('0');
+      await page.locator('#limit').selectOption('10');
+      await expect.poll(()=>offsets).toEqual(['50','0']);
       await page.locator('#query').fill('已驳回');
       await expect(page.locator('#count')).toHaveText('0');
+      expect(offsets).toEqual(['50','0','0']);
       expect(errors).toEqual([]);
     }finally{
       await reviewer.close();

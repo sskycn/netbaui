@@ -276,8 +276,8 @@ export function canvas({transfer,edit,select,openCode,notice,asset,keyboard,icon
         if(model!==expected || !active || preview)return;
         if(fragment.blocked || !fragment.nodes.some(n=>n.tag===tag))throw new Error('无法可靠识别片段，请切换到源码模式');
         source=uniqueFragment(source,fragment,model.ids,names);
-        if(item.from && (item.from!==model.entry || fragment.nodes.some(v=>v.tag==='nb-use'))){
-          related=await transfer({from:item.from,fragment,names,doc:model,nl});
+        if(item.unit || item.from && (item.from!==model.entry || fragment.nodes.some(v=>v.tag==='nb-use'))){
+          related=await transfer({from:item.from,unit:item.unit,fragment,names,doc:model,nl});
           if(!related || model!==expected || !active || preview)return;
         }
       }catch(e){return notice(e.message,'warning');}
