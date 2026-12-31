@@ -1,14 +1,13 @@
 // Compare native kits in isolated Fleetdesk checkouts, with no Node on the CLI PATH.
 // Usage: node scripts/review/reload.mjs /path/to/before/netbaui-rs /path/to/after/netbaui-rs
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from '@playwright/test';
 import { binary, root } from '../../compiler/src/native.mjs';
-import { development } from '../../tests/studio-workspace.mjs';
+import { development } from '../../tests/preview-workspace.mjs';
 
 const median = values => values.slice().sort((a,b)=>a-b)[Math.floor(values.length/2)];
 const read = path => readFileSync(path,'utf8');
@@ -19,7 +18,6 @@ async function measure(browser,kit) {
   const page = await browser.newPage();
   try {
     cpSync(join(root,'examples/applications/fleetdesk'),cwd,{recursive:true});
-    execFileSync(kit || binary,[...(kit ? [] : ['--ui-root',root]),'openapi','--write'],{cwd,env});
     await development(cwd,async (_,base)=>{
       const source = join(cwd,'src/assets/shell.css');
       const original = read(source);

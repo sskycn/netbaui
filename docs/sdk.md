@@ -2,7 +2,7 @@
 
 Use the netbaui-compiler crate with the project feature, pinned to a Git
 revision. The default feature set remains a standalone HTML compiler.
-See [the standalone consumer](../compiler/rust/tests/sdk.rs) for a complete example.
+See [the standalone consumer](https://github.com/sskycn/netbaui/blob/6e769735ed501847665e7777aefc0e3062d4f13d/compiler/rust/tests/sdk.rs) for a complete example.
 
 * Use runtime_assets at packaging time. Write its relative paths beneath a new
   UI directory and pass that directory as ProjectOptions.ui_root. It contains

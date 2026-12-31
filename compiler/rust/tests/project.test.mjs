@@ -472,7 +472,7 @@ async function listen(port=0) {
   return socket;
 }
 
-test('Studio reviews custom roots in isolation, rejects stale writes and stays out of production',watchTest,async t=>{
+test('dev supports preview-only operation without a Studio installation',watchTest,async t=>{
   const f = fixture();
   f.put('netbaui.config.json',JSON.stringify({src:'web',pages:'views',layouts:'parts',assets:'styles'}));
   const original = '<!doctype html><html><head><title>Home</title></head><body>Home</body></html>';
@@ -486,48 +486,22 @@ test('Studio reviews custom roots in isolation, rejects stale writes and stays o
   assert(!plain.lines.some(line=>line.includes('Studio')));
   await plain.stop('SIGTERM');
   const dev = start(t,f,...args);
-  const editor = (await dev.next(/^NetbaUI Studio: /)).split(' ').at(-1);
-  const app = await dev.next(/^http:/);
   await dev.next(/^Verified/);
-  assert.match(editor,/^http:\/\/127\.0\.0\.1:\d+\/$/);
-  const html = await (await fetch(editor)).text();
-  const session = html.match(/name="studio-token" content="([a-f0-9]+)"/)[1];
-  const headers = {'Content-Type':'application/json','X-Netba-Studio':session,Origin:new URL(editor).origin};
-  const call = async (path,body={},expected=200,options=headers)=>{
-    const result = await fetch(editor+path,{method:'POST',headers:options,body:JSON.stringify(body)});
-    const text = await result.text();
-    assert.equal(result.status,expected,text.slice(0,200));
-    return expected===403 ? text : JSON.parse(text);
-  };
-  assert.equal((await fetch(app+'apply',{method:'POST'})).status,405);
-  await call('plan',{},403,{...headers,Origin:new URL(app).origin});
-  await call('plan',{},403,{...headers,'X-Netba-Studio':''});
-  await call('document',{},403,{...headers,Origin:new URL(app).origin});
-  await call('document',{},403,{...headers,'X-Netba-Studio':''});
-  await call('document',{url:'file:///spec.yaml'},422);
-  assert.equal((await call('document',{url:editor+'example.json'})).format,'JSON');
-  const {revision} = await call('state');
-  const theme = {mode:'light',density:'normal',font:'serif',radius:8,padding:24,sidebar:224,size:14,colors:{primary:['#2563eb','#92bbff']}};
-  const draft = { revision, theme, menu:false, attach:true };
-  const first = await call('plan',draft);
-  const path = 'web/styles/generated/theme.css';
-  assert(first.changes.some(c=>c.file===path));
+  assert(!dev.lines.some(line=>line.includes('Studio')));
+  await dev.stop('SIGTERM');
   assert(!existsSync(f.path('.netbaui/studio.json')));
-  assert(!existsSync(f.path(path)));
-  f.put('web/views/index.html',original+'\n');
-  await call('apply',{id:first.id},409);
-  assert(!existsSync(f.path(path)));
-  assert.equal(f.read('web/views/index.html'),original+'\n');
-  await call('plan',{...draft,theme:{...theme,colors:{unknown:['#000000','#ffffff']}}},409);
-  const second = await call('plan',draft);
-  await call('apply',{id:second.id});
-  await call('apply',{id:second.id},409);
-  assert.match(f.read(path),/--nb-color-primary/);
-  assert.match(f.read('web/views/index.html'),/\.\.\/styles\/generated\/theme\.css/);
-  assert.ok(existsSync(f.path('.netbaui/studio.json')));
-  await dev.stop('SIGINT');
-  f.run(['build','--manifest']);
-  assert.doesNotMatch(JSON.stringify(f.manifest()),/studio|example\.json|SESSION_TOKEN/i);
+});
+
+test('optional editor commands require a companion and preserve arguments',()=>{
+  const call=(bin,args)=>spawnSync(binary,args,{cwd:work,encoding:'utf8',
+    env:{PATH:'',NETBASTUDIO_BIN:bin},timeout:5000});
+  for (const cmd of ['openapi','upgrade','studio','publish','content']) {
+    const absent=call(join(work,'missing'),[cmd]);
+    assert.equal(absent.status,1);
+    assert.match(absent.stderr,/NETBASTUDIO_BIN/);
+  }
+  assert.match(call(binary,['dev']).stderr,/NETBASTUDIO_BIN/);
+  assert.match(call('./netbastudio',['studio','a']).stderr,/NETBASTUDIO_BIN/);
 });
 
 test('dev serves the published base, switches roots on config replacement and releases its port',watchTest,async t => {

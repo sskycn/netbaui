@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { studioHeaders, workspace } from './studio-workspace.mjs';
+import { workspace } from './preview-workspace.mjs';
 
 test.use({javaScriptEnabled:true});
 
 test('dev --reload keeps inputs across CSS edits and reloads changed markup',async ({page})=>{
-  await workspace(async (studio,preview,cwd)=>{
+  await workspace(async (log,preview,cwd)=>{
     const css=join(cwd,'src/assets/live.css');
     const html=join(cwd,'src/pages/refresh.html');
     const built=join(cwd,'dist/refresh.html');
@@ -35,11 +35,7 @@ test('dev --reload keeps inputs across CSS edits and reloads changed markup',asy
     expect(downloads).toBe(1);
     writeFileSync(html,'<nb-include src="../missing.html"></nb-include>');
     // Wait for the rejection itself, independent of watcher timing.
-    const headers=await studioHeaders(studio);
-    await expect.poll(async()=>{
-      const state=await page.request.post(studio+'state',{headers,data:{}});
-      return (await state.json()).error;
-    }).toContain('missing.html');
+    await expect.poll(log).toContain('missing.html');
     expect(await (await page.request.get(url)).text()).toBe(revision);
     await expect(heading).toHaveText('Before');
     writeFileSync(html,source.replace('Before','After'));

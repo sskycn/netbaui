@@ -40,7 +40,7 @@ try {
   const result={versions:cases.map(c=>c.version),milliseconds:{}};
   for(const [name,args] of [
     ['clean',['build','--manifest']],['restart',['build','--manifest']],
-    ['check',['check','--json']],['openapi',['openapi','operations.yaml','--list','--json']],
+    ['check',['check','--json']],
     ['edit',['build','--manifest']]
   ]) {
     const samples=[[],[]];

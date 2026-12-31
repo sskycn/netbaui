@@ -941,7 +941,6 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "ctrlc",
- "getrandom 0.4.4",
  "indexmap",
  "netbaui-encoding",
  "notify",

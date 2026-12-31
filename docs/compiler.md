@@ -130,8 +130,8 @@ Invoke `node "$cli"` in the project or `pnpm netbaui` in the checkout. A success
 | `release DIRECTORY` | Build with a manifest, verify, then install a new directory. Add `--ssr FILE` for private route checks. |
 | `analyze` | Perform the same checks and print expansion counts, shared types, per-page dependencies, asset reasons, script-free pages and bytes. |
 | `watch` | Build, then watch the source tree. |
-| `dev` | Watch and serve the output tree. Only `dev --reload` injects the refresh module. [Studio](dev-studio.md) runs separately on a loopback port. Use `dev --no-studio` to disable it. |
-| [`openapi`](openapi-cli.md) | Preview pages and requests from local files or URLs. Add `--menu` for navigation, `--write` to apply, or `--check --json` in CI. Checks exit with 0 when clean, 2 for pending changes and 1 on error. |
+| `dev` | Watch and serve the output tree. Only `dev --reload` injects the refresh module. [Studio](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.md) runs separately on a loopback port when installed and configured via NETBASTUDIO_BIN. Use `dev --no-studio` to disable it. |
+| [`openapi`](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.md) | Requires Netba Studio. Preview pages and requests from local files or URLs. Add `--menu` for navigation, `--write` to apply, or `--check --json` in CI. Checks exit with 0 when clean, 2 for pending changes and 1 on error. |
 | [`serve`](serve-cli.md) | Serve a completed `build --manifest` release. The alias `preview` accepts the same options. Use `--ssr FILE` to render templates with application data on selected routes. Add `--check` to validate without opening a port. |
 | `--help`, `--version` | Display usage or the checkout version. |
 

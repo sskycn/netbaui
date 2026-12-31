@@ -6,7 +6,7 @@
     "type": "git",
     "url": "git+https://github.com/sskycn/netbaui.git"
   },
-  "description": "NetbaUI front-end toolkit for native Web projects with independent UI components, Rust compiler and Studio",
+  "description": "NetbaUI front-end toolkit for native Web projects with independent UI components and a Rust compiler",
   "packageManager": "pnpm@12.4.1",
   "type": "module",
   "files": [
@@ -112,7 +112,6 @@
     "review:api": "node scripts/review/inventory.mjs",
     "review:profile": "node scripts/review/profile.mjs",
     "benchmark:details": "node scripts/benchmark-details.mjs",
-    "benchmark:studio": "node scripts/benchmark-studio.mjs --check",
     "benchmark:workflow": "node scripts/review/workflow.mjs",
     "benchmark:review": "node scripts/review/benchmark.mjs",
     "benchmark:forms": "pnpm build && node scripts/benchmark-forms.mjs",

@@ -20,11 +20,11 @@ Open [the login page](http://127.0.0.1:8080/login.html). An empty database has n
 
 ## Edit and verify
 
-1. Run `netbaui-rs dev` and open the workbench. The **数据** panel owns the recognized controller section of `src/pages/index.html.data.js`. Keep project hooks outside that section.
+1. Run `netbastudio dev` and open the workbench. The **数据** panel owns the recognized controller section of `src/pages/index.html.data.js`. Keep project hooks outside that section.
 2. The detail table writes to `rows`. Choices come from `catalog`. Product selection fills the price and multiplication computes a two-place line amount. Quantities are positive integers. The server independently checks the current price, unique products and total in integer cents.
 3. Select an approver and at least one item. Save, reload, select the row and reopen it. Submitting locks the request. A different, assigned administrator may approve or reject it. Rejection requires a reason. Reopen the returned request as its owner, edit and submit again. Query by status, name or ID. Totals cover all visible matches, with 50 headers by default and up to 200 per batch. Load lines on demand.
 4. A write includes the request ID and expected version. The server records the original payload in the same transaction. Replay of the most recent identical action is safe. A stale or changed action returns 409. Reload the list and verify before resubmitting. Session expiration requires signing in again. Approval records a decision and does not move stock.
-5. In a source checkout, run `pnpm build` and `pnpm exec playwright test tests/studio-purchasing.spec.mjs --project=chromium`. The test imports static layout into a new minimal project, drags in the detail table and configures 17 sources, 25 bindings and eight events using Studio controls. It compares the generated module with the checked-in source and exercises the two-account flow over real HTTP.
+5. In a [NetbaStudio](https://github.com/sskycn/NetbaStudio) checkout, run `pnpm build` and `pnpm exec playwright test tests/studio-purchasing.spec.mjs --project=chromium`. The test imports static layout into a new minimal project, drags in the detail table and configures 17 sources, 25 bindings and eight events using Studio controls. It compares the generated module with the checked-in source and exercises the two-account flow over real HTTP.
 
 ## Pricing and recovery
 

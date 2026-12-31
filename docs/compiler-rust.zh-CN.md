@@ -37,22 +37,24 @@ export NETBAUI_RS="$PWD/../netbaui-rs"
 
 ## 离线升级生成项目
 
+离线升级需要安装 [Netba Studio](https://github.com/sskycn/NetbaStudio)。
+
 在可信项目的副本中运行候选原生包，先保留旧包、源码备份和已验证的发布目录。暂停其他写入。配置路径自定义时，每一步都传入同一个 `--config FILE`。
 
 ```sh
-netbaui-rs upgrade --json
-netbaui-rs upgrade --write --expect "$PLAN_HASH" --json
-netbaui-rs upgrade --check
+netbastudio upgrade --json
+netbastudio upgrade --write --expect "$PLAN_HASH" --json
+netbastudio upgrade --check
 netbaui-rs test
 ```
 
-第一步读取版本 1 的 Studio 已存映射，在临时副本重新生成接口页面，报告文件名和摘要。核对后将这次的 `planHash` 填入 `PLAN_HASH`。没有已存接口页时仅检查项目。命令不下载接口文档、调用业务接口或安装新包。修改接口契约时另用 [OpenAPI 同步](openapi-cli.zh-CN.md)。`--check` 在无变化时返回 0，有待写入变更时返回 2，出错时返回 1。
+第一步读取版本 1 的 Studio 已存映射，在临时副本重新生成接口页面，报告文件名和摘要。核对后将这次的 `planHash` 填入 `PLAN_HASH`。没有已存接口页时仅检查项目。命令不下载接口文档、调用业务接口或安装新包。修改接口契约时另用 [OpenAPI 同步](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.zh-CN.md)。`--check` 在无变化时返回 0，有待写入变更时返回 2，出错时返回 1。
 
 可变更范围限于生成文件和 `.netbaui/studio.json`。手改冲突、缺少项目维护的入口、路径不安全或计划过期都会阻止写入。写入后检查失败会尝试恢复之前的内容，并报告并发修改。保存写入结果中的 `backup` 编号。`.netbaui/upgrades/` 含旧项目配置和发生变化的生成源码，请保存在本地并排除在提交和部署之外。单次序列化后的完整备份上限为 4 MiB，暂存支持最多 128 MiB 常规源码文件。另存独立备份以应对中断或磁盘故障。
 
 ```sh
-netbaui-rs upgrade --rollback "$BACKUP_ID" --json
-netbaui-rs upgrade --rollback "$BACKUP_ID" --write --expect "$RESTORE_HASH"
+netbastudio upgrade --rollback "$BACKUP_ID" --json
+netbastudio upgrade --rollback "$BACKUP_ID" --write --expect "$RESTORE_HASH"
 ```
 
 使用候选原生包，将回滚预览返回的**新** `planHash` 填入 `RESTORE_HASH`。回滚核对备份摘要、当前配置和每个受影响文件，恢复原始字节，仅移除本次升级新增且内容未变的文件，保留备份供复核。有冲突时手工合并。恢复后用旧包复验。此命令保留已安装的编译器、线上部署和手写适配器。参见[历史版本验证](workflow-increments.zh-CN.md)。
@@ -85,9 +87,9 @@ netbaui-rs dev --base /demo/
 
 使用 `netbaui-rs init my-app --template shell` 创建[空白工作台](app-shell.zh-CN.md#从空白工作台开始)，进入 `my-app` 后运行 `netbaui-rs dev`。需要[九页后台示例](app-shell.zh-CN.md#创建后台项目)时，使用 `netbaui-rs init my-admin --template admin`。省略目录参数时会在当前目录创建。可执行文件内置了两套模板的源码和各自的接入指南 `APP-SHELL.md`。使用 `--template workshop` 可创建 SSG 和 CSR 混合示例。检查、预览和构建需要配套的 UI 发行包。
 
-终端还会打印 [NetbaUI Studio](dev-studio.zh-CN.md) 的本机地址。只需预览应用时可运行 `netbaui-rs dev --no-studio`。
+[Netba Studio](https://github.com/sskycn/NetbaStudio) 已拆分为独立项目。使用 `netbastudio dev` 进行可视化设计。仅使用框架时，`netbaui-rs dev` 仍可构建并预览。兼容旧命令时，将环境变量 `NETBASTUDIO_BIN` 设为配套可执行文件的绝对路径，或把它与 netbaui-rs 放在同一目录并保留匹配的 ui/。此时 dev、studio、openapi、upgrade、content、publish 会转交给独立版。`dev --no-studio` 始终只启动应用预览。参阅 [Rust SDK](sdk.md)。
 
-运行 [`netbaui-rs openapi api.yaml --menu`](openapi-cli.zh-CN.md) 预览批量生成的页面、菜单和请求。加 `--write` 同步，或加 `--check --json` 在 CI 检查变更。原生 CLI 可直接处理本地文件和 HTTP(S) 地址，无需 Node.js 或开发服务器。
+运行 [`netbastudio openapi api.yaml --menu`](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.zh-CN.md) 预览批量生成的页面、菜单和请求。加 `--write` 同步，或加 `--check --json` 在 CI 检查变更。原生 CLI 可直接处理本地文件和 HTTP(S) 地址，无需 Node.js 或开发服务器。
 
 执行 `netbaui-rs build --manifest` 后，用 [`netbaui-rs serve`](serve-cli.zh-CN.md) 提供静态服务，不监听源码变化，也不启动 Studio。加 `--ssr netbaui.ssr.json` 即可按请求渲染 [`.nbhtml` 模板](ssr-templates.zh-CN.md)。部署只需可执行文件和站点产物。可选的路由文件放在发布目录外。
 

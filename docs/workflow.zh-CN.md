@@ -1,6 +1,6 @@
 # NetbaUI 前端开发流程
 
-[English](workflow.md) · [原生 CLI](compiler-rust.zh-CN.md) · [Studio](dev-studio.zh-CN.md)
+[English](workflow.md) · [原生 CLI](compiler-rust.zh-CN.md) · [Studio](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.zh-CN.md)
 
 最新进展见[26 项续验、范围与数据](workflow-increments.zh-CN.md)，覆盖跨进程构建、手写页面、交互分页与静态部署。
 
@@ -24,7 +24,7 @@ NetbaUI 是基于 Rust 和原生 Web 技术的一站式前端开发工具。使�
 
 ## 模块边界
 
-`src/` 独立提供 CSS、ES 模块和类型。Rust 核心负责 HTML、组合与组件展开。`project` 功能按需加入配置、依赖图、SWC 转换、分包、压缩和文件发布。`project/ssr` 负责模板计划，`serve` 只读取发布产物和外部私有路由。`dev/studio` 与 CLI 共用 OpenAPI 导入、生成与变更审阅。Node 入口保留兼容，生产构建可以直接使用原生工具包。
+`src/` 独立提供 CSS、ES 模块和类型。Rust 核心负责 HTML、组合与组件展开。`project` 功能按需加入配置、依赖图、SWC 转换、分包、压缩和文件发布。`project/ssr` 负责模板计划，`serve` 只读取发布产物和外部私有路由。[Netba Studio](https://github.com/sskycn/NetbaStudio) 通过[公开 SDK](sdk.md)使用编译器，负责 OpenAPI 导入、生成与变更审阅。Node 入口保留兼容，生产构建可以直接使用原生工具包。
 
 配置统一使用 `netbaui.config.json`，源码与输出分离。项目维护入口和业务适配器，生成器只管理独立文件。基线示例共 11 页，4 页零脚本。整站去重后原始 143,756 字节，Brotli 46,428 字节，Gzip 53,673 字节，含未压缩回退，不含清单。
 
@@ -100,7 +100,7 @@ netbaui-rs preview --out-dir site-v1
 1. 保存源码、手写修改、旧产物和配套工具。当前为私有发行包。核对压缩包校验值后解压到新目录，保留可执行文件旁的 ui/。可选 Node 包与 CI 使用同一版。检查 `netbaui-rs --version` 以及 NETBAUI_RS 指向。
 2. 普通 HTML、已有 CSS 类、控制器导入和项目配置可以继续使用。新增状态与请求模块按需引入。模板仍默认 SSR。早期使用 data-nb-ssr 占位符的项目需[迁移到 .nbhtml](ssr-templates.zh-CN.md)，私有路由独立保存，SSR 使用显式 base 和清单重建。
 3. Rust 调用者用结构体字面量创建 PageRecord 时需补上 `render: None`。清单读取器需接受可选 render 字段。渲染计划保持 v2，私有路由保持 v1，Node 桥接协议保持 1 并校验包版本。工具、UI 或清单不匹配时请配套升级并重建，避免手改版本字段。
-4. 共享新编辑器元数据前先升级团队和 CI 工具。若有批量配置，运行 `netbaui-rs openapi --batch netbaui.openapi.json` 查看计划，检查新增声明和本地差异，确认后加 --write。遇到归属冲突时先保留手写代码，在源码项目中处理。手写适配器和页面独立维护，CI 使用 --check。
+4. 共享新编辑器元数据前先升级团队和 CI 工具。若有批量配置，运行 `netbastudio openapi --batch netbaui.openapi.json` 查看计划，检查新增声明和本地差异，确认后加 --write。遇到归属冲突时先保留手写代码，在源码项目中处理。手写适配器和页面独立维护，CI 使用 --check。
 5. 运行 check、test、analyze 后发布到新目录，预览并验证导航与接口。回滚时使用整套旧工具、源码和产物。公开入口以 [API 清单](public-api.md) 为准，入口调整需同步兼容测试、清单审阅和迁移说明。
 
 已用 NetbaServer 0.1 的 `4c4c414` 和锁定的 NetbaRuntime `7769724` 在回环地址验证可选宿主示例。GET / 和 HEAD /index.html 返回 200，未知路径返回 404，POST / 返回 405。未修改外部服务配置。

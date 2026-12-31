@@ -6,14 +6,14 @@
 
 ## 启动
 
-解压原生包，保留同级的 `netbaui-rs` 和 `ui/`，把该目录加入 PATH。完整复制项目目录到工作位置，在副本内使用同一版工具执行以下命令。仓库示例仅包含生成输入，随附此项目的原生包已生成所有页面。再次同步相同内容时不会写文件。
+复制完整示例目录到工作区，保留已生成源码，运行 `netbaui-rs dev --reload` 预览。可选的契约同步和可视化编辑需要独立安装 [Netba Studio](https://github.com/sskycn/NetbaStudio)。
 
 ```sh
-netbaui-rs openapi operations.yaml --list
-netbaui-rs openapi
-netbaui-rs openapi --write
-netbaui-rs openapi --check
-netbaui-rs dev --reload
+netbastudio openapi operations.yaml --list
+netbastudio openapi
+netbastudio openapi --write
+netbastudio openapi --check
+netbastudio dev --reload
 ```
 
 打开终端显示的应用地址，保留 `/ops/` 前缀。另一个本机地址是 Studio。选择已保存的设备或工单页，调整字段、主题、操作，先查看变更再应用。编辑后重跑 `openapi --check`。把 `.netbaui/studio.json` 与生成源码一起保存。页面入口、与 `api.js` 同级的脚本和布局由项目维护，生成片段及请求模块通过契约或 Studio 更新。

@@ -18,7 +18,6 @@ async function measure(browser,source,kit) {
   let site;
   try {
     cpSync(join(root,source),cwd,{recursive:true});
-    if (fleet) run('openapi','--write');
     const analysis=run('analyze');
     assert.deepEqual(run('build').manifest,analysis.manifest);
     site=await startSite(kit || binary,cwd,{},[]);

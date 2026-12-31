@@ -20,11 +20,11 @@ python3 -B host.py --db ../requests.sqlite --root dist
 
 ## 编辑和验收
 
-1. 运行 `netbaui-rs dev` 打开工作台。**数据** 面板维护 `src/pages/index.html.data.js` 的可识别生成区。手写扩展请放在生成区外。
+1. 运行 `netbastudio dev` 打开工作台。**数据** 面板维护 `src/pages/index.html.data.js` 的可识别生成区。手写扩展请放在生成区外。
 2. 明细表写入 `rows`，通过 `catalog` 选择商品、回填单价、乘以正整数数量，并汇总两位金额。后端按当前价格、商品唯一性与数量独立核验，以整数分复算总额。
 3. 指定审批人，至少录入一项商品。暂存后刷新，选中列表记录并重新打开。提交后禁止继续编辑。只有被指派的其他管理员可批准或驳回。驳回必填理由。申请人可重新打开、修改并再次提交。按状态、人员或单号查询，统计覆盖有权查看的全部匹配记录，每批默认 50 条，接口上限 200 条，打开时再读取明细。
 4. 写入携带申请编号及预期版本。服务在同一事务中保留原请求，最近一次完全相同的请求可以安全重试。旧版本或同版本不同内容会返回 409。请刷新列表并核对，避免重新建单。会话过期后重新登录。审批只记录决定，不改变库存。
-5. 在源码仓库执行 `pnpm build` 和 `pnpm exec playwright test tests/studio-purchasing.spec.mjs --project=chromium`。测试从空白项目导入静态布局、拖入明细表，用面板配置 17 个数据源、25 个绑定及 8 个事件，比对生成源码，再通过实际 HTTP 服务验证两账号流程。
+5. 在 [NetbaStudio](https://github.com/sskycn/NetbaStudio) 仓库执行 `pnpm build` 和 `pnpm exec playwright test tests/studio-purchasing.spec.mjs --project=chromium`。测试从空白项目导入静态布局、拖入明细表，用面板配置 17 个数据源、25 个绑定及 8 个事件，比对生成源码，再通过实际 HTTP 服务验证两账号流程。
 
 ## 价格与恢复
 

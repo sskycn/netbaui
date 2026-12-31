@@ -2,9 +2,9 @@
 
 Run commands from the repository root. Rust builds the library and compiles sites. The browser loads plain CSS, JavaScript and static assets.
 
-Run `netbaui dev` to watch project sources, preview the published site and open [NetbaUI Studio](dev-studio.md) ([中文指南](dev-studio.zh-CN.md)) for theme editing and OpenAPI page generation. Use `--no-studio` to skip the local editor.
+[Netba Studio](https://github.com/sskycn/NetbaStudio) is installed separately. Use `netbastudio dev` for visual editing. The framework can build and preview with `netbaui-rs dev` alone. To keep old scripts, set `NETBASTUDIO_BIN` to the absolute executable path or install it beside netbaui-rs with matching ui/ assets. The CLI can then forward dev, studio, openapi, upgrade, content and publish. Use `dev --no-studio` for preview only. See the [Rust SDK](sdk.md).
 
-Use [Studio's visual editor](dev-studio.md#edit-a-batch-visually) or [`netbaui openapi`](openapi-cli.md) ([中文指南](openapi-cli.zh-CN.md)) for batch generation, menu integration and incremental sync. The [example batch](openapi-example/netbaui.openapi.json) combines [OpenAPI](openapi-example/projects.yaml) and [Swagger](openapi-example/teams.json). Check for pending changes in CI with `netbaui openapi --check --json`.
+Use [Studio's visual editor](https://github.com/sskycn/NetbaStudio/blob/main/docs/dev-studio.md#edit-a-batch-visually) or [`netbastudio openapi`](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.md) ([中文指南](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.zh-CN.md)) for batch generation, menu integration and incremental sync. The [example batch](openapi-example/netbaui.openapi.json) combines [OpenAPI](openapi-example/projects.yaml) and [Swagger](openapi-example/teams.json). Check for pending changes in CI with `netbastudio openapi --check --json`.
 
 Use [`netbaui serve`](serve-cli.md) ([中文指南](serve-cli.zh-CN.md)) after `build --manifest` to serve a read-only release. The [example](serve-example/) includes two pages and a local JSON data source for testing SSR. Run `pnpm exec playwright test tests/serve.spec.mjs` after building to check native navigation and progressive enhancement.
 

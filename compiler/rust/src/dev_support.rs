@@ -186,7 +186,6 @@ pub fn run<T: Send + 'static>(
         if pending.deadline.is_some_and(|deadline| now >= deadline) {
             // Only this thread builds. Native events continue to queue during publication.
             let result = project.build(pending.take());
-            handle(Event::Built(result.as_ref()), &mut project)?;
             let config = project.config();
             if root != config.src {
                 root = config.src.to_owned();
@@ -195,7 +194,7 @@ pub fn run<T: Send + 'static>(
                 // Cover edits between loading the new root and installing its observer.
                 pending.schedule(true);
             }
-            match result {
+            match &result {
                 Ok(report) => {
                     if let Some(server) = preview {
                         server.published(&config, &report.manifest);
@@ -203,6 +202,7 @@ pub fn run<T: Send + 'static>(
                 }
                 Err(e) => eprintln!("{e}"),
             }
+            handle(Event::Built(result.as_ref()), &mut project)?;
         }
         let wake = pending.deadline.map_or(poll, |deadline| deadline.min(poll));
         match rx.recv_timeout(wake.saturating_duration_since(Instant::now())) {

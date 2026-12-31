@@ -40,8 +40,7 @@ try {
     cpSync(join(sample, file), join(staged, 'example', file), { recursive: true });
   }
   for (const guide of ['README.md', 'README.zh-CN.md']) copyFileSync(join(sample, guide), join(staged, guide));
-  // Only include the example's audited inputs. Generate in staging, never
-  // package a developer's local output, Studio state or unrelated files.
+  // The audited example includes generated sources. Never copy local drafts or build outputs.
   const fleet = join(staged,'fleetdesk');
   for (const file of [
     'README.md','README.zh-CN.md','.gitignore','operations.yaml',
@@ -49,13 +48,28 @@ try {
     'src/assets/shell.css','src/components/metric.html','src/data/handbook.json',
     'src/layouts/menu.html','src/layouts/sheet.nbhtml','src/layouts/shell.html',
     'src/pages/brief.nbhtml','src/pages/errors/404.html','src/pages/guide.nbhtml','src/pages/index.html',
-    'src/scripts/api.js','src/scripts/http.js','src/scripts/overview.ts','src/scripts/sample.js','src/scripts/shell.js'
+    'src/scripts/api.js','src/scripts/http.js','src/scripts/overview.ts','src/scripts/sample.js','src/scripts/shell.js',
+    '.netbaui/studio.json',
+    'src/layouts/generated/devices.html',
+    'src/layouts/generated/orders.html',
+    'src/pages/devices/index.html',
+    'src/pages/orders/index.html',
+    'src/scripts/devices.js',
+    'src/scripts/generated/devices.js',
+    'src/scripts/generated/devices.requests.d.ts',
+    'src/scripts/generated/devices.requests.js',
+    'src/scripts/generated/devices.types.d.ts',
+    'src/scripts/generated/orders.js',
+    'src/scripts/generated/orders.requests.d.ts',
+    'src/scripts/generated/orders.requests.js',
+    'src/scripts/generated/orders.types.d.ts',
+    'src/scripts/generated/resource.js',
+    'src/scripts/orders.js',
   ]) {
     const dest = join(fleet,file);
     mkdirSync(dirname(dest), { recursive:true });
     copyFileSync(join('examples/applications/fleetdesk',file),dest);
   }
-  execFileSync(join(staged,exe),['openapi','--write'],{cwd:fleet,env:{...process.env,PATH:''}});
   const tar = (args) => execFileSync('tar', args, { cwd: work, env: { ...process.env, COPYFILE_DISABLE: '1' } });
   tar(['-czf', archive, name]);
 
@@ -70,8 +84,6 @@ try {
   const fleetCLI = (...args)=>execFileSync(join(install,exe),args,{
     cwd:join(install,'fleetdesk'),encoding:'utf8',env:{...process.env,PATH:'',FLEETDESK_ORIGIN:'http://127.0.0.1:9090'}
   });
-  fleetCLI('openapi','--check');
-  assert.equal(JSON.parse(fleetCLI('upgrade','--check','--json')).status,'clean');
   const fleetReport = JSON.parse(fleetCLI('test','--json'));
   assert.equal(fleetReport.manifest.pages.length,6);
   assert.equal(fleetReport.manifest.pages.filter(page=>page.scriptFree).length,3);

@@ -308,7 +308,6 @@ jobs:
           pnpm review:consumer
           pnpm benchmark:workflow
           pnpm benchmark:details
-          STUDIO_BENCH_EDITS=10800 pnpm benchmark:studio
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -47,11 +47,6 @@ impl Issue {
     }
 }
 
-pub fn editor_error(error: String) -> serde_json::Value {
-    let diagnostic = Issue::new(error, "error", "NB8001");
-    serde_json::json!({"error":diagnostic.message,"diagnostic":diagnostic})
-}
-
 #[test]
 fn preserves_paths_and_ignores_excerpts() {
     let text = "C:/some dir/表单.html:12:3 error NB1001 Unknown\n  detail".to_owned();

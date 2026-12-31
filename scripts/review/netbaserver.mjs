@@ -24,8 +24,6 @@ const target = join(work,'target');
 function buildHost() {
   cpSync(join(root,'examples/applications/fleetdesk'),app,{recursive:true});
   const cli = (...args)=>execFileSync(compiler,args,{cwd:app,env:{...process.env,PATH:''}});
-  cli('openapi','--write');
-  cli('openapi','--check');
   cli('release','site');
   mkdirSync(join(work,'src'));
   copyFileSync(join(sample,'netbaserver.rs'),join(work,'src/website.rs'));

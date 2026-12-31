@@ -37,22 +37,24 @@ Keep the executable and `ui/` directory together. The native build needs neither
 
 ## Upgrade a generated project offline
 
+Install [Netba Studio](https://github.com/sskycn/NetbaStudio) for offline upgrades.
+
 Run the candidate kit in a trusted project copy. Keep the previous kit, a source backup and the last verified release. Stop other writers. Use the same `--config FILE` for every step when the project has a custom configuration path.
 
 ```sh
-netbaui-rs upgrade --json
-netbaui-rs upgrade --write --expect "$PLAN_HASH" --json
-netbaui-rs upgrade --check
+netbastudio upgrade --json
+netbastudio upgrade --write --expect "$PLAN_HASH" --json
+netbastudio upgrade --check
 netbaui-rs test
 ```
 
-The first command reads the saved version 1 Studio mappings, regenerates API pages in staging and reports file names and digests. Review the proposed changes. Set `PLAN_HASH` to the exact `planHash` from this preview. A project with no saved API pages gets a normal project check. No contract, application endpoint or installer is fetched. To change the contract use [OpenAPI sync](openapi-cli.md) separately. `--check` exits 0 for clean, 2 for pending changes and 1 on error.
+The first command reads the saved version 1 Studio mappings, regenerates API pages in staging and reports file names and digests. Review the proposed changes. Set `PLAN_HASH` to the exact `planHash` from this preview. A project with no saved API pages gets a normal project check. No contract, application endpoint or installer is fetched. To change the contract use [OpenAPI sync](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.md) separately. `--check` exits 0 for clean, 2 for pending changes and 1 on error.
 
 Only generated outputs and `.netbaui/studio.json` are eligible. Conflicts, missing project-owned entries, unsafe paths and stale plans stop the write. A failed final check attempts to restore the preceding contents and reports concurrent edits. Retain the `backup` ID from the write report. Keep `.netbaui/upgrades/` private and exclude it from commits and deployments. The snapshot contains prior project settings and changed generated source, with a 4 MiB limit for the entire serialized snapshot. Staging accepts up to 128 MiB of regular source files. Keep an independent backup for interruptions or disk failures.
 
 ```sh
-netbaui-rs upgrade --rollback "$BACKUP_ID" --json
-netbaui-rs upgrade --rollback "$BACKUP_ID" --write --expect "$RESTORE_HASH"
+netbastudio upgrade --rollback "$BACKUP_ID" --json
+netbastudio upgrade --rollback "$BACKUP_ID" --write --expect "$RESTORE_HASH"
 ```
 
 Use the candidate kit and the **new** rollback `planHash` for `RESTORE_HASH`. Restoration checks the snapshot digest, current settings and each affected file. It restores the previous bytes, removes unchanged files created by this upgrade and retains the snapshot for inspection. Resolve any drift manually. Recheck the restored project using the prior kit. The command leaves the installed compiler, deployment and handwritten adapters in place. See the [historical kit tests](workflow-increments.md).
@@ -85,9 +87,9 @@ netbaui-rs dev --base /demo/
 
 Create a [blank App Shell](app-shell.md#start-with-a-blank-workbench) with `netbaui-rs init my-app --template shell`, then run `cd my-app` and `netbaui-rs dev`. For the [nine-page console](app-shell.md#create-an-admin-project), use `netbaui-rs init my-admin --template admin`. Omit the directory argument to initialize the current directory. The executable embeds the sources and `APP-SHELL.md` guide for both shell templates. Use `--template workshop` for a smaller SSG and CSR example. The matching UI distribution is needed for checking, previewing and building.
 
-[NetbaUI Studio](dev-studio.md) runs at the second, loopback-only address printed by `dev`. Use `netbaui-rs dev --no-studio` for preview alone.
+[Netba Studio](https://github.com/sskycn/NetbaStudio) is installed separately. Use `netbastudio dev` for visual editing. The framework can build and preview with `netbaui-rs dev` alone. To keep old scripts, set `NETBASTUDIO_BIN` to the absolute executable path or install it beside netbaui-rs with matching ui/ assets. The CLI can then forward dev, studio, openapi, upgrade, content and publish. Use `dev --no-studio` for preview only. See the [Rust SDK](sdk.md).
 
-Run [`netbaui-rs openapi api.yaml --menu`](openapi-cli.md) to preview batch page generation without starting a server. Add `--write` to sync or `--check --json` to check for drift in CI. The native CLI handles local files and HTTP(S) URLs without Node.js.
+Run [`netbastudio openapi api.yaml --menu`](https://github.com/sskycn/NetbaStudio/blob/main/docs/openapi-cli.md) to preview batch page generation without starting a server. Add `--write` to sync or `--check --json` to check for drift in CI. The native CLI handles local files and HTTP(S) URLs without Node.js.
 
 After `netbaui-rs build --manifest`, run [`netbaui-rs serve`](serve-cli.md) to serve the published files without a watcher or Studio. Add `--ssr netbaui.ssr.json` to render [`.nbhtml` templates](ssr-templates.md) on demand. The server can run from a deployment directory with the executable and release files alone. Keep the optional route file outside the web root.
 

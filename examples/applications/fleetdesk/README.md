@@ -6,14 +6,14 @@ A native NetbaUI operations console for a fictional water treatment plant. It st
 
 ## Run locally
 
-Keep the extracted `netbaui-rs` executable and `ui/` together and put their directory on PATH. Copy the whole Fleetdesk folder to your own workspace. From that copy, run the following commands with a single matching kit. The source checkout contains the inputs. Native kits containing Fleetdesk already include the generated files. An unchanged sync has an empty diff.
+Copy the entire example with generated sources and run `netbaui-rs dev --reload` for preview. For optional contract sync and visual editing, install [Netba Studio](https://github.com/sskycn/NetbaStudio) and run these commands in the copy.
 
 ```sh
-netbaui-rs openapi operations.yaml --list
-netbaui-rs openapi
-netbaui-rs openapi --write
-netbaui-rs openapi --check
-netbaui-rs dev --reload
+netbastudio openapi operations.yaml --list
+netbastudio openapi
+netbastudio openapi --write
+netbastudio openapi --check
+netbastudio dev --reload
 ```
 
 Open the application URL printed in the terminal, including `/ops/`. Studio runs at a different local URL. Select the saved devices or orders page to edit its fields, theme or actions. Review the changes before writing. Run `openapi --check` again after editing. Keep `.netbaui/studio.json` with the generated sources. The page entries, scripts next to `api.js` and shared layouts belong to the application. Edit generated fragments and request modules through the contract or Studio.

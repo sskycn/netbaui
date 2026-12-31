@@ -56,7 +56,7 @@ project = [
     "dep:swc_ecma_ast", "dep:swc_ecma_parser", "dep:swc_ecma_minifier",
     "dep:swc_ecma_codegen", "dep:swc_ecma_transforms_base",
     "dep:swc_ecma_transforms_typescript", "dep:swc_ecma_utils",
-    "dep:ctrlc", "dep:notify", "dep:tiny_http", "dep:getrandom",
+    "dep:ctrlc", "dep:notify", "dep:tiny_http",
     "dep:saphyr-parser", "dep:ureq", "dep:url",
     "dep:indexmap", "dep:swc_css_visit", "dep:swc_ecma_visit", "dep:percent-encoding",
     "dep:serde_json", "dep:sha2", "dep:tempfile", "dep:unicode-normalization", "dep:rustix",
@@ -89,7 +89,6 @@ tiny_http = { version = "0.12", optional = true }
 saphyr-parser = { version = "0.5", optional = true }
 ureq = { version = "3.6", default-features = false, features = ["rustls", "socks-proxy"], optional = true }
 url = { version = "2", optional = true }
-getrandom = { version = "0.4", optional = true }
 indexmap = { version = "2", features = ["serde"], optional = true }
 swc_css_visit = { version = "=28.0.0", optional = true }
 swc_ecma_visit = { version = "31.0.0", optional = true }
