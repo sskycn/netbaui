@@ -25,7 +25,7 @@ for name, role in (('Alice','clerk'), ('Bo','admin')):
     create_account(db, name, role, password)
 print(password)
 serve(db, root/'dist', 0, Purchasing)
-`,cwd],{cwd:'examples/purchasing',stdio:['ignore','pipe','inherit']});
+`,cwd],{cwd:'examples/applications/purchasing',stdio:['ignore','pipe','inherit']});
     const reviewer=await browser.newPage();
     reviewer.on('pageerror',e=>errors.push(e.message));
     try{
@@ -68,6 +68,8 @@ serve(db, root/'dist', 0, Purchasing)
       await expect(page.locator('#edit')).toBeHidden();
       await reopen(reviewer,'待审批');
       await expect(reviewer.locator('#amount')).toHaveText('3.65');
+      await expect(reviewer.locator('#items thead')).toHaveText(/商品.*数量.*单价.*金额/);
+      await expect(reviewer.locator('#requests thead')).toContainText('申请编号');
       await reviewer.locator('#note').fill('请补一件');
       await reviewer.locator('#reject').click();
       await expect(reviewer.locator('#status')).toHaveText('已驳回');

@@ -7,7 +7,8 @@ import secrets
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'inventory'))
+if not Path(__file__).with_name('server.py').is_file():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'inventory'))
 from server import Handler, serve, create_account, initialize, transaction
 from ledger import cents, money, execute, Total
 

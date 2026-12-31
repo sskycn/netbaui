@@ -1,5 +1,5 @@
 import {linesSource, journalSource} from './line-source.js';
-import {emit} from './data-source.js';
+import {emit,tableLabels} from './data-source.js';
 import {catalogSource} from './catalog.js';
 
 const column=(name,label,kind='string')=>({name,label,kind,place:'output'});
@@ -23,8 +23,7 @@ const sum=(name,from,select)=>derive(name,from,{select,compute:'sum',exact:true,
 const table=(target,source,fields,settings={})=>bind(target,source,'table',{
   key:fields.map(f=>f.name).join(','),search:false,pagination:!['lines','detail'].includes(target),
   labels:{table:({items:'库存明细',stock:'库存台账',master:'单据记录',detail:'明细行',lines:'待过账商品'})[target],
-    empty:'暂无记录',pageSize:'每页条数',previous:'上一页',next:'下一页',page:'第',total:'共',records:'条记录',
-    select:'选择',selected:'条已选',clearSelection:'取消选择',search:'搜索',noResults:'没有匹配记录'},...settings
+    ...tableLabels},...settings
 });
 const step=(kind,target,value)=>({kind,target,value});
 const event=(target,steps,success=[],on='click')=>({target,on,steps,success,failure:[step('message',undefined,'$result')],policy:'ignore'});

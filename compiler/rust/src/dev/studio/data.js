@@ -1,5 +1,5 @@
 import {node,labelled,choose,post} from './controls.js';
-import {debuggerCode,emit,parseModule,secret,validate} from './data-source.js';
+import {debuggerCode,emit,parseModule,secret,validate,tableLabels} from './data-source.js';
 import {catalogFile,catalogSource,readCatalog,impact,schema} from './catalog.js';
 import {decodeResponse} from './response.js';
 import {convertParameters,calculate} from './values.js';
@@ -647,7 +647,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
     const path=input(editor,'绑定路径',b.path,'留空表示整个值');
     const types=node('div',''),tree=node('div','field-tree');
     editor.append(types,tree);
-    let key,label,selection,record,rowKey,parentKey,equals,fieldsFrom,search,pagination,fixed,columns;
+    let key,label,selection,record,captions,locale,rowKey,parentKey,equals,fieldsFrom,search,pagination,fixed,columns;
     const extra=group('字典映射与关联查询');
     const dictionary=json(extra,'字典映射',b.dictionary,'{"1":"上架","0":"下架"}');
     const lookup=select(extra,'关联数据源',{'':'无',...choices()},b.lookup,draw);
@@ -686,6 +686,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
           if(key && ['table','treeTable','repeat'].includes(type.value)){
             const name=p.replace(/^0\./,'');
             key.value=[...new Set([...key.value.split(',').filter(Boolean),name])].join(',');
+            key.dispatchEvent(new Event('input'));
           }else path.value=p;
           path.oninput();
         });
@@ -701,6 +702,11 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
         const modes={on:'启用',off:'关闭'};
         search=select(tools,'表内搜索',modes,b.search===false?'off':'on');
         pagination=select(tools,'表内分页',modes,b.pagination===false?'off':'on');
+        const languages={default:'使用组件默认文案',zh:'简体中文'};
+        const chinese=b.labels && Object.keys(tableLabels).every(k=>b.labels[k]===tableLabels[k]) &&
+          Object.keys(b.labels).length===Object.keys(tableLabels).length;
+        if(b.labels && !chinese)languages.keep='保留现有文案';
+        locale=select(tools,'表格文案',languages,chinese?'zh':b.labels?'keep':'default');
         types.append(tools);
       }
       equals=type.value==='show'?input(types,'等于时显示',b.equals,'留空使用真值'):null;
@@ -708,6 +714,26 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
       fixed=type.value==='details'?select(types,'明细录入',{off:'表内新增和编辑',on:'外部选取，仅编辑数量'},b.fixed?'on':'off'):null;
       const caption=({details:'名称、数量、单价字段',attr:'属性名称',style:'样式属性',table:'列字段',treeTable:'列字段',repeat:'重复字段',list:'链接字段',options:'值字段'})[type.value];
       key=caption || lookup.value?input(types,caption || '关联键',b.key,['table','repeat'].includes(type.value)?'id,name,price':'id'):null;
+      if(selection){
+        const heading=group('自定义列标题');
+        types.append(heading);
+        const titles=new Map();
+        key.oninput=()=>{
+          heading.querySelectorAll('label').forEach(el=>el.remove());
+          for(const name of new Set(key.value.split(',').map(k=>k.trim()).filter(Boolean))){
+            if(titles.has(name))heading.append(titles.get(name).parentElement);
+            else{
+              const hint=cols?.find(f=>f.name===name)?.label || name;
+              titles.set(name,input(heading,'列标题 · '+name,Object.hasOwn(b.titles || {},name)?b.titles[name]:'',hint));
+            }
+          }
+        };
+        key.oninput();
+        captions=()=>{
+          const result=Object.fromEntries([...titles].filter(([,v])=>heading.contains(v) && v.value.trim()).map(([k,v])=>[k,v.value.trim()]));
+          return Object.keys(result).length?result:undefined;
+        };
+      }
       if(fixed && !key.value)key.value='name,qty,price';
       if(fixed)columns=columnForm(types,b.columns,choices());
       label=collection || lookup.value?input(types,'显示字段',b.label,'name'):null;
@@ -716,7 +742,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
     return ()=>clean({source:source.value,target:b.target,kind:type.value,path:path.value.trim(),key:key?.value,label:label?.value,dictionary:parse(dictionary),lookup:lookup.value,
       ...(['text','attr'].includes(type.value)?{format:format.value,fallback:fallback.value,precision:format.value==='amount'?+precision.value:undefined}:{}),
       ...(fixed?{fixed:fixed.value==='on',precision:+precision.value,label:b.label,columns:columns()}:{}),
-      ...(selection?{search:search.value==='off'?false:undefined,pagination:pagination.value==='off'?false:undefined,labels:b.labels}:{}),
+      ...(selection?{search:search.value==='off'?false:undefined,pagination:pagination.value==='off'?false:undefined,titles:captions(),labels:locale.value==='keep'?b.labels:locale.value==='zh'?tableLabels:undefined}:{}),
       selection:selection?.value,record:selection?.value && record.value==='record' || undefined,rowKey:selection?.value || parentKey?rowKey.value:undefined,parentKey:parentKey?.value,equals:equals?.value,
       fieldsFrom:fieldsFrom?.value,writeBack:['repeat','form'].includes(type.value) && writeBack.value==='on' || undefined});
   }

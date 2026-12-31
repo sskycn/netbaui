@@ -7,12 +7,12 @@
   <link rel="stylesheet" href="./desk.css">
 </head>
 <body>
-  <header><strong>采购工作台</strong><nav><a href="#queue">申请记录</a><a href="./login.html">登录</a></nav></header>
+  <header><strong>采购工作台</strong><nav><a href="#queue">申请记录</a><a href="./login.html">切换账号</a></nav></header>
   <main id="desk">
     <aside id="session-error" hidden role="alert">无法读取资料，请<a href="./login.html">登录</a>后重试。</aside>
     <section>
       <div class="toolbar"><h1>采购申请</h1><output id="status">—</output><button id="new">新建申请</button></div>
-      <p>申请人　<strong id="owner">—</strong>　审批人　<strong id="assigned">—</strong></p>
+      <p>申请人　<strong id="owner">—</strong></p>
       <p>审批意见　<span id="feedback">—</span></p>
       <aside id="update-error" hidden role="alert">未能保存，请检查商品价格、数量和审批人。如有冲突，请重新打开原单核对。</aside>
       <div id="edit">
@@ -22,6 +22,7 @@
         <div class="toolbar"><button id="draft">保存草稿</button><button class="primary" id="submit">提交申请</button></div>
       </div>
       <div id="review" hidden>
+        <p>审批人　<strong id="assigned">—</strong></p>
         <div class="scroll"><table id="items" aria-label="申请明细"></table></div>
         <p>申请总额　<strong id="amount">—</strong> 元</p>
       </div>
@@ -35,7 +36,7 @@
       <div class="toolbar"><h2>申请记录</h2><label>查询 <input type="search" id="query" placeholder="状态、人员或单号"></label></div>
       <p>匹配 <strong id="count">0</strong> 单　合计 <strong id="sum">0.00</strong> 元</p>
       <div class="scroll"><table id="requests" aria-label="采购申请记录"></table></div>
-      <div class="toolbar"><label>每批 50 条，跳过 <input type="number" min="0" step="50" id="offset"></label><button id="open">打开选中申请</button></div>
+      <div class="toolbar"><label>起始偏移量（每批 50 条） <input type="number" min="0" step="50" id="offset"></label><button id="open">打开选中申请</button></div>
       <aside id="open-error" role="alert" hidden>请选中可访问的申请。</aside>
     </section>
   </main>

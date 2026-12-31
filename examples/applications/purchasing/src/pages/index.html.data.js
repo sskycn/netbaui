@@ -261,7 +261,27 @@ const pageData = {
       "path": "lines",
       "key": "name,qty,price,amount",
       "search": false,
-      "pagination": false
+      "pagination": false,
+      "titles": {
+        "name": "商品",
+        "qty": "数量",
+        "price": "单价",
+        "amount": "金额"
+      },
+      "labels": {
+        "empty": "暂无记录",
+        "pageSize": "每页条数",
+        "previous": "上一页",
+        "next": "下一页",
+        "page": "第",
+        "total": "共",
+        "records": "条记录",
+        "select": "选择",
+        "selected": "条已选",
+        "clearSelection": "取消选择",
+        "search": "搜索",
+        "noResults": "没有匹配记录"
+      }
     },
     {
       "source": "list",
@@ -271,6 +291,27 @@ const pageData = {
       "key": "owner,approver,status,total,id",
       "search": false,
       "pagination": false,
+      "titles": {
+        "owner": "申请人",
+        "approver": "审批人",
+        "status": "状态",
+        "total": "金额",
+        "id": "申请编号"
+      },
+      "labels": {
+        "empty": "暂无记录",
+        "pageSize": "每页条数",
+        "previous": "上一页",
+        "next": "下一页",
+        "page": "第",
+        "total": "共",
+        "records": "条记录",
+        "select": "选择",
+        "selected": "条已选",
+        "clearSelection": "取消选择",
+        "search": "搜索",
+        "noResults": "没有匹配记录"
+      },
       "selection": "selected",
       "rowKey": "id"
     },
@@ -822,7 +863,7 @@ function table(el, data, binding) {
     const columns = binding.key.split(',').map(key => {
       const field = key.trim();
       const f = schema.get(binding.source)?.find(item => item.name === field);
-      return {field, title:f?.label || field, sortable:true, value:row => read(row,field)};
+      return {field, title:binding.titles?.[field] || f?.label || field, sortable:true, value:row => read(row,field)};
     });
     const controller = createTable(el, {columns, data:rows, search:binding.search !== false, pagination:binding.pagination !== false, labels:binding.labels, rowKey:binding.rowKey, selection:binding.selection ? "single" : "none"});
     if (binding.selection) el.addEventListener("nb:selectionchange", () => set(binding.selection, controller.getSelectedRows()[0]?.[binding.rowKey] ?? null), {signal});

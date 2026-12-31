@@ -6,6 +6,10 @@ const name=/^[A-Za-z_][\w-]{0,79}$/;
 const path=/^[\w-]+(?:\.[\w-]+)*$/;
 const own=v=>!['__proto__','prototype','constructor'].includes(v);
 const start='// Page data\n',end='// End page data\n';
+export const tableLabels={
+  empty:'暂无记录',pageSize:'每页条数',previous:'上一页',next:'下一页',page:'第',total:'共',records:'条记录',
+  select:'选择',selected:'条已选',clearSelection:'取消选择',search:'搜索',noResults:'没有匹配记录'
+};
 export const secret=/password|authorization|cookie|credential|secret|token|api[-_]?key|private[-_]?key/i;
 const check=(ok,message)=>{if(!ok)throw new Error(message);};
 const reference=value=>typeof value==='string' && value.startsWith('$')?value.slice(1).split('.')[0]:null;
@@ -177,6 +181,8 @@ export function validate(model){
     if(b.kind==='treeTable')check([b.rowKey,b.parentKey].every(v=>v && name.test(v) && own(v)) && b.rowKey!==b.parentKey,'请选择不同的行键与父键');
     if(['table','treeTable','repeat'].includes(b.kind)){
       const keys=b.key?.split(',').map(k=>k.trim()) || [];
+      if(b.titles)check(b.kind==='table' && typeof b.titles==='object' && !Array.isArray(b.titles) &&
+        Object.entries(b.titles).every(([k,v])=>keys.includes(k) && typeof v==='string' && v.trim()),'请核对列字段和显示标题');
       check(keys.length && new Set(keys).size===keys.length && keys.every(k=>(b.kind==='repeat'?name:path).test(k) && k.split('.').every(own)),'请设置不重复的英文列名，用逗号分隔');
     }
     if(b.kind==='options')check(b.key && b.label,'选择项需要值和显示字段');
@@ -508,7 +514,7 @@ ${e.on==='load'?'}\nready'+i+'();':'});'}`);
   const selected=legacy?v1:{
     transform:code.derive(sorted,stats),transport:code.request(typed,standard),
     resources:code.remote,render:()=>code.bindCode(debug,format),
-    repeatedFields:code.rows,options:code.choices(kinds.has('value')),table:code.columns(typed,bindings.some(b=>b.selection),bindings.some(b=>b.record))
+    repeatedFields:code.rows,options:code.choices(kinds.has('value')),table:code.columns(typed,bindings.some(b=>b.selection),bindings.some(b=>b.record),bindings.some(b=>b.titles))
   };
   return start+(legacy?'':current?'// Controller 4\n':(dynamic || bindings.some(b=>b.columns)) && !previous?'// Controller 3\n':'// Controller 2\n')+imports.join('\n')+'\n'+declaration(model)+base+
     (debug?debuggerCode(debug)+(events.length?pauseCode(debug):''):'')+

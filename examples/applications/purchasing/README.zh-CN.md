@@ -26,4 +26,4 @@ python3 -B host.py --db ../requests.sqlite --root dist
 4. 写入携带申请编号及预期版本。服务在同一事务中保留原请求，最近一次完全相同的请求可以安全重试。旧版本或同版本不同内容会返回 409。请刷新列表并核对，避免重新建单。会话过期后重新登录。审批只记录决定，不改变库存。
 5. 在源码仓库执行 `pnpm build` 和 `pnpm exec playwright test tests/studio-purchasing.spec.mjs --project=chromium`。测试从空白项目导入静态布局、拖入明细表，用面板配置 15 个数据源、22 个绑定及 7 个事件，比对生成源码，再通过实际 HTTP 服务验证两账号流程。
 
-单独复制本项目时，将同级进销存目录中的 `server.py` 和 `ledger.py` 一起放在 `host.py` 旁边。仅公开构建目录。
+单独复制本项目时，将`examples/inventory` 目录中的 `server.py` 和 `ledger.py` 一起放在 `host.py` 旁边。仅公开构建目录。

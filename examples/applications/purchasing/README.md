@@ -26,4 +26,4 @@ Open [the login page](http://127.0.0.1:8080/login.html). An empty database has n
 4. A write includes the request ID and expected version. The server records the original payload in the same transaction. Replay of the most recent identical action is safe. A stale or changed action returns 409. Reload the list and verify before resubmitting. Session expiration requires signing in again. Approval records a decision and does not move stock.
 5. In a source checkout, run `pnpm build` and `pnpm exec playwright test tests/studio-purchasing.spec.mjs --project=chromium`. The test imports static layout into a new minimal project, drags in the detail table and configures 15 sources, 22 bindings and seven events using Studio controls. It compares the generated module with the checked-in source and exercises the two-account flow over real HTTP.
 
-When copying this project independently, put `server.py` and `ledger.py` from the sibling inventory example alongside `host.py`. Only serve the built directory.
+When copying this project independently, put `server.py` and `ledger.py` from the `examples/inventory` directory alongside `host.py`. Only serve the built directory.

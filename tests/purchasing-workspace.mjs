@@ -6,7 +6,7 @@ import {root} from '../compiler/src/native.mjs';
 // Only static layout is supplied. Drag the native detail table and configure
 // the controller through the same fields that a Studio user edits.
 export async function author(page,studio,cwd){
-  const dir=join(root,'examples/purchasing/src/pages');
+  const dir=join(root,'examples/applications/purchasing/src/pages');
   for(const file of ['desk.css','login.html'])copyFileSync(join(dir,file),join(cwd,'src/pages',file));
   await page.goto(studio+'workbench');
   const frame=page.frameLocator('#canvas');
@@ -83,8 +83,8 @@ export async function author(page,studio,cwd){
     bind('edit','doc','show','canEdit');
     bind('review','doc','show','canEdit',{等于时显示:'false'});
     bind('decision','doc','show','canDecide');
-    bind('items','doc','table','lines',{列字段:'name,qty,price,amount',表内搜索:'off',表内分页:'off'});
-    bind('requests','list','table','items',{列字段:'owner,approver,status,total,id',主表选中行写入:'selected',表内搜索:'off',表内分页:'off'});
+    bind('items','doc','table','lines',{列字段:'name,qty,price,amount','列标题 · name':'商品','列标题 · qty':'数量','列标题 · price':'单价','列标题 · amount':'金额',表内搜索:'off',表内分页:'off',表格文案:'zh'});
+    bind('requests','list','table','items',{列字段:'owner,approver,status,total,id','列标题 · owner':'申请人','列标题 · approver':'审批人','列标题 · status':'状态','列标题 · total':'金额','列标题 · id':'申请编号',主表选中行写入:'selected',表内搜索:'off',表内分页:'off',表格文案:'zh'});
     bind('count','list','text','count');
     bind('sum','list','text','total');
     for(const [id,src] of Object.entries({'session-error':'catalog','update-error':'write','decision-error':'decide','open-error':'load'}))bind(id,src,'error');

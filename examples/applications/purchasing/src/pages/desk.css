@@ -22,7 +22,14 @@ button:hover { border-color:#2555ad }
 table { width:100%; border-collapse:collapse; text-align:left; white-space:nowrap }
 th, td { padding:10px; border-bottom:1px solid #e0e5ec }
 th { background:#f5f8fc; color:#445676 }
-td input:not([type=radio]) { width:120px }
+#lines select { min-width:11rem }
+#lines input { width:7rem }
+#decision .toolbar { margin-top:12px }
+@media (max-width:600px) {
+  #lines select { min-width:8rem }
+  #lines input { width:5rem }
+  #line-slot td { padding-inline:5px }
+}
 #offset { width:100px }
 #requests td { max-width:18ch; overflow:hidden; text-overflow:ellipsis }
 #items td, #line-slot td { min-width:90px }
