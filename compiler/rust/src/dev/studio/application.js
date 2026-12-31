@@ -170,7 +170,7 @@ export async function application({tree,tabs,ask,commit,changed,notice}){
   const original=await read(path);
   let config=original?JSON.parse(original.text):defaults('company');
   const docs=new Map();
-  for(const f of tree.files.filter(f=>/^content\/[\w-]+\.md$/.test(f.entry)))docs.set(f.entry,(await read(f.entry)).text);
+  for(const f of tree.files.filter(f=>/^content\/[^/]+\.md$/.test(f.entry)))docs.set(f.entry,(await read(f.entry)).text);
   if(!original && !docs.size){
     const today=new Date().toISOString().slice(0,10);
     for(const [id,name] of [['field','来自现场的三条建议'],['ledger','把库存放到一张表里'],['team','团队协作的第一步']])docs.set('content/'+id+'.md',starter(name,id,today));
@@ -205,6 +205,7 @@ export async function application({tree,tabs,ask,commit,changed,notice}){
     details(panel,'现有页面 · '+pages.length).append(...pages.map(f=>hint(f.entry)));
     if(config.template==='inventory')panel.append(hint('先用 OpenAPI 向导生成 products、categories、suppliers 后，菜单会自动纳入对应页面。订单由服务端核价、校验库存并按 requestId 去重。'));
   }
+  let cancelPreview;
   function content(){
     const names=Object.fromEntries([...docs.keys()].map(k=>[k,k]));
     select(panel,'文章文件',names,selected,v=>{selected=v;draw();});
@@ -216,31 +217,52 @@ export async function application({tree,tabs,ask,commit,changed,notice}){
       draw();
     }));
     if(!selected)return;
-    panel.append(check('文章草稿 · 不发布',/^draft: true\r?$/m.test(docs.get(selected)),draft=>{
-      const source=docs.get(selected);
-      const end=source.indexOf('\n---',3);
-      if(end<0)return notify('请检查 Front Matter');
-      const head=source.slice(0,end).replace(/\r?\ndraft:[^\n]*/g, '');
-      docs.set(selected,head+(draft?'\ndraft: true':'')+source.slice(end));
+    const front=/^(\uFEFF?---\r?\n)([\s\S]*?)(?=^---\r?$)/m;
+    const flag=/^draft:[ \t]*true[ \t]*\r?$/m;
+    const header=()=>front.exec(docs.get(selected));
+    const draft=check('文章草稿 · 不发布',flag.test(header()?.[2] || ''),enabled=>{
+      const source=docs.get(selected),match=header();
+      if(!match || match.index!==0)return notify('请检查 Front Matter');
+      const head=match[2].replace(/^draft:[^\n]*\n/g,'');
+      const newline=match[1].endsWith('\r\n')?'\r\n':'\n';
+      docs.set(selected,match[1]+head+(enabled?'draft: true'+newline:'')+source.slice(match[0].length));
       draw();
-    }));
-    const raw=field(panel,'Markdown',docs.get(selected),v=>{docs.set(selected,v);preview();},true);
+    });
+    panel.append(draft);
+    const raw=field(panel,'Markdown',docs.get(selected),v=>{
+      docs.set(selected,v);
+      draft.querySelector('input').checked=flag.test(header()?.[2] || '');
+      schedule();
+    },true);
     raw.style.height='245px';
     const output=node('article','');
     panel.append(output);
-    let serial=0;
-    async function preview(){
+    // Keep at most one preview in flight. The same worker stages saves.
+    let timer,active,serial=0;
+    cancelPreview=()=>{clearTimeout(timer);active?.abort();};
+    function schedule(){
+      clearTimeout(timer);
       const id=++serial;
+      timer=setTimeout(()=>preview(id),90);
+    }
+    async function preview(id){
+      if(active || !raw.isConnected)return;
+      active=new AbortController();
+      const {signal}=active;
       try{
-        const p=await post('work/content',{source:raw.value});
-        if(id!==serial)return;
+        const p=await post('work/content',{source:raw.value},signal);
+        if(signal.aborted || id!==serial)return;
         output.replaceChildren(node('h3','',p.title),hint([p.date,p.category,...p.tags].join(' · ')));
         const doc=new DOMParser().parseFromString(p.html,'text/html');
         for(const a of doc.links)a.removeAttribute('href');
         output.append(...doc.body.childNodes);
-      }catch(e){if(id===serial)output.textContent=e.message;}
+      }catch(e){if(!signal.aborted && id===serial)output.textContent=e.message;}
+      finally{
+        active=null;
+        if(!signal.aborted && id!==serial)schedule();
+      }
     }
-    preview();
+    schedule();
   }
   function access(){
     panel.append(check('启用服务端会话',config.auth,v=>{config.auth=v;draw();}),hint('仅控制菜单与界面。服务端必须验证每次访问、写入和 CSRF，并设置安全的会话 Cookie。'));
@@ -253,6 +275,7 @@ export async function application({tree,tabs,ask,commit,changed,notice}){
   const collection=()=>config.template==='inventory'?{}:post('work/content',{config,documents:[...docs.values()]});
   let revision=0;
   async function draw(){
+    cancelPreview?.();
     const current=++revision;
     nav.replaceChildren();panel.replaceChildren();notify('');
     const admin=config.template==='inventory';
@@ -276,6 +299,7 @@ export async function application({tree,tabs,ask,commit,changed,notice}){
   const primary=document.querySelector('#actions .primary');
   nav.addEventListener('click',()=>{primary.textContent=['组件版本','构建与交付'].includes(page)?'关闭':'生成并审阅';});
   const result=await answer;
+  cancelPreview?.();
   if(result==='apply' && pending)return commit(pending);
   if(result!=='yes' || page==='构建与交付' || page==='组件版本')return;
   if(tree.pages!=='pages' || tree.layouts!=='layouts')throw Error('模板需要 pages 和 layouts 目录');

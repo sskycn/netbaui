@@ -78,8 +78,16 @@ test('journal Markdown is escaped and paginated and only search loads JS',async(
   await setup(page,studio,'journal',async()=>{
     await click(page,'内容集合');
     const md=field(page,'Markdown');
-    await md.fill(await md.inputValue()+'\n<script>alert(1)</script>');
+    const previews=[];
+    page.on('request',r=>{if(r.url()===studio+'work/content')previews.push(r);});
+    await md.evaluate(input=>{
+      for(const char of '\n<script>alert(1)</script>'){
+        input.value+=char;
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+    });
     await expect(page.locator('#content article')).toContainText('<script>');
+    expect(previews.length).toBeLessThanOrEqual(2);
   });
   expect(read(cwd,'src/content/field.md')).toContain('<script>');
   await page.goto(app+'field.html');

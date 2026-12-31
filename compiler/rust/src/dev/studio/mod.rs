@@ -79,13 +79,15 @@ fn edit(
     if matches!(path, "/work/scan" | "/work/css" | "/work/fragment") {
         return work::scan(path, body);
     }
+    if path == "/work/content" {
+        return content::handle(body);
+    }
     let workspace = store::Workspace::open(options)?;
     match path {
         "/source" | "/source/scan" => source::inspect(&workspace, body, path == "/source/scan"),
         "/work/tree" | "/work/read" | "/work/search" => work::inspect(&workspace, path, body),
         "/work/drafts" => recovery::handle(&workspace, body),
         "/work/media" => work::gallery(&workspace, index),
-        "/work/content" => content::handle(body),
         "/work/wrappers" => Ok(generate::wrappers(&workspace)),
         "/work/deliver" => work::deliver(&workspace, options, body),
         "/work/diagnose" => work::diagnose(&workspace, options, body),
