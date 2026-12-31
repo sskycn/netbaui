@@ -267,8 +267,24 @@ test('changing publication status reviews stale pages and leaves hand edits alon
   await page.locator('#application').click();
   await click(page,'内容集合');
   await field(page,'文章文件').selectOption('content/field.md');
+  // Deliver the preview between pointerdown and pointerup. The action
+  // must stay under the pointer even if the article is taller than the form.
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
+  await page.route(studio+'work/content',async r=>{
+    if(r.request().postDataJSON().source?.includes('draft: true'))await held;
+    await r.continue();
+  });
   await field(page,'文章草稿 · 不发布').check();
-  await click(page,'生成并审阅');
+  const button=page.getByRole('button',{name:'生成并审阅',exact:true});
+  await button.hover();
+  const before=await button.boundingBox();
+  await page.mouse.down();
+  release();
+  await expect(page.locator('#content article')).toContainText('来自现场');
+  const after=await button.boundingBox();
+  await page.mouse.up();
+  expect(after.y).toBeCloseTo(before.y,0);
   await expect(page.locator('#actions .primary')).toHaveText('确认写入并构建');
   await expect(page.locator('#content')).toContainText('src/pages/field.html');
   expect(existsSync(join(cwd,'src/pages/field.html'))).toBe(true);

@@ -106,6 +106,8 @@ dialog { padding:0; width:min(460px,95vw); max-height:85vh; border:1px solid var
 dialog.wide { width:min(880px,95vw) }
 dialog::backdrop { background:#111e364d }
 dialog form { display:flex; flex-direction:column; max-height:84vh }
+/* Hold the action row still while an article or data preview arrives. */
+dialog.wide form:has(> #content > .data-center) { height:min(84vh,860px) }
 #content { padding:12px 20px }
 #content label { grid-template-columns:90px minmax(0,1fr) }
 #actions { padding:12px 16px; border-top:1px solid var(--line); justify-content:flex-end; flex-wrap:wrap }
