@@ -209,10 +209,12 @@ pub(super) fn scan(raw: &str, template: bool) -> Result<Value> {
             if !complete && !el.span.is_dummy() && !opaque {
                 blocked = true;
             }
-            let locked = invalid
+            let protected = unsafe_open
+                || !complete
                 || el.attributes.iter().any(|a| a.name.starts_with("on"))
                 || tag == "nb-layout"
                 || raw.get(start..end).is_none_or(|s| dynamic(s, template));
+            let locked = protected || opaque;
             let mut text = Value::Null;
             if let (false, Some(lo), Some(hi)) = (invalid, inner, stop)
                 && let Some(s) = raw.get(lo..hi)
@@ -233,6 +235,19 @@ pub(super) fn scan(raw: &str, template: bool) -> Result<Value> {
             nodes.push(json!({"tag":tag,"parent":parent,"start":start,"at":at,"end":end,
                 "staticTag":complete && !unsafe_open,"inner":inner,"close":stop,"attrs":attrs,"text":text,"locked":locked,"invalid":invalid}));
             if opaque {
+                // A literal instance is a reference. Copy it without allowing
+                // structural edits to its source or the surrounding container.
+                if tag == "nb-use"
+                    && el.namespace == Namespace::HTML
+                    && !protected
+                    && attrs["src"]["value"].is_string()
+                    && el
+                        .children
+                        .iter()
+                        .all(|child| matches!(child, Child::Text(_)))
+                {
+                    nodes.last_mut().unwrap()["copyOnly"] = json!(true);
+                }
                 // Descendants cannot be edited, but their IDs still occupy
                 // the document namespace (e.g. a gradient inside an SVG).
                 let mut hidden = el.children.iter().collect::<Vec<_>>();
@@ -286,7 +301,11 @@ pub(super) fn scan(raw: &str, template: bool) -> Result<Value> {
         if nodes[n]["locked"] == true
             && let Some(p) = nodes[n]["parent"].as_u64()
         {
-            nodes[p as usize]["locked"] = json!(true);
+            let p = p as usize;
+            if nodes[p]["locked"] != true || nodes[p]["copyOnly"] == true {
+                nodes[p]["copyOnly"] = json!(nodes[n]["copyOnly"] == true);
+            }
+            nodes[p]["locked"] = json!(true);
         }
     }
     if fragment && !blocked {
@@ -338,6 +357,31 @@ mod tests {
             scan("---\ntitle: missing\n<h1>X</h1>", true).unwrap()["blocked"],
             true
         );
+    }
+
+    #[test]
+    fn copy_literal_instances_without_weakening_other_locks() {
+        let instance = "<nb-use src='part.html'></nb-use>";
+        let doc = scan(&format!("<div>{instance}{instance}</div>"), false).unwrap();
+        for node in doc["nodes"].as_array().unwrap() {
+            assert_eq!(node["locked"], true);
+            assert_eq!(node["copyOnly"], true);
+        }
+        for unsafe_child in [
+            "<script></script>",
+            "<i onclick='f()'></i>",
+            "<nb-use src='{{file}}'></nb-use>",
+            "<nb-use src='x'><b>slot</b></nb-use>",
+            "<style></style>",
+        ] {
+            for body in [
+                format!("{unsafe_child}{instance}"),
+                format!("{instance}{unsafe_child}"),
+            ] {
+                let doc = scan(&format!("<div>{body}</div>"), false).unwrap();
+                assert_ne!(doc["nodes"][0]["copyOnly"], true, "{body}");
+            }
+        }
     }
 
     #[test]

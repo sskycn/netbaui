@@ -521,21 +521,26 @@ function explorer(){
   $('sample').hidden=pane!=='library';
   const items=$('items'),q=$('search').value.trim().toLowerCase();
   items.replaceChildren();
+  items.onclick=null;
   if(pane==='assets')return mediaPanel(items,q);
   if(pane==='library'){
     const favorites=new Set();
     const key=tree.key+'-favorites';
     try{for(const id of JSON.parse(localStorage.getItem(key) || '[]'))favorites.add(id);}catch{}
+    items.onclick=e=>{
+      const id=e.target.closest('[data-favorite]')?.dataset.favorite;
+      if(!id)return;
+      if(favorites.has(id))favorites.delete(id);else favorites.add(id);
+      try{localStorage.setItem(key,JSON.stringify([...favorites]));explorer();}
+      catch{notice('无法保存收藏','warning');}
+    };
     function star(id,name){
       const active=favorites.has(id);
-      const b=action(active?'★':'☆',()=>{
-        if(active)favorites.delete(id);else favorites.add(id);
-        try{localStorage.setItem(key,JSON.stringify([...favorites]));explorer();}
-        catch{notice('无法保存收藏','warning');}
-      });
+      const b=node('button','favorite',active?'★':'☆');
+      b.type='button';
+      b.dataset.favorite=id;
       b.setAttribute('aria-pressed',String(active));
       b.setAttribute('aria-label','收藏 '+name);
-      b.className='favorite';
       return b;
     }
     componentPanel(items,q,star,favorites);

@@ -84,7 +84,7 @@ export function inspect(view,n,doc,raw,change,command,notice){
   const cmds=node('div','row');
   for(const [key,title] of Object.entries({parent:'父级',child:'子级',up:'上移',down:'下移',wrap:'包裹',extract:'提取组件',copy:'复制',paste:'粘贴',delete:'删除',source:'源码'})){
     const button=action(title,()=>command(key));
-    button.disabled=n.locked && !['parent','child','source'].includes(key);
+    button.disabled=n.locked && !['parent','child','source'].includes(key) && !(key==='copy' && n.copyOnly && !doc.blocked);
     if(key==='delete') button.className='danger';
     cmds.append(button);
   }

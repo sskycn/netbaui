@@ -276,7 +276,7 @@ export function canvas({transfer,edit,select,openCode,notice,asset,keyboard,icon
         if(model!==expected || !active || preview)return;
         if(fragment.blocked || !fragment.nodes.some(n=>n.tag===tag))throw new Error('无法可靠识别片段，请切换到源码模式');
         source=uniqueFragment(source,fragment,model.ids,names);
-        if(item.from && item.from!==model.entry){
+        if(item.from && (item.from!==model.entry || fragment.nodes.some(v=>v.tag==='nb-use'))){
           related=await transfer({from:item.from,fragment,names,doc:model,nl});
           if(!related || model!==expected || !active || preview)return;
         }
@@ -327,11 +327,11 @@ export function canvas({transfer,edit,select,openCode,notice,asset,keyboard,icon
     if(!module)return;
     return {module,item,end};
   }
-  function contiguous(){
+  function contiguous(copy=false){
     const members=[...model.selection].sort((a,b)=>a.start-b.start);
     const first=members[0],last=members.at(-1);
     const bytes=encoder.encode(raw);
-    if(members.some((m,i)=>m.owner!==first.owner || m.locked ||
+    if(members.some((m,i)=>m.owner!==first.owner || m.locked && !(copy && m.copyOnly) ||
         (i && decoder.decode(bytes.subarray(members[i-1].end,m.start)).trim())))return;
     return {...first,end:last.end,members};
   }
@@ -343,7 +343,7 @@ export function canvas({transfer,edit,select,openCode,notice,asset,keyboard,icon
     if(cmd==='child') return pick(children(n)[0] || n,true);
     if(cmd==='source') return openCode(n);
     if(n.staticTag && n.tag==='nb-use' && ['instance','detach'].includes(cmd))return instance(n,cmd);
-    if(n.locked) return notice('此元素包含受保护的源码');
+    if(n.locked && !(cmd==='copy' && n.copyOnly && !model.blocked)) return notice('此元素包含受保护的源码');
     if(cmd==='unwrap' && n.tag==='div' && !Object.keys(n.attrs).length){
       if(children(n).some(child=>!accepts(n.owner?.tag,child.tag)))return notice('父容器不支持此内容');
       return patch([{start:n.start,end:n.inner,value:''},{start:n.close,end:n.end,value:''}],n.start);
@@ -351,7 +351,7 @@ export function canvas({transfer,edit,select,openCode,notice,asset,keyboard,icon
     if(cmd==='bind' || cmd==='event')return bind(n,cmd);
     if(cmd==='extract')return extract(n,value(n),model);
     if(model.selection.length>1){
-      const group=contiguous();
+      const group=contiguous(cmd==='copy');
       if(!group)return notice('结构操作需要同一容器中的连续、可编辑元素','warning');
       const {members,start,end,owner}=group;
       if(members.some(m=>paired(m) || m.tag==='form' || m.tag==='nb-form' || m.attrs.id && model.nodes.some(d=>d.tag==='script' && value(d).includes(m.attrs.id.value))))return notice('表单和关联控制器请单独操作','warning');

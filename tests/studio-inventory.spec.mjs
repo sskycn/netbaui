@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {writeFileSync,readFileSync,existsSync} from 'node:fs';
+import {mkdirSync,writeFileSync,readFileSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {workspace} from './studio-workspace.mjs';
 import {emit,parseModule} from '../compiler/rust/src/dev/studio/data-source.js';
@@ -436,14 +436,17 @@ test('nested conditions, switch, shared steps, event detail, stop and cleanup ru
 
 test('cross-page paste brings a bound subtree and local styles through one history entry',async({page})=>minimal(async(studio,app,cwd)=>{
   const file=root(cwd),other=join(cwd,'src/pages/other.html');
-  const item='<button class="price" id="amount">Amount</button>';
+  mkdirSync(join(cwd,'src/components'),{recursive:true});
+  writeFileSync(join(cwd,'src/components/caption.html'),'<p>Shared caption</p>');
+  const item='<section id="part"><button class="price" id="amount">Amount</button><nb-use src="../components/caption.html"></nb-use></section>';
   writeFileSync(file,html(item+'<script type="module" src="./index.html.data.js"></script>').replace('</head>','<style>.price { color: red; }</style></head>'));
   writeFileSync(file+'.data.js',emit({sources:[state('value','hello')],bindings:[bind('value','amount')],events:[
     {on:'click',target:'amount',steps:[{kind:'set',target:'value',value:'changed'}],success:[],failure:[]}]}));
   writeFileSync(other,html('<section id="to">Here</section><p id="amount">Keep</p>'));
   await page.goto(studio+'workbench');
   const frame=page.frameLocator('#canvas'),inspect=page.locator('#inspect');
-  await frame.locator('#amount').click();
+  await page.locator('#tree').getByText('section#part',{exact:false}).first().click();
+  await expect(inspect.getByText('删除',{exact:true})).toBeDisabled();
   await inspect.getByText('复制',{exact:true}).click();
   await page.locator('[data-pane=pages]').click();
   await page.locator('#items').getByText('other.html',{exact:false}).first().click();
@@ -461,4 +464,9 @@ test('cross-page paste brings a bound subtree and local styles through one histo
   await apply(page);
   await expect.poll(()=>existsSync(other+'.data.js')).toBe(true);
   expect(parseModule(readFileSync(other+'.data.js','utf8')).model.events[0].target).toBe('amount-2');
+  expect(readFileSync(other,'utf8')).toContain('../components/caption.html');
+  await page.goto(app+'other.html');
+  await expect(page.locator('#part p')).toHaveText('Shared caption');
+  await page.locator('#amount-2').click();
+  await expect(page.locator('#amount-2')).toHaveText('changed');
 }));

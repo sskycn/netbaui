@@ -57,7 +57,20 @@ export async function transfer({from,fragment,names,doc,nl,tabs,tree,relative,as
     if(!review.some(n=>n.textContent==='引用模块 · '+file))review.push(node('p','','引用模块 · '+file));
     return relative(doc.entry,file);
   };
-  for(const n of fragment.nodes)if(n.tag==='nb-use' && !exists(resolve(doc.entry,n.attrs.src?.value)))throw new Error('找不到组件 · '+n.attrs.src?.value);
+  for(const n of fragment.nodes.filter(n=>n.tag==='nb-use')){
+    const src=n.attrs.src?.value;
+    if(!n.copyOnly || !src || /[:?#\\]/.test(src) || !src.endsWith('.html'))throw new Error('请在源码中核对组件引用 · '+src);
+    const entry=resolve(doc.entry,src);
+    if(snapshots.has(entry))continue;
+    const file=await read(entry);
+    if(!file)throw new Error('找不到组件 · '+entry);
+    const part=await post('work/scan',{entry,text:file.text});
+    if(file.conflict || part.blocked || part.ids.length || part.nodes.some(v=>v.locked)){
+      throw new Error('组件包含冲突、独立 ID 或受保护的内容，请在源码中核对 · '+entry);
+    }
+    review.push(node('p','','引用组件 · '+entry));
+  }
+  if(from===doc.entry)return {changes,files};
   for(const n of fragment.nodes)for(const [attr,{value}] of Object.entries(n.attrs || {})){
     if(!['src','poster','href'].includes(attr) || !value || /^(?:[\w+.-]+:|#|\/|\?)/.test(value))continue;
     const file=resolve(doc.entry,value);
