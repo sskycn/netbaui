@@ -50,7 +50,7 @@ pub(super) struct Call {
 
 fn dispatch(tx: &Sender<Message>, review: Option<Review>, build: bool) -> Result<Value> {
     let (reply, rx) = mpsc::channel();
-    tx.send(Message::Studio(Call {
+    tx.send(Message::Request(Call {
         review: review.map(Box::new),
         build,
         reply,

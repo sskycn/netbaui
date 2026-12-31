@@ -1,21 +1,12 @@
 mod dev;
-mod diagnostic;
+use netbaui_compiler::{diagnostic, init, media, page_outputs};
 mod embed;
-mod init;
-mod media;
-mod negotiation;
 mod serve;
 
 use netbaui_compiler::{BuildReport, BuildRequest, Project, ProjectOptions, UI_VERSION};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::{env, path::Path, process::ExitCode};
-
-// The manifest exposes the final output edges after rewriting and packing.
-// Navigation links do not transfer the destination's assets on this page.
-fn page_outputs(page: &netbaui_compiler::PageRecord) -> impl Iterator<Item = &str> {
-    std::iter::once(page.html.as_str()).chain(page.assets.keys().map(String::as_str))
-}
 
 const HELP: &str = "NetbaUI front-end toolkit · Rust compiler and native Web
   netbaui-rs dist [--manifest]  (build the UI library, optionally print runtime file hashes)

@@ -8,6 +8,23 @@
 //! # Ok::<(), netbaui_compiler::Diagnostic>(())
 //! ```
 
+#[cfg(feature = "project")]
+pub mod dev_support;
+#[cfg(feature = "project")]
+pub mod diagnostic;
+#[cfg(feature = "project")]
+pub mod init;
+#[cfg(feature = "project")]
+pub mod media;
+#[cfg(feature = "project")]
+mod negotiation;
+#[cfg(feature = "project")]
+/// The manifest exposes the final output edges after rewriting and packing.
+/// Navigation links do not transfer the destination's assets on this page.
+pub fn page_outputs(page: &PageRecord) -> impl Iterator<Item = &str> {
+    std::iter::once(page.html.as_str()).chain(page.assets.keys().map(String::as_str))
+}
+
 mod components;
 mod compose;
 mod html;
@@ -18,7 +35,7 @@ mod project;
 pub use project::{
     BuildReport, BuildRequest, FileRecord, Manifest, PageRecord, Project, ProjectConfig,
     ProjectOptions, RenderPlan, SsrManifest, SsrTemplate, Totals, UI_VERSION, build_distribution,
-    run_bridge, valid_base,
+    run_bridge, runtime_assets, valid_base,
 };
 
 use serde::{Serialize, Serializer};

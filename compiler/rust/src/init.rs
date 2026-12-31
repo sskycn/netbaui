@@ -11,7 +11,8 @@ const SETTINGS: &str = r#"{
   "outDir": "dist"
 }
 "#;
-pub(crate) const INDEX: &str = r#"<!doctype html>
+/// Exact initial contents of an untouched minimal page.
+pub const INDEX: &str = r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Welcome</title></head>
 <body><nb-card title="Welcome"><nb-button variant="primary">Start</nb-button></nb-card></body></html>
 "#;

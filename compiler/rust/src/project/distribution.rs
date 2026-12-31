@@ -111,64 +111,7 @@ fn measure(name: &str, bytes: &[u8]) -> std::io::Result<()> {
 #[doc(hidden)]
 pub fn build_distribution(manifest: bool) -> Result<(), Box<dyn Error>> {
     let root = env::current_dir()?.canonicalize()?;
-    let read = |path| paths::read(&root, path, &Location::project());
-    let auto = read("src/auto.d.ts")?;
-    let mut files = modules(&root)?;
-    files.insert("netbaui.d.ts".into(), auto);
-    for (name, source) in [
-        ("netbaui", checkout_css(&root, "src/netbaui.css")?),
-        (
-            "netbaui-reset",
-            String::from_utf8(read("src/base/reset.css")?)?,
-        ),
-    ] {
-        let (code, min) = transform::distribution_pair(&transform::location(name, &source))?;
-        for (suffix, css) in [("", code), (".min", min)] {
-            let path = format!("{name}{suffix}.css");
-            if !manifest {
-                measure(&format!("dist/{path}"), css.as_bytes())?;
-            }
-            files.insert(path, css.into_bytes());
-            files.insert(format!("{name}{suffix}.d.css.ts"), b"export {};\n".to_vec());
-        }
-    }
-    let mut parsed = Default::default();
-    for &(name, paths) in ENTRIES {
-        let js = if let [path] = paths {
-            chunks::distribution_entry(
-                &root,
-                &mut parsed,
-                Some(format!("src/{path}")),
-                String::new(),
-            )?
-        } else {
-            let source = paths
-                .iter()
-                .map(|path| format!("export * from './src/{path}';\n"))
-                .collect();
-            chunks::distribution_entry(&root, &mut parsed, None, source)?
-        };
-        if name != "netbaui" {
-            let declarations: String = paths
-                .iter()
-                .map(|path| format!("export * from './{path}';\n"))
-                .collect();
-            files.insert(format!("{name}.d.ts"), declarations.into_bytes());
-        }
-        files.insert(
-            format!("{name}.min.d.ts"),
-            format!("export * from './{name}.js';\n").into_bytes(),
-        );
-        for (suffix, code) in [("", js.code), (".min", js.min)] {
-            let path = format!("{name}{suffix}.js");
-            if !manifest {
-                measure(&format!("dist/{path}"), code.as_bytes())?;
-            }
-            if files.insert(path.clone(), code.into_bytes()).is_some() {
-                return Err(format!("Standalone entry collides with {path}").into());
-            }
-        }
-    }
+    let files = assemble(&root, manifest)?;
     if manifest {
         // Package this invocation's runtime files only, even in a nonempty dist.
         output::publish_distribution(&root, &files)?;
@@ -191,11 +134,96 @@ pub fn build_distribution(manifest: bool) -> Result<(), Box<dyn Error>> {
             )
         })
         .collect();
-    let js = chunks::distribution_entry(&root, &mut parsed, None, shared)?;
+    let js = chunks::distribution_entry(&root, &mut Default::default(), None, shared)?;
     measure("shared.js", js.code.as_bytes())?;
     measure("shared.min.js", js.min.as_bytes())?;
     output::publish_distribution(&root, &files)?;
     Ok(())
+}
+
+/// Build the runtime corresponding to this SDK for packaging, without
+/// modifying the dependency checkout. Use from a build tool, not at runtime.
+/// Keys are relative to the directory accepted as ProjectOptions.ui_root.
+pub fn runtime_assets() -> Result<BTreeMap<String, Vec<u8>>, Box<dyn Error>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()?;
+    let mut output = BTreeMap::new();
+    let pkg: serde_json::Value = serde_json::from_str(include_str!("../../../../package.json"))?;
+    output.insert(
+        "package.json".into(),
+        serde_json::to_vec(&serde_json::json!({
+            "version":super::UI_VERSION,"exports":pkg["exports"],"type":"module"
+        }))?,
+    );
+    for (path, data) in assemble(&root, true)? {
+        if path.ends_with(".js") || path.ends_with(".css") {
+            output.insert(format!("dist/{path}"), data);
+        }
+    }
+    Ok(output)
+}
+
+fn assemble(root: &Path, manifest: bool) -> Result<Assets, Box<dyn Error>> {
+    let read = |path| paths::read(root, path, &Location::project());
+    let auto = read("src/auto.d.ts")?;
+    let mut files = modules(root)?;
+    files.insert("netbaui.d.ts".into(), auto);
+    for (name, source) in [
+        ("netbaui", checkout_css(root, "src/netbaui.css")?),
+        (
+            "netbaui-reset",
+            String::from_utf8(read("src/base/reset.css")?)?,
+        ),
+    ] {
+        let (code, min) = transform::distribution_pair(&transform::location(name, &source))?;
+        for (suffix, css) in [("", code), (".min", min)] {
+            let path = format!("{name}{suffix}.css");
+            if !manifest {
+                measure(&format!("dist/{path}"), css.as_bytes())?;
+            }
+            files.insert(path, css.into_bytes());
+            files.insert(format!("{name}{suffix}.d.css.ts"), b"export {};\n".to_vec());
+        }
+    }
+    let mut parsed = Default::default();
+    for &(name, paths) in ENTRIES {
+        let js = if let [path] = paths {
+            chunks::distribution_entry(
+                root,
+                &mut parsed,
+                Some(format!("src/{path}")),
+                String::new(),
+            )?
+        } else {
+            let source = paths
+                .iter()
+                .map(|path| format!("export * from './src/{path}';\n"))
+                .collect();
+            chunks::distribution_entry(root, &mut parsed, None, source)?
+        };
+        if name != "netbaui" {
+            let declarations: String = paths
+                .iter()
+                .map(|path| format!("export * from './{path}';\n"))
+                .collect();
+            files.insert(format!("{name}.d.ts"), declarations.into_bytes());
+        }
+        files.insert(
+            format!("{name}.min.d.ts"),
+            format!("export * from './{name}.js';\n").into_bytes(),
+        );
+        for (suffix, code) in [("", js.code), (".min", js.min)] {
+            let path = format!("{name}{suffix}.js");
+            if !manifest {
+                measure(&format!("dist/{path}"), code.as_bytes())?;
+            }
+            if files.insert(path.clone(), code.into_bytes()).is_some() {
+                return Err(format!("Standalone entry collides with {path}").into());
+            }
+        }
+    }
+    Ok(files)
 }
 
 #[test]

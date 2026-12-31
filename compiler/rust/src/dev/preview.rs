@@ -1,5 +1,5 @@
 use crate::media::{index_path, mime, negotiate, request_path};
-use netbaui_compiler::{Manifest, ProjectConfig};
+use crate::{Manifest, ProjectConfig};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     fs::{self, File},
@@ -261,7 +261,8 @@ fn listen(server: Arc<Server>, current: Arc<RwLock<Option<Site>>>) {
     }
 }
 
-pub(super) struct Preview {
+/// Static preview listener. Dropping it releases the bound address.
+pub struct Preview {
     reload: bool,
     server: Arc<Server>,
     site: Arc<RwLock<Option<Site>>>,

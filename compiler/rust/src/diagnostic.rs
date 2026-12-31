@@ -3,7 +3,7 @@
 use serde::Serialize;
 
 #[derive(Serialize)]
-pub(crate) struct Issue {
+pub struct Issue {
     pub code: String,
     pub severity: &'static str,
     pub file: String,

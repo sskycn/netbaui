@@ -11,7 +11,7 @@ mod constants;
 mod controllers;
 mod distribution;
 mod verify;
-pub use distribution::build_distribution;
+pub use distribution::{build_distribution, runtime_assets};
 mod graph;
 mod restart;
 use graph::Graph;
@@ -191,9 +191,8 @@ impl Project {
         }
     }
 
-    /// Literal URL byte offsets for Studio. Use the same resolver and
+    /// Literal URL byte offsets for authoring tools. Use the same resolver and
     /// visitors as project linking, but never emit or execute user code.
-    #[doc(hidden)]
     pub fn editor_links(entry: &str, text: &str) -> Result<Vec<(usize, String)>, Diagnostic> {
         let at = transform::location(entry, text);
         let mut links = vec![];
@@ -219,8 +218,7 @@ impl Project {
         Ok(links)
     }
 
-    /// Source and resolved directory settings from one read for Studio revisions.
-    #[doc(hidden)]
+    /// Source and resolved directory settings from one read for revision checks.
     pub fn editor_settings(&self) -> (&str, [&str; 3]) {
         let s = &self.config.settings;
         (&self.config.source, [&s.pages, &s.layouts, &s.assets])

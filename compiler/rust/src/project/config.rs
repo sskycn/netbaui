@@ -138,7 +138,6 @@ struct ProjectSettings {
 
 impl ProjectOptions {
     /// Read the project configuration and apply invocation overrides once.
-    #[doc(hidden)]
     pub fn read_settings(&self) -> Result<(PathBuf, Map<String, Value>), Diagnostic> {
         self.load_settings()
             .map(|s| (s.file, s.values))
