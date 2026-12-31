@@ -2,7 +2,7 @@ import {node, action, post} from './controls.js';
 import {encoder, decoder, escape, splice} from './ranges.js';
 import {definitions, accepts, sectionStyles, library, controller} from './library.js';
 import {handles} from './handles.js';
-import {writeStyle} from './styles.js';
+import {writeStyle,reviseSheet} from './styles.js';
 import {inspect,attribute} from './inspector.js';
 
 const $=id=>document.getElementById(id);
@@ -623,7 +623,11 @@ export function canvas({transfer,edit,select,openCode,notice,asset,keyboard,icon
       model=data;
       raw=text;
       active=!data.blocked;
-      pick(selected);
+      // The selected element, DOM path and tree row are still the same.
+      // Keep the toolbar and focus intact instead of scrolling to it again.
+      grips.position();
+      measure();
+      inspect(view,selected,model,raw,patch,command,notice);
       doc.documentElement.scrollTop=scroll;
       return;
     }
@@ -748,7 +752,7 @@ function incremental(doc,n,edit){
     }else if(delta && a.start>=edit.end && Object.keys(a.attrs).length)b.attrs=attrs(a.attrs);
     return b;
   });
-  const styles=doc.styles.map(s=>s===style?{...s,end:s.end+delta,text:splice(s.text,[{...edit,start:edit.start-s.start,end:edit.end-s.start}])}:span(s));
+  const styles=doc.styles.map(s=>s===style?reviseSheet(s,edit):span(s));
   const next={...doc,nodes,head:shift(doc.head),body:attrs(doc.body),root:shift(doc.root),styles,links:doc.links.map(x=>({...x,at:shift(x.at)}))};
   if(!delta && !style && safe.has(n.tag) && (attr || plain && n.text.value.trim() && edit.value.trim())){
     localEdits.set(next,{target:n,index:i,key:attr?.key});

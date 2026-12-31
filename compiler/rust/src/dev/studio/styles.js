@@ -19,6 +19,8 @@ export async function indexStyles(doc,read,notice){
   sheets.push(...doc.styles);
   sheets.sort((a,b)=>(a.at ?? a.start)-(b.at ?? b.start));
   for(const sheet of sheets){
+    // Inline sheets retain their SWC index only for proven local edits.
+    if(!sheet.entry && sheet.plain && sheet.rules)continue;
     const key=sheet.entry || sheet.start;
     if(cache.get(key)?.text===sheet.text){sheet.rules=cache.get(key).rules;continue;}
     try{
@@ -29,6 +31,27 @@ export async function indexStyles(doc,read,notice){
   }
   doc.sheets=sheets;
   doc.rules=sheets.flatMap(sheet=>sheet.rules.map(r=>({...r,sheet})));
+}
+
+// A same-unit numeric replacement at a known SWC declaration value
+// cannot move offsets if the UTF-8 length stays equal. Never mutate the
+// shared parse cache. Reparse other values, comments and structural edits.
+export function reviseSheet(sheet,edit){
+  const start=edit.start-sheet.start,end=edit.end-sheet.start;
+  const next={...sheet,end:sheet.end+length(edit.value)-(end-start),
+    text:splice(sheet.text,[{start,end,value:edit.value}]),rules:null};
+  if(next.end!==sheet.end || !sheet.rules)return next;
+  const numeric=/^-?\d+(?:\.\d+)?([a-zA-Z]+|%)?$/;
+  const match=numeric.exec(edit.value);
+  if(!match)return next;
+  const index=sheet.rules.findIndex(r=>r.start<=start && end<=r.at);
+  const rule=sheet.rules[index];
+  const field=rule?.fields.find(f=>f.from===start && f.to===end && !f.comment);
+  const prior=field && numeric.exec(field.value);
+  if(!prior || prior[1]!==match[1])return next;
+  next.rules=sheet.rules.slice();
+  next.rules[index]={...rule,fields:rule.fields.map(f=>f===field?{...field,value:edit.value}:f)};
+  return next;
 }
 
 function widths(doc){

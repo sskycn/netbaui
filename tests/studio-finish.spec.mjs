@@ -223,16 +223,24 @@ test('incremental title, style and text edits rebase UTF-8 ranges and fall back 
   await page.goto(studio+'workbench');
   const frame=page.frameLocator('#canvas'),first=frame.locator('p').first(),last=frame.locator('p').last();
   await first.click();
-  let scans=0;
-  page.on('request',r=>{if(r.url().endsWith('/work/scan'))scans++;});
+  let scans=0,styles=0;
+  page.on('request',r=>{
+    if(r.url().endsWith('/work/scan'))scans++;
+    if(r.url().endsWith('/work/css'))styles++;
+  });
   await property(page,'标题','山间 🚃');
   await expect(first).toHaveAttribute('title','山间 🚃');
   await property(page,'外边距','2.75rem');
   await expect(first).toHaveCSS('margin-left','44px');
+  expect(styles).toBe(1);
+  const grip=await page.locator('[data-handle=width]').elementHandle();
   const row=await page.locator('#tree button.active').elementHandle();
   const sheet=await frame.locator('head style').first().elementHandle();
   await property(page,'外边距','2.25rem');
   await expect(first).toHaveCSS('margin-left','36px');
+  await expect(page.locator('#inspect').getByLabel('外边距',{exact:true})).toHaveValue('2.25rem');
+  expect(styles).toBe(1);
+  expect(await grip.evaluate(el=>el.isConnected)).toBe(true);
   expect(await row.evaluate(el=>el.isConnected)).toBe(true);
   expect(await sheet.evaluate(el=>el.isConnected && el.textContent.includes('2.25rem'))).toBe(true);
   await property(page,'无障碍名称','一');

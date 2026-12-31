@@ -124,5 +124,6 @@ export function handles(frame,commit,getModel,notice){
       };
     }
   }
+  attach.position=position;
   return attach;
 }
