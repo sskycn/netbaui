@@ -106,6 +106,11 @@ export function validate(model){
     if(b.fieldsFrom)check(b.kind==='form' && names.get(b.fieldsFrom)?.type==='api','动态表单需要请求字段模型');
     if(b.writeBack)check(['repeat','form'].includes(b.kind) && ['state','shared'].includes(s.type) && !b.path,'重复表单双向绑定需要数组状态');
     if(b.kind==='value')check(['state','shared','query'].includes(s.type) && !b.path,'双向绑定需要可写变量');
+    if(b.kind==='details'){
+      const fields=b.key?.split(',').map(k=>k.trim()) || [];
+      check((s.type==='shared' || s.type==='state' && Array.isArray(s.value)) && !b.path && !b.lookup && !b.dictionary && fields.length===3 &&
+        new Set(fields).size===3 && fields.every(k=>name.test(k) && own(k)),'明细表需要可写数组及名称、数量、单价三个字段');
+    }
     if(b.kind==='table' || b.kind==='repeat'){
       const keys=b.key?.split(',').map(k=>k.trim()) || [];
       check(keys.length && new Set(keys).size===keys.length && keys.every(k=>(b.kind==='table'?path:name).test(k) && k.split('.').every(own)),'请设置不重复的英文列名，用逗号分隔');
@@ -182,6 +187,7 @@ function generate(model,debug,legacy,previous=false){
       const picked=names.filter(Boolean);
       if(picked.length)imports.push("import { "+picked.join(', ')+" } from '@netba/ui/dist/"+mod+".js';");
     };
+    add('data/details',[kinds.has('details') && 'detailRows']);
     add('data/schedule',['scheduler',events.length && 'actionRunner']);
     add('data/values',[sorted && 'sortRows',stats && 'aggregate',typed && api && 'convertParameters',typed && kinds.has('table') && 'compareField',format && 'formatted']);
     add('data/response',[standard && 'createRequest']);
@@ -239,6 +245,11 @@ function generate(model,debug,legacy,previous=false){
   bindings.forEach((b,i)=>{
     const id=q(b.source),ref='pageData.bindings['+i+']',target=q(b.target);
     const kind=b.kind;
+    if(kind==='details'){
+      run.push('const syncRows'+i+' = detailRows(element('+target+'), '+ref+', rows => set('+id+', rows), signal);',
+        'bind('+ref+', (el, value) => syncRows'+i+'(value));');
+      return;
+    }
     const handler={
       text:'el.textContent = String(value ?? "");',
       href:'link(el, "href", value);',src:'link(el, "src", value);',
@@ -268,7 +279,7 @@ function generate(model,debug,legacy,previous=false){
       validate:'if (!element('+target+').reportValidity()) return;',
       navigate:'navigate('+value+');'
     }[a.kind];
-    const action=a.kind==='call'?(legacy?'':'flush(); ')+'result = await '+use(a.target,a.value)+'({event, result, get, '+(legacy?'set, signal':'set:(key,v) => { if (!signal.aborted) set(key,v); }, signal, executionId')+'});':body;
+    const action=a.kind==='call'?(legacy?'':'flush(); ')+'result = await '+use(a.target,a.value)+'({event, result, get, '+(a.error && ref.includes('.failure[')?'error, ':'')+(legacy?'set, signal':'set:(key,v) => { if (!signal.aborted) set(key,v); }, signal, executionId')+'});':body;
     check(typeof action==='string','无法识别的动作');
     let command=action;
     if(!legacy){

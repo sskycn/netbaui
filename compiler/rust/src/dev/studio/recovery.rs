@@ -169,6 +169,18 @@ fn locked(ws: &Workspace) -> Result<(fs::File, std::path::PathBuf, Index, bool)>
     };
     Ok((guard, dir, index, recovered))
 }
+pub(super) fn ensure_clean(ws: &Workspace, entries: &[String]) -> Result<()> {
+    let (_guard, _, index, recovered) = locked(ws)?;
+    if recovered
+        || index
+            .records
+            .iter()
+            .any(|v| v.active && entries.contains(&v.entry))
+    {
+        return Err("存在活动草稿或恢复中的索引，已阻止清理".into());
+    }
+    Ok(())
+}
 pub(super) fn current_stamp(ws: &Workspace) -> Result<String> {
     let (_lock, _, index, _) = locked(ws)?;
     stamp(&index)

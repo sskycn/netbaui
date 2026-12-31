@@ -1,5 +1,7 @@
 // Only normal project sources leave this module. A static document has no boot script.
-import {site,escape,slug} from './content.js';
+import {site,escape} from './content.js';
+import {endpoint,roles,planRoutes} from './route-plan.js';
+export {endpoint};
 import {inventorySources,menu} from './inventory.js';
 
 export const templates={company:'企业官网',journal:'内容网站',inventory:'进销存管理系统'};
@@ -9,12 +11,7 @@ export function defaults(template){
     origin:'https://example.com',contact:'/contact',pageSize:2,auth:false,login:'/api/login',session:'/api/session',logout:'/api/logout',
     roles:{},routes:[],entry:'index.html'};
 }
-export function endpoint(value){
-  if(!/^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(value))throw Error('请使用同源服务路径，例如 /api/session');
-  return value;
-}
 const pageName=/^[a-z0-9][a-z0-9/-]*\.html$/;
-const roles=/^[\w-]+(?:,[\w-]+)*$/;
 const head=(title,style)=>`<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escape(title)}</title><link rel="stylesheet" href="./${style}.css"></head>`;
@@ -43,7 +40,7 @@ export async function start(load) {
     const profile = await response.json();
     if (signal.aborted) return;
     if (!Array.isArray(profile.roles)) throw new Error('Expected roles');
-    user.set({name:profile.name, roles:profile.roles});
+    user.set({id:profile.id, name:profile.name, roles:profile.roles});
     if (!allowed(document.body.dataset.access)) return failure();
     for (const el of document.querySelectorAll('[data-roles]')) el.hidden = !allowed(el.dataset.roles);
     document.querySelector('[data-user]').textContent = profile.name;
@@ -107,7 +104,7 @@ export async function request(options) {
   }
   files[nav]=files[nav].replace('</header>','<span data-user></span><button class="nb-button" data-logout>退出登录</button></header>')+
     '<p role="alert" hidden data-session-error>访问受限或会话异常，请确认权限后重试。<a href="../pages/login.html">返回登录</a></p>';
-  files['pages/ledger.css']+='\n[hidden]{display:none!important} [data-user]{color:white}\n';
+  files['pages/ledger.css']+='\n[data-user]{color:white}\n';
   for(const name of ['index.html',...Object.keys(menu).filter(f=>f.endsWith('.html'))]){
     const src='pages/'+name,boot=name+'.boot.js';
     let html=files[src].replace('<body ','<body data-access="'+(c.roles[name] || '')+'" ').replace('<main>','<main hidden>');
@@ -176,46 +173,27 @@ window.addEventListener('pagehide', event => {
 `;
 }
 
-function routes(c,files){
-  const map=[],known=new Map(),patterns=new Set();
+function routes(c,files,external,exists){
+  const map=[];
   const admin=c.template==='inventory';
-  for(const item of c.routes){
-    const {name,mode,title,parent,layout,redirect,load,values,query}=item;
-    if(!slug.test(name) || known.has(name) || !['static','ssg','ssr','csr'].includes(mode))throw Error('检查路由名、类型或重复项');
-    if(parent && !known.has(parent))throw Error('父路由必须在当前项之前定义');
-    const inherited=known.get(parent);
-    const path=(inherited?.path || '')+item.path;
-    if(!/^\/(?:[a-z0-9-]+|:[a-z]\w*)(?:\/(?:[a-z0-9-]+|:[a-z]\w*))*$/.test(path) ||
-       patterns.has(path.replace(/:\w+/g,':')))throw Error('路由重复或无效 · '+path);
-    patterns.add(path.replace(/:\w+/g,':'));
-    if(query && !/^[a-z]\w*$/.test(query))throw Error('请检查查询参数名');
-    if(item.roles && !roles.test(item.roles))throw Error('角色用英文逗号分隔');
-    if(redirect)endpoint(redirect);
-    if(load)endpoint(load);
-    const layouts=[...inherited?.layouts || [],...layout?[layout]:[]];
-    if(layouts.some(l=>!slug.test(l)))throw Error('布局使用英文文件名');
-    const dynamic=path.includes(':');
-    const variants=mode==='ssg' && dynamic?values.split(',').map(k=>k.trim()):[''];
-    if(mode==='static' && dynamic || mode==='ssg' && dynamic && (!variants.every(k=>slug.test(k)) || path.split(':').length!==2))throw Error('动态静态生成需要单一路径参数及逗号分隔的值');
-    if(load && mode!=='csr' && mode!=='ssr')throw Error('请求数据仅适用于 CSR 或 SSR');
-    known.set(name,{path,layouts});
-    for(const id of variants){
-      const base=name+(id?'-'+id:''),file=base+(mode==='static'?'.html':'.nbhtml');
-      if(Object.hasOwn(files,'pages/'+file) || Object.hasOwn(files,'pages/'+base+'.html'))throw Error('路由与已有页面冲突 · '+base);
+  const reserved=admin?Object.keys(menu).filter(n=>n.endsWith('/') && exists('pages/'+n+'index.html')).map(n=>'pages/'+n+'index.html'):[];
+  for(const route of planRoutes(c,[...Object.keys(files),...external,...reserved])){
+      const {base,entry,id,mode,title,layouts,load,path,name,parent,redirect,query}=route;
       const titleText=escape(title+(id?' · '+id:''));
       const guard=admin && c.auth && mode==='csr';
       let content=(guard?'<main hidden>':'<main>')+'<h1>'+titleText+'</h1>';
       if(mode==='ssr')content+='<p>@Model.message</p>';
       if(mode==='csr'){
-        files['pages/'+base+'.js']=client({...item,path});
-        files['scripts/'+base+'.view.js']=`export async function show(target, params, signal) {
-${load?`  const url = new URL('${load}', location.origin);
-  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
-  const response = await fetch(url, {signal});
-  if (response.status === 401) window.dispatchEvent(new Event('app:unauthorized'));
-  if (!response.ok) throw new Error('HTTP ' + response.status);
-  const data = await response.json();
-  if (!signal.aborted) target.textContent = JSON.stringify(data, null, 2);`:'  target.textContent = JSON.stringify(params, null, 2);'}
+        files['pages/'+base+'.js']=client(route);
+        files['scripts/'+base+'.view.js']=`${load?"import {createRequest} from '@netba/ui/dist/data/response.js';\nconst request = createRequest(fetch, location.origin);\n\n":''}export async function show(target, params, signal) {
+${load?`  try {
+    const data = await request({operation:'${name}', path:'${load}', method:'GET', query:params, signal, responseType:'json'});
+    if (!signal.aborted) target.textContent = data == null ? '' : JSON.stringify(data, null, 2);
+  } catch (error) {
+    if (signal.aborted || error.name === 'AbortError') return;
+    if (error.status === 401) window.dispatchEvent(new Event('app:unauthorized'));
+    target.textContent = error.kind === 'parse' ? '响应格式错误' : error.kind === 'http' ? 'HTTP ' + error.status : '网络请求失败';
+  }`:'  target.textContent = JSON.stringify(params, null, 2);'}
 }
 `;
         if(guard)files['pages/'+base+'.boot.js']="import {start} from '../scripts/session.js';\nstart(() => import('./"+base+".js'));\n";
@@ -225,25 +203,33 @@ ${load?`  const url = new URL('${load}', location.origin);
       content=layouts.reduceRight((body,l)=>'<nb-use src="../layouts/'+l+'.html">'+body+'</nb-use>',content+'</main>');
       if(mode==='ssg')files['data/routes/'+base+'.json']=JSON.stringify({id})+'\n';
       const fm=mode==='static'?'':'---\nrender: '+mode+'\n'+(mode==='ssg'?'model: ../data/routes/'+base+'.json\n':'')+'---\n';
-      const body=guard?'<body data-access="'+(item.roles || '')+'"><nb-include src="../layouts/inventory.html"></nb-include>':'<body>';
-      files['pages/'+file]=fm+head(title+(id?' · '+id:''),admin?'ledger':'site')+'\n'+body+content+'</body></html>\n';
-      map.push({name,path:id?path.replace(/:\w+/,id):path,file:base+'.html',mode,parent,redirect,load,query,paramType:item.paramType,queryType:item.queryType,roles:guard?item.roles:undefined});
-    }
+      const body=!admin?'<body><nb-include src="../layouts/site.html"></nb-include>':guard?'<body data-access="'+(route.roles || '')+'"><nb-include src="../layouts/inventory.html"></nb-include>':'<body>';
+      const indexable=!admin && !redirect && !path.includes(':');
+      const meta=indexable?'<meta name="description" content="'+escape(route.description || c.description)+'"><link rel="canonical" href="'+escape(c.origin+path)+'">':'';
+      files[entry]=fm+head(title+(id?' · '+id:''),admin?'ledger':'site').replace('</head>',()=>meta+'</head>')+'\n'+body+content+(admin?'':'<nb-include src="../layouts/footer.html"></nb-include>')+'</body></html>\n';
+      map.push({name,path,file:route.file,mode,parent,redirect,load,query,paramType:route.paramType,queryType:route.queryType,fallback:route.fallback,roles:admin && c.auth?route.roles:undefined});
   }
   return map;
 }
 
-export function generate(c,documents,exists){
+export function generate(c,collection,exists,external=[]){
   if(!Object.hasOwn(templates,c.template) || !c.title?.trim())throw Error('请选择项目并填写应用名');
   if(!/^https?:$/.test(new URL(c.origin).protocol) || new URL(c.origin).origin!==c.origin)throw Error('请使用公开站点源地址，不含路径或凭据');
   endpoint(c.contact);
-  const files=c.template==='inventory'?inventory(c,exists):site(c,documents);
-  const map=routes(c,files);
-  const pages=Object.keys(files).filter(k=>k.startsWith('pages/') && k.endsWith('.html')).map(k=>k.slice(6));
+  const files=c.template==='inventory'?inventory(c,exists):site(c,collection);
+  const map=routes(c,files,external,exists);
+  const pages=[...Object.keys(files),...external].filter(k=>/^pages\/.+\.(?:html|nbhtml)$/i.test(k)).map(k=>k.slice(6).replace(/\.nbhtml$/i,'.html'));
   if(!pageName.test(c.entry) || !pages.includes(c.entry))throw Error('请选择存在的应用入口，例如 index.html');
   for(const file of pages)if(!map.some(r=>r.file===file))map.push({path:'/'+file,file,mode:'static',roles:c.auth?c.roles[file]:undefined});
   if(c.template==='inventory')for(const name of Object.keys(menu).filter(n=>n.endsWith('/'))){
     if(exists('pages/'+name+'index.html'))map.push({path:'/'+name,file:name+'index.html',mode:'static',roles:c.auth?c.roles[name]:undefined});
+  }
+  const sorted=map.filter(r=>!r.name).sort((a,b)=>a.file<b.file?-1:a.file>b.file?1:0);
+  map.splice(0,map.length,...map.filter(r=>r.name),...sorted);
+  if(c.template!=='inventory'){
+    files['sitemap.xml']='<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+map
+      .filter(r=>!r.path.includes(':') && !r.redirect && !['404.html','error.html'].includes(r.file))
+      .map(r=>'<url><loc>'+escape(c.origin+r.path)+'</loc></url>').join('\n')+'\n</urlset>\n';
   }
   files['application.routes.json']=JSON.stringify({entry:c.entry,notFound:'404.html',error:'error.html',routes:map},null,2)+'\n';
   return files;

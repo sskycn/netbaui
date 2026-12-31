@@ -155,6 +155,9 @@ test('moving an asset or a module updates static links in one checked transactio
   await apply(await plan(move));
   assert.equal(readFileSync(file('a.ts'),'utf8'),files['a.ts'].replace('./impl.ts','./lib/base.ts'));
   assert.equal(readFileSync(file('b.js'),'utf8'),files['b.js'].replace('./impl.ts','./lib/base.ts')+'\n');
+  await apply(await plan({kind:'copy',from:'ui.html',to:'lib/clone.html'}));
+  assert.equal(readFileSync(file('card.html'),'utf8'),files['card.html']);
+  assert.equal(readFileSync(file('lib/clone.html'),'utf8'),files['ui.html'].replace('./'+icon,'../'+moved));
   await apply(await plan({kind:'move',from:'ui.html',to:'lib/ui.html'}));
   assert.equal(readFileSync(file('card.html'),'utf8'),files['card.html'].replace('./ui.html','./lib/ui.html'));
   assert.equal(readFileSync(file('lib/ui.html'),'utf8'),files['ui.html'].replace('./'+icon,'../'+moved));

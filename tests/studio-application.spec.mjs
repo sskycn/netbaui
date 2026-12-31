@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {existsSync,readFileSync,writeFileSync} from 'node:fs';
+import {cpSync,statSync,existsSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {workspace,studioHeaders} from './studio-workspace.mjs';
 
@@ -56,6 +56,13 @@ test('company pages compile reusable cards and export standalone HTML and feeds'
   await click(page,'确认写入并构建');
   await expect(page.locator('#log')).toContainText('构建完成');
   expect(read(cwd,'src/components/product-card.html')).toContain('headline');
+  await page.locator('#application').click();
+  await click(page,'组件版本');
+  await field(page,'项目片段').selectOption('components/product-card.html');
+  await click(page,'恢复上次升级前版本');
+  await click(page,'确认写入并构建');
+  await expect(page.locator('#log')).toContainText('构建完成');
+  await expect.poll(()=>read(cwd,'src/components/product-card.html')).toBe(pack.text);
   const html=read(cwd,'release-site/index.html');
   expect(html).toContain('库存管理');
   expect(html).not.toMatch(/<script|<nb-use|application.json|Studio|draft/i);
@@ -204,3 +211,226 @@ test('route table builds parameterized SSG pages and a lazy CSR client with a se
   expect(built.pages.some(p=>p.render==='ssr')).toBe(true);
   expect(built.pages.some(p=>p.render==='csr')).toBe(true);
 },'minimal',{},['--manifest']));
+test('pending lines stay frozen through lost replies, reload, retry and reconciliation',async({page})=>minimal(async(studio,app)=>{
+  const writes=[];
+  let respond;
+  await page.route('**/api/**',async r=>{
+    if(r.request().method()==='POST'){
+      writes.push(r.request().postDataJSON());
+      await new Promise(resolve=>{respond=resolve;});
+      return r.abort();
+    }
+    const items=r.request().url().includes('/api/orders')?[{requestId:writes[0].requestId}]:[{id:1,name:'Tea',price:'1.05',qty:12}];
+    return r.fulfill({json:{items}});
+  });
+  await setup(page,studio,'inventory');
+  await page.goto(app+'sale.html');
+  await page.locator('#product').selectOption('1');
+  await page.locator('#add button').click();
+  await page.locator('#lines input').fill('3');
+  await expect(page.locator('#lines tfoot')).toContainText('3.15');
+  await page.reload();
+  await expect(page.locator('#lines input')).toHaveValue('3');
+  for(let i=1;i<=2;i++){
+    await page.locator('#submit').click();
+    await expect.poll(()=>writes.length).toBe(i);
+    for(const target of ['#add button','#clear','#lines input','#lines button','#submit'])await expect(page.locator(target)).toBeDisabled();
+    respond();
+    await expect(page.locator('#receipt')).toBeEnabled();
+    await page.reload();
+    await expect(page.locator('#lines input')).toHaveValue('3');
+    await expect(page.locator('#add button')).toBeDisabled();
+  }
+  expect(writes[1]).toEqual(writes[0]);
+  await page.locator('#receipt').click();
+  await expect(page.locator('#lines tbody tr')).toHaveCount(0);
+  await expect(page.locator('#clear')).toBeEnabled();
+  await page.reload();
+  await expect(page.locator('#receipt')).toBeHidden();
+  expect(writes).toHaveLength(2);
+}));
+
+test('changing publication status reviews stale pages and leaves hand edits alone',async({page})=>minimal(async(studio,app,cwd)=>{
+  await setup(page,studio,'journal');
+  const entry='src/pages/team.html';
+  writeFileSync(join(cwd,entry),read(cwd,entry)+'\n<!-- manual -->');
+  await page.reload();
+  await expect(page.locator('#data-center')).toBeEnabled();
+  await page.locator('#application').click();
+  await click(page,'内容集合');
+  await field(page,'文章文件').selectOption('content/field.md');
+  await field(page,'文章草稿 · 不发布').check();
+  await click(page,'生成并审阅');
+  await expect(page.locator('#actions .primary')).toHaveText('确认写入并构建');
+  await expect(page.locator('#content')).toContainText('src/pages/field.html');
+  expect(existsSync(join(cwd,'src/pages/field.html'))).toBe(true);
+  await click(page,'确认写入并构建');
+  await expect(page.locator('#log')).toContainText('构建完成');
+  expect(existsSync(join(cwd,'src/pages/field.html'))).toBe(false);
+  expect(existsSync(join(cwd,'src/pages/page-2.html'))).toBe(false);
+  expect(read(cwd,'src/feed.xml')).not.toContain('/field.html');
+  expect(read(cwd,entry)).toContain('<!-- manual -->');
+}));
+
+test('native content publication stages changes, protects manual files and skips unchanged pages',async({page})=>minimal(async(studio,app,cwd)=>{
+  const {binary,root}=await import('../compiler/src/native.mjs');
+  const {execFileSync}=await import('node:child_process');
+  const cli=(...flags)=>JSON.parse(execFileSync(binary,['--ui-root',root,'content','--json',...flags],{cwd,env:{...process.env,PATH:''},stdio:'pipe'}));
+  await setup(page,studio,'journal');
+  const offline=join(cwd,'..','offline');
+  for(const file of ['src','netbaui.config.json'])cpSync(join(cwd,file),join(offline,file),{recursive:true});
+  cwd=offline;
+  const entry='src/content/field.md';
+  const path='src/pages/field.html';
+  const old=read(cwd,path);
+  const edit=value=>writeFileSync(join(cwd,entry),value);
+  const original=read(cwd,entry);
+  expect(cli().changes).toEqual([]);
+  cli('--write');
+  const untouched=()=>statSync(join(cwd,'dist/team.html')).mtimeMs;
+  const before=untouched();
+  edit(original+'\n**New** text\n');
+  expect(cli().changes.map(c=>c.file).sort()).toEqual(['src/application.json',path]);
+  expect(read(cwd,path)).toBe(old);
+  const {rebuilt}=cli('--write');
+  expect(rebuilt).toContain('pages/field.html');
+  expect(untouched()).toBe(before);
+  expect(read(cwd,path)).toContain('<strong>New</strong>');
+  expect(cli('--write').changes).toEqual([]);
+  edit(original.replace('slug: field','slug: field\ndraft: true'));
+  cli('--write');
+  expect(existsSync(join(cwd,path))).toBe(false);
+  expect(read(cwd,'src/sitemap.xml')).not.toContain('/field.html');
+  edit(original.replace('slug: field','slug: news-new'));
+  cli('--write');
+  expect(read(cwd,'src/application.routes.json')).toContain('news-new.html');
+  writeFileSync(join(cwd,'src/pages/news-new.html'),'<!-- code -->');
+  edit(original);
+  expect(()=>cli('--write')).toThrow();
+  expect(read(cwd,'src/pages/news-new.html')).toBe('<!-- code -->');
+  expect(existsSync(join(cwd,path))).toBe(false);
+}));
+
+test('the running Studio rebuilds a changed article without unrelated pages',async({page})=>minimal(async studio=>{
+  await setup(page,studio,'journal');
+  await page.reload();
+  await expect(page.locator('#data-center')).toBeEnabled();
+  await page.locator('#application').click();
+  await click(page,'内容集合');
+  const md=field(page,'Markdown');
+  await field(page,'文章文件').selectOption('content/field.md');
+  await md.fill(await md.inputValue()+'\n\nNew paragraph');
+  await click(page,'生成并审阅');
+  const saved=page.waitForResponse(r=>r.url()===studio+'apply');
+  await click(page,'确认写入并构建');
+  const response=await (await saved).json();
+  expect(response.rebuilt).toEqual(['pages/field.html']);
+}));
+
+test('a published CSR view decodes empty bodies, malformed JSON and ignores superseded loads',async({page})=>minimal(async(studio,app)=>{
+  await setup(page,studio,'company',async()=>{
+    await click(page,'路由与布局');
+    await click(page,'新增路由');
+    const box=page.locator('#content details').last();
+    await field(box,'模块名').fill('cart');
+    await field(box,'匹配路径').fill('/console/cart/:id');
+    await field(box,'渲染方式').selectOption('csr');
+    await field(box,'数据接口').fill('/api/cart');
+  });
+  let release;
+  const delayed=new Promise(resolve=>{release=resolve;});
+  await page.route('**/api/cart?*',async r=>{
+    const id=new URL(r.request().url()).searchParams.get('id');
+    if(id==='slow')await delayed;
+    const status=Number(id) || 200;
+    await r.fulfill({status,contentType:'application/json',body:id==='bad'?'{':id==='slow' || id==='ok'?JSON.stringify({id}):''});
+  });
+  await page.route(app+'cart/*',async r=>r.fulfill({response:await page.request.get(app+'cart.html')}));
+  await page.goto(app+'cart/bad');
+  const view=page.locator('[data-route]');
+  await expect(view).toHaveText('响应格式错误');
+  const visit=id=>page.evaluate(id=>{
+    history.pushState({},'',id);
+    dispatchEvent(new PopStateEvent('popstate'));
+  },id);
+  for(const [id,message] of [['204',''],['503','HTTP 503'],['200','']]){
+    await visit(id);
+    await expect(view).toHaveText(message);
+  }
+  const started=page.waitForRequest('**/api/cart?id=slow');
+  await visit('slow');
+  await started;
+  await visit('ok');
+  try { await expect(view).toContainText('ok'); } finally {release();}
+  await expect(view).not.toContainText('slow');
+}));
+
+test('SQLite release reconciles a committed HTTP write after the connection drops',async({page})=>minimal(async(studio,app,cwd)=>{
+  await setup(page,studio,'inventory',async()=>{
+    await click(page,'登录与权限');
+    await field(page,'启用服务端会话').check();
+    await field(page,'过账按钮').fill('admin');
+  });
+  await deliver(page,true);
+  const {spawn}=await import('node:child_process');
+  const {once}=await import('node:events');
+  const {createInterface}=await import('node:readline');
+  const host=spawn('python3',['-B','-u','-c',`
+import secrets, sys
+from pathlib import Path
+from server import initialize, create_account, serve
+root = Path(sys.argv[1])
+db = root / 'ledger.sqlite'
+initialize(db)
+password = secrets.token_urlsafe()
+create_account(db, 'operator', 'admin', password)
+print(password)
+serve(db, root / 'release-server', 0)
+`,cwd],{cwd:'examples/inventory',stdio:['ignore','pipe','inherit']});
+  try{
+    const lines=createInterface({input:host.stdout})[Symbol.asyncIterator]();
+    const password=(await lines.next()).value;
+    const url=(await lines.next()).value;
+    await page.goto(url+'login.html');
+    await page.locator('input[name=username]').fill('operator');
+    await page.locator('input[name=password]').fill(password);
+    await click(page,'登录');
+    await expect(page.locator('[data-user]')).toHaveText('operator');
+    const headers={Origin:new URL(url).origin};
+    for(const [path,data] of [['categories',{name:'Tea'}],['suppliers',{name:'Farm'}],
+      ['products',{name:'Green',price:'0.10',category:'Tea'}],['products',{name:'Black',price:'1.15',category:'Tea'}]]){
+      expect((await page.request.post(url+'api/'+path,{data,headers})).status()).toBe(201);
+    }
+    await page.goto(url+'purchase.html');
+    await page.locator('#supplier').selectOption('1');
+    for(const [id,qty] of [['1','2'],['2','3']]){
+      await page.locator('#product').selectOption(id);
+      await page.locator('#qty').fill(qty);
+      await page.locator('#add button').click();
+    }
+    await expect(page.locator('#lines tfoot')).toContainText('3.65');
+    let committed;
+    await page.route(url+'api/orders',async route=>{
+      committed=(await route.fetch()).status();
+      await route.abort('connectionclosed');
+    },{times:1});
+    await page.locator('#submit').click();
+    await expect(page.locator('#receipt')).toBeEnabled();
+    expect(committed).toBe(201);
+    await page.reload();
+    await expect(page.locator('#lines tbody tr')).toHaveCount(2);
+    await page.locator('#receipt').click();
+    await expect(page.locator('#lines tbody tr')).toHaveCount(0);
+    const receipts=await (await page.request.get(url+'api/orders')).json();
+    expect(receipts.items).toHaveLength(1);
+    expect(receipts.items[0].total).toBe('3.65');
+    await page.goto(url+'report.html');
+    await expect(page.locator('#qty')).toHaveText('5');
+    await expect(page.locator('#value')).toHaveText('3.65');
+  }finally{
+    if(host.exitCode===null && !host.signalCode){
+      host.kill();
+      await once(host,'exit');
+    }
+  }
+}));

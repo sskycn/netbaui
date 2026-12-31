@@ -44,7 +44,7 @@ fn relative(from: &str, to: &str) -> String {
         .count();
     "../".repeat(a.len() - common - 1) + &b[common..].join("/")
 }
-fn escape(text: &str) -> String {
+pub(super) fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

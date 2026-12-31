@@ -192,6 +192,8 @@ struct Request {
     draft_stamp: Option<String>,
     #[serde(default)]
     edits: Vec<Edit>,
+    #[serde(default)]
+    retire: Vec<String>,
     operation: Option<Operation>,
 }
 #[derive(Deserialize)]
@@ -218,6 +220,10 @@ enum Operation {
         to: String,
         digest: Option<String>,
         data: String,
+    },
+    Remove {
+        entry: String,
+        digest: String,
     },
     Mkdir {
         to: String,
@@ -252,6 +258,11 @@ fn transfer(ws: &Workspace, plan: &mut Plan, from: &str, to: &str, moving: bool)
         }
         items.extend(walk(ws, from, true)?);
     }
+    let ownership = if moving {
+        generated(ws)?
+    } else {
+        Default::default()
+    };
     let mut budget = 16 * 1024 * 1024usize;
     for (entry, dir) in items {
         let name = format!("{to}{}", &entry[from.len()..]);
@@ -268,6 +279,9 @@ fn transfer(ws: &Workspace, plan: &mut Plan, from: &str, to: &str, moving: bool)
                 || ws.managed(&entry)
             {
                 return Err("不能转移托管文件或非源码文件".into());
+            }
+            if ownership.contains_key(&entry) || entry == "application.json" {
+                return Err(format!("请通过应用管理调整生成文件 · {entry}"));
             }
             let text = source(ws, &entry)?.ok_or(CONFLICT)?;
             budget = budget
@@ -309,6 +323,43 @@ fn upload(ws: &Workspace, plan: &mut Plan, Upload { to, digest, data }: Upload) 
     plan.record(format!("{}/{to}", ws.src), before, data, "asset")
 }
 
+fn generated(ws: &Workspace) -> Result<serde_json::Map<String, Value>> {
+    let Some(text) = source(ws, "application.json")? else {
+        return Ok(Default::default());
+    };
+    let mut app: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    Ok(app
+        .get_mut("generated")
+        .and_then(Value::as_object_mut)
+        .map(std::mem::take)
+        .unwrap_or_default())
+}
+
+// Check incoming references in the proposed tree, including simultaneous
+// removals. The staging build and final digest check still run afterwards.
+fn check_removals(
+    ws: &Workspace,
+    index: &mut super::links::Index,
+    entries: &[String],
+    edits: &[Edit],
+) -> Result<()> {
+    super::recovery::ensure_clean(ws, entries)?;
+    let changes = edits
+        .iter()
+        .map(|e| (e.entry.clone(), e.text.clone()))
+        .collect();
+    let uses = index.analyze_with(ws, &changes)?;
+    for entry in entries {
+        if let Some(owner) = uses
+            .get(entry)
+            .and_then(|owners| owners.iter().find(|v| !entries.contains(v)))
+        {
+            return Err(format!("{entry} 仍由 {owner} 引用"));
+        }
+    }
+    Ok(())
+}
+
 fn candidate(ws: &Workspace, body: &[u8], index: Option<&mut super::links::Index>) -> Result<Plan> {
     let req: Request = serde_json::from_slice(body).map_err(|e| e.to_string())?;
     if req.revision != ws.revision {
@@ -324,8 +375,9 @@ fn candidate(ws: &Workspace, body: &[u8], index: Option<&mut super::links::Index
             None => super::recovery::current_stamp(ws)?,
         });
     }
+    let mut index = index;
     if let Some(op) = req.operation {
-        if !req.edits.is_empty() {
+        if !req.edits.is_empty() || !req.retire.is_empty() {
             return Err("请先保存已修改的文件".into());
         }
         match op {
@@ -344,14 +396,72 @@ fn candidate(ws: &Workspace, body: &[u8], index: Option<&mut super::links::Index
                     upload(ws, &mut plan, item)?;
                 }
             }
+            Operation::Remove { entry, digest } => {
+                let text = ws.handwritten(&entry)?;
+                if hash(&text) != digest || entry == format!("{}/index.html", ws.pages) {
+                    return Err("首页或已变更文件不能移除".into());
+                }
+                if generated(ws)?.contains_key(&entry) {
+                    return Err("请从应用路由或内容集合移除生成页面".into());
+                }
+                check_removals(
+                    ws,
+                    index.as_deref_mut().ok_or("预览不能移除文件")?,
+                    std::slice::from_ref(&entry),
+                    &[],
+                )?;
+                plan.record(
+                    format!("{}/{entry}", ws.src),
+                    Some(text),
+                    String::new(),
+                    "remove",
+                )?;
+            }
             Operation::Mkdir { to } => plan.folders.push((vacant(ws, &to)?, true)),
             Operation::Move { from, to } => {
                 transfer(ws, &mut plan, &from, &to, true)?;
                 index
+                    .as_deref_mut()
                     .ok_or("预览不支持移动")?
-                    .analyze(ws, Some((&from, &to, &mut plan)))?;
+                    .transfer(ws, &from, &to, &mut plan, true)?;
             }
-            Operation::Copy { from, to } => transfer(ws, &mut plan, &from, &to, false)?,
+            Operation::Copy { from, to } => {
+                transfer(ws, &mut plan, &from, &to, false)?;
+                index
+                    .as_deref_mut()
+                    .ok_or("预览不支持复制")?
+                    .transfer(ws, &from, &to, &mut plan, false)?;
+            }
+        }
+    }
+    if !req.retire.is_empty() {
+        let ownership = generated(ws)?;
+        let config = req
+            .edits
+            .iter()
+            .find(|v| v.entry == "application.json")
+            .ok_or("清理需要新应用清单")?;
+        let next: Value = serde_json::from_str(&config.text).map_err(|e| e.to_string())?;
+        let kept = next["generated"].as_object().ok_or("应用清单缺失")?;
+        let retired = &req.retire;
+        check_removals(ws, index.ok_or("预览不能清理文件")?, retired, &req.edits)?;
+        for entry in retired {
+            let text = source(ws, entry)?.ok_or(CONFLICT)?;
+            if kept.contains_key(entry)
+                || ws.managed(entry)
+                || !source_file(entry)
+                || entry == "application.json"
+                || entry.starts_with("content/")
+                || ownership.get(entry).and_then(Value::as_str) != Some(hash(&text).as_str())
+            {
+                return Err(format!("不能移除手改或非生成文件 · {entry}"));
+            }
+            plan.record(
+                format!("{}/{entry}", ws.src),
+                Some(text),
+                String::new(),
+                "remove",
+            )?;
         }
     }
     for Edit {
@@ -405,7 +515,7 @@ pub(super) fn preview(
 }
 
 pub(super) fn gallery(ws: &Workspace, index: &mut super::links::Index) -> Result<Value> {
-    let uses = index.analyze(ws, None)?;
+    let uses = index.analyze(ws)?;
     let mut hashes = std::collections::HashMap::new();
     let mut left = 128 * 1024 * 1024usize;
     for (entry, dir) in walk(ws, "", false)? {

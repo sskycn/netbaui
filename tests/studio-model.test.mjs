@@ -169,13 +169,10 @@ test('bulk cancellation preserves pending rows, retries only definite failures a
 
 test('application sources escape untrusted content, reject ambiguous routing and keep static pages script free',async()=>{
   const {generate,defaults}=await import('../compiler/rust/src/dev/studio/application-source.js');
-  const {starter}=await import('../compiler/rust/src/dev/studio/content.js');
-  const app=defaults('company'),post=starter('<img src=x>','news-one','2026-01-02')+'\n<script>unsafe</script>';
-  const files=generate(app,[post],()=>false);
-  assert.match(files['pages/news-one.html'],/&lt;script&gt;/);
-  assert.doesNotMatch(files['feed.xml'],/<img/);
+  const app=defaults('company');
+  const files=generate({...app,title:'<img src=x>'},{},()=>false);
+  assert.match(files['pages/index.html'],/&lt;img src=x&gt;/);
   assert.equal(Object.keys(files).some(k=>k.endsWith('.js')),false);
-  assert.throws(()=>generate(app,[post,post],()=>false));
   assert.throws(()=>generate({...app,contact:'//outside.example'},[],()=>false));
   assert.throws(()=>generate({...app,origin:'https://user@example.invalid'},[],()=>false));
   const view={mode:'csr',path:'/products/:id',name:'product',title:'Product'};
@@ -199,3 +196,43 @@ test('legacy form controller migrates to pre-submit validation without replacing
   assert.equal(emit(parsed.model),current);
   assert.match(current,/reportValidity/);
 });
+test('route ownership is checked on expanded paths and all output names',async()=>{
+  const {generate,defaults}=await import('../compiler/rust/src/dev/studio/application-source.js');
+  const app=defaults('company');
+  const products={name:'goods',title:'Goods',path:'/products/:slug',mode:'ssg',values:'tea,milk'};
+  const page={name:'info',title:'Info',path:'/products/tea',mode:'static'};
+  const site=(...routes)=>generate({...app,routes},{'pages/news.html':'<main>News</main>'},()=>false);
+  for(const conflicting of [page,{...page,mode:'csr',path:'/products/:id'}, {...page,path:'/other',name:'goods-tea'}]){
+    assert.throws(()=>site(products,conflicting));
+    assert.throws(()=>site(conflicting,products));
+  }
+  for(const path of ['/404','/error','/news','/:page'])assert.throws(()=>site({...page,mode:'csr',path}));
+  assert.throws(()=>site({...products,values:'a,a'}));
+  const files=site(products,{...page,path:'/info'});
+  assert.match(files['sitemap.xml'],/\/products\/tea</);
+  assert.match(files['pages/goods-tea.nbhtml'],/canonical" href="https:\/\/example.com\/products\/tea"/);
+  assert.match(files['pages/info.html'],/canonical" href="https:\/\/example.com\/info"/);
+});
+
+test('a durable submission cannot change after a lost reply or failed write',async()=>{
+  const {submission}=await import('../src/data/document.js');
+  const {product}=await import('../src/data/values.js');
+  assert.equal(product('9007199254740991.23',3,2),'27021597764222973.69');
+  let data,sequence=0;
+  const open=()=>submission({read:()=>JSON.parse(data),write:v=>data=JSON.stringify(v),id:()=>String(++sequence)});
+  const a=open(),draft={lines:[{qty:2}]};
+  const first=a.start(draft);
+  draft.lines[0].qty++;
+  assert.throws(()=>a.edit(draft));
+  assert.throws(()=>a.start(draft));
+  a.finish('1','unknown');
+  const b=open();
+  assert.equal(b.restore().lines[0].qty,2);
+  assert.deepEqual(b.start(draft),first);
+  assert.equal(b.finish('other','confirmed'),false);
+  b.finish('1','confirmed');
+  assert.equal(open().restore(),undefined);
+  const c=submission({id:()=>1,write:()=>{throw Error('quota');}});
+  assert.throws(()=>c.start(draft),/quota/);
+  assert.equal(c.busy,false);
+})

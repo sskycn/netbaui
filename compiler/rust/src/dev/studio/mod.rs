@@ -1,5 +1,6 @@
 //! Separate loopback editor. Only the dev worker owns the project and writes files.
 mod canvas;
+mod content;
 mod contract;
 mod dictionary;
 mod document;
@@ -9,6 +10,7 @@ mod links;
 mod media;
 pub(crate) mod openapi;
 pub(crate) mod projects;
+pub(crate) mod publish;
 mod recovery;
 mod sheet;
 mod source;
@@ -83,11 +85,12 @@ fn edit(
         "/work/tree" | "/work/read" | "/work/search" => work::inspect(&workspace, path, body),
         "/work/drafts" => recovery::handle(&workspace, body),
         "/work/media" => work::gallery(&workspace, index),
+        "/work/content" => content::handle(body),
         "/work/wrappers" => Ok(generate::wrappers(&workspace)),
         "/work/deliver" => work::deliver(&workspace, options, body),
         "/work/diagnose" => work::diagnose(&workspace, options, body),
         "/work/impact" => impact::inspect(&workspace, index, body),
-        "/work/uses" => Ok(json!(index.analyze(&workspace, None)?)),
+        "/work/uses" => Ok(json!(index.analyze(&workspace)?)),
         "/work/preview" => work::preview(&workspace, options, body, draft),
         "/work/build" => dispatch(tx, None, true),
         "/source/plan" | "/work/plan" => {
@@ -276,11 +279,20 @@ impl Studio {
                             "/lookups.js" => ("text/javascript", include_bytes!("lookups.js")),
                             "/designer.css" => ("text/css", include_bytes!("designer.css")),
                             "/batch.css" => ("text/css", include_bytes!("batch.css")),
+                            "/component-versions.js" => {
+                                ("text/javascript", include_bytes!("component-versions.js"))
+                            }
                             "/application.js" => {
                                 ("text/javascript", include_bytes!("application.js"))
                             }
                             "/application-source.js" => {
                                 ("text/javascript", include_bytes!("application-source.js"))
+                            }
+                            "/line-source.js" => {
+                                ("text/javascript", include_bytes!("line-source.js"))
+                            }
+                            "/route-plan.js" => {
+                                ("text/javascript", include_bytes!("route-plan.js"))
                             }
                             "/inventory.js" => ("text/javascript", include_bytes!("inventory.js")),
                             "/content.js" => ("text/javascript", include_bytes!("content.js")),
@@ -349,6 +361,7 @@ impl Studio {
                                 | "/work/preview"
                                 | "/work/drafts"
                                 | "/work/impact"
+                                | "/work/content"
                                 | "/work/uses"
                                 | "/work/media"
                                 | "/work/wrappers"

@@ -1,6 +1,9 @@
 import {node,labelled,choose,check as checkbox,post} from './controls.js';
 import {generate,templates,defaults,integrate} from './application-source.js';
-import {article,starter} from './content.js';
+import {starter} from './content.js';
+import {library} from './component-versions.js';
+import {planRoutes} from './route-plan.js';
+import {convert} from './values.js';
 import {menu} from './inventory.js';
 
 function check(title,value,update){
@@ -46,14 +49,45 @@ function download(name,data){
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 const modes={static:'Static · 纯静态',ssg:'SSG · 预生成',csr:'CSR · 客户端',ssr:'SSR · 服务端'};
-function routing(panel,config,draw){
+function routing(panel,config,draw,collection){
+  const preview=node('div','route-preview');
+  preview.setAttribute('aria-live','polite');
+  function update(){
+    try{
+      for(const r of config.routes)if(r.query && r.fallback && r.mode==='csr')convert(r.fallback,{name:r.query,kind:r.queryType});
+      const builtins=Object.keys(collection);
+      const rows=planRoutes(config,builtins);
+      preview.replaceChildren(...rows.map(route=>{
+        const row=node('p','hint',route.path+' → '+route.file+' · '+route.mode.toUpperCase()+(route.layouts.length?' · '+route.layouts.join(' / '):''));
+        return row;
+      }));
+    }catch(e){preview.replaceChildren(node('p','error',e.message));}
+  }
+  const outline=node('div','');
+  const groups=new Map();
+  panel.append(preview,outline);
+  outline.oninput=update;
+  update();
   panel.append(hint('路由按父子顺序定义。路径重写、重定向和服务端数据加载由宿主按 application.routes.json 接入。'));
   config.routes.forEach((r,i)=>{
-    const box=details(panel,r.name+'　'+r.path+'　'+r.mode.toUpperCase());
-    box.open=i===config.routes.length-1;
-    for(const [key,title] of Object.entries({name:'模块名',title:'页面标题',path:'匹配路径',parent:'父模块名',layout:'布局名'})){
-      field(box,title,r[key],v=>r[key]=v);
+    const box=details(groups.get(r.parent) || outline,r.name+'　'+r.path+'　'+r.mode.toUpperCase());
+    const children=config.routes.filter(child=>child.parent===r.name && child.parent);
+    let previousFile=r.name+'.html';
+    groups.set(r.name,box);
+    box.open=i===config.routes.length-1 || children.length>0;
+    for(const [key,title] of Object.entries({name:'模块名',title:'页面标题',description:'页面描述',path:'匹配路径',layout:'布局名'})){
+      field(box,title,r[key],v=>{
+        if(key==='name'){
+          for(const child of children)child.parent=v;
+          const next=v+'.html';
+          if(config.entry===previousFile)config.entry=next;
+          if(config.links)config.links=config.links.split('\n').map(line=>line.endsWith(' '+previousFile)?line.slice(0,-previousFile.length)+next:line).join('\n');
+          previousFile=next;
+        }
+        r[key]=v;
+      });
     }
+    select(box,'父模块名',{'':'根路由',...Object.fromEntries(config.routes.slice(0,i).map(p=>[p.name,p.name]))},r.parent,v=>{r.parent=v;draw();});
     select(box,'渲染方式',modes,r.mode,v=>{r.mode=v;draw();});
     if(r.mode==='ssg')field(box,'路径枚举值',r.values,v=>r.values=v).placeholder='tea,milk';
     if(['ssr','csr'].includes(r.mode))field(box,'数据接口',r.load,v=>r.load=v).placeholder='/api/products';
@@ -64,15 +98,27 @@ function routing(panel,config,draw){
       select(box,'查询参数类型',types,r.queryType || 'string',v=>r.queryType=v);
       field(box,'默认值',r.fallback,v=>r.fallback=v);
     }
-    if(config.auth && r.mode==='csr')field(box,'允许角色',r.roles,v=>r.roles=v).placeholder='admin,operator';
+    if(config.auth)field(box,'允许角色',r.roles,v=>r.roles=v).placeholder='admin,operator';
     field(box,'重定向',r.redirect,v=>r.redirect=v);
-    box.append(button('从路由表移除',()=>{config.routes.splice(i,1);draw();}));
+    box.append(button('复制路由',()=>{
+      const name=nextName();
+      config.routes.push({...r,name,path:'/'+name,title:r.title+' · 副本'});
+      draw();
+    }),button('从路由表移除',()=>{
+      if(config.routes.some(p=>p.parent===r.name))return preview.replaceChildren(node('p','error','请先调整子路由'));
+      config.routes.splice(i,1);draw();
+    }));
   });
+  function nextName(){
+    let i=config.routes.length+1;
+    while(groups.has('view-'+i))i++;
+    return 'view-'+i;
+  }
   panel.append(button('新增路由',()=>{
-    const name='view-'+(config.routes.length+1);
+    const name=nextName();
     config.routes.push({name,title:'新页面',path:'/'+name,mode:'static',values:''});
     draw();
-  }),hint('移除路由保留已有源文件。删除或迁移旧页面前请检查文件引用。'));
+  }),hint('生成前校验展开路径。已停用且摘要一致的生成文件会列入移除审阅，手工修改的文件保留。'));
 }
 
 function delivery(panel,{tree,changed,exists,notify}){
@@ -108,51 +154,6 @@ function delivery(panel,{tree,changed,exists,notify}){
   });
   run.className='primary';
   panel.append(hint('构建使用 netbaui.config.json 的发布路径前缀。预览和草稿位于独立目录。'),run,report,node('h3','','最近交付'),history);
-}
-
-async function signature(text){
-  const slots=await post('work/fragment',{text});
-  const names=Array.from(text.matchAll(/\{\{nb:([\w-]+)\}\}/g),m=>'参数 '+m[1]);
-  for(const slot of slots)names.push('插槽 '+slot);
-  return [...new Set(names)].sort();
-}
-async function library(panel,{tree,read,notify,commit}){
-  const options=Object.fromEntries(tree.files.filter(f=>/^(components|layouts)\/[\w/-]+\.html$/.test(f.entry)).map(f=>[f.entry,f.entry]));
-  const info=node('pre','');
-  const files=select(panel,'项目片段',options,Object.keys(options)[0],inspect);
-  const version=field(panel,'版本','1.0.0',()=>{});
-  const users=await post('work/uses');
-  async function inspect(){
-    const file=files.value;
-    if(!file)return;
-    const prefix='引用页面 · '+(users[file]?.join('、') || '无');
-    let summary;
-    try{summary=(await signature((await read(file)).text)).join(' · ');}catch(e){summary=e.message;}
-    if(file===files.value)info.textContent=prefix+'\n'+summary;
-  }
-  await inspect();
-  const pack=node('input','');
-  pack.type='file';pack.accept='.json';
-  const valid=v=>/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(v);
-  panel.append(info,button('导出版本',async()=>{
-    try{
-      if(!valid(version.value))throw Error('请填写三段式版本号');
-      const entry=files.value,text=(await read(entry)).text;
-      await signature(text);
-      download(entry.split('/').pop()+'.json',{entry,version:version.value,text});
-    }catch(e){notify(e.message);}
-  }),labelled('导入版本',pack),button('检查兼容性并审阅',async()=>{
-    try{
-      const file=pack.files[0];
-      if(!file || file.size>262144)throw Error('请选择小于 256 KiB 的组件版本');
-      const v=JSON.parse(await file.text());
-      if(!/^(components|layouts)\/[\w-]+\.html$/.test(v.entry) || !valid(v.version) || typeof v.text!=='string')throw Error('请检查片段格式');
-      const old=await read(v.entry),next=await signature(v.text);
-      if(old && json(await signature(old.text))!==json(next))throw Error('参数或插槽不兼容，请在新路径导入');
-      info.textContent=v.entry+' · '+v.version+' · 使用方 '+(users[v.entry]?.join('、') || '无');
-      await commit([{entry:v.entry,file:old,text:v.text}]);
-    }catch(e){notify(e.message);}
-  }));
 }
 
 export async function application({tree,tabs,ask,commit,changed,notice}){
@@ -193,9 +194,14 @@ export async function application({tree,tabs,ask,commit,changed,notice}){
       field(panel,'描述',config.description,v=>config.description=v,true);
       if(config.template==='company')field(panel,'咨询接口',config.contact,v=>config.contact=v);
       field(panel,'每页篇数',config.pageSize,v=>config.pageSize=Number(v));
+      const theme=details(panel,'站点外观与导航');
+      field(theme,'品牌色',config.accent || '#08675b',v=>config.accent=v).type='color';
+      field(theme,'页眉名称',config.brand || config.title,v=>config.brand=v);
+      field(theme,'页脚文字',config.footer || config.title,v=>config.footer=v);
+      field(theme,'导航附加项',config.links || '',v=>config.links=v,true).placeholder='每行一项，如 服务 service.html';
     }
     panel.append(hint('项目源码 · application.json　公共布局 · layouts/　页面 · pages/'));
-    const pages=tree.files.filter(f=>f.entry.startsWith(tree.pages+'/') && /\.n?b?html$/.test(f.entry));
+    const pages=tree.files.filter(f=>f.entry.startsWith(tree.pages+'/') && /\.(?:nb)?html$/.test(f.entry));
     details(panel,'现有页面 · '+pages.length).append(...pages.map(f=>hint(f.entry)));
     if(config.template==='inventory')panel.append(hint('先用 OpenAPI 向导生成 products、categories、suppliers 后，菜单会自动纳入对应页面。订单由服务端核价、校验库存并按 requestId 去重。'));
   }
@@ -210,18 +216,29 @@ export async function application({tree,tabs,ask,commit,changed,notice}){
       draw();
     }));
     if(!selected)return;
+    panel.append(check('文章草稿 · 不发布',/^draft: true\r?$/m.test(docs.get(selected)),draft=>{
+      const source=docs.get(selected);
+      const end=source.indexOf('\n---',3);
+      if(end<0)return notify('请检查 Front Matter');
+      const head=source.slice(0,end).replace(/\r?\ndraft:[^\n]*/g, '');
+      docs.set(selected,head+(draft?'\ndraft: true':'')+source.slice(end));
+      draw();
+    }));
     const raw=field(panel,'Markdown',docs.get(selected),v=>{docs.set(selected,v);preview();},true);
     raw.style.height='245px';
     const output=node('article','');
     panel.append(output);
-    function preview(){
+    let serial=0;
+    async function preview(){
+      const id=++serial;
       try{
-        const p=article(raw.value);
+        const p=await post('work/content',{source:raw.value});
+        if(id!==serial)return;
         output.replaceChildren(node('h3','',p.title),hint([p.date,p.category,...p.tags].join(' · ')));
         const doc=new DOMParser().parseFromString(p.html,'text/html');
         for(const a of doc.links)a.removeAttribute('href');
         output.append(...doc.body.childNodes);
-      }catch(e){output.textContent=e.message;}
+      }catch(e){if(id===serial)output.textContent=e.message;}
     }
     preview();
   }
@@ -233,12 +250,18 @@ export async function application({tree,tabs,ask,commit,changed,notice}){
     rules.open=true;
     for(const [id,label] of Object.entries({...menu,post:'过账按钮',write:'资料写入'}))field(rules,label,config.roles[id],v=>config.roles[id]=v).placeholder='admin,operator';
   }
+  const collection=()=>config.template==='inventory'?{}:post('work/content',{config,documents:[...docs.values()]});
+  let revision=0;
   async function draw(){
+    const current=++revision;
     nav.replaceChildren();panel.replaceChildren();notify('');
     const admin=config.template==='inventory';
-    const entries={'项目概览':overview,'路由与布局':()=>routing(panel,config,draw),
+    const entries={'项目概览':overview,'路由与布局':async()=>{
+        const articles=await collection();
+        if(current===revision)routing(panel,config,draw,generate({...config,routes:[],entry:'index.html'},articles,exists));
+      },
       [admin?'登录与权限':'内容集合']:admin?access:content,
-      '组件版本':()=>library(panel,{tree,read,notify,commit:stage}),
+      '组件版本':()=>library(panel,{tree,read,notify,commit:stage,button,details,field,select,download}),
       '构建与交付':()=>delivery(panel,{tree,exists,changed,notify})};
     for(const name of Object.keys(entries)){
       const b=button(name,()=>{page=name;draw();});
@@ -256,8 +279,17 @@ export async function application({tree,tabs,ask,commit,changed,notice}){
   if(result==='apply' && pending)return commit(pending);
   if(result!=='yes' || page==='构建与交付' || page==='组件版本')return;
   if(tree.pages!=='pages' || tree.layouts!=='layouts')throw Error('模板需要 pages 和 layouts 目录');
-  const files=generate(config,[...docs.values()],exists);
-  const edits=[],preserved=[];
+  const articles=await collection();
+  if(config.template!=='inventory')config.collection=Object.keys(articles).sort();
+  const external=tree.files.filter(f=>!f.dir && /^pages\/.+\.(?:html|nbhtml)$/i.test(f.entry) &&
+    !Object.hasOwn(config.generated || {},f.entry) && !(config.template==='inventory' && /^pages\/(products|categories|suppliers)\/index\.html$/.test(f.entry)));
+  const authored=[];
+  for(const {entry} of external){
+    if(entry==='pages/index.html' && (await post('work/read',{entry})).starter && !changed().some(t=>t.entry===entry))continue;
+    authored.push(entry);
+  }
+  const files=generate(config,articles,exists,authored);
+  const edits=[],preserved=[],retire=[];
   const hashes={...config.generated};
   const starters=new Map();
   if(config.template==='inventory'){
@@ -290,8 +322,17 @@ export async function application({tree,tabs,ask,commit,changed,notice}){
   };
   for(const [entry,text] of Object.entries(files))await add(entry,text,true);
   if(config.template!=='inventory')for(const [entry,text] of docs)await add(entry,text);
+  for(const entry of Object.keys(hashes)){
+    if(Object.hasOwn(files,entry) || preserved.includes(entry))continue;
+    const old=await read(entry);
+    if(old && (old.managed || await digest(old.text)!==hashes[entry])){
+      throw Error('已废弃文件包含手写修改，请先迁移或核对后移除 · '+entry);
+    }
+    if(old)retire.push(entry);
+    delete hashes[entry];
+  }
   await add(path,json({...config,generated:hashes}));
   if(preserved.length)notice('保留手写文件，请核对关联变更 · '+preserved.join('、'),'warning');
   if(!edits.length)return notice('应用源码已同步');
-  await commit(edits);
+  await commit(edits,retire,preserved);
 }

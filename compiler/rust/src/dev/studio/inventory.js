@@ -1,3 +1,4 @@
+import {linesSource} from './line-source.js';
 import {emit} from './data-source.js';
 import {catalogSource} from './catalog.js';
 
@@ -10,7 +11,8 @@ const orderFields=[number('id','单号'),column('kind','单据类型'),column('d
 const api=(name,fields)=>({method:'GET',url:'/api/'+name,fields,path:'items',group:'库存管理'});
 const contracts={
   stock:api('stock',itemFields),orders:api('orders',orderFields),suppliers:api('suppliers',[number('id','编号'),column('name','供应商')]),
-  submit:{url:'/api/orders',method:'POST',group:'单据',fields:[{name:'lines',place:'body',kind:'array',required:true,minItems:1,items:{name:'line',kind:'object',fields:[{name:'id',kind:'integer',required:true},{name:'qty',kind:'integer',min:1,required:true},{name:'price',kind:'decimal',required:true}]}},{name:'kind',place:'body',kind:'string',required:true}]}
+  receipt:{...api('orders',orderFields),fields:[...orderFields,{name:'requestId',place:'query',kind:'string',required:true}]},
+  submit:{url:'/api/orders',method:'POST',group:'单据',fields:[{name:'supplier',place:'body',kind:'string'},{name:'requestId',place:'body',kind:'string',required:true},{name:'lines',place:'body',kind:'array',required:true,minItems:1,items:{name:'line',kind:'object',fields:[{name:'id',kind:'integer',required:true},{name:'qty',kind:'integer',min:1,required:true},{name:'price',kind:'decimal',required:true}]}},{name:'kind',place:'body',kind:'string',required:true}]}
 };
 const state=(name,value)=>({name,value,type:'state'});
 const bind=(target,source,kind='text',options={})=>({target,source,kind,...options});
@@ -37,32 +39,15 @@ export function inventorySources(exists=()=>false,guarded=false){
   const files={};
   const write=(name,text)=>{files[name]=text;};
   write('scripts/data-contracts.ts',catalogSource({items:contracts,defaults:{}}));
-  write('scripts/lines.ts',`// A draft contains editable detail lines. The server validates and prices them.
-import {convert} from '@netba/ui/dist/data/values.js';
-
-export function addLine({event, get, set}) {
-  const id = convert(get("product"), {name:"product", kind:"integer", required:true});
-  const qty = convert(event.target.querySelector("#qty").value, {name:"qty", kind:"integer", required:true, min:1});
-  const stock = get("stock").find(item => item.id === id);
-  if (!stock || !Number.isSafeInteger(qty) || qty < 1) throw new Error("请选择商品并填写正整数数量");
-  const lines = get("lines").slice();
-  const index = lines.findIndex(item => item.id === id);
-  const count = qty + (lines[index]?.qty || 0);
-  if (!Number.isSafeInteger(count)) throw new Error("数量超出范围");
-  const row = {id, name:stock.name, qty:count, price:stock.price};
-  if (index < 0) lines.push(row);
-  else lines[index] = row;
-  set("lines", lines);
+  write('scripts/lines.ts',linesSource(guarded));
+  write('scripts/changes.js',`export function observe({signal}) {
+  if (typeof BroadcastChannel === 'undefined') return;
+  const channel = new BroadcastChannel('inventory-change');
+  channel.onmessage = event => {
+    if (event.data === 'posted') document.getElementById('refresh')?.click();
+  };
+  signal.addEventListener('abort', () => channel.close(), {once:true});
 }
-export function prepare({get,set}) {
-  if (!get("lines").length) throw new Error("请先加入商品");
-  const fingerprint = JSON.stringify([get("lines"),get("supplier")]);
-  if (get("fingerprint") !== fingerprint) {
-    set("requestId", crypto.randomUUID());
-    set("fingerprint", fingerprint);
-  }
-}
-export function reset({set}) { set("lines", []); set("fingerprint", ""); }
 `);
   function page(file,body,sources,bindings,events=[]){
     const title=menu[file];
@@ -74,12 +59,18 @@ export function reset({set}) { set("lines", []); set("fingerprint", ""); }
 <main>${body}
 <p id="loading">正在读取…</p><button class="nb-button" id="retry">读取失败，重新加载</button></main>
 <script type="module" src="${script}"></script></body></html>\n`);
-    const primary=sources.find(s=>s.type==='api').name;
+    const reads=sources.filter(s=>s.type==='api' && s.method==='GET' && !s.manual);
+    if(!['stock.html','purchase.html','sale.html'].includes(file)){
+      write('pages/'+file,files['pages/'+file].replace('<main>', '<main><button id="refresh" class="nb-button">刷新</button>'));
+      events.push(event('refresh',reads.map(s=>step('refresh',s.name))));
+    }
+    const primary=reads[0].name;
     bindings.push(bind('loading',primary,'loading'),bind('retry',primary,'retry'));
     if(guarded)for(const source of sources)if(source.type==='api'){
       source.module='../scripts/authorized.js';
       source.exported='request';
     }
+    if(!sources.some(s=>s.name==='submit'))events.push(event('',[step('call','../scripts/changes.js','observe')],[],'load'));
     write('pages/'+file+'.data.js',emit({sources,bindings,events}));
   }
   write('layouts/inventory.html','<header><a class="logo" href="../pages/index.html">轻仓</a><nav aria-label="模块">'+
@@ -92,7 +83,7 @@ header a{color:#e4f4f3;text-decoration:none}header a:hover{text-decoration:under
 main{max-width:1180px;margin:36px auto;padding:0 5vw}.section{color:#126f62;font-weight:600;letter-spacing:.1em;margin:0}
 h1{margin:4px 0 22px;font-size:28px}h2{margin-top:0;font-size:18px}.metric,.panel{background:white;border:1px solid #dfe6eb;padding:20px;border-radius:12px}
 .panel{margin:22px 0}.metric{flex:1;min-width:150px}.metric span{color:#526675}.metric strong{display:block;font-size:26px;font-variant-numeric:tabular-nums}
-.bar{align-items:end}.bar label{flex:1;min-width:150px}.bar input,.bar select{display:block;width:100%}.sheet{overflow:auto}
+[hidden]{display:none!important}fieldset{border:0;min-width:0;margin:0;padding:0}#lines input{max-width:9rem}.bar{align-items:end}.bar label{flex:1;min-width:150px}.bar input,.bar select{display:block;width:100%}.sheet{overflow:auto}
 main a{color:#116756}output[data-feedback]{display:block;margin:auto;max-width:920px}output[data-feedback]:empty{display:none}
 @media(max-width:700px){header,nav,.metrics,.bar{gap:10px}main{margin:18px auto}.panel,.metric{padding:12px}.metric{min-width:116px}}
 `);
@@ -103,15 +94,21 @@ main a{color:#116756}output[data-feedback]{display:block;margin:auto;max-width:9
   for(const kind of ['purchase','sale']){
     const purchase=kind==='purchase';
     const supplier=purchase?'<label>供应商<select id="supplier" class="nb-select" required></select></label>':'';
-    page(kind+'.html',header('业务登记',purchase?'采购入库':'销售出库')+panel('<form class="bar" id="add">'+supplier+'<label>商品<select class="nb-select" id="product" required></select></label><label>数量<input class="nb-input" id="qty" type="number" required min="1"></label><button class="nb-button">加入单据</button></form>')+
-      panel('<h2>单据明细</h2>'+grid('lines')+'<div class="bar"><button id="submit" class="nb-button nb-button-primary">确认过账</button><button id="clear" class="nb-button">清空</button><a href="./orders.html">单据记录</a></div>'),
-      [query('stock'),...(purchase?[query('suppliers')]:[]),state('supplier',''),state('product',''),state('qty',1),state('lines',[]),state('fingerprint',''),state('requestId',''),
-        query('submit',{body:{kind,requestId:'$requestId',supplier:'$supplier',lines:'$lines'}})],
+    const hook=fn=>step('call','../scripts/lines.ts',fn);
+    const transaction=(id,steps,after)=>({...event(id,steps,[hook(after),step('message',undefined,'单据已过账'),step('refresh','stock')]),
+      failure:[{...hook('failed'),error:true},step('message',undefined,'$result')]});
+    page(kind+'.html',header('业务登记',purchase?'采购入库':'销售出库')+'<fieldset id="fields">'+panel('<form class="bar" id="add" data-kind="'+kind+'">'+supplier+'<label>商品<select class="nb-select" id="product" required></select></label><label>数量<input class="nb-input" id="qty" type="number" required min="1"></label><button class="nb-button">加入单据</button></form>')+
+      panel('<h2>单据明细</h2>'+grid('lines')+'<button id="clear" class="nb-button">清空</button>')+'</fieldset>'+
+      '<p id="pending" role="status"></p><div class="bar"><button id="submit" class="nb-button nb-button-primary">确认过账</button><button id="receipt" class="nb-button" hidden>查询结果</button><a href="./orders.html">单据记录</a></div>',
+      [query('stock'),...(purchase?[query('suppliers')]:[]),state('supplier',''),state('product',''),state('qty',1),state('lines',[]),state('snapshot',null),state('requestId',''),
+        query('receipt',{manual:true,params:{requestId:'$requestId'}}),
+        query('submit',{body:{kind,requestId:'$requestId',supplier:'$snapshot.supplier',lines:'$snapshot.lines'}})],
       [bind('product','stock','options',{key:'id',label:'name'}),bind('product','product','value'),bind('qty','qty','value'),
         ...(purchase?[bind('supplier','suppliers','options',{key:'id',label:'name'}),bind('supplier','supplier','value')]:[]),
-        table('lines','lines',lineFields.slice(0,-1))],
-      [event('add',[step('call','../scripts/lines.ts','addLine')],[],'submit'),event('clear',[step('call','../scripts/lines.ts','reset')]),
-        event('submit',[step('call','../scripts/lines.ts','prepare'),step('request','submit')],[step('call','../scripts/lines.ts','reset'),step('message',undefined,'单据已过账'),step('refresh','stock')])]);
+        bind('lines','lines','details',{key:'name,qty,price',label:'商品',precision:2,fixed:true})],
+      [event('add',[hook('restore')],[],'load'),event('add',[hook('addLine')],[],'submit'),event('clear',[hook('clear')]),
+        transaction('submit',[hook('prepare'),step('request','submit')],'confirmed'),
+        transaction('receipt',[hook('query'),step('request','receipt')],'reconcile')]);
   }
   page('orders.html',header('单据中心','采购与销售')+panel(grid('master'))+panel('<h2>单据明细</h2><p id="empty">请在主表选择单据</p>'+grid('detail'))+'<p id="missing">找不到此页面</p>',
     [query('orders'),state('selected',null),{type:'route',name:'route',routes:[{path:'/orders.html',name:'list',title:'单据明细'},{path:'#/order/:id',name:'detail',title:'单据明细',params:[{name:'id',kind:'integer'}]}]},

@@ -119,6 +119,14 @@ export const library=[
   ],'子组件')
 ];
 export const definitions = new Map(library.slice(sections.length).map(d=>[d.key,d]));
+library.push(...describe([
+  ['query-bar','查询栏','form','form','method action','<form class="nb-form nb-form-inline" method="get"><label>关键词 <input type="search" class="nb-input" name="q"></label><button class="nb-button">查询</button></form>'],
+  ['linked-select','关联选择器','menu','select','name required disabled','<select class="nb-select" aria-label="关联选择"><option value="">请选择</option></select>'],
+  ['edit-dialog','编辑弹窗','page','dialog','open','<dialog aria-label="编辑"><form method="dialog"><label>名称 <input class="nb-input" name="name" required></label><button class="nb-button" value="save">确认</button><button class="nb-button" value="cancel" formnovalidate>取消</button></form></dialog>'],
+  ['paged-table','分页表格','grid','table','','<table class="nb-table" aria-label="数据列表"></table>'],
+  ['line-items','明细表','grid','table','','<table class="nb-table" aria-label="单据明细"></table>'],
+  ['metric-card','统计卡片','grid','article','','<article class="nb-card nb-card-body"><h3>统计</h3><output>—</output></article>']
+],'业务区块'));
 export const pageTemplate = (home=false)=>`<!doctype html>
 <html lang="zh-CN" data-nb-theme="system">
 <head>

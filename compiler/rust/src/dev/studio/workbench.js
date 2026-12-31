@@ -543,6 +543,7 @@ function explorer(){
   if(pane==='files')commands.append(button('目录',()=>operation('mkdir'),'folder'));
   const selected=tree.files.find(f=>f.entry===selectedFile);
   if(selected && !selected.managed && (selected.dir || selected.editable || selected.mime)){
+    if(isPage(selected.entry) && selected.entry!==tree.pages+'/index.html')commands.append(button('删除页面',()=>operation('remove')));
     for(const [k,v] of Object.entries({copy:'复制',move:'移动',rename:'重命名'})) commands.append(button(v,()=>operation(k)));
   }
   items.append(commands);
@@ -683,16 +684,18 @@ function report(result){
   const {html,css,js,other}=result.totals;
   notice(`构建完成 · ${result.ms} ms · 重建 ${result.rebuilt.length} 页 · HTML ${html} B · CSS ${css} B · JS ${js} B · 其他 ${other} B`,'build');
 }
-async function review(operation){
+async function review(operation,proposal){
   if(busy) return;
   art.finish();
   const assetOnly=['asset','assets'].includes(operation?.kind);
   const pending=assetOnly?[]:changed();
   if(operation && pending.length)return notice('请先保存所有草稿','warning');
-  if(!operation && !pending.length)return;
+  if(!proposal && !operation && !pending.length)return;
+  if(proposal && pending.length)throw Error('请先保存其他草稿，再联合生成');
   const conflict=pending.find(t=>t.conflict);
   if(conflict){activate(conflict);return resolveConflict(conflict);}
-  const edits=pending.map(({entry,digest,text})=>({entry,digest,text}));
+  const edits=proposal?proposal.files.map(({entry,file,text})=>({entry,digest:file?.digest ?? null,text})):pending.map(({entry,digest,text})=>({entry,digest,text}));
+  const unchanged=()=>proposal?!changed().length:pending.length===changed().length && edits.every(e=>tabs.get(e.entry)?.text===e.text);
   busy=true;
   drawTabs();
   try{
@@ -702,9 +705,11 @@ async function review(operation){
     if(written?.ok===false)throw new Error('草稿未能同步，请导出备份或清理空间后重试');
     const shared=pending.find(t=>drafts.peer(t.entry));
     if(shared){activate(shared);return await resolveConflict(shared,drafts.peer(shared.entry));}
-    const plan=await post('work/plan',{revision:tree.revision,edits,operation,draftStamp:sync.stamp});
+    const plan=await post('work/plan',{revision:tree.revision,edits,operation,retire:proposal?.retire,draftStamp:sync.stamp});
+    if((proposal || operation?.kind==='remove') && plan.changes.some(c=>drafts.peer(c.file.slice(project.src.length+1))))throw Error('涉及其他窗口草稿，请比较后再保存');
     if(!plan.changes.length && !plan.folders?.length)return notice('内容没有变化');
     const info=[node('p','','已通过暂存构建检查。左侧为原文件，右侧为拟写入内容。')];
+    if(proposal?.preserved?.length)info.push(node('p','warning','以下文件含手写代码，将原样保留。请检查调用方 · '+proposal.preserved.join('、')));
     for(const [name,create] of plan.folders || [])info.push(node('h3','',(create?'新建目录 ':'移除空目录 ')+name));
     for(const c of plan.changes){
       info.push(node('h3','',c.file));
@@ -714,9 +719,9 @@ async function review(operation){
       else info.push(compare(c.before,c.kind==='remove'?null:c.after));
     }
     if(!await ask('审阅变更',info,'确认写入并构建',[],true))return;
-    if(!assetOnly && (pending.length!==changed().length || edits.some(e=>tabs.get(e.entry)?.text!==e.text))) throw new Error('草稿已改变，请重新审阅');
+    if(!assetOnly && !unchanged()) throw new Error('草稿已改变，请重新审阅');
     const verified=await drafts.sync();
-    if(!assetOnly && (pending.length!==changed().length || edits.some(e=>tabs.get(e.entry)?.text!==e.text)))throw new Error('草稿已改变，请重新审阅');
+    if(!assetOnly && !unchanged())throw new Error('草稿已改变，请重新审阅');
     if(!verified.ok || verified.stamp!==sync.stamp)throw new Error('未能确认相同草稿版本，请刷新后重新审阅');
     if(pending.some(t=>drafts.peer(t.entry)))throw new Error('其他窗口新增了草稿，请比较后再保存');
     const result=await post('apply',{id:plan.id});
@@ -730,7 +735,14 @@ async function review(operation){
         }
       }
     }
-    if(operation?.kind==='move'){
+    if(proposal || operation?.kind==='remove'){
+      for(const c of plan.changes){
+        const t=tabs.get(c.file.slice(project.src.length+1));
+        if(c.kind==='remove' && t && !dirty(t)){editsHistory.forget(t);tabs.delete(t.entry);}
+      }
+      if(!tabs.has(current?.entry) || !tabs.has(documentTab?.entry))activate(tabs.get(current?.entry) || [...tabs.values()].at(-1));
+    }
+    if(proposal || operation?.kind==='remove' || operation?.kind==='move'){
       for(const c of plan.changes){
         const t=tabs.get(c.file.slice(project.src.length+1));
         if(!t || dirty(t) || c.kind==='remove')continue;
@@ -742,7 +754,7 @@ async function review(operation){
       }
       editsHistory.update();
     }
-    for(const e of edits){
+    if(!proposal)for(const e of edits){
       const t=tabs.get(e.entry);
       if(!t)continue;
       const saved=await post('work/read',{entry:e.entry});
@@ -760,13 +772,19 @@ async function review(operation){
     drawTabs();
     // A regular save publishes the already displayed buffers. Replacing
     // their handles after the next click would cancel a drag in progress.
-    await refresh(!!operation);
+    await refresh(!!operation || !!proposal);
     if(!operation)explorer();
     updateLive();
   }
 }
 async function operation(kind){
   const from=selectedFile;
+  if(kind==='remove'){
+    try{
+      const file=await post('work/read',{entry:from});
+      return review({kind:'remove',entry:from,digest:file.digest});
+    }catch(e){return fail(e);}
+  }
   const path=field(kind==='mkdir'?selectedDir()+'new-folder':from);
   const label=({mkdir:'新建目录',copy:'复制',move:'移动',rename:'重命名'})[kind];
   if(!await ask(label,[labelled('目标路径',path),node('p','','相对于 '+project.src+'。可确定的静态引用将列入同一份审阅。')],'审阅'))return;
@@ -835,13 +853,10 @@ $('application').onclick=async()=>{
   if(busy)return;
   try{
     const {application}=await import('./application.js');
-    await application({tree,tabs,ask,changed,notice,async commit(files){
+    await application({tree,tabs,ask,changed,notice,async commit(files,retire=[],preserved=[]){
       if(busy || !files.length)return;
-      if(tabs.size+files.filter(f=>!tabs.has(f.entry)).length>48)throw Error('请关闭部分标签页，或分批生成');
       if(files.some(f=>f.file?.managed || f.file?.conflict || (tabs.has(f.entry) && tabs.get(f.entry).text!==f.file?.text)))throw Error('文件已变化或只读，请重新核对');
-      const edits=files.map(f=>({t:tabs.get(f.entry) || createTab(f.entry,f.file),text:f.text,create:!f.file}));
-      editsHistory.commit(edits);
-      await review();
+      return review(undefined,{files,retire,preserved});
     }});
   }catch(e){fail(e);}
 };

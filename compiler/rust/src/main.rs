@@ -25,6 +25,7 @@ const HELP: &str = "NetbaUI front-end toolkit · Rust compiler and native Web
   netbaui-rs studio DIRECTORY  (manage projects under one trusted local directory)
   netbaui-rs openapi [SOURCE... | --batch FILE] [--menu] [--list | --write | --check] [--json]
   Run netbaui-rs openapi --help for page generation and incremental sync.
+  netbaui-rs content [--write] [--json]  (review or publish the project Markdown collection)
   netbaui-rs upgrade [--rollback ID] [--check | --write --expect HASH] [--json]
     Preview offline regeneration of saved Studio API pages, or restore an upgrade backup.
   netbaui-rs embed (Cargo build script, writes to OUT_DIR)
@@ -187,7 +188,12 @@ fn run() -> Result<ExitCode, String> {
             "--reload" if inline.is_none() && !reload => reload = true,
             "--no-studio" if inline.is_none() && !no_studio => no_studio = true,
             "--json" if inline.is_none() && !json => json = true,
-            "--write" if inline.is_none() && positional.first().is_some_and(|v| v == "upgrade") => {
+            "--write"
+                if inline.is_none()
+                    && positional
+                        .first()
+                        .is_some_and(|v| v == "upgrade" || v == "content") =>
+            {
                 upgrade.write = true
             }
             "--expect" if positional.first().is_some_and(|v| v == "upgrade") => {
@@ -269,6 +275,20 @@ fn run() -> Result<ExitCode, String> {
     let mode = positional.first().map(String::as_str);
     if reload && mode != Some("dev") {
         return Err("NB5002 --reload is only valid with dev".into());
+    }
+    if mode == Some("content") {
+        if duplicate.is_some()
+            || positional.len() != 1
+            || ssr.is_some()
+            || template.is_some()
+            || check
+            || deep
+            || options.output.is_some()
+            || !options.overrides.is_empty()
+        {
+            return Err("NB5002 Invalid content options".into());
+        }
+        return dev::publish::run(options, upgrade.write, json);
     }
     if mode == Some("upgrade") {
         if duplicate.is_some()

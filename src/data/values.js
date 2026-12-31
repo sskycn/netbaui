@@ -177,3 +177,11 @@ export function formatted(v, b) {
   }
   return v;
 }
+
+// Keep the product exact until the caller selects a display or settlement scale.
+export function product(a, b, places) {
+  const left = decimal(a), right = decimal(b);
+  if (!left || !right) throw new TypeError('Invalid decimal factor');
+  const scale = left.scale + right.scale;
+  return fixed({n:left.n * right.n, scale}, places ?? scale, 1);
+}

@@ -1,45 +1,6 @@
-// A small, escaped Markdown subset. No raw HTML, scripts or remote includes.
+// Static site shell. Article markup is shared with the native content command.
 export const escape=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 export const slug=/^[a-z0-9][a-z0-9-]{0,62}$/;
-const words=value=>value.split(',').map(s=>s.trim()).filter(Boolean);
-function inline(text){
-  return escape(text).replace(/`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\((https:\/\/[^()\s]+)\)/g,
-    (_,code,strong,label,url)=>code?'<code>'+code+'</code>':strong?'<strong>'+strong+'</strong>':'<a href="'+url+'">'+label+'</a>');
-}
-export function article(source){
-  const lines=source.replace(/^\uFEFF/,'').split(/\r?\n/);
-  const end=lines.indexOf('---',1);
-  if(lines[0]!=='---' || end<1)throw Error('文章需要以 --- 包裹的 Front Matter 开头');
-  const meta=Object.create(null);
-  for(const line of lines.slice(1,end)){
-    const pair=/^([\w-]+):\s*(.*)$/.exec(line);
-    if(!pair || pair[1] in meta)throw Error('请检查文章字段 · '+line);
-    meta[pair[1]]=pair[2].trim();
-  }
-  if(!meta.title || !slug.test(meta.slug || '') || !/^\d{4}-\d\d-\d\d$/.test(meta.date) ||
-     !Number.isFinite(Date.parse(meta.date)) || new Date(meta.date).toISOString().slice(0,10)!==meta.date)throw Error('请填写 title、英文 slug 和有效日期 date');
-  const html=[];
-  let list=false,paragraph=[];
-  function flush(){
-    if(paragraph.length)html.push('<p>'+inline(paragraph.join(' '))+'</p>');
-    if(list)html.push('</ul>');
-    list=false;paragraph=[];
-  }
-  for(const line of lines.slice(end+1)){
-    if(line.startsWith('- ')){
-      if(!list){flush();list=true;html.push('<ul>');}
-      html.push('<li>'+inline(line.slice(2))+'</li>');
-    }else if(/^#{1,4} /.test(line)){
-      flush();
-      const level=Math.max(2,line.indexOf(' '));
-      html.push('<h'+level+'>'+inline(line.slice(line.indexOf(' ')+1))+'</h'+level+'>');
-    }else if(!line.trim())flush();
-    else{if(list)flush();paragraph.push(line);}
-  }
-  flush();
-  return {...meta,tags:words(meta.tags || ''),html:html.join('\n')};
-}
-
 export function starter(title,id,date,category='产品'){
   return `---
 title: ${title}
@@ -76,18 +37,12 @@ button,.cta{display:inline-block;padding:10px 20px;width:fit-content;background:
 @media(max-width:620px){header,nav{gap:.8rem}.hero{padding-block:38px}footer{margin-top:40px}}
 `;
 const card='<section class="card {{nb:variant}}"><h3>{{nb:title}}</h3><nb-slot></nb-slot></section>\n';
-const list=posts=>'<ul class="feed">'+posts.map(p=>' <li><time>'+p.date+'</time>　<a href="./'+p.slug+'.html">'+escape(p.title)+'</a><p>'+escape(p.description || '')+'</p></li>').join('\n')+'</ul>';
-
-export function site(config,documents){
+export function site(config,collection){
   const {title,description,origin,contact,pageSize}=config;
-  const company=config.template==='company',files={};
+  const company=config.template==='company',files={...collection};
   if(!Number.isInteger(pageSize) || pageSize<1 || pageSize>100)throw Error('每页文章数须在 1 到 100 之间');
-  const posts=documents.map(article).sort((a,b)=>b.date.localeCompare(a.date));
-  const home=company?'news.html':'index.html';
-  const urls=[];
   function page(file,name,body,desc=description,script=''){
     if(Object.hasOwn(files,'pages/'+file))throw Error('重复页面 · '+file);
-    urls.push(origin+'/'+file);
     files['pages/'+file]=`<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -104,14 +59,22 @@ export function site(config,documents){
 <main>
 ${body}
 </main>
-<footer>© ${escape(title)}　<a href="${escape(origin)}/feed.xml">RSS</a></footer>
+<nb-include src="../layouts/footer.html"></nb-include>
 ${script}</body>
 </html>
 `;
   }
-  files['pages/site.css']=style;
-  files['layouts/site.html']=`<header><a class="logo" href="../pages/index.html">${escape(title)}</a>
-<nav aria-label="站点导航">${company?'<a href="../pages/index.html#products">产品</a><a href="../pages/news.html">动态</a><a href="../pages/index.html#contact">联系</a>':'<a href="../pages/index.html">全部文章</a><a href="../pages/topics.html">分类与标签</a><a href="../pages/search.html">搜索</a>'}</nav></header>\n`;
+  const accent=config.accent || '#08675b';
+  if(!/^#[a-f0-9]{6}$/i.test(accent))throw Error('品牌色需要六位十六进制颜色值');
+  files['pages/site.css']=style.replace('#08675b',accent);
+  const links=(config.links || '').split(/\r?\n/).filter(v=>v.trim()).map(line=>{
+    const parts=/^(.+)\s+([a-z0-9-]+\.html)$/.exec(line.trim());
+    if(!parts)throw Error('请填写导航标题和页面文件名');
+    return '<a href="../pages/'+parts[2]+'">'+escape(parts[1])+'</a>';
+  }).join('');
+  files['layouts/site.html']=`<header><a class="logo" href="../pages/index.html">${escape(config.brand || title)}</a>
+<nav aria-label="站点导航">${company?'<a href="../pages/index.html#products">产品</a><a href="../pages/news.html">动态</a><a href="../pages/index.html#contact">联系</a>':'<a href="../pages/index.html">全部文章</a><a href="../pages/topics.html">分类与标签</a><a href="../pages/search.html">搜索</a>'}${links}</nav></header>\n`;
+  files['layouts/footer.html']=`<footer>© ${escape(config.footer || title)}　<a href="${escape(origin)}/feed.xml">RSS</a></footer>`;
   if(company){
     files['components/product-card.html']=card;
     page('index.html','首页',`<section class="hero" itemscope itemtype="https://schema.org/Organization">
@@ -127,7 +90,7 @@ ${script}</body>
   <nb-use src="../components/product-card.html" variant="plain" title="交付分析"><p>按团队、项目或时间查看趋势。</p></nb-use>
 </div>
 <h2>最新动态</h2>
-${list(posts.slice(0,3))}
+<nb-include src="../layouts/latest.html"></nb-include>
 <h2 id="contact">联系我们</h2>
 <form action="${escape(contact)}" method="post">
   <label>电子邮箱<input type="email" name="email" autocomplete="email" required></label>
@@ -135,27 +98,7 @@ ${list(posts.slice(0,3))}
   <button type="submit">发送咨询</button>
 </form>`);
   }
-  const groups=new Map();
-  for(const p of posts){
-    const topics=[p.category && '分类 · '+p.category,...p.tags.map(t=>'标签 · '+t)].filter(Boolean);
-    for(const name of topics){if(!groups.has(name))groups.set(name,[]);groups.get(name).push(p);}
-    page(p.slug+'.html',p.title,`<article itemscope itemtype="https://schema.org/Article">
-<time itemprop="datePublished" datetime="${p.date}">${p.date}</time>
-<h1 itemprop="headline">${escape(p.title)}</h1>
-<p class="tags">${topics.map(escape).join('　')}</p>
-<div itemprop="articleBody">${p.html}</div>
-<a href="./${home}">返回列表</a></article>`,p.description);
-  }
-  const count=Math.max(1,Math.ceil(posts.length/pageSize));
-  const path=n=>n?'page-'+(n+1)+'.html':home;
-  for(let i=0;i<count;i++){
-    const name=company?'新闻动态':'全部文章';
-    page(path(i),name,'<h1>'+name+'</h1>'+list(posts.slice(i*pageSize,(i+1)*pageSize))+
-      '<nav aria-label="文章分页">'+(i?'<a href="./'+path(i-1)+'">上一页</a>':'')+(i+1<count?'<a href="./'+path(i+1)+'">下一页</a>':'')+'</nav>');
-  }
   if(!company){
-    page('topics.html','分类与标签','<h1>分类与标签</h1>'+Array.from(groups,([k,v])=>'<h2>'+escape(k)+'</h2>'+list(v)).join('\n'));
-    page('search.html','搜索','<h1>搜索文章</h1><label>标题或摘要<input type="search"></label><output aria-live="polite"></output>'+list(posts),description,'<script type="module" src="../scripts/search.js"></script>');
     files['scripts/search.js']=`const field = document.querySelector('input[type="search"]');
 const rows = Array.from(document.querySelectorAll('.feed li'));
 function search() {
@@ -173,10 +116,5 @@ search();
   }
   page('404.html','页面不存在','<h1>页面不存在</h1><a href="./index.html">回到首页</a>');
   page('error.html','服务暂不可用','<h1>服务暂不可用</h1><a href="./index.html">回到首页</a>');
-  files['sitemap.xml']='<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+urls.filter(v=>!/(404|error)\.html$/.test(v)).map(u=>'<url><loc>'+escape(u)+'</loc></url>').join('\n')+'\n</urlset>\n';
-  files['feed.xml']='<rss version="2.0"><channel><title>'+escape(title)+'</title><link>'+escape(origin)+'</link><description>'+escape(description)+'</description>\n'+posts.map(p=>{
-    const url=escape(origin+'/'+p.slug+'.html');
-    return '<item><title>'+escape(p.title)+'</title><link>'+url+'</link><guid>'+url+'</guid><pubDate>'+new Date(p.date).toUTCString()+'</pubDate><description>'+escape(p.description || '')+'</description></item>';
-  }).join('\n')+'\n</channel></rss>\n';
   return files;
 }

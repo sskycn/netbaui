@@ -170,25 +170,33 @@ fn moved<'a>(name: &'a str, from: &str, to: &str) -> std::borrow::Cow<'a, str> {
 #[derive(Default)]
 pub(super) struct Index(HashMap<String, (String, Links)>);
 impl Index {
-    pub fn analyze(
+    pub fn analyze(&mut self, ws: &Workspace) -> Result<HashMap<String, Vec<String>>> {
+        self.graph(ws, None, &HashMap::new(), false)
+    }
+    pub fn transfer(
         &mut self,
         ws: &Workspace,
-        op: Option<(&str, &str, &mut Plan)>,
-    ) -> Result<HashMap<String, Vec<String>>> {
-        self.graph(ws, op, &HashMap::new())
+        from: &str,
+        to: &str,
+        plan: &mut Plan,
+        moving: bool,
+    ) -> Result<()> {
+        self.graph(ws, Some((from, to, plan)), &HashMap::new(), !moving)?;
+        Ok(())
     }
     pub fn analyze_with(
         &mut self,
         ws: &Workspace,
         drafts: &HashMap<String, String>,
     ) -> Result<HashMap<String, Vec<String>>> {
-        self.graph(ws, None, drafts)
+        self.graph(ws, None, drafts, false)
     }
     fn graph(
         &mut self,
         ws: &Workspace,
         mut op: Option<(&str, &str, &mut Plan)>,
         drafts: &HashMap<String, String>,
+        copying: bool,
     ) -> Result<HashMap<String, Vec<String>>> {
         let mut paths: HashSet<_> = work::walk(ws, "", false)?
             .into_iter()
@@ -202,6 +210,13 @@ impl Index {
         inputs.sort();
         let mut budget = 128 * 1024 * 1024usize;
         for entry in inputs {
+            // A copy must rebase outgoing references without redirecting callers.
+            if copying
+                && let Some((from, to, _)) = &op
+                && moved(entry, from, to) == entry.as_str()
+            {
+                continue;
+            }
             let Some(text) = (if let Some(t) = drafts.get(entry) {
                 Some(t.clone())
             } else {
