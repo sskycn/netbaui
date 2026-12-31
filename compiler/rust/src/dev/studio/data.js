@@ -178,11 +178,18 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
     selected=item;
     list();
     const dest=items!==sources && !item && !target?select(editor,'目标元素',Object.fromEntries(doc.ids.filter(id=>doc.ids.indexOf(id)===doc.ids.lastIndexOf(id)).map(id=>[id,id]))):null;
-    const subject={target:target || dest?.value};
-    const read=items===sources?sourceForm(item || {}):items===bindings?bindingForm(item || subject):eventForm(editor,item || subject,sources,events,choices);
+    const subject=item || {target:target || dest?.value};
+    if(items!==sources){
+      const heading=node('h3','');
+      const title=items===bindings?'数据绑定':'事件与动作';
+      const update=()=>{heading.textContent=subject.target?subject.target+' · '+title:title;};
+      if(dest)dest.onchange=()=>{subject.target=dest.value;update();};
+      update();
+      editor.append(heading);
+    }
+    const read=items===sources?sourceForm(item || {}):items===bindings?bindingForm(subject):eventForm(editor,subject,sources,events,choices);
     save=()=>{
       const value=read();
-      if(dest)value.target=dest.value;
       const key=items===sources?'sources':items===events?'events':'bindings';
       const proposed={...model,[key]:item?items.map(v=>v===item?value:v):[...items,value]};
       validate(proposed);
@@ -641,7 +648,6 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
     return read;
   }
   function bindingForm(b){
-    editor.append(node('h3','',b.target+' · 数据绑定'));
     const source=select(editor,'绑定数据源',choices(),b.source,draw);
     const type=select(editor,'绑定方式',bindingKinds,b.kind,draw);
     const path=input(editor,'绑定路径',b.path,'留空表示整个值');

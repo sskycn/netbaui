@@ -6,7 +6,6 @@ const actionKinds={set:'设置变量',parallel:'并行读取',request:'调用接
 const triggers={click:'点击',input:'输入',change:'选择 / 修改',submit:'提交',load:'页面加载','nb:change':'组件变更','nb:selectionchange':'表格选择'};
 
 export function eventForm(editor,e,sources,events,choices){
-  editor.append(node('h3','',e.target+' · 事件与动作'));
   const on=select(editor,'触发事件',{...triggers,other:'自定义组件事件'},e.on && !triggers[e.on]?'other':e.on,update);
   const custom=input(editor,'监听事件名',e.on || 'nb:update');
   function update(){custom.parentElement.hidden=on.value!=='other';}

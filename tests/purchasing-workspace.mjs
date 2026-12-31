@@ -43,6 +43,8 @@ export async function author(page,studio,cwd){
     function create(type,fields,extra=()=>{}){
       click('+ '+type,document.querySelector('.data-index'));
       for(const [k,v] of Object.entries(fields))set(k,v);
+      const id=fields.目标元素;
+      if(id && !editor.querySelector('h3')?.textContent.startsWith(id+' · '))throw new Error('Wrong target in heading '+id);
       extra();
       click('保留并继续');
       const error=document.querySelector('#content .error')?.textContent;
