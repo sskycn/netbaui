@@ -194,6 +194,7 @@ struct Request {
     edits: Vec<Edit>,
     #[serde(default)]
     retire: Vec<String>,
+    version: Option<String>,
     operation: Option<Operation>,
 }
 #[derive(Deserialize)]
@@ -213,6 +214,9 @@ struct Upload {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 enum Operation {
+    Restore {
+        id: String,
+    },
     Assets {
         items: Vec<Upload>,
     },
@@ -375,12 +379,46 @@ fn candidate(ws: &Workspace, body: &[u8], index: Option<&mut super::links::Index
             None => super::recovery::current_stamp(ws)?,
         });
     }
+    if let Some(v) = req.version {
+        if v.len() > 24 || !v.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+            return Err("组件版本无效".into());
+        }
+        plan.version = Some(v);
+    }
     let mut index = index;
     if let Some(op) = req.operation {
         if !req.edits.is_empty() || !req.retire.is_empty() {
             return Err("请先保存已修改的文件".into());
         }
         match op {
+            Operation::Restore { id } => {
+                super::history::restore(ws, &mut plan, &id)?;
+                let mut removed = vec![];
+                let mut edits = vec![];
+                let mut all = vec![];
+                for c in &plan.changes {
+                    let entry = c.file[ws.src.len() + 1..].to_owned();
+                    all.push(entry.clone());
+                    if c.kind == "remove" {
+                        removed.push(entry);
+                    } else if source_file(&entry) {
+                        edits.push(Edit {
+                            entry,
+                            text: c.after.clone(),
+                            digest: None,
+                        });
+                    }
+                }
+                super::recovery::ensure_clean(ws, &all)?;
+                if !removed.is_empty() {
+                    check_removals(
+                        ws,
+                        index.as_deref_mut().ok_or("请通过历史面板恢复")?,
+                        &removed,
+                        &edits,
+                    )?;
+                }
+            }
             Operation::Asset { to, digest, data } => {
                 upload(ws, &mut plan, Upload { to, digest, data })?
             }
@@ -397,7 +435,15 @@ fn candidate(ws: &Workspace, body: &[u8], index: Option<&mut super::links::Index
                 }
             }
             Operation::Remove { entry, digest } => {
-                let text = ws.handwritten(&entry)?;
+                super::publish::track_page(ws, &mut plan, &entry, None)?;
+                let text = if entry.starts_with("components/")
+                    && entry.ends_with(".html")
+                    && !ws.managed(&entry)
+                {
+                    source(ws, &entry)?.ok_or("找不到组件")?
+                } else {
+                    ws.handwritten(&entry)?
+                };
                 if hash(&text) != digest || entry == format!("{}/index.html", ws.pages) {
                     return Err("首页或已变更文件不能移除".into());
                 }
@@ -424,6 +470,7 @@ fn candidate(ws: &Workspace, body: &[u8], index: Option<&mut super::links::Index
                     .as_deref_mut()
                     .ok_or("预览不支持移动")?
                     .transfer(ws, &from, &to, &mut plan, true)?;
+                super::publish::track_page(ws, &mut plan, &from, Some(&to))?;
             }
             Operation::Copy { from, to } => {
                 transfer(ws, &mut plan, &from, &to, false)?;
@@ -559,6 +606,7 @@ pub(super) fn deliver(ws: &Workspace, options: &ProjectOptions, body: &[u8]) -> 
         return Err(CONFLICT.into());
     }
     let start = std::time::Instant::now();
+    super::publish::ensure_current(ws)?;
     let server = req["server"] == true;
     let folder = if server {
         "release-server"

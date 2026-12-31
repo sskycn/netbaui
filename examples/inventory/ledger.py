@@ -3,7 +3,7 @@ import datetime
 import json
 import sqlite3
 from contextlib import closing, contextmanager
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -19,6 +19,11 @@ CREATE TABLE IF NOT EXISTS products (
 CREATE TABLE IF NOT EXISTS orders (
   id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL REFERENCES accounts(name),
   request TEXT NOT NULL UNIQUE, payload TEXT NOT NULL, receipt TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS order_index (
+  id INTEGER PRIMARY KEY REFERENCES orders(id), kind TEXT NOT NULL, day TEXT NOT NULL,
+  partner TEXT NOT NULL, cents INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS orders_kind ON order_index(kind,id);
+CREATE INDEX IF NOT EXISTS orders_day ON order_index(day,id);
 """
 
 
@@ -35,6 +40,16 @@ def transaction(path, write=False):
 def initialize(path):
     with transaction(path) as db:
         db.executescript(SCHEMA)
+        # Backfill pre-index journals in one transaction, streaming receipts.
+        db.execute("BEGIN IMMEDIATE")
+        for key, text in db.execute("SELECT id,receipt FROM orders WHERE id NOT IN (SELECT id FROM order_index)"):
+            row = json.loads(text)
+            index_order(db, key, row, int(Decimal(row['total']) * 100))
+
+
+def index_order(db, key, row, total):
+    db.execute("INSERT INTO order_index VALUES(?,?,?,?,?)",
+               (key, row['kind'], row['date'], row['partner'], total))
 
 
 def cents(value):
@@ -52,6 +67,8 @@ def money(value):
 
 def post_order(db, account, payload):
     request = payload['requestId']
+    if payload.get('account', account) != account:
+        return 409, None
     kind, lines = payload['kind'], payload['lines']
     if not isinstance(request, str) or not 1 <= len(request) <= 128:
         raise ValueError
@@ -84,8 +101,9 @@ def post_order(db, account, payload):
         total += count * price
     receipt = dict(kind='采购' if kind == 'purchase' else '销售', lines=detail, partner=partner,
                    total=money(total), date=datetime.date.today().isoformat(), requestId=request)
-    db.execute("INSERT INTO orders(account,request,payload,receipt) VALUES(?,?,?,?)",
+    inserted = db.execute("INSERT INTO orders(account,request,payload,receipt) VALUES(?,?,?,?)",
                (account, request, canonical, json.dumps(receipt, ensure_ascii=False)))
+    index_order(db, inserted.lastrowid, receipt, total)
     return 201, None
 
 
@@ -151,18 +169,82 @@ def execute(db, account, role, path, method, body, query):
     if method != 'GET' and role != 'admin' and not (role == 'clerk' and method == 'POST' and path == 'orders'):
         return 403, None
     if path == 'stock' and method == 'GET':
-        rows = db.execute("SELECT * FROM products ORDER BY id")
+        if query.get('view') == 'summary':
+            db.create_aggregate('exact_total', 1, Total)
+            qty, value, price, count = db.execute("""SELECT sum(qty),exact_total(qty*cents),exact_total(cents),count(*)
+                                                    FROM products""").fetchone()
+            with localcontext() as ctx:
+                ctx.prec = 60
+                average = str(Decimal(price) / count) if count else '0'
+            return 200, {'items':[dict(qty=qty or 0, value=value or '0.00', price=average)]}
+        rows = db.execute("SELECT * FROM products ORDER BY id" + (" LIMIT ? OFFSET ?" if query else ""),
+                          bounds(query) if query else ())
         return 200, {'items':[dict(id=r['id'], name=r['name'], category=r['category'], qty=r['qty'],
                                     price=money(r['cents']), value=money(r['qty'] * r['cents'])) for r in rows]}
     if path == 'orders':
         if method == 'POST':
             return post_order(db, account, body)
         if method == 'GET':
-            sql, args = 'SELECT id,receipt FROM orders', ()
-            if 'requestId' in query:
-                sql += ' WHERE request=? AND account=?'
-                args = (query['requestId'], account)
-            rows = db.execute(sql + ' ORDER BY id DESC', args)
-            return 200, {'items':[dict(id=r['id'], **json.loads(r['receipt'])) for r in rows]}
+            return 200, orders(db, account, query)
         return 405, None
     return resources(db, path, method, body, query)
+
+
+def bounds(query):
+    size = max(1, min(200, int(query.get('limit', 20))))
+    return size, max(0, int(query.get('page', 1)) - 1) * size
+
+
+class Total:
+    # Sum in arbitrary precision and return text to avoid overflowing SQLite's int64.
+    def __init__(self):
+        self.value = 0
+
+    def step(self, amount):
+        self.value += amount
+
+    def finalize(self):
+        return money(self.value)
+
+
+def orders(db, account, query):
+    if 'requestId' in query:
+        row = db.execute("SELECT id,payload,receipt FROM orders WHERE request=? AND account=?",
+                         (query['requestId'], account)).fetchone()
+        if not row:
+            return {'items':[]}
+        kind, supplier, items = json.loads(row['payload'])
+        original = dict(kind=kind, supplier=supplier,
+                        lines=[dict(id=i, qty=q, price=money(p)) for i, q, p in items])
+        return {'items':[dict(id=row['id'], business=original, **json.loads(row['receipt']))]}
+    view = query.get('view', 'page' if query else 'legacy')
+    if view in ('detail', 'legacy'):
+        if view == 'detail':
+            rows = db.execute("SELECT id,receipt FROM orders WHERE id=?", (int(query.get('id') or 0),))
+        else:
+            # Old projects compute reports over this collection. Never silently
+            # truncate their totals. New pages always request an explicit view.
+            rows = db.execute("SELECT id,receipt FROM orders ORDER BY id DESC")
+        return {'items':[dict(id=r['id'], **json.loads(r['receipt'])) for r in rows]}
+    clauses, args = [], []
+    if query.get('kind'):
+        clauses.append('kind=?')
+        args.append({'sale':'销售','purchase':'采购'}[query['kind']])
+    for param, op in [('from', '>='), ('to', '<=')]:
+        if query.get(param):
+            clauses.append('day' + op + '?')
+            args.append(datetime.date.fromisoformat(query[param]).isoformat())
+    if query.get('q'):
+        clauses.append('(id=? OR instr(lower(partner),lower(?))>0)')
+        args.extend([query['q'], query['q']])
+    source = ' FROM order_index' + (' WHERE ' + ' AND '.join(clauses) if clauses else '')
+    if view == 'summary':
+        db.create_aggregate('exact_total', 1, Total)
+        rows = db.execute('SELECT kind,count(*) AS count,exact_total(cents) AS total' + source + ' GROUP BY kind', args)
+        return {'items':list(map(dict, rows))}
+    if view != 'page':
+        raise ValueError
+    total = db.execute('SELECT count(*)' + source, args).fetchone()[0]
+    rows = db.execute('SELECT id,kind,day,partner,cents' + source + ' ORDER BY id DESC LIMIT ? OFFSET ?',
+                      (*args, *bounds(query)))
+    return {'items':[dict(id=i,kind=k,date=d,partner=p,total=money(c)) for i,k,d,p,c in rows], 'total':total}

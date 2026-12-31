@@ -25,6 +25,7 @@ const HELP: &str = "NetbaUI front-end toolkit · Rust compiler and native Web
   netbaui-rs studio DIRECTORY  (manage projects under one trusted local directory)
   netbaui-rs openapi [SOURCE... | --batch FILE] [--menu] [--list | --write | --check] [--json]
   Run netbaui-rs openapi --help for page generation and incremental sync.
+  netbaui-rs publish [--json]  (refresh content, validate routes, build and deep-check)
   netbaui-rs content [--write] [--json]  (review or publish the project Markdown collection)
   netbaui-rs upgrade [--rollback ID] [--check | --write --expect HASH] [--json]
     Preview offline regeneration of saved Studio API pages, or restore an upgrade backup.
@@ -276,7 +277,7 @@ fn run() -> Result<ExitCode, String> {
     if reload && mode != Some("dev") {
         return Err("NB5002 --reload is only valid with dev".into());
     }
-    if mode == Some("content") {
+    if matches!(mode, Some("content" | "publish")) {
         if duplicate.is_some()
             || positional.len() != 1
             || ssr.is_some()
@@ -288,7 +289,7 @@ fn run() -> Result<ExitCode, String> {
         {
             return Err("NB5002 Invalid content options".into());
         }
-        return dev::publish::run(options, upgrade.write, json);
+        return dev::publish::run(options, upgrade.write, json, mode == Some("publish"));
     }
     if mode == Some("upgrade") {
         if duplicate.is_some()

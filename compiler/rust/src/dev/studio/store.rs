@@ -315,6 +315,7 @@ impl Workspace {
             folders: vec![],
             copies: vec![],
             draft_stamp: None,
+            version: None,
             preserved: Vec::new(),
             notes: Vec::new(),
         })
@@ -477,6 +478,8 @@ pub struct Plan {
     pub(super) copies: Vec<(String, String)>,
     #[serde(skip)]
     pub(super) draft_stamp: Option<String>,
+    #[serde(skip)]
+    pub(super) version: Option<String>,
     preserved: Vec<String>,
     pub notes: Vec<String>,
 }
@@ -594,6 +597,7 @@ impl Plan {
                 return Err(STALE.into());
             }
         }
+        let history = super::history::prepare(ws, &self)?;
         let mut removed = vec![];
         let mut completed = 0;
         let mut dirs = Vec::new();
@@ -663,6 +667,9 @@ impl Plan {
             if !conflicts.is_empty() {
                 return Err(format!("回滚发生冲突，请检查 {}", conflicts.join(", ")));
             }
+        }
+        if let Some(path) = history {
+            super::history::finish(ws, path, result.is_ok());
         }
         result
     }
@@ -740,6 +747,7 @@ mod tests {
             folders: vec![],
             copies: vec![],
             draft_stamp: None,
+            version: None,
             preserved: Vec::new(),
             notes: Vec::new(),
         };

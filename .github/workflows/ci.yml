@@ -152,6 +152,7 @@ jobs:
           pnpm test:compiler:rust
           pnpm test:compiler:project
           python3 -B examples/inventory/test_http.py
+          python3 -B examples/inventory/benchmark.py
           build_site() {
             PATH='' "$NETBAUI_RS" build --ui-root . --config compiler/examples/netbaui.config.json "$@"
           }

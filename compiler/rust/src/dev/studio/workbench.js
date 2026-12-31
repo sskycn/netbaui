@@ -544,10 +544,11 @@ function explorer(){
   }
   const commands=node('div','row');
   commands.append(button(pane==='pages'?'新建页面':'文件',()=>newFile(pane==='pages'),'add'));
-  if(pane==='files')commands.append(button('目录',()=>operation('mkdir'),'folder'));
+  if(pane==='files')commands.append(button('目录',()=>operation('mkdir'),'folder'),button('工程历史',projectHistory));
   const selected=tree.files.find(f=>f.entry===selectedFile);
   if(selected && !selected.managed && (selected.dir || selected.editable || selected.mime)){
     if(isPage(selected.entry) && selected.entry!==tree.pages+'/index.html')commands.append(button('删除页面',()=>operation('remove')));
+    if(/^components\/.+\.html$/.test(selected.entry))commands.append(button('删除组件',()=>operation('remove')));
     for(const [k,v] of Object.entries({copy:'复制',move:'移动',rename:'重命名'})) commands.append(button(v,()=>operation(k)));
   }
   items.append(commands);
@@ -709,8 +710,8 @@ async function review(operation,proposal){
     if(written?.ok===false)throw new Error('草稿未能同步，请导出备份或清理空间后重试');
     const shared=pending.find(t=>drafts.peer(t.entry));
     if(shared){activate(shared);return await resolveConflict(shared,drafts.peer(shared.entry));}
-    const plan=await post('work/plan',{revision:tree.revision,edits,operation,retire:proposal?.retire,draftStamp:sync.stamp});
-    if((proposal || operation?.kind==='remove') && plan.changes.some(c=>drafts.peer(c.file.slice(project.src.length+1))))throw Error('涉及其他窗口草稿，请比较后再保存');
+    const plan=await post('work/plan',{revision:tree.revision,edits,operation,retire:proposal?.retire,version:proposal?.version,draftStamp:sync.stamp});
+    if((proposal || ['remove','restore'].includes(operation?.kind)) && plan.changes.some(c=>drafts.peer(c.file.slice(project.src.length+1))))throw Error('涉及其他窗口草稿，请比较后再保存');
     if(!plan.changes.length && !plan.folders?.length)return notice('内容没有变化');
     const info=[node('p','','已通过暂存构建检查。左侧为原文件，右侧为拟写入内容。')];
     if(proposal?.preserved?.length)info.push(node('p','warning','以下文件含手写代码，将原样保留。请检查调用方 · '+proposal.preserved.join('、')));
@@ -739,14 +740,14 @@ async function review(operation,proposal){
         }
       }
     }
-    if(proposal || operation?.kind==='remove'){
+    if(proposal || ['remove','restore'].includes(operation?.kind)){
       for(const c of plan.changes){
         const t=tabs.get(c.file.slice(project.src.length+1));
         if(c.kind==='remove' && t && !dirty(t)){editsHistory.forget(t);tabs.delete(t.entry);}
       }
       if(!tabs.has(current?.entry) || !tabs.has(documentTab?.entry))activate(tabs.get(current?.entry) || [...tabs.values()].at(-1));
     }
-    if(proposal || operation?.kind==='remove' || operation?.kind==='move'){
+    if(proposal || ['remove','restore'].includes(operation?.kind) || operation?.kind==='move'){
       for(const c of plan.changes){
         const t=tabs.get(c.file.slice(project.src.length+1));
         if(!t || dirty(t) || c.kind==='remove')continue;
@@ -781,10 +782,29 @@ async function review(operation,proposal){
     updateLive();
   }
 }
+function historyLabel(record){
+  return (record.interrupted?'未完成 · ':'')+new Date(Number(record.id.split('-')[0])).toLocaleString()+' · '+record.files.length+' 项 · '+(record.files[0] || '目录');
+}
+async function projectHistory(){
+  try{
+    const records=await post('work/history');
+    if(!records.length)return notice('还没有工程历史');
+    const list=node('select','');
+    for(const item of records)list.add(new Option(historyLabel(item),item.id));
+    const files=node('pre','');
+    list.onchange=()=>{files.textContent=records[list.selectedIndex].files.join('\n');};
+    list.onchange();
+    if(await ask('工程历史',[labelled('恢复到操作前',list),files,node('p','','只撤销选中的操作。后续手写修改和其他窗口草稿会阻止覆盖。')],'审阅恢复')){
+      return review({kind:'restore',id:list.value});
+    }
+  }catch(e){fail(e);}
+}
 async function operation(kind){
   const from=selectedFile;
   if(kind==='remove'){
     try{
+      const owners=(await post('work/uses'))[from];
+      if(owners?.length)throw Error('文件仍由以下文件引用 · '+owners.join('、'));
       const file=await post('work/read',{entry:from});
       return review({kind:'remove',entry:from,digest:file.digest});
     }catch(e){return fail(e);}
@@ -857,10 +877,10 @@ $('application').onclick=async()=>{
   if(busy)return;
   try{
     const {application}=await import('./application.js');
-    await application({tree,tabs,ask,changed,notice,async commit(files,retire=[],preserved=[]){
+    await application({tree,tabs,ask,changed,notice,async commit(files,retire=[],preserved=[],version){
       if(busy || !files.length)return;
       if(files.some(f=>f.file?.managed || f.file?.conflict || (tabs.has(f.entry) && tabs.get(f.entry).text!==f.file?.text)))throw Error('文件已变化或只读，请重新核对');
-      return review(undefined,{files,retire,preserved});
+      return review(undefined,{files,retire,preserved,version});
     }});
   }catch(e){fail(e);}
 };
@@ -901,6 +921,11 @@ window.addEventListener('message',event=>{
   const page=documentTab;
   notice((kind+' · '+target+'  '+text).slice(0,2200),kind.endsWith('错误')?'error':'build');
   const row=$('log').firstElementChild;
+  if(['计算错误','状态','依赖','请求','响应','缓存命中'].includes(kind))row?.append(button('编辑数据源',async()=>{
+    if(page!==documentTab || page!==current)return;
+    switchMode('design');
+    await dataEditor(null,{source:target});
+  }));
   if(kind==='绑定')row?.append(button('编辑绑定',async()=>{
     if(page!==documentTab || page!==current)return;
     switchMode('design');
@@ -910,7 +935,7 @@ window.addEventListener('message',event=>{
   row?.append(button('定位',async()=>{
     if(page!==documentTab)return;
     try{
-      if(kind==='绑定' || kind==='错误'){
+      if(kind==='绑定' || kind==='错误' || kind==='组件错误' || kind==='校验错误' || kind.startsWith('执行')){
         const doc=page.parsed?.text===page.text?page.parsed.data:await post('work/scan',{entry:page.entry,text:page.text});
         const n=doc.nodes.find(n=>n.attrs?.id?.value===target);
         if(n && page===documentTab){

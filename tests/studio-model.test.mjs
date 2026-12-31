@@ -236,3 +236,27 @@ test('a durable submission cannot change after a lost reply or failed write',asy
   assert.throws(()=>c.start(draft),/quota/);
   assert.equal(c.busy,false);
 })
+
+test('exact expressions, guarded steps and parallel read groups compile only on demand',async()=>{
+  const {calculate}=await import('../src/data/values.js');
+  assert.equal(calculate('multiply','9007199254740993.01',2,2),'18014398509481986.02');
+  assert.equal(calculate('subtract','1.01','-0.10',2),'1.11');
+  assert.equal(calculate('equal','1.00',1),true);
+  assert.equal(calculate('less','-1.20','-1.19'),true);
+  assert.throws(()=>calculate('add','1.0x',1));
+  const model={sources:[{type:'state',name:'qty',value:3},{type:'state',name:'unit',value:'0.10'},
+    {type:'derived',name:'cost',from:'qty',expression:'multiply',operand:'$unit',precision:2},
+    {type:'derived',name:'small',from:'cost',expression:'less',operand:'1'},
+    ...['a','b'].map(name=>({name,type:'api',manual:true,method:'GET',url:'/'+name}))],
+    bindings:[],events:[{on:'load',steps:[{kind:'parallel',targets:['a','b'],when:'small'}],success:[],failure:[]}]};
+  const code=emit(model);
+  assert.deepEqual(parseModule(code).model,model);
+  assert.match(code,/Promise.allSettled/);
+  assert.doesNotMatch(code,/performance\.now|执行结束/);
+  assert.match(emit(model,{origin:'http:\/\/localhost'}),/执行结束/);
+  model.sources[4].method='POST';
+  assert.throws(()=>emit(model),/GET/);
+  model.sources[2].operand='$small';
+  assert.throws(()=>emit(model),/循环依赖/);
+  assert.doesNotMatch(emit({sources:[model.sources[0]],bindings:[],events:[]}),/calculate|allSettled/);
+});

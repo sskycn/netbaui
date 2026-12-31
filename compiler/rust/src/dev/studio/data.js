@@ -2,15 +2,15 @@ import {node,labelled,choose,post} from './controls.js';
 import {debuggerCode,emit,parseModule,secret,validate} from './data-source.js';
 import {catalogFile,catalogSource,readCatalog,impact,schema} from './catalog.js';
 import {decodeResponse} from './response.js';
-import {convertParameters} from './values.js';
+import {convertParameters,calculate} from './values.js';
 import {splice,escape} from './ranges.js';
 
 const samples=new Map(),mocks=new Map();
 const testEnv=new Map(),scenes=new Map();
 const types={'':'自动识别',number:'数值',decimal:'精确十进制',string:'字符串',date:'日期',boolean:'布尔值',natural:'自然排序'};
 const sourceKinds={state:'页面变量',json:'静态 JSON',api:'API 请求',derived:'计算 / 转换',route:'动态路由',query:'查询参数',path:'路径参数',rendered:'页面初始 JSON',shared:'应用 State',resource:'项目 Resource'};
-const bindingKinds={text:'文本',value:'表单双向值',form:'表单回填',repeat:'重复表单行',src:'图片',href:'链接',show:'条件显示',attr:'属性',style:'样式',list:'循环 / 菜单',options:'选择项',table:'数据表格',details:'可编辑明细表',loading:'加载中',empty:'空数据',error:'错误',retry:'重试按钮'};
-const actionKinds={set:'设置变量',request:'调用接口',refresh:'刷新数据',cancel:'取消请求',validate:'表单校验',open:'打开弹窗',close:'关闭弹窗',message:'消息提示',navigate:'跳转页面',call:'JS / TS 函数'};
+const bindingKinds={text:'文本',meter:'数值指示器',value:'表单双向值',form:'表单回填',repeat:'重复表单行',src:'图片',href:'链接',show:'条件显示',attr:'属性',style:'样式',list:'循环 / 菜单',options:'选择项',table:'数据表格',treeTable:'树形表格',details:'可编辑明细表',loading:'加载中',empty:'空数据',error:'错误',retry:'重试按钮'};
+const actionKinds={set:'设置变量',parallel:'并行读取',request:'调用接口',refresh:'刷新数据',cancel:'取消请求',validate:'表单校验',open:'打开弹窗',close:'关闭弹窗',message:'消息提示',navigate:'跳转页面',call:'JS / TS 函数'};
 const methods=Object.fromEntries(['GET','POST','PUT','PATCH','DELETE'].map(v=>[v,v]));
 const btn=(title,run)=>{
   const el=node('button','',title);
@@ -215,7 +215,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
       validate(proposed);
       if(items===bindings){
         const el=value.target===target?n:doc.nodes.find(el=>el.attrs?.id?.value===value.target);
-        const tags={options:['select'],table:['table'],details:['table'],repeat:['form'],form:['form'],src:['img','source'],href:['a','area'],value:['input','textarea','select']};
+        const tags={meter:['meter','progress'],options:['select'],table:['table'],treeTable:['table'],details:['table'],repeat:['form'],form:['form'],src:['img','source'],href:['a','area'],value:['input','textarea','select']};
         if(!el || el.locked || tags[value.kind] && !tags[value.kind].includes(el.tag))throw new Error('元素不支持此绑定，请核对目标与类型');
         if(value.fieldsFrom && doc.nodes.some(item=>item.start>el.start && item.end<el.end && ['input','select','textarea'].includes(item.tag)))throw new Error('动态表单需要无输入控件的表单');
         if(value.kind==='text' && !el.text)throw new Error('请在纯文本元素上绑定，避免覆盖嵌套内容');
@@ -268,6 +268,29 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
         const invalid=select(totals,'异常数值',{skip:'跳过',error:'报告错误'},s.invalid);
         totals.append(node('p','hint','跳过空值。计数统计行数，包括空行。远程分页时全量统计需由服务端提供。'));
         box.append(totals);
+        const math=group('表达式 · 金额与条件');
+        math.open=!!s.expression;
+        const expression=select(math,'运算',{ '':'不计算',multiply:'× 乘',add:'+ 加',subtract:'− 减',less:'< 小于',equal:'= 等于'},s.expression);
+        const operand=input(math,'右值',s.operand,'例如 0.85 或 $order.discount');
+        const pick=select(math,'引用变量',{'':'手动输入',...choices()},'',id=>{if(id){operand.value='$'+id;preview();}pick.value='';});
+        const example=node('output','hint');
+        math.append(example);
+        function preview(){
+          const sample=(key,p)=>{
+            const value=sources.find(v=>v.name===key)?.value ?? samples.get(sampleKey(entry,key));
+            return p?p.split('.').reduce((row,k)=>row?.[k],value):value;
+          };
+          if(!expression.value){example.textContent='将上方计算结果作为左值';return;}
+          const [id,...keys]=operand.value.slice(1).split('.');
+          const a=sample(from.value,path.value),b=operand.value.startsWith('$')?sample(id,keys.join('.')):operand.value;
+          try{
+            example.textContent=a==null || b==null || compute.value!=='raw'?'运行时计算 · 在数据调试中查看':
+              '预览 · '+calculate(expression.value,a,b,precision.value===''?undefined:+precision.value);
+          }catch{example.textContent='请检查数值、字段路径和精度';}
+        }
+        for(const el of [from,path,compute,expression,operand,precision])el.addEventListener('input',preview);
+        preview();
+        box.append(math);
         const groupBox=group('过滤、排序、分页和投影');
         const filter=input(groupBox,'过滤字段',s.filter,'name');
         const filterValue=input(groupBox,'包含',s.filterValue,'$search');
@@ -295,7 +318,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
         const page=input(groupBox,'页码',s.page,'$page');
         const project=input(groupBox,'提取列',s.select,'price');
         box.append(groupBox);
-        read=()=>({from:from.value,path:path.value,compute:compute.value,filter:filter.value,filterValue:filterValue.value,
+        read=()=>({from:from.value,path:path.value,compute:compute.value,expression:expression.value,operand:expression.value?operand.value.trim():undefined,filter:filter.value,filterValue:filterValue.value,
           equal:equal.value==='equal' || undefined,sort:sort.value,desc:direction.value==='desc',sortType:sortType.value,nulls:sort.value?nulls.value:undefined,
           order:order.length?order.map(fn=>fn()):undefined,size:+size.value || undefined,page:page.value,select:project.value,
           beforePage:range.value==='all' || undefined,precision:precision.value===''?undefined:+precision.value,
@@ -627,7 +650,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
     const path=input(editor,'绑定路径',b.path,'留空表示整个值');
     const types=node('div',''),tree=node('div','field-tree');
     editor.append(types,tree);
-    let key,label,selection,rowKey,equals,fieldsFrom,search,pagination,fixed;
+    let key,label,selection,rowKey,parentKey,equals,fieldsFrom,search,pagination,fixed,columns;
     const extra=group('字典映射与关联查询');
     const dictionary=json(extra,'字典映射',b.dictionary,'{"1":"上架","0":"下架"}');
     const lookup=select(extra,'关联数据源',{'':'无',...choices()},b.lookup,draw);
@@ -663,7 +686,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
       if(data!=null){
         tree.append(node('h3','','选择字段'));
         fields(tree,data,p=>{
-          if(key && ['table','repeat'].includes(type.value)){
+          if(key && ['table','treeTable','repeat'].includes(type.value)){
             const name=p.replace(/^0\./,'');
             key.value=[...new Set([...key.value.split(',').filter(Boolean),name])].join(',');
           }else path.value=p;
@@ -673,7 +696,8 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
         path.oninput();
       }
       selection=type.value==='table'?select(types,'主表选中行写入',{'':'无',...Object.fromEntries(sources.filter(s=>['state','shared','query'].includes(s.type)).map(s=>[s.name,s.name]))},b.selection):null;
-      rowKey=selection?input(types,'主表行键',b.rowKey || 'id'):null;
+      rowKey=selection || type.value==='treeTable'?input(types,'主表行键',b.rowKey || 'id'):null;
+      parentKey=type.value==='treeTable'?input(types,'父级行键',b.parentKey || 'parentId'):null;
       if(selection){
         const tools=group('表格内置工具');
         const modes={on:'启用',off:'关闭'};
@@ -684,17 +708,18 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
       equals=type.value==='show'?input(types,'等于时显示',b.equals,'留空使用真值'):null;
       const collection=['list','options'].includes(type.value);
       fixed=type.value==='details'?select(types,'明细录入',{off:'表内新增和编辑',on:'外部选取，仅编辑数量'},b.fixed?'on':'off'):null;
-      const caption=({details:'名称、数量、单价字段',attr:'属性名称',style:'样式属性',table:'列字段',repeat:'重复字段',list:'链接字段',options:'值字段'})[type.value];
+      const caption=({details:'名称、数量、单价字段',attr:'属性名称',style:'样式属性',table:'列字段',treeTable:'列字段',repeat:'重复字段',list:'链接字段',options:'值字段'})[type.value];
       key=caption || lookup.value?input(types,caption || '关联键',b.key,['table','repeat'].includes(type.value)?'id,name,price':'id'):null;
       if(fixed && !key.value)key.value='name,qty,price';
+      if(fixed)columns=columnForm(types,b.columns);
       label=collection || lookup.value?input(types,'显示字段',b.label,'name'):null;
     }
     draw();
     return ()=>clean({source:source.value,target:b.target,kind:type.value,path:path.value.trim(),key:key?.value,label:label?.value,dictionary:parse(dictionary),lookup:lookup.value,
       ...(['text','attr'].includes(type.value)?{format:format.value,fallback:fallback.value,precision:format.value==='amount'?+precision.value:undefined}:{}),
-      ...(fixed?{fixed:fixed.value==='on',precision:+precision.value,label:b.label}:{}),
+      ...(fixed?{fixed:fixed.value==='on',precision:+precision.value,label:b.label,columns:columns()}:{}),
       ...(selection?{search:search.value==='off'?false:undefined,pagination:pagination.value==='off'?false:undefined,labels:b.labels}:{}),
-      selection:selection?.value,rowKey:selection?.value?rowKey.value:undefined,equals:equals?.value,
+      selection:selection?.value,rowKey:selection?.value || parentKey?rowKey.value:undefined,parentKey:parentKey?.value,equals:equals?.value,
       fieldsFrom:fieldsFrom?.value,writeBack:['repeat','form'].includes(type.value) && writeBack.value==='on' || undefined});
   }
   function eventForm(e){
@@ -711,17 +736,33 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
         const kind=select(line,'动作',actionKinds,a.kind,draw);
         const data=node('div','');
         let target,arg;
+        const condition=group('步骤条件');
+        const when=select(condition,'检查变量',{'':'总是执行',...choices()},a.when);
+        const test=select(condition,'分支',{yes:'条件成立时',no:'条件不成立时'},a.unless?'no':'yes');
+        condition.open=!!a.when;
         function draw(){
           data.replaceChildren();
           const type=kind.value;
+          if(type==='parallel'){
+            target=arg=null;
+            data.append(node('p','hint','同时刷新所选 GET，全部结束后继续。结果按选择器中的顺序排列。'));
+            for(const s of sources.filter(s=>s.type==='api' && s.method==='GET')){
+              const input=node('input','');
+              input.type='checkbox';input.value=s.name;input.checked=!!a.targets?.includes(s.name);
+              data.append(labelled(s.name,input));
+            }
+            return;
+          }
           const source=['request','refresh','cancel','set'].includes(type);
           target=source?select(data,'目标数据源',choices(),a.target):['message','navigate'].includes(type)?null:input(data,type==='call'?'模块路径':'元素 ID',a.target || (type==='call'?'':e.target));
           arg=['message','navigate','call','set'].includes(type)?input(data,type==='call'?'导出函数':'动作值',a.value,type==='navigate'?'./detail.html?id={id}':'$input'):null;
         }
         draw();
-        const read=()=>clean({kind:kind.value,target:target?.value,value:arg?.value,...(a.error && kind.value==='call'?{error:true}:{})});
+        const read=()=>clean({kind:kind.value,target:target?.value,value:arg?.value,when:when.value,unless:when.value && test.value==='no' || undefined,
+          targets:kind.value==='parallel'?[...data.querySelectorAll('input:checked')].map(el=>el.value):undefined,
+          lifetime:kind.value==='call'?a.lifetime:undefined,...(a.error && kind.value==='call'?{error:true}:{})});
         steps.push(read);
-        line.append(data,btn('移除',()=>{steps.splice(steps.indexOf(read),1);line.remove();}));
+        line.append(data,condition,btn('移除',()=>{steps.splice(steps.indexOf(read),1);line.remove();}));
         holder.insertBefore(line,append);
       }
       const append=btn('添加'+title+'动作',()=>add());
@@ -734,7 +775,8 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
   }
 
   const matching=items=>items.find(item=>item.target===target);
-  if(initial==='event')open(events,matching(events));
+  if(initial?.source && sources.some(s=>s.name===initial.source))open(sources,sources.find(s=>s.name===initial.source));
+  else if(initial==='event')open(events,matching(events));
   else if(target && sources.length)open(bindings,matching(bindings));
   else open(sources,sources[0]);
   const answer=ask('数据与交互 · '+tab.entry,[view,error],'应用至源码',[],true);
@@ -768,4 +810,35 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
   if(modified && (tabs.get(catalogFile)!==previousCatalog || previousCatalog && previousCatalog.text!==sharedBefore))throw new Error('共享接口已更改，请重新审阅');
   const changed=modified?catalog.prefix+catalogSource(catalog).replaceAll('\n',catalog.nl)+catalog.suffix:null;
   commit({entry,file,html:splice(before,changes),text,shared:modified && changed!==sharedBefore?{entry:catalogFile,file:shared,text:changed}:null});
+}
+
+function columnForm(parent,initial=[]){
+  const box=group('自定义明细列与汇总');
+  box.append(node('p','hint','留空沿用三列。计算列按顺序引用前面的字段。每张子表绑定一个数组变量。'));
+  const entries=new Set();
+  const addButton=btn('添加明细列',()=>add({}));
+  function add(c){
+    const row=group(c.label || c.name || '新列');
+    row.open=!c.name;
+    const field=input(row,'列字段名',c.name);
+    const title=input(row,'列标题',c.label);
+    const kind=select(row,'列类型',{string:'文本 / 选项',decimal:'精确金额',integer:'整数',date:'日期',boolean:'勾选',number:'数值'},c.kind);
+    const options=input(row,'可选值',c.options?.join(','),'文本值，逗号分隔');
+    const op=select(row,'计算方式',{'':'录入',copy:'跟随字段',multiply:'乘',add:'加',subtract:'减'},c.op);
+    const left=input(row,'来源字段',c.left),right=input(row,'第二字段',c.right);
+    const atMost=input(row,'不超过字段',c.atMost);
+    const flags=Object.entries({required:'必填',unique:'跨行唯一',total:'合计',readonly:'只读'}).map(([k,v])=>
+      [k,select(row,v,{off:'否',on:'是'},c[k]?'on':'off')]);
+    const read=()=>clean({...c,name:field.value.trim(),label:title.value.trim(),kind:kind.value,op:op.value,
+      options:options.value?options.value.split(',').map(s=>s.trim()).filter(Boolean):undefined,
+      left:left.value.trim(),right:right.value.trim(),atMost:atMost.value.trim(),
+      ...Object.fromEntries(flags.map(([key,el])=>[key,el.value==='on' || undefined]))});
+    entries.add(read);
+    row.append(btn('移除明细列',()=>{entries.delete(read);row.remove();}));
+    box.insertBefore(row,addButton);
+  }
+  box.append(addButton);
+  initial.forEach(add);
+  parent.append(box);
+  return ()=>entries.size?Array.from(entries,read=>read()):undefined;
 }

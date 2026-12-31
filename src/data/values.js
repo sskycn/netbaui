@@ -185,3 +185,17 @@ export function product(a, b, places) {
   const scale = left.scale + right.scale;
   return fixed({n:left.n * right.n, scale}, places ?? scale, 1);
 }
+
+// Shared by typed page computations and editable detail columns.
+export function calculate(op, left, right, precision) {
+  if (op === 'copy') return left;
+  if (op === 'multiply') return product(left, right, precision);
+  const a = decimal(left), b = decimal(right);
+  if (!a || !b) throw new TypeError('Expected two decimal values');
+  if (op === 'less') return numeric(a,b) < 0;
+  if (op === 'equal') return numeric(a,b) === 0;
+  if (!['add','subtract'].includes(op)) throw new TypeError('Unknown calculation');
+  const scale = Math.max(a.scale,b.scale);
+  const n = align(a,scale) + (op === 'add' ? 1n : -1n) * align(b,scale);
+  return fixed({n,scale}, precision ?? scale, 1);
+}

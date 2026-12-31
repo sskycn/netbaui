@@ -159,7 +159,7 @@ test('stock ledger, purchase posting and reports use the same contract across pa
   const {inventory}=await import('./fixtures/inventory.mjs');
   inventory(cwd);
   const errors=[];
-  page.on('pageerror',e=>errors.push(e.message));
+  page.on('pageerror',e=>errors.push(e.stack || e.message));
   const orders=[],stock=[{id:1,name:'Tea',qty:10,price:'1.05',value:'10.50',category:'Beverage'}];
   let sends=0;
   await page.route('**/api/*',async route=>{
@@ -306,4 +306,79 @@ test('nested form fields preserve quoted money and block invalid partial edits b
   await qty.fill('4');
   await page.locator('#save').press('Enter');
   await expect.poll(()=>writes).toEqual([{qty:4,lines:[{price:'9007199254740993.01',count:3}]}]);
+}));
+
+test('two editable detail states validate linked fields, distinct rows and exact totals',async({page})=>minimal(async(studio,app,cwd)=>{
+  const columns=[
+    {name:'sku',kind:'string',options:['A','B'],unique:true,required:true},
+    {name:'limit',kind:'integer'},{name:'qty',kind:'integer',atMost:'limit',total:true,required:true},
+    {name:'price',kind:'decimal'},{name:'due',kind:'date'},{name:'active',kind:'boolean'},
+    {name:'cost',kind:'decimal',op:'multiply',left:'qty',right:'price',total:true}
+  ];
+  const row={sku:'A',qty:1,limit:3,price:'0.10',active:true};
+  await build(page,studio,cwd,'<table id="a"></table><table id="b"></table><output id="sum"></output>',
+    [state('a',[row,{...row,sku:'B'}]),state('b',[row])],
+    [bind('a','a','details',{columns}),bind('b','b','details',{columns}),bind('a','sum','text',{path:'0.cost'})]);
+  await page.goto(app+'index.html');
+  await expect(page.locator('#sum')).toHaveText('0.10');
+  const qty=page.locator('#a [aria-label="qty · 1"]');
+  await qty.fill('5');
+  await expect(qty).toHaveAttribute('aria-invalid','true');
+  await qty.fill('2');
+  await expect(page.locator('#sum')).toHaveText('0.20');
+  await expect(page.locator('#a tfoot')).toContainText('0.30');
+  await expect(page.locator('#b tfoot')).toContainText('0.10');
+  const sku=page.locator('#a select').last();
+  await sku.selectOption('A');
+  await expect(sku).toHaveAttribute('aria-invalid','true');
+  await sku.selectOption('B');
+  await expect(sku).not.toHaveAttribute('aria-invalid','true');
+  await page.locator('#a tbody button').last().click();
+  await expect(page.locator('#a tfoot')).toContainText('0.20');
+}));
+
+test('visual expression preview and ordered branches use real GETs and the runtime scheduler',async({page})=>minimal(async(studio,app,cwd)=>{
+  writeFileSync(join(cwd,'src/pages/list.html'),html('first'));
+  writeFileSync(join(cwd,'src/pages/report.html'),html('second'));
+  const sources=[state('qty',3),state('unit','0.10'),state('done',''),
+    {type:'derived',name:'cost',from:'qty',expression:'multiply',operand:'$unit',precision:2,compute:'raw'},
+    {type:'derived',name:'small',from:'cost',expression:'less',operand:'1'},
+    ...['list','report'].map(name=>({type:'api',method:'GET',name,manual:true,url:'/console/'+name+'.html',responseType:'text'}))];
+  await build(page,studio,cwd,'<input id="num" type="number"><output id="cost">0</output><button id="run">Check</button><p id="done">—</p><meter id="meter" max="10"></meter>',sources,
+    [bind('qty','num','value'),bind('cost','cost'),bind('done','done'),bind('qty','meter','meter')],
+    [{target:'run',on:'click',policy:'ignore',steps:[{kind:'parallel',targets:['list','report'],when:'small'},
+      {kind:'set',target:'done',value:'$result.1',when:'small'},{kind:'set',target:'done',value:'large',when:'small',unless:true}],
+      success:[],failure:[{kind:'message',value:'$result'}]}]);
+  await page.locator('#data-center').click();
+  await page.locator('.data-index button').filter({hasText:/^cost$/}).click();
+  await expect(page.locator('#content')).toContainText('预览 · 0.30');
+  await property(page,'右值').fill('1.25');
+  await expect(page.locator('#content')).toContainText('预览 · 3.75');
+  await page.keyboard.press('Escape');
+  await page.goto(app+'index.html');
+  await expect(page.locator('#cost')).toHaveText('0.30');
+  await page.locator('#run').click();
+  await expect(page.locator('#done')).toContainText('second');
+  await page.locator('#num').fill('10');
+  await expect(page.locator('#cost')).toHaveText('1.00');
+  await expect(page.locator('#meter')).toHaveJSProperty('value',10);
+  await page.locator('#run').click();
+  await expect(page.locator('#done')).toHaveText('large');
+}));
+
+test('hierarchical tables reuse Table, preserve focus and reject cycles',async({page})=>minimal(async(studio,app,cwd)=>{
+  const rows=[{id:2,parentId:1,name:'Tea',qty:4},{id:1,name:'Drinks',qty:4}];
+  const tree=(source,target)=>bind(source,target,'treeTable',{key:'name,qty',rowKey:'id',parentKey:'parentId'});
+  await build(page,studio,cwd,'<table id="goods"></table><table id="invalid"></table>',
+    [state('rows',rows),state('loop',[{id:1,parentId:1,name:'Self'}])],[tree('rows','goods'),tree('loop','invalid')]);
+  await page.goto(app+'index.html');
+  await expect(page.locator('[data-feedback]')).toContainText('Cyclic');
+  await expect(page.locator('#goods tbody')).not.toContainText('Tea');
+  const toggle=page.locator('#goods button[aria-expanded]');
+  await toggle.press('Enter');
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveAttribute('aria-expanded','true');
+  await expect(page.locator('#goods tbody')).toContainText('Tea');
+  await toggle.press('Space');
+  await expect(page.locator('#goods tbody')).not.toContainText('Tea');
 }));

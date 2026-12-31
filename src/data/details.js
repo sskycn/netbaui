@@ -1,29 +1,78 @@
-import { aggregate, convert, product } from './values.js';
+import { aggregate, calculate, compareField, convert } from './values.js';
 
-// Bind an array state to native table controls. Rows outside the editor
-// retain their identity. A parent fieldset can lock the whole transaction.
+// The legacy quantity/price editor is a preset of the native column editor.
+function preset(config) {
+  const [name, quantity, price] = config.key.split(',').map(k => k.trim());
+  return [
+    {name, label:config.label || name, kind:'string', readonly:config.fixed, required:true},
+    {name:quantity, label:'数量', kind:'integer', min:1, required:true, value:1},
+    {name:price, label:'单价', kind:'decimal', min:0, readonly:config.fixed, required:true, value:'0'},
+    {label:'小计', kind:'decimal', op:'multiply', left:quantity, right:price, total:true}
+  ];
+}
+
+// Calculate in declaration order. Never mutate caller-owned rows or serialize
+// the implicit subtotal in the old three-column contract.
+function projectRow(row, columns, precision) {
+  const next = {...row};
+  for (const c of columns) {
+    if (!c.op || !c.name) continue;
+    const left = next[c.left], right = next[c.right];
+    next[c.name] = left == null || left === '' || (c.op !== 'copy' && (right == null || right === ''))
+      ? null : calculate(c.op, left, right, c.precision ?? precision);
+  }
+  return next;
+}
+
 export function detailRows(table, config, change, signal) {
-  const [label, quantity, price] = config.key.split(',').map(k => k.trim());
-  const precision = config.precision ?? 2;
+  const columns = config.columns || preset(config), precision = config.precision ?? 2;
   const original = [...table.childNodes];
   const head = document.createElement('thead'), body = document.createElement('tbody');
   const foot = document.createElement('tfoot');
   table.replaceChildren(head, body, foot);
-  const header = head.insertRow();
-  for (const title of [config.label || label, '数量', '单价', '小计', '操作']) {
+  const header = head.insertRow(), summary = foot.insertRow();
+  for (const c of [...columns, {label:'操作'}]) {
     const th = document.createElement('th');
     th.scope = 'col';
-    th.textContent = title;
+    th.textContent = c.label || c.name;
     header.append(th);
+    summary.insertCell();
   }
-  const summary = foot.insertRow();
-  summary.insertCell().textContent = '合计';
-  summary.cells[0].colSpan = 3;
-  const total = summary.insertCell();
   let rows = [];
-  const amount = row => product(row[quantity], row[price], precision);
-  function sum() {
-    total.textContent = aggregate(rows.map(amount), 'sum', {precision, exact:true, invalid:'error'});
+  const valueOf = (row, c) => c.name ? row[c.name] : calculate(c.op, row[c.left], row[c.right], precision);
+  function drawValues(tr, row) {
+    columns.forEach((c,i) => {
+      if (c.readonly || c.op) tr.cells[i].textContent = valueOf(row,c) ?? '';
+    });
+  }
+  function validate() {
+    let valid = true;
+    columns.forEach((c,i) => {
+      if (c.total) {
+        const sum = aggregate(rows.map(row => valueOf(row,c)), 'sum', {precision:c.precision ?? precision, exact:true, invalid:'error'});
+        summary.cells[i].textContent = (i ? '' : '合计 ') + sum;
+      } else if (!i) summary.cells[i].textContent = '合计';
+      if (c.op || c.readonly) return;
+      const seen = c.unique && new Set();
+      const compare = c.atMost && compareField(c.kind === 'integer' ? 'decimal' : c.kind);
+      rows.forEach((row,n) => {
+        const field = body.rows[n].cells[i].firstChild;
+        let error = field.dataset.nbError || '';
+        const value = row[c.name];
+        if (value != null && value !== '') {
+          const key = c.unique && c.kind === 'decimal' ? aggregate([value],'sum',{exact:true}) : value;
+          if (seen && seen.has(key)) error ||= '不能与其他行重复';
+          if (seen) seen.add(key);
+          if (compare && row[c.atMost] != null && compare(value,row[c.atMost]) > 0) error ||= '不能大于 ' + c.atMost;
+        }
+        field.setCustomValidity(error);
+        if (error || !field.validity.valid) {
+          field.setAttribute('aria-invalid','true');
+          valid = false;
+        } else field.removeAttribute('aria-invalid');
+      });
+    });
+    return valid;
   }
   function button(cell, title, action) {
     const el = document.createElement('button');
@@ -33,72 +82,72 @@ export function detailRows(table, config, change, signal) {
     el.dataset.nbAction = action;
     cell.append(el);
   }
-  if (!config.fixed) button(summary.insertCell(), '新增行', 'add');
+  if (!config.fixed) button(summary.cells[columns.length], '新增行', 'add');
   function update(next) {
     if (next === rows) return;
-    rows = next || [];
+    rows = (next || []).map(row => projectRow(row, columns, precision));
     body.replaceChildren();
     for (const [index, row] of rows.entries()) {
       const tr = body.insertRow();
-      for (const [i, field] of [label, quantity, price].entries()) {
+      columns.forEach((c,i) => {
         const cell = tr.insertCell();
-        if (config.fixed && i !== 1) {
-          cell.textContent = row[field];
-          continue;
+        if (c.readonly || c.op) return;
+        const input = document.createElement(c.options?.length ? 'select' : 'input');
+        if (c.options?.length) {
+          input.append(new Option('—',''), ...c.options.map(v => new Option(v,v)));
+          input.className = 'nb-select';
+        } else {
+          input.className = 'nb-input';
+          input.size = 9;
+          if (c.kind === 'boolean') input.type = 'checkbox';
+          if (c.kind === 'date') input.type = 'date';
+          if (['integer','decimal','number'].includes(c.kind)) input.inputMode = c.kind === 'integer' ? 'numeric' : 'decimal';
         }
-        const input = document.createElement('input');
-        input.className = 'nb-input';
-        input.required = true;
-        input.size = 9;
-        input.value = row[field] ?? '';
-        if (i) input.inputMode = i === 1 ? 'numeric' : 'decimal';
+        input.required = !!c.required;
+        if (input.type === 'checkbox') input.checked = row[c.name] === true;
+        else input.value = row[c.name] ?? '';
         input.dataset.nbColumn = String(i);
         input.setAttribute('aria-label', header.cells[i].textContent + ' · ' + (index + 1));
         cell.append(input);
-      }
-      tr.insertCell().textContent = amount(row);
+      });
+      drawValues(tr,row);
       button(tr.insertCell(), '删除行', 'remove');
     }
-    sum();
+    validate();
+    if (config.columns && next && rows.some((r,i) => columns.some(c => c.op && next[i][c.name] !== r[c.name]))) change(rows);
   }
-  function commit(next) {
-    change(next);
+  function commit() {
+    change(rows);
     table.dispatchEvent(new CustomEvent('nb:change', {bubbles:true}));
   }
   table.addEventListener('input', event => {
     const field = event.target;
-    if (!field.matches('input[data-nb-column]:enabled')) return;
+    if (!field.matches('[data-nb-column]:enabled')) return;
     const tr = field.closest('tr'), index = tr.sectionRowIndex;
-    const column = Number(field.dataset.nbColumn);
-    const key = [label, quantity, price][column];
-    const rules = [{kind:'string'}, {kind:'integer', min:1}, {kind:'decimal', min:0}];
+    const c = columns[Number(field.dataset.nbColumn)];
     try {
-      const value = convert(field.value.trim(), {name:key, required:true, ...rules[column]});
-      const row = {...rows[index], [key]:value};
-      const next = rows.slice();
-      next[index] = row;
-      tr.cells[3].textContent = amount(row);
-      rows = next;
-      sum();
-      field.setCustomValidity('');
-      field.removeAttribute('aria-invalid');
-      commit(next);
+      const value = convert(field.type === 'checkbox' ? field.checked : field.value.trim(), c);
+      const row = projectRow({...rows[index], [c.name]:value}, columns, precision);
+      drawValues(tr,row);
+      rows = rows.slice();
+      rows[index] = row;
+      delete field.dataset.nbError;
     } catch {
-      field.setCustomValidity(['请填写名称', '请输入正整数', '请输入非负单价'][column]);
-      field.setAttribute('aria-invalid', 'true');
+      field.dataset.nbError = '请检查' + (c.label || c.name);
     }
+    if (validate()) commit();
   }, {signal});
   table.addEventListener('click', event => {
     const btn = event.target.closest('button[data-nb-action]:enabled');
     if (!btn) return;
     const i = btn.closest('tr').sectionRowIndex;
     const add = btn.dataset.nbAction === 'add';
-    const invalid = [...body.querySelectorAll('input:invalid')].find(el => add || el.closest('tr').sectionRowIndex !== i);
+    const invalid = [...body.querySelectorAll(':invalid')].find(el => add || el.closest('tr').sectionRowIndex !== i && el.dataset.nbError);
     if (invalid) return invalid.reportValidity();
-    const next = add ? [...rows, {[label]:'', [quantity]:1, [price]:'0'}] : rows.filter((_, n) => n !== i);
-    update(next);
-    commit(next);
-    (body.rows[add ? next.length-1 : Math.min(i,next.length-1)]?.querySelector('input') || summary.querySelector('button'))?.focus();
+    const blank = Object.fromEntries(columns.filter(c => !c.op).map(c => [c.name, c.value ?? (c.kind === 'boolean' ? false : '')]));
+    update(add ? [...rows, blank] : rows.filter((_, n) => n !== i));
+    commit();
+    (body.rows[add ? rows.length-1 : Math.min(i,rows.length-1)]?.querySelector('input,select') || summary.querySelector('button'))?.focus();
   }, {signal});
   signal.addEventListener('abort', () => table.replaceChildren(...original), {once:true});
   return update;

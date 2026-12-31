@@ -123,7 +123,12 @@ library.push(...describe([
   ['query-bar','查询栏','form','form','method action','<form class="nb-form nb-form-inline" method="get"><label>关键词 <input type="search" class="nb-input" name="q"></label><button class="nb-button">查询</button></form>'],
   ['linked-select','关联选择器','menu','select','name required disabled','<select class="nb-select" aria-label="关联选择"><option value="">请选择</option></select>'],
   ['edit-dialog','编辑弹窗','page','dialog','open','<dialog aria-label="编辑"><form method="dialog"><label>名称 <input class="nb-input" name="name" required></label><button class="nb-button" value="save">确认</button><button class="nb-button" value="cancel" formnovalidate>取消</button></form></dialog>'],
+  ['entry-form','动态表单','form','form','','<form aria-label="数据录入"></form>',true],
+  ['document-form','主从表单','grid','section','','<section aria-label="单据"><form aria-label="主表"></form><table class="nb-table" aria-label="明细"></table><button type="button" class="nb-button nb-button-primary">提交单据</button></section>',true],
+  ['progress-meter','指标图','grid','label','','<label>完成率 <meter min="0" max="100" value="0"></meter></label>',true],
+  ['management','后台布局','grid','section','','<section class="nb-grid"><nav aria-label="业务菜单"><a class="nb-link" href="./index.html">首页</a></nav><section><h2>工作区</h2></section></section>',true],
   ['paged-table','分页表格','grid','table','','<table class="nb-table" aria-label="数据列表"></table>'],
+  ['hierarchy-table','树形表格','grid','table','','<table class="nb-table" aria-label="层级数据"></table>'],
   ['line-items','明细表','grid','table','','<table class="nb-table" aria-label="单据明细"></table>'],
   ['metric-card','统计卡片','grid','article','','<article class="nb-card nb-card-body"><h3>统计</h3><output>—</output></article>']
 ],'业务区块'));

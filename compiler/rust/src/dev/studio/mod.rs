@@ -5,6 +5,7 @@ mod contract;
 mod dictionary;
 mod document;
 mod generate;
+mod history;
 mod impact;
 mod links;
 mod media;
@@ -92,6 +93,9 @@ fn edit(
         "/work/deliver" => work::deliver(&workspace, options, body),
         "/work/diagnose" => work::diagnose(&workspace, options, body),
         "/work/impact" => impact::inspect(&workspace, index, body),
+        "/work/history" => history::inspect(&workspace, body),
+        "/work/rebase" => links::rebase(body),
+        "/work/retarget" => links::retarget(&workspace, body),
         "/work/uses" => Ok(json!(index.analyze(&workspace)?)),
         "/work/preview" => work::preview(&workspace, options, body, draft),
         "/work/build" => dispatch(tx, None, true),
@@ -364,6 +368,9 @@ impl Studio {
                                 | "/work/drafts"
                                 | "/work/impact"
                                 | "/work/content"
+                                | "/work/history"
+                                | "/work/rebase"
+                                | "/work/retarget"
                                 | "/work/uses"
                                 | "/work/media"
                                 | "/work/wrappers"

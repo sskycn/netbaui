@@ -18,6 +18,7 @@ export function submission({read, write, id}) {
   }
   function start(draft) {
     if (active) throw new Error('Already submitting');
+    if (pending?.conflict) throw new Error('Document conflict');
     const record = pending || {draft:structuredClone(draft), requestId:id()};
     write(record);
     pending = record;
@@ -28,10 +29,15 @@ export function submission({read, write, id}) {
     if (!pending || pending.requestId !== requestId) return false;
     active = false;
     if (result === 'unknown') return false;
+    if (result === 'conflict') {
+      write({...pending, conflict:true});
+      pending = {...pending, conflict:true};
+      return false;
+    }
     if (result !== 'confirmed' && result !== 'rejected') throw new Error('Invalid receipt');
     write(result === 'confirmed' ? null : {draft:pending.draft});
     pending = undefined;
     return true;
   }
-  return {restore, edit, start, finish, get busy() {return active;}, get pendingId() {return pending?.requestId;}};
+  return {restore, edit, start, finish, get busy() {return active;}, get conflicted() {return !!pending?.conflict;}, get pendingId() {return pending?.requestId;}};
 }

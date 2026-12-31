@@ -34,7 +34,7 @@ class InventoryTest(unittest.TestCase):
         self.port = server.server_port
         threading.Thread(target=server.serve_forever, kwargs={'poll_interval':0.03}, daemon=True).start()
 
-    def call(self, verb, path, data=None, role='admin', expected=200):
+    def call(self, verb, path, data=None, role='admin', expected=200, status_only=False):
         transport = HTTPConnection('127.0.0.1', self.port, timeout=6)
         try:
             headers = {'Origin':f'http://127.0.0.1:{self.port}', 'Cookie':self.cookies.get(role, '')}
@@ -50,7 +50,7 @@ class InventoryTest(unittest.TestCase):
             self.assertIn(response.status, expected if isinstance(expected, tuple) else (expected,))
             if path == 'login':
                 self.cookies[role] = response.getheader('set-cookie').split(';')[0]
-            return json.loads(raw) if raw else response.status
+            return json.loads(raw) if raw and not status_only else response.status
         finally:
             transport.close()
 
@@ -72,6 +72,13 @@ class InventoryTest(unittest.TestCase):
         self.call('POST', 'orders', dict(buy, supplier='2'), 'clerk', 409)
         receipt = self.call('GET', 'orders?requestId=a', role='clerk')['items'][0]
         self.assertEqual(receipt['total'], '3.65')
+        self.assertEqual(receipt['business'], dict(kind='purchase', supplier='1', lines=lines))
+        self.assertEqual(self.call('GET', 'orders?requestId=a')['items'], [])
+        self.call('POST', 'orders', dict(buy, account='clerk',requestId='other'), expected=409)
+        page = self.call('GET', 'orders?view=page&kind=purchase&q=Farm')
+        self.assertEqual(page['total'], 1)
+        self.assertNotIn('lines', page['items'][0])
+        self.assertEqual(self.call('GET', 'orders?view=detail&id=1')['items'][0]['total'], '3.65')
         sell = dict(kind='sale', requestId='b', lines=[lines[0], dict(lines[1], qty=3)])
         self.call('POST', 'orders', sell, expected=422)
         self.assertEqual([r['qty'] for r in self.call('GET', 'stock')['items']], [3,2])
@@ -81,6 +88,13 @@ class InventoryTest(unittest.TestCase):
         self.call('DELETE', 'products/1', expected=409)
         self.call('PATCH', 'products/2', {'name':'White'}, expected=204)
         self.call('DELETE', 'products/2', expected=204)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            def last(key):
+                payload = dict(sell, requestId=key, lines=[dict(lines[0],qty=1)])
+                return self.call('POST', 'orders', payload, expected=(201,422), status_only=True)
+            self.assertEqual(sorted(pool.map(last, ['d','e'])), [201,422])
+        self.assertEqual(self.call('GET','stock?view=summary')['items'][0]['qty'], 0)
+        self.assertEqual(self.call('GET','orders?view=summary&kind=sale')['items'][0]['total'], '3.65')
         self.call('POST', 'logout', expected=204)
         self.call('GET', 'session', expected=401)
 

@@ -1,4 +1,4 @@
-import {linesSource} from './line-source.js';
+import {linesSource, journalSource} from './line-source.js';
 import {emit} from './data-source.js';
 import {catalogSource} from './catalog.js';
 
@@ -40,6 +40,7 @@ export function inventorySources(exists=()=>false,guarded=false){
   const write=(name,text)=>{files[name]=text;};
   write('scripts/data-contracts.ts',catalogSource({items:contracts,defaults:{}}));
   write('scripts/lines.ts',linesSource(guarded));
+  write('scripts/journal.js',journalSource);
   write('scripts/changes.js',`export function observe({signal}) {
   if (typeof BroadcastChannel === 'undefined') return;
   const channel = new BroadcastChannel('inventory-change');
@@ -70,7 +71,7 @@ export function inventorySources(exists=()=>false,guarded=false){
       source.module='../scripts/authorized.js';
       source.exported='request';
     }
-    if(!sources.some(s=>s.name==='submit'))events.push(event('',[step('call','../scripts/changes.js','observe')],[],'load'));
+    if(!sources.some(s=>s.name==='submit'))events.push(event('',[{...step('call','../scripts/changes.js','observe'),lifetime:true}],[],'load'));
     write('pages/'+file+'.data.js',emit({sources,bindings,events}));
   }
   write('layouts/inventory.html','<header><a class="logo" href="../pages/index.html">轻仓</a><nav aria-label="模块">'+
@@ -97,28 +98,56 @@ main a{color:#116756}output[data-feedback]{display:block;margin:auto;max-width:9
     const hook=fn=>step('call','../scripts/lines.ts',fn);
     const transaction=(id,steps,after)=>({...event(id,steps,[hook(after),step('message',undefined,'单据已过账'),step('refresh','stock')]),
       failure:[{...hook('failed'),error:true},step('message',undefined,'$result')]});
-    page(kind+'.html',header('业务登记',purchase?'采购入库':'销售出库')+'<fieldset id="fields">'+panel('<form class="bar" id="add" data-kind="'+kind+'">'+supplier+'<label>商品<select class="nb-select" id="product" required></select></label><label>数量<input class="nb-input" id="qty" type="number" required min="1"></label><button class="nb-button">加入单据</button></form>')+
+    page(kind+'.html',header('业务登记',purchase?'采购入库':'销售出库')+
+      '<div class="bar"><label>草稿与待确认单据<select id="drafts" class="nb-select" disabled></select></label><button id="blank" class="nb-button" disabled>新建单据</button></div><fieldset id="fields" disabled>'+panel('<form class="bar" id="add" data-kind="'+kind+'">'+supplier+'<label>商品<select class="nb-select" id="product" required></select></label><label>数量<input class="nb-input" id="qty" type="number" value="1" required min="1"></label><button class="nb-button">加入单据</button></form>')+
       panel('<h2>单据明细</h2>'+grid('lines')+'<button id="clear" class="nb-button">清空</button>')+'</fieldset>'+
-      '<p id="pending" role="status"></p><div class="bar"><button id="submit" class="nb-button nb-button-primary">确认过账</button><button id="receipt" class="nb-button" hidden>查询结果</button><a href="./orders.html">单据记录</a></div>',
-      [query('stock'),...(purchase?[query('suppliers')]:[]),state('supplier',''),state('product',''),state('qty',1),state('lines',[]),state('snapshot',null),state('requestId',''),
+      '<p id="pending" role="status"></p><div class="bar"><button id="submit" disabled class="nb-button nb-button-primary">确认过账</button><button id="receipt" class="nb-button" hidden>查询结果</button><a href="./orders.html">单据记录</a></div>',
+      [query('stock'),...(purchase?[query('suppliers')]:[]),state('supplier',''),state('product',''),state('qty',1),state('lines',[]),state('snapshot',null),state('requestId',''),...(guarded?[state('account','')]:[]),
         query('receipt',{manual:true,params:{requestId:'$requestId'}}),
-        query('submit',{body:{kind,requestId:'$requestId',supplier:'$snapshot.supplier',lines:'$snapshot.lines'}})],
+        query('submit',{body:{kind,...(guarded?{account:'$account'}:{}),requestId:'$requestId',supplier:'$snapshot.supplier',lines:'$snapshot.lines'}})],
       [bind('product','stock','options',{key:'id',label:'name'}),bind('product','product','value'),bind('qty','qty','value'),
         ...(purchase?[bind('supplier','suppliers','options',{key:'id',label:'name'}),bind('supplier','supplier','value')]:[]),
         bind('lines','lines','details',{key:'name,qty,price',label:'商品',precision:2,fixed:true})],
-      [event('add',[hook('restore')],[],'load'),event('add',[hook('addLine')],[],'submit'),event('clear',[hook('clear')]),
+      [event('add',[{...hook('restore'),lifetime:true}],[],'load'),event('add',[hook('addLine')],[],'submit'),event('clear',[hook('clear')]),
         transaction('submit',[hook('prepare'),step('request','submit')],'confirmed'),
         transaction('receipt',[hook('query'),step('request','receipt')],'reconcile')]);
   }
-  page('orders.html',header('单据中心','采购与销售')+panel(grid('master'))+panel('<h2>单据明细</h2><p id="empty">请在主表选择单据</p>'+grid('detail'))+'<p id="missing">找不到此页面</p>',
-    [query('orders'),state('selected',null),{type:'route',name:'route',routes:[{path:'/orders.html',name:'list',title:'单据明细'},{path:'#/order/:id',name:'detail',title:'单据明细',params:[{name:'id',kind:'integer'}]}]},
-      derive('matches','orders',{filter:'id',filterValue:'$route.params.id',equal:true}),derive('lines','matches',{path:'0.lines'})],
-    [table('master','orders',orderFields,{selection:'selected',rowKey:'id',search:true}),table('detail','lines',lineFields),
+  write('scripts/pager.js',`export function change({event, get, set}) {
+  const n = Number(get('current')) || 1;
+  set('current', event.target.id === 'previous' ? Math.max(1, n - 1) : n + 1);
+}
+export function watch({signal, get}) {
+  const next = document.getElementById('next');
+  const previous = document.getElementById('previous');
+  const update = () => {
+    if (signal.aborted) return;
+    previous.disabled = Number(get('current')) <= 1;
+    next.disabled = (get(document.querySelector('[data-page-source]').dataset.pageSource)?.length || 0) < 20;
+  };
+  const observer = new MutationObserver(update);
+  observer.observe(document.querySelector('[data-page-source]'), {childList:true,subtree:true});
+  update();
+  signal.addEventListener('abort', () => observer.disconnect(), {once:true});
+}
+`);
+  const paged=(id,source)=>'<div data-page-source="'+source+'">'+grid(id)+'</div><div class="bar"><button class="nb-button" id="previous">上一页</button><output id="current" aria-label="页码"></output><button class="nb-button" id="next">下一页</button></div>';
+  const paging=['previous','next'].map(id=>event(id,[step('call','../scripts/pager.js','change')]));
+  paging.push(event('',[{...step('call','../scripts/pager.js','watch'),lifetime:true}],[],'load'));
+  const param=(key,value='')=>({name:key,key,type:'query',value});
+  const current=bind('current','current');
+  const params={view:'page',page:'$current',limit:20};
+  page('orders.html',header('单据中心','采购与销售')+
+    '<form class="bar" method="get"><label>单号或往来单位<input class="nb-input" name="term" id="term"></label><label>类型<select class="nb-select" name="kind" id="kind"><option value="">全部</option><option value="purchase">采购</option><option value="sale">销售</option></select></label><label>开始<input id="from" name="from" type="date"></label><label>结束<input id="to" name="to" type="date"></label><button class="nb-button">查询</button></form>'+panel(paged('master','orders'))+panel('<h2>单据明细</h2><p id="empty">请在主表选择单据</p>'+grid('detail'))+'<p id="missing">找不到此页面</p>',
+    [param('current',1),...['term','kind','from','to'].map(k=>param(k)),
+      query('orders',{params:{...params,q:'$term',kind:'$kind',from:'$from',to:'$to'}}),
+      query('orders',{name:'record',params:{view:'detail',id:'$route.params.id'}}),state('selected',null),{type:'route',name:'route',routes:[{path:'/orders.html',name:'list',title:'单据明细'},{path:'#/order/:id',name:'detail',title:'单据明细',params:[{name:'id',kind:'integer'}]}]},
+      derive('matches','record',{filter:'id',filterValue:'$route.params.id',equal:true}),derive('lines','matches',{path:'0.lines'})],
+    [current,...['term','kind','from','to'].map(k=>bind(k,k,'value')),table('master','orders',orderFields,{selection:'selected',rowKey:'id',pagination:false}),table('detail','lines',lineFields),
       bind('missing','route','show',{path:'name',equals:'notFound'}),bind('empty','lines','empty')],
-    [{target:'master',on:'nb:selectionchange',when:'selected',steps:[step('navigate',undefined,'#/order/{selected}')],success:[],failure:[]}]);
-  page('report.html',header('经营分析','统计报表')+'<div class="metrics">'+metric('可用库存 · 件','qty')+metric('库存金额 · 元','value')+metric('销售总额 · 元','sales')+metric('平均单价 · 元','avg')+'</div>'+panel('<h2>商品明细</h2>'+grid('items')),
-    [query('stock'),query('orders'),derive('sold','orders',{filter:'kind',equal:true,filterValue:'销售'}),derive('qty','stock',{select:'qty',compute:'sum'}),sum('value','stock','value'),sum('sales','sold','total'),
+    [...paging,{target:'master',on:'nb:selectionchange',when:'selected',steps:[step('navigate',undefined,'#/order/{selected}')],success:[],failure:[]}]);
+  page('report.html',header('经营分析','统计报表')+'<div class="metrics">'+metric('可用库存 · 件','qty')+metric('库存金额 · 元','value')+metric('销售总额 · 元','sales')+metric('平均单价 · 元','avg')+'</div>'+panel('<h2>商品明细</h2>'+paged('items','products')),
+    [param('current',1),query('stock',{params:{view:'summary'}}),query('stock',{name:'products',params}),query('orders',{params:{view:'summary'}}),derive('sold','orders',{filter:'kind',equal:true,filterValue:'销售'}),derive('qty','stock',{select:'qty',compute:'sum'}),sum('value','stock','value'),sum('sales','sold','total'),
       derive('avg','stock',{select:'price',compute:'average',precision:2,exact:true})],
-    [bind('qty','qty'),bind('value','value'),bind('sales','sales'),bind('avg','avg'),table('items','stock',itemFields)]);
+    [bind('qty','qty'),bind('value','value'),bind('sales','sales'),bind('avg','avg'),current,table('items','products',itemFields,{pagination:false})],[...paging]);
   return files;
 }

@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {cpSync,statSync,existsSync,readFileSync,writeFileSync} from 'node:fs';
+import {cpSync,renameSync,statSync,existsSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {workspace,studioHeaders} from './studio-workspace.mjs';
 
@@ -56,6 +56,8 @@ test('company pages compile reusable cards and export standalone HTML and feeds'
   await click(page,'确认写入并构建');
   await expect(page.locator('#log')).toContainText('构建完成');
   expect(read(cwd,'src/components/product-card.html')).toContain('headline');
+  await page.reload();
+  await expect(page.locator('#data-center')).toBeEnabled();
   await page.locator('#application').click();
   await click(page,'组件版本');
   await field(page,'项目片段').selectOption('components/product-card.html');
@@ -221,14 +223,14 @@ test('route table builds parameterized SSG pages and a lazy CSR client with a se
 },'minimal',{},['--manifest']));
 test('pending lines stay frozen through lost replies, reload, retry and reconciliation',async({page})=>minimal(async(studio,app)=>{
   const writes=[];
-  let respond;
+  let respond, matched=false;
   await page.route('**/api/**',async r=>{
     if(r.request().method()==='POST'){
       writes.push(r.request().postDataJSON());
       await new Promise(resolve=>{respond=resolve;});
       return r.abort();
     }
-    const items=r.request().url().includes('/api/orders')?[{requestId:writes[0].requestId}]:[{id:1,name:'Tea',price:'1.05',qty:12}];
+    const items=r.request().url().includes('/api/orders')?[matched?writes[0]:{...writes[0],lines:[{id:1,qty:9,price:"1.05"}]}]:[{id:1,name:'Tea',price:'1.05',qty:12}];
     return r.fulfill({json:{items}});
   });
   await setup(page,studio,'inventory');
@@ -250,6 +252,11 @@ test('pending lines stay frozen through lost replies, reload, retry and reconcil
     await expect(page.locator('#add button')).toBeDisabled();
   }
   expect(writes[1]).toEqual(writes[0]);
+  await page.locator('#receipt').click();
+  await expect(page.locator('#pending')).toContainText('冲突',{timeout:3000});
+  await expect(page.locator('#lines input')).toHaveValue('3');
+  await expect(page.locator('#submit')).toBeDisabled();
+  matched=true;
   await page.locator('#receipt').click();
   await expect(page.locator('#lines tbody tr')).toHaveCount(0);
   await expect(page.locator('#clear')).toBeEnabled();
@@ -316,7 +323,9 @@ test('native content publication stages changes, protects manual files and skips
   edit(original+'\n**New** text\n');
   expect(cli().changes.map(c=>c.file).sort()).toEqual(['src/application.json',path]);
   expect(read(cwd,path)).toBe(old);
-  const {rebuilt}=cli('--write');
+  const publish=()=>JSON.parse(execFileSync(binary,['--ui-root',root,'publish','--json'],{cwd,env:{...process.env,PATH:''},stdio:'pipe'}));
+  const {rebuilt,verified}=publish();
+  expect(verified).toBe(true);
   expect(rebuilt).toContain('pages/field.html');
   expect(untouched()).toBe(before);
   expect(read(cwd,path)).toContain('<strong>New</strong>');
@@ -331,6 +340,7 @@ test('native content publication stages changes, protects manual files and skips
   writeFileSync(join(cwd,'src/pages/news-new.html'),'<!-- code -->');
   edit(original);
   expect(()=>cli('--write')).toThrow();
+  expect(()=>publish()).toThrow();
   expect(read(cwd,'src/pages/news-new.html')).toBe('<!-- code -->');
   expect(existsSync(join(cwd,path))).toBe(false);
 }));
@@ -451,10 +461,122 @@ serve(db, root / 'release-server', 0)
     await page.goto(url+'report.html');
     await expect(page.locator('#qty')).toHaveText('5');
     await expect(page.locator('#value')).toHaveText('3.65');
+    const tab=await page.context().newPage();
+    await tab.goto(url+'sale.html');
+    await tab.locator('#product').selectOption('1');
+    await tab.locator('#qty').fill('2');
+    await tab.locator('#add button').click();
+    await expect(tab.locator('#lines input')).toHaveValue('2');
+    await tab.route(url+'api/orders',async route=>{
+      const data=route.request().postDataJSON();
+      data.lines[0].qty=1;
+      expect((await page.request.post(url+'api/orders',{headers,data})).status()).toBe(201);
+      await route.continue();
+    },{times:1});
+    await tab.locator('#submit').click();
+    await expect(tab.locator('#pending')).toContainText('冲突');
+    await tab.close();
+    await page.goto(url+'sale.html');
+    await expect(page.locator('#pending')).toContainText('冲突');
+    await expect(page.locator('#submit')).toBeDisabled();
+    await page.locator('#receipt').click();
+    await expect(page.locator('[data-feedback]')).toContainText('冲突');
+    await expect(page.locator('#lines input')).toHaveValue('2');
+    await page.locator('#blank').click();
+    await expect(page.locator('#lines tbody tr')).toHaveCount(0);
+    await expect(page.locator('#drafts option')).toHaveCount(2);
+    expect((await (await page.request.get(url+'api/stock?view=summary')).json()).items[0].qty).toBe(4);
   }finally{
     if(host.exitCode===null && !host.signalCode){
       host.kill();
       await once(host,'exit');
     }
   }
+}));
+
+test('recover a partially applied operation and refuse to overwrite later edits',async({request})=>minimal(async(studio,app,cwd)=>{
+  const headers=await studioHeaders(studio);
+  const post=(name,data={})=>request.post(studio+name,{headers,data});
+  const json=async(...args)=>{
+    const response=await post(...args);
+    expect(response.ok(),await response.text()).toBeTruthy();
+    return response.json();
+  };
+  const {revision}=await json('work/tree');
+  const original=read(cwd,'src/pages/index.html');
+  const {digest}=await json('work/read',{entry:'pages/index.html'});
+  const edits=[{entry:'pages/index.html',text:original+'\n<!-- saved -->',digest},{entry:'pages/extra.css',text:'p{color:red}'}];
+  const plan=await json('work/plan',{revision,edits});
+  await json('apply',{id:plan.id});
+  const [{id}]=await json('work/history');
+  const path=key=>join(cwd,'.netbaui/history',key+'.json');
+  renameSync(path(id),path(id+'.pending'));
+  writeFileSync(join(cwd,'src/pages/index.html'),original);
+  const operation={kind:'restore',id:id+'.pending'};
+  const undo=await json('work/plan',{revision,operation});
+  expect(undo.changes.map(c=>c.file)).toEqual(['src/pages/extra.css']);
+  writeFileSync(join(cwd,'src/pages/extra.css'),'/* manual */');
+  expect((await post('apply',{id:undo.id})).ok()).toBeFalsy();
+  expect((await post('work/plan',{revision,operation})).ok()).toBeFalsy();
+  expect(read(cwd,'src/pages/extra.css')).toBe('/* manual */');
+  writeFileSync(join(cwd,'src/pages/extra.css'),edits[1].text);
+  const fresh=await json('work/plan',{revision,operation});
+  await json('apply',{id:fresh.id});
+  expect(existsSync(join(cwd,'src/pages/extra.css'))).toBe(false);
+  expect(read(cwd,'src/pages/index.html')).toBe(original);
+}));
+
+test('two tabs editing one draft cannot replace each other or submit stale lines',async({page})=>minimal(async(studio,app,cwd)=>{
+  await setup(page,studio,'inventory');
+  const second=await page.context().newPage();
+  await page.context().route('**/api/stock',r=>r.fulfill({json:{items:[{id:1,name:'Tea',price:'1.05'}]}}));
+  await page.goto(app+'sale.html');
+  await page.locator('#product').selectOption('1');
+  await page.locator('#add button').click();
+  await expect(page.locator('#drafts option')).toContainText(['草稿']);
+  await second.goto(app+'sale.html');
+  await expect(second.locator('#lines input')).toHaveValue('1');
+  await page.locator('#lines input').fill('2');
+  await page.reload();
+  await expect(page.locator('#lines input')).toHaveValue('2');
+  await second.locator('#lines input').fill('3');
+  await expect(second.locator('#pending')).toContainText('其他窗口');
+  await expect(second.locator('#submit')).toBeDisabled();
+  await second.close();
+  await page.reload();
+  await expect(page.locator('#lines input')).toHaveValue('2');
+}));
+
+test('registered handwritten page renames and selective component forks are reviewed atomically',async({page,request})=>minimal(async(studio,app,cwd)=>{
+  writeFileSync(join(cwd,'src/pages/office.html'),'<!doctype html><html lang="en"><head><title>Office</title></head><body>Office</body></html>');
+  await setup(page,studio,'company');
+  const headers=await studioHeaders(studio);
+  const post=async(name,data={})=>{
+    const response=await request.post(studio+name,{data,headers});
+    expect(response.ok(),await response.text()).toBeTruthy();
+    return response.json();
+  };
+  const {revision}=await post('work/tree');
+  const plan=await post('work/plan',{revision,operation:{kind:'move',from:'pages/office.html',to:'pages/branch.html'}});
+  expect(plan.changes.map(c=>c.file)).toContain('src/sitemap.xml');
+  await post('apply',{id:plan.id});
+  expect(read(cwd,'src/sitemap.xml')).toContain('/branch.html');
+  expect(read(cwd,'src/application.routes.json')).not.toContain('office.html');
+  const entry='components/product-card.html',to='components/product-card-v2-0-0.html';
+  const text=read(cwd,'src/'+entry);
+  const [owner]=(await post('work/uses'))[entry];
+  const edits=await post('work/retarget',{entry,to,owners:[owner]});
+  expect(edits[0].text).toContain('product-card-v2-0-0.html');
+  const next=await post('work/plan',{revision,version:'2.0.0',edits:[{entry:to,text:text.replace('<h3>','<h3 class="new">')},
+    ...edits.map(e=>({entry:e.entry,digest:e.file.digest,text:e.text}))]});
+  const original=read(cwd,'src/'+owner);
+  writeFileSync(join(cwd,'src/'+owner),original+'<!-- later -->');
+  expect((await request.post(studio+'apply',{headers,data:{id:next.id}})).ok()).toBeFalsy();
+  expect(existsSync(join(cwd,'src/'+to))).toBe(false);
+  expect(read(cwd,'src/'+entry)).toBe(text);
+  expect(read(cwd,'src/'+owner)).toContain('later');
+  writeFileSync(join(cwd,'src/content/field.md'),read(cwd,'src/content/field.md')+'\nNew article text');
+  const stale=await request.post(studio+'work/deliver',{headers,data:{revision}});
+  expect(stale.ok()).toBeFalsy();
+  expect((await stale.json()).error).toContain('publish');
 }));

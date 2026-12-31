@@ -165,7 +165,7 @@ function bind(b, update) {
   const owner = pageData.sources.find(s => s.name === b.source)?.owner;
   if (owner && !element(owner).contains(el)) throw new Error('Binding outside component');
   ${debug?'let count = 0;':''}
-  function draw() {
+  function draw() {${debug?'\n    const started = performance.now();':''}
     let value = read(get(b.source), b.path);
     if (b.dictionary && Object.hasOwn(b.dictionary, value)) value = b.dictionary[value];
     if (b.lookup) {
@@ -174,7 +174,7 @@ function bind(b, update) {
     }
     ${format?'if (b.format || b.fallback != null) value = formatted(value, b);':''}
     update(el, value, status.get(b.source) || 'ready', b);
-    ${debug?'trace("绑定", b.target, {source:b.source, path:b.path, kind:b.kind, count:++count, value});':''}
+    ${debug?'trace("绑定", b.target, {source:b.source, path:b.path, kind:b.kind, count:++count, ms:Math.round((performance.now()-started)*100)/100, value});':''}
   }
   const render = task(draw, 2);
   view(b.source, render);
@@ -268,5 +268,77 @@ function mapForm(el, value, binding) {
     forms.add(el);
   }
   fillForm(el, value);
+}
+`;
+
+// Only generate the hierarchy adapter for pages that bind a tree table.
+// The standard Table owns native cells, row lifecycle and teardown.
+export const hierarchy=`
+function hierarchy(el, binding) {
+  const opened = new Set();
+  let roots = [], tree = new Map();
+  const columns = binding.key.split(',').map(key => {
+    const field = key.trim();
+    return {field, title:schema.get(binding.source)?.find(f => f.name === field)?.label || field, value:row => read(row, field)};
+  });
+  columns[0].render = (value, row, cleanup) => {
+    const id = row[binding.rowKey];
+    const node = tree.get(id);
+    const label = document.createElement(node.children.length ? "button" : "span");
+    label.style.marginInlineStart = Math.min(24, node.depth) * 1.25 + "em";
+    label.textContent = String(value ?? id);
+    if (node.children.length) {
+      label.type = "button";
+      label.className = "nb-button nb-button-sm";
+      label.dataset.branch = String(node.index);
+      label.setAttribute("aria-expanded", String(opened.has(id)));
+      label.prepend(opened.has(id) ? "− " : "+ ");
+      const toggle = () => {
+        if (!opened.delete(id)) opened.add(id);
+        draw();
+        el.querySelector('[data-branch="' + node.index + '"]')?.focus();
+      };
+      label.addEventListener("click", toggle);
+      cleanup(() => label.removeEventListener("click", toggle));
+    }
+    return label;
+  };
+  const controller = createTable(el, {columns, data:[], search:false, pagination:false});
+  cleanups.push(() => controller.destroy());
+  function draw() {
+    const rows = [], stack = roots.slice().reverse();
+    while (stack.length) {
+      const node = stack.pop();
+      rows.push(node.row);
+      if (opened.has(node.id)) {
+        for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
+      }
+    }
+    controller.setData(rows);
+  }
+  return records => {
+    const next = new Map(), top = [];
+    for (const row of Array.isArray(records) ? records : []) {
+      const id = row?.[binding.rowKey];
+      if (typeof id !== "string" && !Number.isSafeInteger(id) || id === "" || next.has(id)) throw new Error("Missing or duplicate row key");
+      next.set(id, {id, row, index:next.size, children:[], depth:0});
+    }
+    for (const node of next.values()) {
+      const key = node.row[binding.parentKey];
+      if (key == null || key === "") top.push(node);
+      else if (next.has(key)) next.get(key).children.push(node);
+      else throw new Error("Missing parent: " + key);
+    }
+    const queue = top.slice();
+    for (let i = 0; i < queue.length; i++) for (const child of queue[i].children) {
+      child.depth = queue[i].depth + 1;
+      queue.push(child);
+    }
+    if (queue.length !== next.size) throw new Error("Cyclic parent reference");
+    for (const id of opened) if (!next.has(id)) opened.delete(id);
+    tree = next;
+    roots = top;
+    draw();
+  };
 }
 `;

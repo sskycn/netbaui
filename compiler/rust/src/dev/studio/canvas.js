@@ -20,6 +20,7 @@ html [data-node][data-drop=inside],body[data-drop=inside]{outline:2px dashed #32
 [data-drop=after]{box-shadow:0 4px #3262ef!important}
 [data-node][contenteditable]{cursor:text;user-select:text}
 html.design [data-node]{cursor:default;user-select:none}
+html.design body[data-author-guard] > main[hidden]{display:block!important}
 html.design [data-node]:disabled {pointer-events:auto}
 [data-guide]{position:fixed;pointer-events:none;z-index:2147483647;background:#ed4098}
 `;
@@ -266,6 +267,10 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
     if(!item.el){
       const expected=model;
       try{
+        if(item.from && item.from!==model.entry){
+          source=await post('work/rebase',{from:item.from,to:model.entry,text:source});
+          if(model!==expected || !active || preview)return;
+        }
         const fragment=await post('work/scan',{entry:'fragment.html',text:source});
         if(model!==expected || !active || preview)return;
         if(fragment.blocked || !fragment.nodes.some(n=>n.tag===tag))throw new Error('无法可靠识别片段，请切换到源码模式');
@@ -352,7 +357,7 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
         if(!/grid|flex/.test(display))props.display='flex';
         return writeStyle(owner,model,raw,props,patch,notice,null,{single:true});
       }
-      if(cmd==='copy'){clipboard={source:value(group),tags:members.map(m=>m.tag)};return notice('已复制 '+members.length+' 个元素');}
+      if(cmd==='copy'){clipboard={from:model.entry,source:value(group),tags:members.map(m=>m.tag)};return notice('已复制 '+members.length+' 个元素');}
       if(cmd==='delete')return patch([{start,end,value:''}],owner?.start ?? null);
       if(cmd==='wrap'){
         if(!accepts(owner?.tag,'div') || members.some(m=>!accepts('div',m.tag)))return notice('此处不能组合');
@@ -365,7 +370,7 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
     }
     if(cmd==='copy'){
       const link=paired(n);
-      clipboard={source:value(n)};
+      clipboard={from:model.entry,source:value(n)};
       if(link){
         if(link.end)clipboard.source+=value(link.end);
         Object.assign(clipboard,{script:link.item.script,key:link.item.key,host:n.attrs.id.value,endId:link.end?.attrs.id.value});
@@ -601,6 +606,8 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
     }
     if(model.appearance)doc.documentElement.dataset.nbTheme=model.appearance;
     applyAttrs(doc.body,model.body);
+    // Guarded HTML stays hidden until authorization at runtime. Only the inert design frame reveals it.
+    doc.body.toggleAttribute('data-author-guard',Object.hasOwn(model.body,'data-access'));
     model.batch=batch;
     model.nodes.forEach((n,i)=>{
       n.owner=model.nodes[n.parent] || null;

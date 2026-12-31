@@ -183,7 +183,7 @@ export async function application({tree,tabs,ask,commit,changed,notice}){
   root.append(nav,panel);
   let page='项目概览',pending;
   const close=()=>document.getElementById('modal').close('apply');
-  function stage(files){pending=files;close();}
+  function stage(files,version){pending={files,version};close();}
   function overview(){
     const template=select(panel,'项目模板',templates,config.template,v=>{config=defaults(v);draw();});
     template.disabled=!!original;
@@ -300,7 +300,7 @@ export async function application({tree,tabs,ask,commit,changed,notice}){
   nav.addEventListener('click',()=>{primary.textContent=['组件版本','构建与交付'].includes(page)?'关闭':'生成并审阅';});
   const result=await answer;
   cancelPreview?.();
-  if(result==='apply' && pending)return commit(pending);
+  if(result==='apply' && pending)return commit(pending.files,[],[],pending.version);
   if(result!=='yes' || page==='构建与交付' || page==='组件版本')return;
   if(tree.pages!=='pages' || tree.layouts!=='layouts')throw Error('模板需要 pages 和 layouts 目录');
   const articles=await collection();

@@ -303,6 +303,99 @@ impl Index {
         Ok(uses)
     }
 }
+// Rebase only parsed static paths when an element crosses a page directory.
+// Preserve fragment-only links for the ID remapper on the destination page.
+pub(super) fn rebase(body: &[u8]) -> Result<serde_json::Value> {
+    #[derive(serde::Deserialize)]
+    struct Paste {
+        from: String,
+        to: String,
+        text: String,
+    }
+    let Paste { from, to, mut text } = serde_json::from_slice(body).map_err(|e| e.to_string())?;
+    if !work::valid(&from) || !work::valid(&to) {
+        return Err("页面路径无效".into());
+    }
+    if parent(&from) != parent(&to) {
+        let mut spans = scan(&from, &text)?;
+        spans.sort_unstable();
+        spans.dedup();
+        for (at, value) in spans.into_iter().rev() {
+            let path = value.split(['?', '#']).next().unwrap_or_default();
+            if path.is_empty() || path.starts_with('/') || path.contains(':') {
+                continue;
+            }
+            let target = resolve(&from, path).ok_or("请在源码中检查跨页相对路径")?;
+            let range = at..at + path.len();
+            if text.get(range.clone()) != Some(path) {
+                return Err("无法安全定位路径".into());
+            }
+            let mut next = relative(&to, &target);
+            if path.ends_with('/') && !next.ends_with('/') {
+                next.push('/');
+            }
+            text.replace_range(range, &next);
+        }
+    }
+    Ok(serde_json::Value::String(text))
+}
+
+#[test]
+fn paste_preserves_relative_assets_and_local_anchors() {
+    let doc = serde_json::json!({"from":"pages/a.html","to":"pages/about/b.html",
+        "text":r##"<a href="#label"><img src="../images/item.jpg?v=1"></a>"##});
+    assert_eq!(
+        rebase(&serde_json::to_vec(&doc).unwrap()).unwrap(),
+        r##"<a href="#label"><img src="../../images/item.jpg?v=1"></a>"##
+    );
+}
+
+// Fork an imported fragment next to its original, retargeting only statically
+// resolved references in selected consumers. Review still verifies all digests.
+pub(super) fn retarget(ws: &Workspace, body: &[u8]) -> Result<serde_json::Value> {
+    #[derive(serde::Deserialize)]
+    struct Fork {
+        entry: String,
+        to: String,
+        owners: Vec<String>,
+    }
+    let Fork { entry, to, owners } = serde_json::from_slice(body).map_err(|e| e.to_string())?;
+    if !work::valid(&to)
+        || !to.ends_with(".html")
+        || parent(&to) != parent(&entry)
+        || !to
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/.-_".contains(&b))
+        || work::source(ws, &to)?.is_some()
+    {
+        return Err("目标版本路径冲突或无效".into());
+    }
+    let mut out = vec![];
+    for owner in owners {
+        let mut text = work::source(ws, &owner)?.ok_or("使用方不存在")?;
+        let digest = super::store::hash(&text);
+        let mut spans = scan(&owner, &text)?;
+        spans.sort_unstable();
+        spans.dedup();
+        for (start, value) in spans.into_iter().rev() {
+            let literal = value.split(['?', '#']).next().unwrap_or_default();
+            if resolve(&owner, literal).as_ref() != Some(&entry) {
+                continue;
+            }
+            let range = start..start + literal.len();
+            if text.get(range.clone()) != Some(literal) {
+                return Err("引用已变化".into());
+            }
+            text.replace_range(range, &relative(&owner, &to));
+        }
+        if super::store::hash(&text) == digest {
+            return Err(format!("引用已变化 · {owner}"));
+        }
+        out.push(serde_json::json!({"entry":owner,"file":{"digest":digest,"text":work::source(ws,&owner)?},"text":text}));
+    }
+    Ok(serde_json::Value::Array(out))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

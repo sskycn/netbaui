@@ -30,7 +30,7 @@ export function order(sources){
   return result;
 }
 function dependencies(s){
-  return [...new Set([s.from,...[...Object.values(s.params || {}),...Object.values(s.body || {}),s.filterValue,s.page].map(reference)].filter(Boolean))];
+  return [...new Set([s.from,...[...Object.values(s.params || {}),...Object.values(s.body || {}),s.filterValue,s.page,s.operand].map(reference)].filter(Boolean))];
 }
 function validateObject(data){
   if(data && typeof data==='object')for(const [k,v] of Object.entries(data)){
@@ -58,6 +58,16 @@ export function validate(model){
     }
     if(s.type==='derived'){
       check(s.from,'请选择计算依赖');
+      if(s.expression){
+        check(['multiply','add','subtract','less','equal'].includes(s.expression),'不支持此表达式');
+        const rhs=reference(s.operand);
+        check(rhs?path.test(s.operand.slice(1)) && names.has(rhs):typeof s.operand==='string' && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s.operand),'请输入数值或选择变量');
+        for(const [id,field] of [[s.from,s.path],[rhs,String(s.operand).split('.').slice(1).join('.')]]){
+          const source=names.get(id);
+          const type=source?.fields?.find(f=>f.name===field)?.kind;
+          check(!type || ['integer','decimal','number'].includes(type),'表达式需要数值字段 · '+field);
+        }
+      }
       check(['raw','sum','average','min','max','count','not'].includes(s.compute ?? 'raw'),'无效计算方式');
       for(const rule of s.order || [])check(path.test(rule.field),'排序字段无效');
     }
@@ -108,12 +118,28 @@ export function validate(model){
     if(b.kind==='value')check(['state','shared','query'].includes(s.type) && !b.path,'双向绑定需要可写变量');
     if(b.kind==='details'){
       const fields=b.key?.split(',').map(k=>k.trim()) || [];
-      check((s.type==='shared' || s.type==='state' && Array.isArray(s.value)) && !b.path && !b.lookup && !b.dictionary && fields.length===3 &&
-        new Set(fields).size===3 && fields.every(k=>name.test(k) && own(k)),'明细表需要可写数组及名称、数量、单价三个字段');
+      check((s.type==='shared' || s.type==='state' && Array.isArray(s.value)) && !b.path && !b.lookup && !b.dictionary,'明细表需要可写数组');
+      if(!b.columns)check(fields.length===3 && new Set(fields).size===3 && fields.every(k=>name.test(k) && own(k)),'请设置名称、数量、单价三个字段');
+      else {
+        const types=new Map(),numeric=t=>['integer','decimal','number'].includes(t);
+        check(Array.isArray(b.columns) && b.columns.length && b.columns.length<=64,'请设置 1 至 64 列');
+        for(const c of b.columns){
+          check(c.name && name.test(c.name) && own(c.name) && !types.has(c.name),'明细字段重复或无效 · '+c.name);
+          check(numeric(c.kind) || ['string','date','boolean'].includes(c.kind),'明细列类型无效');
+          if(c.total)check(numeric(c.kind),'汇总列应为数值');
+          if(c.precision!=null)check(Number.isInteger(c.precision) && c.precision>=0 && c.precision<=30,'请检查列精度');
+          if(c.op)check(c.op==='copy'?types.get(c.left)===c.kind:['add','subtract','multiply'].includes(c.op) &&
+            numeric(types.get(c.left)) && numeric(types.get(c.right)) && c.kind==='decimal','计算列请引用前面的兼容字段 · '+c.name);
+          if(c.options)check(Array.isArray(c.options) && c.kind==='string' && c.options.every(v=>typeof v==='string'),'选项需要文本列');
+          types.set(c.name,c.kind);
+        }
+        for(const c of b.columns)if(c.atMost)check(!c.op && !c.readonly && c.atMost!==c.name && types.get(c.atMost)===c.kind,'上限字段应为其他同类型列');
+      }
     }
-    if(b.kind==='table' || b.kind==='repeat'){
+    if(b.kind==='treeTable')check([b.rowKey,b.parentKey].every(v=>v && name.test(v) && own(v)) && b.rowKey!==b.parentKey,'请选择不同的行键与父键');
+    if(['table','treeTable','repeat'].includes(b.kind)){
       const keys=b.key?.split(',').map(k=>k.trim()) || [];
-      check(keys.length && new Set(keys).size===keys.length && keys.every(k=>(b.kind==='table'?path:name).test(k) && k.split('.').every(own)),'请设置不重复的英文列名，用逗号分隔');
+      check(keys.length && new Set(keys).size===keys.length && keys.every(k=>(b.kind==='repeat'?name:path).test(k) && k.split('.').every(own)),'请设置不重复的英文列名，用逗号分隔');
     }
     if(b.kind==='options')check(b.key && b.label,'选择项需要值和显示字段');
     if(b.kind==='retry')check((s.type==='api' && s.method==='GET') || s.type==='resource','仅可重试读取请求');
@@ -129,6 +155,14 @@ export function validate(model){
     if(e.when)check(names.has(e.when),'找不到条件变量');
     for(const field of ['steps','success','failure'])check(Array.isArray(e[field]) && e[field].length<=32,'每个分支最多 32 个动作');
     for(const a of [...e.steps,...e.success,...e.failure]){
+      if(a.when)check(names.has(a.when),'找不到步骤条件 · '+a.when);
+      if(a.kind==='parallel'){
+        check(Array.isArray(a.targets) && a.targets.length>=2 && a.targets.length<=16 && new Set(a.targets).size===a.targets.length,'并行读取需要 2 至 16 个不同接口');
+        for(const target of a.targets){
+          const source=names.get(target);
+          check(source?.type==='api' && source.method==='GET','并行读取仅允许 GET 接口');
+        }
+      }
       if(['open','close','validate'].includes(a.kind))check(a.target,'请填写目标元素 ID');
       if(a.kind!=='call'){
         const key=reference(a.value);
@@ -173,7 +207,7 @@ function generate(model,debug,legacy,previous=false){
   if(sources.length)imports.push("import { createState } from '@netba/ui/state';");
   if(api)imports.push("import { createResource } from '@netba/ui/resource';");
   if(bindings.some(b=>b.kind==='repeat'))imports.push("import { createForm } from '@netba/ui/form';","import { createRepeat } from '@netba/ui/repeat';");
-  if(bindings.some(b=>b.kind==='table'))imports.push("import { createTable } from '@netba/ui/table';");
+  if(bindings.some(b=>['table','treeTable'].includes(b.kind)))imports.push("import { createTable } from '@netba/ui/table';");
   const kinds=new Set(bindings.map(b=>b.kind));
   const dynamic=bindings.some(b=>b.fieldsFrom);
   const typed=sources.some(s=>s.fields || s.contract);
@@ -189,7 +223,7 @@ function generate(model,debug,legacy,previous=false){
     };
     add('data/details',[kinds.has('details') && 'detailRows']);
     add('data/schedule',['scheduler',events.length && 'actionRunner']);
-    add('data/values',[sorted && 'sortRows',stats && 'aggregate',typed && api && 'convertParameters',typed && kinds.has('table') && 'compareField',format && 'formatted']);
+    add('data/values',[sorted && 'sortRows',stats && 'aggregate',typed && api && 'convertParameters',typed && kinds.has('table') && 'compareField',format && 'formatted',sources.some(s=>s.expression) && 'calculate']);
     add('data/response',[standard && 'createRequest']);
     if(dynamic)imports.push("import { createDataForm } from '@netba/ui/data-form';");
     add('form/binding',[dynamic && 'controlField',kinds.has('form') && 'recordOf',controls && 'groupOf',controls && 'readGroup',kinds.has('value') && 'writeGroup',kinds.has('form') && 'fillForm']);
@@ -222,7 +256,11 @@ function generate(model,debug,legacy,previous=false){
       if(s.type==='query')observe.push('watch('+id+', value => { const url = new URL(location.href); if (value == null || value === "") url.searchParams.delete('+key+'); else url.searchParams.set('+key+', value); history.replaceState(history.state, "", url); });');
     }
     if(s.type==='derived'){
-      const value='transform('+ref+', get('+q(s.from)+'))';
+      let value='transform('+ref+', get('+q(s.from)+'))';
+      if(s.expression){
+        const right='resolve('+ref+'.operand)';
+        value='((left, right) => left == null || right == null || left === "" || right === "" ? null : calculate('+ref+'.expression, left, right, '+ref+'.precision))('+value+', '+right+')';
+      }
       const trackStatus=legacy?remote && bindings.some(isVisibility):true;
       const derive=trackStatus
         ? 'publish('+id+', '+value+', status.get('+q(s.from)+') || "ready");'
@@ -245,6 +283,11 @@ function generate(model,debug,legacy,previous=false){
   bindings.forEach((b,i)=>{
     const id=q(b.source),ref='pageData.bindings['+i+']',target=q(b.target);
     const kind=b.kind;
+    if(kind==='treeTable'){
+      run.push('const tree'+i+' = hierarchy(element('+target+'), '+ref+');',
+        'bind('+ref+', (el, value) => { try { tree'+i+'(value); } catch (error) { tree'+i+'([]); message(error.message, '+id+'); '+trace('组件错误',target,'error.message')+' } });');
+      return;
+    }
     if(kind==='details'){
       run.push('const syncRows'+i+' = detailRows(element('+target+'), '+ref+', rows => set('+id+', rows), signal);',
         'bind('+ref+', (el, value) => syncRows'+i+'(value));');
@@ -252,6 +295,7 @@ function generate(model,debug,legacy,previous=false){
     }
     const handler={
       text:'el.textContent = String(value ?? "");',
+      meter:'if (Number.isFinite(Number(value))) el.value = Number(value); else el.removeAttribute("value");',
       href:'link(el, "href", value);',src:'link(el, "src", value);',
       show:legacy?'visible(el, !!value);':'visible(el, b.equals == null ? !!value : String(value) === b.equals);',attr:'if (value == null || value === false) el.removeAttribute(b.key); else el.setAttribute(b.key, String(value));',
       style:'if (!/url|var|[;{}\\\\]/i.test(String(value))) el.style.setProperty(b.key, String(value ?? ""));',
@@ -269,7 +313,7 @@ function generate(model,debug,legacy,previous=false){
   function step(a,ref){
     const target=q(a.target);
     const value=!legacy && a.value==='$input'?'inputValue':'resolve('+ref+'.value, event, result)';
-    const body={
+    let body={
       set:'set('+target+', '+value+');',
       request:'pending = '+target+'; result = await load(pending, false, event); pending = undefined;',
       refresh:'pending = '+target+'; result = await load(pending, true, event); pending = undefined;',
@@ -279,18 +323,29 @@ function generate(model,debug,legacy,previous=false){
       validate:'if (!element('+target+').reportValidity()) return;',
       navigate:'navigate('+value+');'
     }[a.kind];
-    const action=a.kind==='call'?(legacy?'':'flush(); ')+'result = await '+use(a.target,a.value)+'({event, result, get, '+(a.error && ref.includes('.failure[')?'error, ':'')+(legacy?'set, signal':'set:(key,v) => { if (!signal.aborted) set(key,v); }, signal, executionId')+'});':body;
+    if(a.kind==='parallel'){
+      // Wait for every sibling before taking a failure branch. Ordered results
+      // and a shared signal keep retries independent of network timing.
+      body = '{ const settled = await Promise.allSettled('+ref+'.targets.map(key => load(key, true, event, signal))); const failed = settled.find(r => r.status === "rejected"); if (failed) throw failed.reason; result = settled.map(r => r.value); }';
+    }
+    const action=a.kind==='call'?(legacy?'':'flush(); ')+'result = await '+use(a.target,a.value)+'({event, result, get, '+(a.error && ref.includes('.failure[')?'error, ':'')+(legacy?'set, signal':'set:(key,v) => { if (!signal.aborted) set(key,v); }, '+(a.lifetime?'signal:lifetime.signal':'signal')+', executionId')+'});':body;
     check(typeof action==='string','无法识别的动作');
     let command=action;
     if(!legacy){
       if(['request','refresh'].includes(a.kind))command='pending = '+target+'; result = await load(pending, '+(a.kind==='refresh')+', event, signal); pending = undefined;';
       if(!previous && a.kind==='request'){
         const forms=bindings.filter(b=>b.kind==='form' && b.fieldsFrom===a.target && b.writeBack);
+        const inputs=Object.values(sources.find(s=>s.name===a.target)?.body || {}).map(reference);
+        for(const b of bindings.filter(b=>b.kind==='details' && b.columns && inputs.includes(b.source))){
+          command='{ const invalid = element('+q(b.target)+').querySelector(":invalid"); if (invalid) { invalid.reportValidity(); return; } } '+command;
+        }
         for(const b of forms)command='if (!element('+q(b.target)+').reportValidity()) { element('+q(b.target)+').querySelector(":invalid")?.focus(); return; } '+command;
       }
       if(a.kind==='set' && typeof a.value==='string' && sources.find(s=>s.name===reference(a.value))?.type==='derived')command='flush(); '+command;
     }
-    return [trace('动作',q(a.kind),'{executionId, target:'+(target || '""')+'}'),command,'if (signal.aborted) return;'].filter(Boolean).join(' ');
+    if(debug && a.kind==='validate')command='if (!element('+target+').reportValidity()) { trace("校验错误", '+target+', element('+target+').querySelector(":invalid")?.validationMessage); return; }';
+    const actionCode=[trace('动作',q(a.kind),'{executionId, target:'+(target || '""')+'}'),command,'if (signal.aborted) return;'].filter(Boolean).join(' ');
+    return a.when?'flush(); if ('+(a.unless?'!':'')+'get('+q(a.when)+')) { '+actionCode+' }':actionCode;
   }
   events.forEach((e,i)=>{
     const seq=k=>e[k].map((a,j)=>step(a,'pageData.events['+i+'].'+k+'['+j+']')).join('\n    ');
@@ -299,6 +354,7 @@ function generate(model,debug,legacy,previous=false){
       const hasInput=[...e.steps,...e.success,...e.failure].some(a=>a.value==='$input');
       const start='const '+handle+' = actionRunner('+q(e.policy || 'parallel')+', async (event, inputValue, signal, executionId) => {';
       run.push([start,
+        debug?'  const started = performance.now();':'',
         trace('执行',q(e.target || 'load'),'executionId'),
         debug?'  signal.addEventListener("abort", () => trace("取消", '+q(e.target || 'load')+', {executionId, reason:signal.reason?.message}), {once:true});':'',
         '  let result, pending;',
@@ -307,7 +363,7 @@ function generate(model,debug,legacy,previous=false){
         '    result = error?.message || String(error);',
         trace('错误',q(e.target || 'load'),'{executionId, result, kind:error?.kind}'),
         '    '+(e.failure.length?seq('failure'):'message(result, pending);'),
-        '  }','}, signal, error => message(error.message));',
+        debug?'  } finally { trace("执行结束", '+q(e.target || 'load')+', {executionId, ms:Math.round((performance.now()-started)*10)/10, aborted:signal.aborted}); }':'  }','}, signal, error => message(error.message));',
         e.on==='load'?(e.when?'if (get('+q(e.when)+')) ':'')+handle+'();':
         'listen('+q(e.target)+', '+q(e.on)+', event => { '+(e.on==='submit'?'event.preventDefault(); ':'')+
           (e.when?'if (!get('+q(e.when)+')) return; ':'')+handle+'(event'+(hasInput?', readGroup(groupOf(event.target))':'')+'); });'
@@ -334,7 +390,7 @@ ${e.on==='load'?'}\nready'+i+'();':'});'}`);
     resources:code.remote,render:()=>code.bindCode(debug,format),
     repeatedFields:code.rows,options:code.choices(kinds.has('value')),table:code.columns(typed,bindings.some(b=>b.selection))
   };
-  return start+(legacy?'':dynamic && !previous?'// Controller 3\n':'// Controller 2\n')+imports.join('\n')+'\n'+declaration(model)+base+
+  return start+(legacy?'':(dynamic || bindings.some(b=>b.columns)) && !previous?'// Controller 3\n':'// Controller 2\n')+imports.join('\n')+'\n'+declaration(model)+base+
     (debug?debuggerCode(debug):'')+
     (legacy?'':code.scheduling(debug))+
     (sources.some(s=>s.type==='derived')?selected.transform:'')+
@@ -345,7 +401,7 @@ ${e.on==='load'?'}\nready'+i+'();':'});'}`);
     (bindings.some(isVisibility)?visibility:'')+
     (kinds.has('href')||kinds.has('src')||kinds.has('list')?links:'')+
     (kinds.has('repeat')?selected.repeatedFields:'')+(kinds.has('list')?repeat:'')+(kinds.has('options')?selected.options:'')+(kinds.has('table')?selected.table:'')+
-    (events.length?actions:'')+
+    (kinds.has('treeTable')?code.hierarchy:'')+(events.length?actions:'')+
     [...init,...observe,...run,...auto].join('\n')+'\n'+end;
 }
 

@@ -1,4 +1,4 @@
-import {node,labelled,post} from './controls.js';
+import {node,labelled,post,check} from './controls.js';
 const json=JSON.stringify;
 async function signature(text){
   const slots=await post('work/fragment',{text});
@@ -6,8 +6,7 @@ async function signature(text){
   for(const slot of slots)names.push('插槽 '+slot);
   return [...new Set(names)].sort();
 }
-// Rollback only the exact imported revision, never a later manual edit.
-const previous=new Map();
+
 export async function library(panel,{tree,read,notify,commit,button,details,field,select,download}){
   const options=Object.fromEntries(tree.files.filter(f=>/^(components|layouts)\/[\w/-]+\.html$/.test(f.entry)).map(f=>[f.entry,f.entry]));
   const create=details(panel,'新建项目组件');
@@ -33,25 +32,45 @@ export async function library(panel,{tree,read,notify,commit,button,details,fiel
   const files=select(panel,'项目片段',options,Object.keys(options)[0],inspect);
   const version=field(panel,'版本','1.0.0',()=>{});
   const users=await post('work/uses');
+  const targets=details(panel,'选择性升级 · 另存版本并更新指定使用方');
+  const selected=new Set();
+  const history=select(panel,'升级历史',{'':'无'},'',()=>{});
+  const records=async entry=>(await post('work/history',{entry})).filter(item=>item.version && !item.interrupted);
+
   async function inspect(){
     const file=files.value;
     if(!file)return;
+    targets.replaceChildren(targets.firstChild);
+    selected.clear();
+    for(const owner of users[file] || []){
+      const label=check(owner,false,on=>on?selected.add(owner):selected.delete(owner));
+      label.append(owner);
+      targets.append(label);
+    }
+    targets.append(node('p','hint','不选择时更新原文件。选择时仅调整勾选文件内的静态引用。'));
     const prefix='引用页面 · '+(users[file]?.join('、') || '无');
     let summary;
     try{summary=(await signature((await read(file)).text)).join(' · ');}catch(e){summary=e.message;}
-    if(file===files.value)info.textContent=prefix+'\n'+summary;
+    const list=await records(file);
+    if(file!==files.value)return;
+    history.replaceChildren(...list.map(r=>new Option('升级至 '+r.version+' 前 · '+new Date(Number(r.id.split('-')[0])).toLocaleString(),r.id)));
+    info.textContent=prefix+'\n'+summary;
   }
   await inspect();
-  panel.append(button('恢复上次升级前版本',async()=>{
+  async function undo(latest){
     try{
       const entry=files.value;
-      const record=previous.get(tree.key+'/'+entry);
-      if(!record)throw Error('当前窗口没有该组件的升级记录，可导入以前导出的版本');
+      const list=await records(entry);
+      const id=latest?list[0]?.id:history.value;
+      if(!id)throw Error('暂无已提交的组件升级记录');
       const file=await read(entry);
-      if(!file || file.text!==record.after)throw Error('升级后源码已改变，保留当前文件');
-      commit([{entry,file,text:record.before}]);
+      const record=await post('work/history',{entry,id});
+      if(!file || !record.text || latest && file.digest!==record.digest)throw Error('升级后源码已改变，保留当前文件');
+      if(json(await signature(file.text))!==json(await signature(record.text)))throw Error('参数或插槽不兼容');
+      commit([{entry,file,text:record.text}]);
     }catch(e){notify(e.message);}
-  }));
+  }
+  panel.append(button('恢复上次升级前版本',()=>undo(true)),button('比较并恢复所选版本',()=>undo(false)));
   const pack=node('input','');
   pack.type='file';pack.accept='.json';
   const valid=v=>/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(v);
@@ -71,13 +90,12 @@ export async function library(panel,{tree,read,notify,commit,button,details,fiel
       const old=await read(v.entry),next=await signature(v.text);
       if(old && json(await signature(old.text))!==json(next))throw Error('参数或插槽不兼容，请在新路径导入');
       info.textContent=v.entry+' · '+v.version+' · 使用方 '+(users[v.entry]?.join('、') || '无');
-      if(old && old.text!==v.text){
-        const key=tree.key+'/'+v.entry;
-        previous.delete(key);
-        if(previous.size>=8)previous.delete(previous.keys().next().value);
-        previous.set(key,{before:old.text,after:v.text});
-      }
-      await commit([{entry:v.entry,file:old,text:v.text}]);
+      if(selected.size){
+        if(v.entry!==files.value)throw Error('请选择与导入文件相同的组件');
+        const entry=v.entry.slice(0,-5)+'-v'+v.version.replaceAll('.','-')+'.html';
+        const edits=await post('work/retarget',{entry:v.entry,to:entry,owners:[...selected]});
+        await commit([{entry,file:null,text:v.text},...edits],v.version);
+      }else await commit([{entry:v.entry,file:old,text:v.text}],v.version);
     }catch(e){notify(e.message);}
   }));
 }
