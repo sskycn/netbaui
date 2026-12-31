@@ -213,3 +213,13 @@ dialog.wide form:has(> #content > .data-center) { height:min(84vh,860px) }
   .data-index>* { flex:none }
   .data-index button,.data-index a { width:auto; margin:0 }
 }
+
+.flow-test { border-inline-start:2px solid var(--blue);padding-inline-start:10px;margin-block:8px }
+#debug-actions:not([hidden]) { display:flex;align-items:center;gap:4px;flex-wrap:wrap }
+#trace-filter { width:clamp(80px,15vw,220px) }
+
+.palette-entry { position:relative; min-width:0 }
+.palette-entry > button:first-child { width:100%; padding-inline-end:18px }
+.palette .palette-entry > button:first-child { padding-inline-end:2px }
+.palette-entry button.favorite { position:absolute; right:1px; top:1px; padding:0; width:22px; height:22px; min-height:0; background:transparent; border:0; color:#5b6c85; cursor:pointer; font-size:16px }
+.palette-entry .favorite[aria-pressed="true"] { color:var(--blue) }

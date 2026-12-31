@@ -207,14 +207,15 @@ if(!$('canvas').contentDocument?.querySelector('meta[http-equiv]')){
   await new Promise(resolve=>$('canvas').addEventListener('load',resolve,{once:true}));
 }
 const art=canvas({
+  transfer:async args=>(await import('./transfer.js')).transfer({...args,tabs,tree,relative,ask}),
   edit:(text,pos,files=[],parsed)=>{
     if(current!==documentTab || current.managed)return;
     try{
       const items=[{t:current,text,pos}];
-      for(const {sheet,text:next} of files){
-        const t=tabs.get(sheet.entry) || createTab(sheet.entry,sheet);
+      for(const {sheet,text:next,create} of files){
+        const t=tabs.get(sheet.entry) || createTab(sheet.entry,create?null:sheet);
         if(t.text!==sheet.text || t.conflict)throw new Error('关联文件已更改，请刷新后重试');
-        items.push({t,text:next});
+        items.push({t,text:next,create});
       }
       editsHistory.commit(items);
       if(parsed && current.text===text)current.parsed={text,data:parsed};
@@ -289,6 +290,7 @@ function switchMode(next){
   // Enable page actions only once there is an actual target.
   $('data-center').disabled=!documentTab || current!==documentTab || current.managed || mode==='preview';
   $('data-debug').disabled=!documentTab;
+  $('debug-actions').hidden=mode!=='preview' || !debugData;
   if(mode!=='preview'){debugData=false;multiple=false;$('devices-preview').classList.remove('active');}
   for(const b of document.querySelectorAll('[data-mode]')) b.classList.toggle('active',b.dataset.mode===mode);
   code.hidden=!current || !['split','code'].includes(mode);
@@ -521,15 +523,32 @@ function explorer(){
   items.replaceChildren();
   if(pane==='assets')return mediaPanel(items,q);
   if(pane==='library'){
-    componentPanel(items,q);
+    const favorites=new Set();
+    const key=tree.key+'-favorites';
+    try{for(const id of JSON.parse(localStorage.getItem(key) || '[]'))favorites.add(id);}catch{}
+    function star(id,name){
+      const active=favorites.has(id);
+      const b=action(active?'★':'☆',()=>{
+        if(active)favorites.delete(id);else favorites.add(id);
+        try{localStorage.setItem(key,JSON.stringify([...favorites]));explorer();}
+        catch{notice('无法保存收藏','warning');}
+      });
+      b.setAttribute('aria-pressed',String(active));
+      b.setAttribute('aria-label','收藏 '+name);
+      b.className='favorite';
+      return b;
+    }
+    componentPanel(items,q,star,favorites);
     const groups=new Map();
     for(const item of library){
       if(!(item.name+item.key+item.group).toLowerCase().includes(q)) continue;
-      let group=groups.get(item.group);
+      const category=favorites.has(item.key)?'已收藏':item.group;
+      let group=groups.get(category);
       if(!group){
         group=node('div','palette');
-        groups.set(item.group,group);
-        items.append(node('h3','',item.group),group);
+        groups.set(category,group);
+        if(category==='已收藏')items.prepend(node('h3','',category),group);
+        else items.append(node('h3','',category),group);
       }
       const b=button(item.name,()=>art.insert(item),item.icon);
       art.draggable(b,item);
@@ -537,7 +556,9 @@ function explorer(){
       if(item.group==='NetbaUI') b.setAttribute('aria-label','NetbaUI '+item.name);
       b.onclick=e=>e.shiftKey || $('sample').ariaPressed==='true'?previewCard(item):art.insert(item);
       b.oncontextmenu=e=>{e.preventDefault();previewCard(item);};
-      group.append(b);
+      const pair=node('div','palette-entry');
+      pair.append(b,star(item.key,item.name));
+      group.append(pair);
     }
     if(!groups.size) items.append(node('p','','没有匹配组件'));
     return;
@@ -904,7 +925,19 @@ async function dataEditor(n,initial){
     }});
   }catch(e){fail(e);}
 }
+for(const [key,action] of [['pause-flow','pause'],['next-step','next'],['resume-flow','resume']]){
+  $(key).onclick=()=>{
+    const frame=$('runtime').querySelector('iframe');
+    if(!frame || !debugData)return;
+    frame.contentWindow.postMessage({type:'step-control',action},new URL(frame.src).origin);
+    $('pause-flow').disabled=action!=='resume';
+  };
+}
+const filterTrace=row=>{row.hidden=!row.textContent.toLowerCase().includes($('trace-filter').value.toLowerCase());};
+$('trace-filter').oninput=()=>{for(const row of $('log').children)if(row.dataset.trace)filterTrace(row);};
 $('data-debug').onclick=()=>{
+  $('pause-flow').disabled=false;
+  $('trace-filter').value='';
   if(!documentTab)return notice('请打开页面','warning');
   debugData=true;
   multiple=false;
@@ -921,11 +954,25 @@ window.addEventListener('message',event=>{
   const page=documentTab;
   notice((kind+' · '+target+'  '+text).slice(0,2200),kind.endsWith('错误')?'error':'build');
   const row=$('log').firstElementChild;
-  if(['计算错误','状态','依赖','请求','响应','缓存命中'].includes(kind))row?.append(button('编辑数据源',async()=>{
+  if(row){
+    row.dataset.trace='true';
+    row.prepend(document.createTextNode(new Date().toISOString().slice(11,23)+' '));
+    try{if(JSON.parse(text)?.ms>100)row.prepend(document.createTextNode('慢操作 · '));}catch{}
+    filterTrace(row);
+  }
+  if(['表达式','计算错误','状态','依赖','请求','响应','缓存命中'].includes(kind))row?.append(button('编辑数据源',async()=>{
     if(page!==documentTab || page!==current)return;
     switchMode('design');
     await dataEditor(null,{source:target});
   }));
+  if(['动作','步骤结果','暂停'].includes(kind)){
+    const match=/pageData\.events\[(\d+)\]/.exec(kind==='暂停'?target:text);
+    if(match)row?.append(button('编辑事件',async()=>{
+      if(page!==documentTab || page!==current)return;
+      switchMode('design');
+      await dataEditor(null,{event:Number(match[1])});
+    }));
+  }
   if(kind==='绑定')row?.append(button('编辑绑定',async()=>{
     if(page!==documentTab || page!==current)return;
     switchMode('design');
@@ -1036,14 +1083,16 @@ async function component(n,cmd,entry){
     else art.insert({source:result,group:'项目组件'});
   }catch(e){notice(e.message,'warning');}
 }
-function componentPanel(items,q){
+function componentPanel(items,q,star,favorites){
   const paths=new Set([...tree.files.map(f=>f.entry),...tabs.keys()]);
   const matches=[...paths].filter(p=>p.startsWith('components/') && p.endsWith('.html') && p.toLowerCase().includes(q));
   if(matches.length)items.append(node('h3','','项目组件'));
-  for(const entry of matches){
+  for(const entry of matches.sort((a,b)=>Number(favorites.has(b))-Number(favorites.has(a)))){
     const btn=button(basename(entry),()=>component(null,'insert',entry),'box');
     btn.className='file';
-    items.append(btn);
+    const pair=node('div','palette-entry');
+    pair.append(btn,star(entry,entry));
+    items.append(pair);
   }
 }
 let mediaSession;

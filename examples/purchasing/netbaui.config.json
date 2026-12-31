@@ -1,0 +1,6 @@
+{
+  "src": "src",
+  "pages": "pages",
+  "outDir": "dist",
+  "maxCompress": true
+}

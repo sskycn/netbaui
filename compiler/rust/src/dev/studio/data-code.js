@@ -118,7 +118,7 @@ function connect(s, resource, owned) {
     if (!write && refresh) resource.clear();
     ${debug?`const last = resource.get();
     const hit = !write && Object.is(last.key, key);
-    trace(hit && last.status === 'loading' ? '合并请求' : hit && last.status === 'ready' && performance.now() < expires ? '缓存命中' : '请求', name, {method:s.method, path:s.url, query});`:''}
+    trace(hit && last.status === 'loading' ? '合并请求' : hit && last.status === 'ready' && performance.now() < expires ? '缓存命中' : '请求', name, {method:s.method, path:s.url, query, body});`:''}
     const pending = resource.read(key);
     const cancel = () => {
       const current = resource.get();
@@ -239,7 +239,7 @@ function fillRows(el, data, binding) {
   if (!item.last || item.last !== data) item.rows.load(Array.isArray(data) ? data : []);
 }
 `;
-export const columns=(typed,master)=>`
+export const columns=(typed,master,record)=>`
 const tables = new Map();
 function table(el, data, binding) {
   const rows = Array.isArray(data) ? data : [];
@@ -250,7 +250,7 @@ function table(el, data, binding) {
       return {field, title:f?.label || field, sortable:true, value:row => read(row,field)${typed?', compare:f ? compareField(f.kind) : undefined':''}};
     });
     const controller = createTable(el, {columns, data:rows, search:binding.search !== false, pagination:binding.pagination !== false, labels:binding.labels${master?', rowKey:binding.rowKey, selection:binding.selection ? "single" : "none"':''}});
-    ${master?'if (binding.selection) el.addEventListener("nb:selectionchange", () => set(binding.selection, controller.getSelectedRows()[0]?.[binding.rowKey] ?? null), {signal});':''}
+    ${master?'if (binding.selection) el.addEventListener("nb:selectionchange", () => set(binding.selection, '+(record?'(binding.record ? controller.getSelectedRows()[0] : controller.getSelectedRows()[0]?.[binding.rowKey]) ?? null':'controller.getSelectedRows()[0]?.[binding.rowKey] ?? null')+'), {signal});':''}
     tables.set(el, controller);
     cleanups.push(() => controller.destroy());
   } else tables.get(el).setData(rows);

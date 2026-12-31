@@ -500,6 +500,9 @@ serve(db, root / 'release-server', 0)
     await page.goto(url+'report.html');
     await expect(page.locator('#qty')).toHaveText('5');
     await expect(page.locator('#value')).toHaveText('3.65');
+    await page.locator('#by-category').click();
+    await expect(page.locator('#category-totals')).toContainText('Tea');
+    await expect(page.locator('#category-totals')).toContainText('3.65');
     const tab=await page.context().newPage();
     await tab.goto(url+'sale.html');
     await tab.locator('#product').selectOption('1');
@@ -521,9 +524,17 @@ serve(db, root / 'release-server', 0)
     await page.locator('#receipt').click();
     await expect(page.locator('[data-feedback]')).toContainText('冲突');
     await expect(page.locator('#lines input')).toHaveValue('2');
+    await expect(page.locator('#compare')).toContainText('原单');
+    await expect(page.locator('#copy')).toBeDisabled();
+    await page.locator('#checked').check();
+    await page.locator('#copy').click();
+    await expect(page.locator('#drafts option')).toHaveCount(2);
+    await expect(page.locator('#drafts')).toContainText('已归档');
+    await expect(page.locator('#lines input')).toHaveValue('2');
+    await expect(page.locator('#submit')).toBeEnabled();
     await page.locator('#blank').click();
     await expect(page.locator('#lines tbody tr')).toHaveCount(0);
-    await expect(page.locator('#drafts option')).toHaveCount(2);
+    await expect(page.locator('#drafts option')).toHaveCount(3);
     expect((await (await page.request.get(url+'api/stock?view=summary')).json()).items[0].qty).toBe(4);
   }finally{
     if(host.exitCode===null && !host.signalCode){

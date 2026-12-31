@@ -24,6 +24,10 @@ CREATE TABLE IF NOT EXISTS order_index (
   partner TEXT NOT NULL, cents INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS orders_kind ON order_index(kind,id);
 CREATE INDEX IF NOT EXISTS orders_day ON order_index(day,id);
+CREATE TABLE IF NOT EXISTS order_totals (
+  day TEXT, kind TEXT, category TEXT, orders INTEGER NOT NULL, cents TEXT NOT NULL,
+  PRIMARY KEY(day, kind, category)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS summarized (id INTEGER PRIMARY KEY REFERENCES orders(id));
 """
 
 
@@ -45,6 +49,53 @@ def initialize(path):
         for key, text in db.execute("SELECT id,receipt FROM orders WHERE id NOT IN (SELECT id FROM order_index)"):
             row = json.loads(text)
             index_order(db, key, row, int(Decimal(row['total']) * 100))
+        for key, text in db.execute("SELECT id,receipt FROM orders WHERE id NOT IN (SELECT id FROM summarized)"):
+            accumulate(db, key, json.loads(text))
+
+
+def contributions(receipt):
+    # Historical receipts predate the category snapshot. Never infer history
+    # from the current catalog, which can be edited after posting.
+    totals = {'': 0}
+    for line in receipt['lines']:
+        category = line.get('category') or '未记录分类'
+        amount = cents(line['price']) * line['qty']
+        if money(amount) != line['amount']:
+            raise ValueError('Line amount mismatch')
+        totals[category] = totals.get(category, 0) + amount
+        totals[''] += amount
+    if money(totals['']) != receipt['total']:
+        raise ValueError('Order amount mismatch')
+    for category, value in totals.items():
+        yield (receipt['date'], receipt['kind'], category), value
+
+
+def accumulate(db, key, receipt):
+    db.execute("INSERT INTO summarized VALUES(?)", (key,))
+    for group, value in contributions(receipt):
+        # BEGIN IMMEDIATE serializes writers. SQLite SUM and numeric affinity
+        # would turn large accumulated cent values into floats or overflow.
+        current = db.execute("SELECT orders,cents FROM order_totals WHERE day=? AND kind=? AND category=?", group).fetchone()
+        count, amount = current or (0, '0')
+        db.execute("INSERT OR REPLACE INTO order_totals VALUES(?,?,?,?,?)",
+                   (*group, count + 1, str(int(amount) + value)))
+
+
+def reconcile(db, rebuild=False):
+    expected = {}
+    for row in db.execute('SELECT receipt FROM orders'):
+        for group, value in contributions(json.loads(row[0])):
+            count, amount = expected.get(group, (0, 0))
+            expected[group] = count + 1, amount + value
+    actual = {(day, kind, category):(count, int(amount)) for day, kind, category, count, amount
+              in db.execute("SELECT * FROM order_totals")}
+    if expected != actual:
+        if not rebuild:
+            raise ValueError('Order totals mismatch')
+        db.execute('DELETE FROM order_totals')
+        db.executemany('INSERT INTO order_totals VALUES(?,?,?,?,?)',
+                       ((*k, count, str(value)) for k, (count, value) in expected.items()))
+    return len(expected)
 
 
 def index_order(db, key, row, total):
@@ -93,17 +144,18 @@ def post_order(db, account, payload):
             raise ValueError
         seen.add(key)
         delta = count if kind == 'purchase' else -count
-        row = db.execute("SELECT name,cents,qty FROM products WHERE id=?", (key,)).fetchone()
+        row = db.execute("SELECT name,cents,qty,category FROM products WHERE id=?", (key,)).fetchone()
         if not row or price != row['cents'] or not 0 <= row['qty'] + delta <= 999999:
             raise ValueError
         db.execute("UPDATE products SET qty=qty+? WHERE id=?", (delta, key))
-        detail.append(dict(id=key, name=row['name'], qty=count, price=money(price), amount=money(count * price)))
+        detail.append(dict(id=key, name=row['name'], category=row['category'], qty=count, price=money(price), amount=money(count * price)))
         total += count * price
     receipt = dict(kind='采购' if kind == 'purchase' else '销售', lines=detail, partner=partner,
                    total=money(total), date=datetime.date.today().isoformat(), requestId=request)
     inserted = db.execute("INSERT INTO orders(account,request,payload,receipt) VALUES(?,?,?,?)",
                (account, request, canonical, json.dumps(receipt, ensure_ascii=False)))
     index_order(db, inserted.lastrowid, receipt, total)
+    accumulate(db, inserted.lastrowid, receipt)
     return 201, None
 
 
@@ -201,7 +253,7 @@ class Total:
         self.value = 0
 
     def step(self, amount):
-        self.value += amount
+        self.value += int(amount)
 
     def finalize(self):
         return money(self.value)
@@ -217,6 +269,10 @@ def orders(db, account, query):
         original = dict(kind=kind, supplier=supplier,
                         lines=[dict(id=i, qty=q, price=money(p)) for i, q, p in items])
         return {'items':[dict(id=row['id'], business=original, **json.loads(row['receipt']))]}
+    if query.get('view') == 'migration':
+        count = db.execute("SELECT count(*) FROM orders").fetchone()[0]
+        return dict(total=count, limit=20, pages=(count + 19)//20,
+                    views=['page', 'detail', 'summary', 'categories'], legacyComplete=True)
     view = query.get('view', 'page' if query else 'legacy')
     if view in ('detail', 'legacy'):
         if view == 'detail':
@@ -234,10 +290,27 @@ def orders(db, account, query):
         if query.get(param):
             clauses.append('day' + op + '?')
             args.append(datetime.date.fromisoformat(query[param]).isoformat())
+    if view in ('summary', 'categories') and not query.get('q'):
+        categories = view == 'categories'
+        clauses.append("category<>''" if categories else "category=''")
+        group = 'kind,category' if categories else 'kind'
+        db.create_aggregate('exact_total', 1, Total)
+        rows = db.execute('SELECT ' + group + ',sum(orders) AS count,exact_total(cents) AS total '
+                          'FROM order_totals WHERE ' + ' AND '.join(clauses) + ' GROUP BY ' + group, args)
+        return {'items':list(map(dict, rows))}
     if query.get('q'):
         clauses.append('(id=? OR instr(lower(partner),lower(?))>0)')
         args.extend([query['q'], query['q']])
     source = ' FROM order_index' + (' WHERE ' + ' AND '.join(clauses) if clauses else '')
+    if view == 'categories':
+        grouped = {}
+        for item, in db.execute('SELECT receipt FROM orders WHERE id IN (SELECT id' + source + ')', args):
+            for (_, kind, category), amount in contributions(json.loads(item)):
+                if category:
+                    count, value = grouped.get((kind, category), (0, 0))
+                    grouped[kind, category] = count + 1, value + amount
+        return {'items':[dict(kind=k, category=c, count=n, total=money(v))
+                         for (k,c),(n,v) in sorted(grouped.items())]}
     if view == 'summary':
         db.create_aggregate('exact_total', 1, Total)
         rows = db.execute('SELECT kind,count(*) AS count,exact_total(cents) AS total' + source + ' GROUP BY kind', args)

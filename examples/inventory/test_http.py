@@ -9,6 +9,7 @@ from http.client import HTTPConnection
 from pathlib import Path
 from urllib.parse import urlencode
 
+from ledger import transaction, reconcile
 from server import Handler, ThreadingHTTPServer, create_account, initialize
 
 
@@ -85,6 +86,24 @@ class InventoryTest(unittest.TestCase):
         self.call('POST', 'orders', dict(sell, requestId='c', lines=[dict(lines[0],qty=2),lines[1]]), expected=201)
         self.assertEqual([r['value'] for r in self.call('GET', 'stock')['items']], ['1.15','0.00'])
         self.assertEqual([r['total'] for r in self.call('GET','orders')['items']], ['2.50','3.65'])
+        migration = self.call('GET', 'orders?view=migration')
+        self.assertEqual((migration['total'], migration['pages'], migration['legacyComplete']), (2, 1, True))
+        for query in ('', '&q=Farm'):
+            self.assertEqual(self.call('GET', 'orders?view=categories&kind=purchase' + query)['items'],
+                             [dict(kind='采购', category='Tea', count=1, total='3.65')])
+        with transaction(self.db, True) as db:
+            self.assertEqual(reconcile(db), 4)
+            db.execute("UPDATE order_totals SET cents='0'")
+            with self.assertRaises(ValueError):
+                reconcile(db)
+            reconcile(db, True)
+            reconcile(db)
+            db.execute("DELETE FROM order_totals")
+            db.execute("DELETE FROM summarized")
+        initialize(self.db)
+        initialize(self.db)
+        with transaction(self.db) as db:
+            self.assertEqual(reconcile(db), 4)
         self.call('DELETE', 'products/1', expected=409)
         self.call('PATCH', 'products/2', {'name':'White'}, expected=204)
         self.call('DELETE', 'products/2', expected=204)

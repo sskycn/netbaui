@@ -109,8 +109,14 @@ test('visual bindings survive linked undo, real builds and isolated debugging wi
   await expect(preview.locator('p')).toHaveText('First');
   await preview.locator('input').fill('Bound');
   await expect(preview.locator('p')).toHaveText('Bound');
+  await page.locator('#pause-flow').click();
   await preview.locator('#change').click();
+  await expect(page.locator('#log')).toContainText('暂停 · pageData.events');
+  await expect(preview.locator('p')).toHaveText('Bound');
+  await page.locator('#next-step').click();
   await expect(preview.locator('p')).toHaveText('Changed');
+  await expect(page.locator('#log')).toContainText('步骤结果');
+  await page.locator('#resume-flow').click();
   await expect(page.locator('#log')).toContainText('绑定 · view-1');
   await page.locator('#log > div').filter({hasText:'绑定 · view-1'}).first().getByText('定位').click();
   await expect(page.locator('[data-mode=split]')).toHaveClass(/active/);

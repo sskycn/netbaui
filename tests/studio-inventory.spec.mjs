@@ -382,3 +382,83 @@ test('hierarchical tables reuse Table, preserve focus and reject cycles',async({
   await toggle.press('Space');
   await expect(page.locator('#goods tbody')).not.toContainText('Tea');
 }));
+
+test('a thousand rows validate read-only, calculated and equivalent decimal keys beyond the viewport',async({page})=>minimal(async(studio,app,cwd)=>{
+  const columns=[{name:'sku',kind:'decimal',unique:true,required:true},
+    {name:'qty',kind:'integer',min:1,atMost:'limit'},{name:'limit',kind:'integer',readonly:true,min:1},
+    {name:'cost',kind:'decimal',op:'multiply',left:'qty',right:'limit',total:true,max:100}];
+  const rows=Array.from({length:1000},(_,i)=>({sku:i?String(i+1):'1.00',qty:1,limit:10}));
+  rows[999].limit=0;
+  rows[998].qty=11;
+  const sources=[state('rows',rows),{name:'post',type:'api',method:'POST',url:'/lines',manual:true,body:{rows:'$rows'}}];
+  await build(page,studio,cwd,'<form><table id="lines"></table></form><button id="send">Send</button>',sources,
+    [bind('rows','lines','details',{columns})],[{target:'send',on:'click',steps:[{kind:'request',target:'post'}],success:[],failure:[]}]);
+  await page.goto(app+'index.html');
+  const table=page.locator('#lines');
+  await expect(table).toHaveAttribute('aria-rowcount','1002');
+  expect(await table.locator('tbody tr').count()).toBeLessThan(60);
+  await expect(table.locator('[aria-label="sku · 1"]')).toHaveValue('1.00');
+  const edit=table.locator('[aria-label="sku · 2"]');
+  for(const value of ['1','1.0','1.00','1e0']){
+    await edit.fill(value);
+    await expect(edit).toHaveAttribute('aria-invalid','true');
+  }
+  await edit.fill('2.00');
+  await expect(edit).not.toHaveAttribute('aria-invalid','true');
+  const attempts=[];
+  page.on('request',r=>{if(r.method()==='POST')attempts.push(r.url());});
+  await page.locator('#send').click();
+  await expect(table.locator('[aria-rowindex="1000"] td:nth-child(4)')).toHaveAttribute('aria-invalid','true');
+  await expect(table.locator('[aria-rowindex="1001"] td:nth-child(3)')).toHaveAttribute('aria-invalid','true');
+  await expect(table.locator('[aria-label="qty · 999"]')).toBeFocused();
+  expect(await table.evaluate(el=>el.closest('form').checkValidity())).toBe(false);
+  expect(attempts).toEqual([]);
+}));
+
+test('nested conditions, switch, shared steps, event detail, stop and cleanup run in production',async({page})=>minimal(async(studio,app,cwd)=>{
+  const sources=[state('amount','9007199254740993.01'),state('out','pending'),state('done','')];
+  const set=(target,value)=>({kind:'set',target,value});
+  const flow=(target,steps,more={})=>({target,on:'click',steps,success:[],failure:[],...more});
+  const events=[
+    flow('notify',[{kind:'notify',target:'listen',event:'nb:amount',value:'$amount'}],{flow:'dispatch'}),
+    flow('listen',[set('out','$event')],{on:'nb:amount'}),
+    flow('run',[{kind:'if',tests:[{op:'greater',value:'$amount',right:'9007199254740993'}],
+      then:[{kind:'switch',value:'$out',cases:[{value:'pending',steps:[{kind:'reuse',target:'dispatch'},{kind:'stop'}]}],otherwise:[set('out','wrong')]}],
+      otherwise:[set('out','wrong')]}],{success:[set('out','continued')],finally:[set('done','finished')]})
+  ];
+  await build(page,studio,cwd,'<button id="run">Go</button><button id="notify">Send</button><span id="listen"></span><output id="out"></output><output id="done"></output>',
+    sources,[bind('out','out'),bind('done','done')],events);
+  await page.goto(app+'index.html');
+  await page.locator('#run').click();
+  await expect(page.locator('#out')).toHaveText('9007199254740993.01');
+  await expect(page.locator('#done')).toHaveText('finished');
+}));
+
+test('cross-page paste brings a bound subtree and local styles through one history entry',async({page})=>minimal(async(studio,app,cwd)=>{
+  const file=root(cwd),other=join(cwd,'src/pages/other.html');
+  const item='<button class="price" id="amount">Amount</button>';
+  writeFileSync(file,html(item+'<script type="module" src="./index.html.data.js"></script>').replace('</head>','<style>.price { color: red; }</style></head>'));
+  writeFileSync(file+'.data.js',emit({sources:[state('value','hello')],bindings:[bind('value','amount')],events:[
+    {on:'click',target:'amount',steps:[{kind:'set',target:'value',value:'changed'}],success:[],failure:[]}]}));
+  writeFileSync(other,html('<section id="to">Here</section><p id="amount">Keep</p>'));
+  await page.goto(studio+'workbench');
+  const frame=page.frameLocator('#canvas'),inspect=page.locator('#inspect');
+  await frame.locator('#amount').click();
+  await inspect.getByText('复制',{exact:true}).click();
+  await page.locator('[data-pane=pages]').click();
+  await page.locator('#items').getByText('other.html',{exact:false}).first().click();
+  await frame.locator('#to').click();
+  await inspect.getByText('粘贴',{exact:true}).click();
+  await expect(page.locator('#content')).toContainText('1 个绑定');
+  await apply(page);
+  await expect(frame.locator('#amount-2')).toHaveCSS('color','rgb(255, 0, 0)');
+  await expect(page.locator('#dirty')).toHaveText('2 个文件未保存');
+  await page.locator('#undo').click();
+  await expect(frame.locator('#amount-2')).toHaveCount(0);
+  await page.locator('#redo').click();
+  await expect(frame.locator('#amount-2')).toHaveCount(1);
+  await page.locator('#save').click();
+  await apply(page);
+  await expect.poll(()=>existsSync(other+'.data.js')).toBe(true);
+  expect(parseModule(readFileSync(other+'.data.js','utf8')).model.events[0].target).toBe('amount-2');
+}));

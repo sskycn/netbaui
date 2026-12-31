@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {aggregate,formatted,sortRows,convert} from '../src/data/values.js';
+import {aggregate,formatted,sortRows,convert,calculate,decimalKey,decimalTotal} from '../src/data/values.js';
 import {decodeResponse,createRequest} from '../src/data/response.js';
 import {actionRunner,scheduler} from '../src/data/schedule.js';
 import {routeState} from '../src/data/routes.js';
@@ -189,7 +189,7 @@ test('legacy form controller migrates to pre-submit validation without replacing
     bindings:[{source:'record',kind:'form',target:'entry',fieldsFrom:'save',writeBack:true}],
     events:[{target:'saveButton',on:'click',steps:[{kind:'request',target:'save'}],success:[],failure:[]}]};
   const current=emit(model);
-  const old=current.replace('Controller 3','Controller 2').replace(/if \(!element\("entry"\)\.reportValidity\(\)\) \{.*?return; \} /,'');
+  const old=current.replace('Controller 4','Controller 2').replace(/if \(!element\("entry"\)\.reportValidity\(\)\) \{.*?return; \} /,'');
   const parsed=parseModule('// hand-written\n'+old+'// tail\n');
   assert.equal(parsed.prefix,'// hand-written\n');
   assert.equal(parsed.suffix,'// tail\n');
@@ -259,4 +259,36 @@ test('exact expressions, guarded steps and parallel read groups compile only on 
   model.sources[2].operand='$small';
   assert.throws(()=>emit(model),/循环依赖/);
   assert.doesNotMatch(emit({sources:[model.sources[0]],bindings:[],events:[]}),/calculate|allSettled/);
+});
+
+test('decimal identity, reversible totals and quotient rounding never pass through Number',()=>{
+  assert.equal(new Set([1,'1','1.0','1.00','1e0','10e-1','+01.00'].map(decimalKey)).size,1);
+  assert.equal(decimalKey('-0.000'),decimalKey(0));
+  assert.notEqual(decimalKey('9007199254740993.0001'),decimalKey('9007199254740993.0000'));
+  const total=decimalTotal(2,'even');
+  total.add('1.005');
+  assert.equal(total.text(),'1.00');
+  total.add('9007199254740993.001');
+  assert.equal(total.text(),'9007199254740994.01');
+  total.add('9007199254740993.001',-1);
+  assert.equal(total.text(),'1.00');
+  assert.equal(calculate('divide','1','-8'),'-0.13');
+  assert.equal(calculate('divide','1','8',2,'even'),'0.12');
+  assert.equal(calculate('percent','1','6',3,'truncate'),'16.666');
+  assert.throws(()=>calculate('divide','1','-0.0'),RangeError);
+});
+
+test('the flow graph rejects cycles and generates native branches without production debug handlers',()=>{
+  const event={target:'e',on:'click',flow:'common',success:[],failure:[],steps:[{kind:'reuse',target:'common'}]};
+  const model={sources:[],bindings:[],events:[event]};
+  assert.throws(()=>emit(model),/循环/);
+  event.on='nb:update';
+  event.steps=[{kind:'notify',event:event.on,target:'e'}];
+  assert.throws(()=>emit(model),/循环/);
+  event.steps=[{kind:'if',tests:[{value:'$event.amount',op:'greater',right:'1'}],
+    then:[{kind:'switch',value:'$event.type',cases:[{value:'ok',steps:[{kind:'stop'}]}],otherwise:[]}],otherwise:[]}];
+  const source=emit(model);
+  assert.deepEqual(parseModule(source).model,model);
+  assert.doesNotMatch(source,/pauseStep|step-control|执行时间/);
+  assert.match(source,/switch \(String\(read\(event\?\.detail/);
 });

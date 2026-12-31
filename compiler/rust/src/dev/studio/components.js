@@ -22,8 +22,8 @@ function check(type,value){
 export async function extract({n,source,model,ask,field,relative,key}){
   const part=model.nodes.filter(d=>d.tag && d.start>=n.start && d.end<=n.end);
   if(part.some(d=>d.locked || d.invalid || ['style','script','nb-layout','nb-use'].includes(d.tag) ||
-    Object.keys(d.attrs).some(k=>/^(src|href|srcset|poster|action|id|for|form|list|on\w+)$/.test(k))) || /url\(|\{\{/.test(source)){
-    throw new Error('含有脚本、ID、动态内容或路径的片段请在源码中提取');
+    Object.keys(d.attrs).some(k=>/^(src|href|srcset|poster|action|on\w+)$/.test(k))) || /url\(|\{\{/.test(source)){
+    throw new Error('含有脚本、动态内容或路径的片段请在源码中提取');
   }
   const path=field('components/'+n.tag+'.html');
   const inputs=[labelled('组件路径',path),node('p','','留空保留原文。参数默认值用于新实例，类型偏好保存在此浏览器。')];
@@ -51,6 +51,22 @@ export async function extract({n,source,model,ask,field,relative,key}){
   const entry=path.value.trim();
   if(!file.test(entry))throw new Error('请使用 components/ 下的 HTML 路径');
   const defaults=Object.create(null),params=Object.create(null),edits=[],slots=[];
+  // Keep instance IDs stable so external bindings and scripts stay connected.
+  const ids=new Map();
+  for(const d of part){
+    const id=d.attrs.id?.value;
+    if(!id)continue;
+    if(!/^[\w-]+$/.test(id) || model.ids.filter(v=>v===id).length!==1)throw new Error('请先检查元素 ID · '+id);
+    const k='element-id-'+(ids.size+1);
+    ids.set(id,'{{nb:'+k+'}}');
+    params[k]=id;
+    defaults[k]={type:'id',value:id};
+  }
+  for(const d of part)for(const [key,a] of Object.entries(d.attrs)){
+    if(!/^(id|for|form|list|headers|popovertarget|aria-(labelledby|describedby|controls|owns|details|errormessage|activedescendant|flowto))$/.test(key))continue;
+    const value=a.value.replace(/\S+/g,id=>ids.get(id) || id);
+    if(value!==a.value)edits.push({start:a.start-n.start,end:a.end-n.start,value:key+'="'+escape(value)+'"'});
+  }
   for(const {text,param,type,value,d} of fields){
     const k=param.value.trim();
     if(!k)continue;
@@ -133,10 +149,17 @@ export async function instance({t,n,cmd,entry,ask,field,relative,openFile,tabs,p
   const fields=new Map(),overrides=new Map();
   let defaults={};
   try{defaults=JSON.parse(localStorage.getItem(key+'-params-'+entry) || '{}') || {};}catch{}
+  const taken=new Set((await scan(raw)).ids);
   for(const k of names){
     if(k==='src')throw new Error('无效的参数名 src');
     const {type,value}=defaults[k] || {};
-    const original=n?.attrs[k]?.value ?? value ?? '';
+    let original=n?.attrs[k]?.value ?? value ?? '';
+    if(/^element-id-\d+$/.test(k) && !n){
+      const prefix=original || k;
+      let i=2;
+      while(!original || taken.has(original) || raw.includes('"'+original+'"') || raw.includes("'"+original+"'"))original=prefix+'-'+i++;
+      taken.add(original);
+    }
     const input=type==='boolean'?choose(k,{true:'true',false:'false'},original,()=>{}):field(original);
     input.required=false;
     if(type==='number'){input.type='number';input.step='any';}
@@ -174,6 +197,7 @@ export async function instance({t,n,cmd,entry,ask,field,relative,openFile,tabs,p
   for(const [k,{input,type}] of fields){
     const value=params[k]=input.value;
     check(type,value);
+    if(/^element-id-\d+$/.test(k) && (!/^[\w-]+$/.test(value) || n && n.attrs[k]?.value!==value || !n && (raw.includes('"'+value+'"') || raw.includes("'"+value+"'"))))throw new Error('请保留原 ID 或为新实例设置唯一 ID');
     if(n && n.attrs[k]?.value!==value){
       const a=attribute(n,k,value,raw);
       if(!value)a.value=(n.attrs[k]?'':' ')+k+'=""';

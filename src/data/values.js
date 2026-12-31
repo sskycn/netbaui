@@ -28,6 +28,32 @@ function fixed(d, places, divisor, rounding) {
   const digits = String(q).padStart(places + 1, '0');
   return (d.n < 0n && q ? '-' : '') + (places ? digits.slice(0, -places) + '.' + digits.slice(-places) : digits);
 }
+// Canonical keys never replace the value the user entered.
+export function decimalKey(value) {
+  const d = decimal(value);
+  if (!d) throw new TypeError('Invalid decimal');
+  while (d.scale && d.n % 10n === 0n) {
+    d.n /= 10n;
+    d.scale--;
+  }
+  return d.n + ':' + d.scale;
+}
+
+// Add and remove unrounded coefficients. Round only for display.
+export function decimalTotal(places, rounding) {
+  let total = {n:0n, scale:0};
+  return {
+    add(value, sign = 1) {
+      if (value == null || value === '') return;
+      const d = decimal(value);
+      if (!d) throw new TypeError('Invalid decimal');
+      const scale = Math.max(total.scale, d.scale);
+      total = {n:align(total, scale) + BigInt(sign) * align(d, scale), scale};
+    },
+    text() { return fixed(total, places, 1, rounding); }
+  };
+}
+
 export function aggregate(values, op, { precision, rounding, exact, invalid } = {}) {
   if (op === 'count') return values.length;
   let result, count = 0;
@@ -179,23 +205,41 @@ export function formatted(v, b) {
 }
 
 // Keep the product exact until the caller selects a display or settlement scale.
-export function product(a, b, places) {
+export function product(a, b, places, rounding) {
   const left = decimal(a), right = decimal(b);
   if (!left || !right) throw new TypeError('Invalid decimal factor');
   const scale = left.scale + right.scale;
-  return fixed({n:left.n * right.n, scale}, places ?? scale, 1);
+  return fixed({n:left.n * right.n, scale}, places ?? scale, 1, rounding);
 }
 
 // Shared by typed page computations and editable detail columns.
-export function calculate(op, left, right, precision) {
+export function calculate(op, left, right, precision, rounding) {
+  if (op === 'coalesce') return left == null || left === '' ? right : left;
+  if (op === 'concat') return String(left ?? '') + String(right ?? '');
+  if (op === 'trim') return String(left ?? '').trim();
+  if (op === 'date') {
+    const value = String(left).slice(0,10);
+    if (!validDate(value)) throw new TypeError('Invalid date');
+    return value;
+  }
+  if (op === 'round') {
+    const d = decimal(left);
+    if (!d) throw new TypeError('Invalid decimal');
+    return fixed(d, precision ?? 2, 1, rounding);
+  }
   if (op === 'copy') return left;
-  if (op === 'multiply') return product(left, right, precision);
+  if (op === 'multiply') return product(left, right, precision, rounding);
   const a = decimal(left), b = decimal(right);
   if (!a || !b) throw new TypeError('Expected two decimal values');
+  if (op === 'divide' || op === 'percent') {
+    if (!b.n) throw new RangeError('Division by zero');
+    const n = a.n * 10n ** BigInt(b.scale) * (op === 'percent' ? 100n : 1n);
+    return fixed({n:b.n < 0n ? -n : n, scale:a.scale}, precision ?? 2, b.n < 0n ? -b.n : b.n, rounding);
+  }
   if (op === 'less') return numeric(a,b) < 0;
   if (op === 'equal') return numeric(a,b) === 0;
   if (!['add','subtract'].includes(op)) throw new TypeError('Unknown calculation');
   const scale = Math.max(a.scale,b.scale);
   const n = align(a,scale) + (op === 'add' ? 1n : -1n) * align(b,scale);
-  return fixed({n,scale}, precision ?? scale, 1);
+  return fixed({n,scale}, precision ?? scale, 1, rounding);
 }

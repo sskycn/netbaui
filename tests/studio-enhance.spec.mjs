@@ -263,3 +263,46 @@ test('source shortcuts and version recovery never apply projected text',async({p
   await expect(code).toHaveValue(previous);
   expect(readFileSync(entry(cwd),'utf8')).toBe(raw);
 }));
+
+test('extracting an interactive selection preserves instance identifiers and label references',async({page})=>minimal(async(studio,app,cwd)=>{
+  const file=join(cwd,'src/pages/index.html');
+  const before='<!doctype html><html><head><title>Item</title></head><body><article id="edit"><label for="qty">Qty</label><input id="qty"></article></body></html>';
+  writeFileSync(file,before);
+  await page.goto(studio+'workbench');
+  const frame=page.frameLocator('#canvas');
+  await frame.locator('#edit').click({position:{x:3,y:3}});
+  await page.locator('#inspect').getByText('提取组件').click();
+  await dialog(page).click();
+  await expect(page.locator('#dirty')).toHaveText('2 个文件未保存');
+  await page.locator('#save').click();
+  await dialog(page).click();
+  await expect(page.locator('#dirty')).toHaveText('已保存');
+  await page.locator('#build').click();
+  await expect(page.locator('#log')).toContainText('构建完成');
+  await page.goto(app+'index.html');
+  await expect(page.locator('article#edit #qty')).toHaveCount(1);
+  await page.locator('label').click();
+  await expect(page.locator('#qty')).toBeFocused();
+}));
+
+test('marquee selection and library favorites survive a panel change',async({page})=>minimal(async(studio,app,cwd)=>{
+  writeFileSync(entry(cwd),documentText('<section style="padding:32px"><button>One</button> <button>Two</button></section>'));
+  await page.goto(studio+'workbench');
+  const frame=page.frameLocator('#canvas');
+  await expect(frame.locator('button')).toHaveCount(2);
+  const first=await frame.locator('button').first().boundingBox();
+  const last=await frame.locator('button').last().boundingBox();
+  await page.keyboard.down('Shift');
+  await page.mouse.move(first.x-10,first.y-10);
+  await page.mouse.down();
+  await page.mouse.move(last.x+last.width+10,last.y+last.height+10,{steps:5});
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect(frame.locator('button[data-selected]')).toHaveCount(2);
+  const star=page.getByRole('button',{name:'收藏 明细表',exact:true});
+  await star.click();
+  await page.locator('[data-pane=files]').click();
+  await page.locator('[data-pane=library]').click();
+  await expect(star).toHaveAttribute('aria-pressed','true');
+  await star.click();
+}));

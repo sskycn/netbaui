@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from ledger import execute, initialize, transaction
+from ledger import execute, initialize, transaction, reconcile
 
 
 def derive(password, salt):
@@ -34,6 +34,8 @@ def digest(token):
 
 
 class Handler(BaseHTTPRequestHandler):
+    execute = staticmethod(execute)
+
     def send(self, status, value=None, mime='application/json', headers=()):
         data = b'' if value is None else value if isinstance(value, bytes) else json.dumps(value).encode()
         self.send_response(status)
@@ -99,22 +101,25 @@ class Handler(BaseHTTPRequestHandler):
                     status, result = 204, None
                 else:
                     query = {k: v[0] for k, v in parse_qs(url.query).items()}
-                    status, result = execute(db, *account, path[5:], self.command, body, query)
+                    status, result = self.execute(db, *account, path[5:], self.command, body, query)
         except (sqlite3.IntegrityError, TypeError, ValueError, OverflowError, InvalidOperation, KeyError):
             return self.send(422, {'errors':{'name':'请检查名称、分类、价格及可用库存'}})
         except sqlite3.OperationalError:
             return self.send(503)
         # Never send a successful response until the transaction has committed.
-        self.send(status, result)
+        legacy = path == '/api/orders' and self.command == 'GET' and not url.query and status == 200
+        headers = [('Link', '</api/orders?view=migration>; rel="deprecation"'),
+                   ('X-Order-View', 'legacy-full')] if legacy else ()
+        self.send(status, result, headers=headers)
 
     do_GET = do_POST = do_PATCH = do_DELETE = dispatch
 
 
-def serve(database, root, port):
+def serve(database, root, port, handler=Handler):
     root = root.resolve()
     if not (root/'index.html').is_file() or root in database.resolve().parents:
         raise ValueError('Specify a compiled release directory separate from the private database')
-    server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    server = ThreadingHTTPServer(('127.0.0.1', port), handler)
     server.database = database
     server.assets = {'/' + p.relative_to(root).as_posix():p for p in root.rglob('*')
                      if p.is_file() and p.suffix in ('.html', '.js', '.css', '.svg', '.webp', '.png', '.woff2')
@@ -129,11 +134,15 @@ if __name__ == '__main__':
     parser.add_argument('--root', type=Path, default=Path('release-server'))
     parser.add_argument('--port', type=int, default=8080)
     parser.add_argument('--account')
+    parser.add_argument('--totals', choices=('check','rebuild'))
     parser.add_argument('--role', choices=('admin', 'clerk', 'viewer'), default='viewer')
     args = parser.parse_args()
     os.umask(0o077)
     initialize(args.db)
-    if args.account:
+    if args.totals:
+        with transaction(args.db, args.totals == 'rebuild') as db:
+            print('Verified groups:', reconcile(db, args.totals == 'rebuild'))
+    elif args.account:
         create_account(args.db, args.account, args.role, getpass.getpass())
     else:
         serve(args.db, args.root, args.port)

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>登录 · 采购工作台</title>
+  <link rel="stylesheet" href="./desk.css">
+</head>
+<body>
+  <main class="login"><section>
+    <h1>登录采购工作台</h1>
+    <form method="post" action="/api/login">
+      <label>账号<input name="username" required autocomplete="username"></label>
+      <label>密码<input name="password" type="password" required autocomplete="current-password"></label>
+      <button class="primary">登录</button>
+    </form>
+  </section></main>
+</body>
+</html>

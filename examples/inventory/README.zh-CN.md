@@ -27,3 +27,11 @@ python3 server.py --db ./private.sqlite --root /path/to/project/release-server
 单据主表使用 `GET /api/orders?view=page&page=1&limit=20`，返回 `items` 和 `total`，每页最多 200 条。`kind=sale` 和 `kind=purchase` 分别筛选销售与采购，`q` 匹配单号或往来单位，`from` 与 `to` 按 ISO 日期筛选，包含首尾两天。`view=detail&id=42` 按需读取明细，`view=summary` 返回筛选范围内的分类汇总。为保护原来在浏览器汇总的旧报表，无参数旧接口仍返回全集。大数据项目应使用显式视图。库存报表分别读取 `/api/stock?view=summary` 和当前商品页。已有数据库在首次启动时回填单据索引。
 
 浏览器按来源、账号和页面将单据保存在 IndexedDB。已登录的客户端随单据附带账号标识以发现其他标签切换账号，权限由服务端会话校验。回执的 `business` 来自原始请求，包括操作类型、供应商、各行商品编号、数量和价格。收到 409 或查到内容不符的回执时，单据保持锁定。可在列表中核对未确认单据，其他业务可新建单据。不要把未确认的交易换编号重新录入。在仓库示例目录运行 `python3 -B benchmark.py`，可在临时库中测量 10 万张真实过账记录。
+
+## 冲突核对与旧版迁移
+
+发生冲突时，比较原单与回执，向业务方核对实际过账结果，再勾选确认。可仅归档原单，也可归档并复制成新的可编辑草稿。两项写入共用一个 IndexedDB 事务。新草稿不携带旧请求标识，不会自动发送。未经核对再次提交仍可能造成重复业务。
+
+旧版无参数 `GET /api/orders` 保留全量结果，通过 `X-Order-View: legacy-full` 和 Link 提示迁移。先用 `?view=migration` 预览总数与页数，再将列表切换到 `view=page`、明细切换到 `view=detail&id=…`，汇总改用 `view=summary` 或 `view=categories`。跨分类单据在各分类分别计一次，金额只计对应行。缺少分类快照的历史行归入“未记录分类”。按日期和类型使用事务内更新的日汇总，关键词筛选可能扫描历史单据。
+
+升级前请备份数据库。首次启动会补齐历史汇总。`python3 server.py --db ledger.sqlite --totals check` 逐单核对回执和汇总，显式使用 `--totals rebuild` 可在单一事务中修复汇总，不改库存或回执。`python3 -B benchmark.py` 用临时数据库验证十万笔过账。

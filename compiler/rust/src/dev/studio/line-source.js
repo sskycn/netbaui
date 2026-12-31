@@ -44,7 +44,7 @@ export const journalSource=`export async function openJournal(scope, signal) {
     sessionStorage.setItem(pointer, key);
     return docs;
   }
-  function write(record) {
+  function write(record, copy) {
     const value = structuredClone(record);
     const next = value ? crypto.randomUUID() : undefined;
     if (value && !value.requestId) {
@@ -60,6 +60,7 @@ export const journalSource=`export async function openJournal(scope, signal) {
       tx.onabort = () => reject(tx.error || new Error('单据已在其他窗口变更，请重新载入核对'));
       req.onsuccess = () => {
         if (req.result?.version !== version || (req.result && req.result.scope !== scope)) return tx.abort();
+        if (copy) store.add(copy);
         if (value) store.put({key,scope,version:next,time:Date.now(),record:value});
         else store.delete(key);
       };
@@ -72,7 +73,16 @@ export const journalSource=`export async function openJournal(scope, signal) {
       };
     }));
   }
-  return {select, list, write, read:() => saved, flush:() => flushed, current:() => key};
+  async function archive(duplicate) {
+    await flushed;
+    if (!saved?.conflict || saved.archived) throw new Error('请选择待核对的冲突单据');
+    const copy = duplicate ? {key:crypto.randomUUID(),scope,version:crypto.randomUUID(),time:Date.now(),
+      record:{draft:saved.draft, copiedFrom:saved.requestId}} : null;
+    write({...saved,archived:Date.now(),copy:copy?.key}, copy);
+    await flushed;
+    return copy?.key || key;
+  }
+  return {select, list, write, archive, read:() => saved, flush:() => flushed, current:() => key};
 }
 `;
 export const linesSource=guarded=>`import {convert, compareField} from '@netba/ui/dist/data/values.js';
@@ -93,9 +103,17 @@ function controls() {
   el('submit').disabled = busy || ticket?.conflicted;
   el('blank').disabled = el('drafts').disabled = busy;
   el('submit').textContent = ticket?.busy ? '正在提交…' : locked ? '重试原单' : '确认过账';
-  el('receipt').hidden = !locked || el('submit').hidden;
+  const data = book?.read();
+  el('receipt').hidden = !locked || el('submit').hidden || !!data?.archived;
+  if (el('review')) el('review').hidden = !data?.conflict;
+  if (data?.conflict && el('review')) {
+    el('compare').textContent = data.difference || '请先查询回执。编号可能被其他账号使用，请向业务方核实。';
+    for (const id of ['archive','copy']) el(id).disabled = busy || !!data.archived || !el('checked').checked;
+    el('checked').disabled = busy || !!data.archived;
+  }
   el('receipt').disabled = busy;
-  if (!blocked) el('pending').textContent = !locked ? '' : ticket.conflicted ? '单据冲突，保留原单，请核对回执 · ' + ticket.pendingId :
+  if (!blocked) el('pending').textContent = data?.archived ? '已归档 · ' + data.requestId :
+    !locked ? '' : ticket.conflicted ? '单据冲突，保留原单，请核对回执 · ' + ticket.pendingId :
     ticket.busy ? '正在过账，请勿重复提交' : '结果待确认，请查询或按原请求重试 · ' + ticket.pendingId;
 }
 function problem(error) {
@@ -106,7 +124,7 @@ function problem(error) {
 function choices(docs) {
   const menu = el('drafts');
   const options = docs.map(({key,record,time}) => new Option(
-    (record.conflict ? '冲突' : record.requestId ? '待确认' : '草稿') + ' · ' + new Date(time).toLocaleString() +
+    (record.archived ? '已归档' : record.conflict ? '冲突' : record.requestId ? '待确认' : '草稿') + ' · ' + new Date(time).toLocaleString() +
     ' · ' + (record.requestId || record.draft.lines?.[0]?.name || '未命名'), key));
   if (!docs.some(d => d.key === book.current())) options.unshift(new Option('新单据',book.current()));
   menu.replaceChildren(...options);
@@ -139,6 +157,7 @@ export async function restore({get, set, signal}) {
     checking = true;
     controls();
     try {
+      if (el('checked')) el('checked').checked = false;
       choices(await book.select(id));
       ticket = submission({...book, id:() => crypto.randomUUID()});
       const saved = ticket.restore();
@@ -174,6 +193,17 @@ export async function restore({get, set, signal}) {
   el('lines').addEventListener('nb:change', store, {signal});
   el('supplier')?.addEventListener('change', store, {signal});
   el('drafts').addEventListener('change', event => select(event.target.value), {signal});
+  el('checked')?.addEventListener('change', controls, {signal});
+  for (const id of ['archive','copy']) el(id)?.addEventListener('click', async () => {
+    if (blocked || checking || !el('checked').checked || el(id).disabled) return;
+    checking = true;
+    controls();
+    try {
+      const key = await book.archive(id === 'copy');
+      checking = false;
+      await select(key);
+    } catch (error) { problem(error); }
+  }, {signal});
   el('blank').addEventListener('click', () => select(''), {signal});
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); }, {signal});
   window.addEventListener('focus', () => book.list().then(choices, problem), {signal});
@@ -245,8 +275,26 @@ export async function confirmed({get,set}) {
 }
 export function query() {
   if (!ticket.pendingId || ticket.busy || checking) throw new Error('暂时无法查询');
+  if (el('checked')) el('checked').checked = false;
   checking = true;
   controls();
+}
+function differences(row, draft) {
+  const value = row?.business || row;
+  if (!value || !Array.isArray(value.lines)) return '回执内容不完整，请人工核查';
+  const lines = ['字段 · 原单 → 服务端'];
+  function compare(label, a, b, price = false) {
+    if (a === b || (price && a != null && b != null && compareField('decimal')(a,b) === 0)) return;
+    lines.push(label + ' · ' + (a ?? '缺失') + ' → ' + (b ?? '缺失'));
+  }
+  compare('类型',draft.kind,value.kind);
+  compare('供应商',String(draft.supplier ?? ''),String(value.supplier ?? ''));
+  for (let i=0; i<Math.max(value.lines.length,draft.lines.length); i++) {
+    for (const [field,label] of [['id','商品'],['qty','数量'],['price','单价']]) {
+      compare('第 ' + (i+1) + ' 行 ' + label,draft.lines[i]?.[field],value.lines[i]?.[field],field==='price');
+    }
+  }
+  return lines.join('\\n');
 }
 function matches(row, draft) {
   const value = row.business || row;
@@ -263,7 +311,9 @@ export async function reconcile(context) {
   const rows = context.result?.filter(row => row.requestId === ticket.pendingId);
   if (!rows?.length) throw new Error('未查到确认回执，请稍后查询或重试原单');
   if (rows.length !== 1 || !matches(rows[0], book.read().draft)) {
+    const difference = rows.length === 1 ? differences(rows[0],book.read().draft) : '同一编号存在多条回执';
     ticket.finish(ticket.pendingId, 'conflict');
+    book.write({...book.read(), conflict:true, difference});
     await persist();
     throw new Error('回执与原单内容冲突');
   }

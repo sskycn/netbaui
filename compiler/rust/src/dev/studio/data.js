@@ -10,39 +10,9 @@ const testEnv=new Map(),scenes=new Map();
 const types={'':'自动识别',number:'数值',decimal:'精确十进制',string:'字符串',date:'日期',boolean:'布尔值',natural:'自然排序'};
 const sourceKinds={state:'页面变量',json:'静态 JSON',api:'API 请求',derived:'计算 / 转换',route:'动态路由',query:'查询参数',path:'路径参数',rendered:'页面初始 JSON',shared:'应用 State',resource:'项目 Resource'};
 const bindingKinds={text:'文本',meter:'数值指示器',value:'表单双向值',form:'表单回填',repeat:'重复表单行',src:'图片',href:'链接',show:'条件显示',attr:'属性',style:'样式',list:'循环 / 菜单',options:'选择项',table:'数据表格',treeTable:'树形表格',details:'可编辑明细表',loading:'加载中',empty:'空数据',error:'错误',retry:'重试按钮'};
-const actionKinds={set:'设置变量',parallel:'并行读取',request:'调用接口',refresh:'刷新数据',cancel:'取消请求',validate:'表单校验',open:'打开弹窗',close:'关闭弹窗',message:'消息提示',navigate:'跳转页面',call:'JS / TS 函数'};
+import {eventForm} from './flow.js';
 const methods=Object.fromEntries(['GET','POST','PUT','PATCH','DELETE'].map(v=>[v,v]));
-const btn=(title,run)=>{
-  const el=node('button','',title);
-  el.type='button';
-  el.onclick=run;
-  return el;
-};
-function group(label){
-  const d=node('details','');
-  d.append(node('summary','',label));
-  return d;
-}
-function input(parent,label,value='',placeholder='',type='text'){
-  const el=node(type==='json'?'textarea':'input','');
-  if(type!=='json')el.type=type;
-  el.value=value;
-  el.placeholder=placeholder;
-  el.autocomplete='off';
-  el.setAttribute('aria-label',label);
-  parent.append(labelled(label,el));
-  return el;
-}
-function select(parent,label,items,v,callback=()=>{}){
-  const el=choose(label,items,v ?? Object.keys(items)[0],callback);
-  parent.append(labelled(label,el));
-  return el;
-}
-function json(parent,label,v,hint='{}'){
-  return input(parent,label,v===undefined?'':JSON.stringify(v,null,2),hint,'json');
-}
-const parse=el=>el.value.trim()?JSON.parse(el.value):undefined;
-const clean=object=>Object.fromEntries(Object.entries(object).filter(([,v])=>v!==undefined && v!==''));
+import {btn,group,input,select,json,parse,clean} from './data-ui.js';
 function redacted(data){
   return JSON.stringify(data,(key,value)=>secret.test(key)?'***':value,2);
 }
@@ -193,7 +163,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
         side.append(b);
       }
       const add=btn('+ '+label,()=>open(items));
-      add.disabled=items!==sources && !target;
+      add.disabled=items!==sources && !target && !doc.ids.length;
       side.append(add);
     }
     const link=node('a','','OpenAPI / CRUD ↗');
@@ -207,14 +177,17 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
     editor.replaceChildren();
     selected=item;
     list();
-    const read=items===sources?sourceForm(item || {}):items===bindings?bindingForm(item || {target}):eventForm(item || {target});
+    const dest=items!==sources && !item && !target?select(editor,'目标元素',Object.fromEntries(doc.ids.filter(id=>doc.ids.indexOf(id)===doc.ids.lastIndexOf(id)).map(id=>[id,id]))):null;
+    const subject={target:target || dest?.value};
+    const read=items===sources?sourceForm(item || {}):items===bindings?bindingForm(item || subject):eventForm(editor,item || subject,sources,events,choices);
     save=()=>{
       const value=read();
+      if(dest)value.target=dest.value;
       const key=items===sources?'sources':items===events?'events':'bindings';
       const proposed={...model,[key]:item?items.map(v=>v===item?value:v):[...items,value]};
       validate(proposed);
       if(items===bindings){
-        const el=value.target===target?n:doc.nodes.find(el=>el.attrs?.id?.value===value.target);
+        const el=n && value.target===target?n:doc.nodes.find(el=>el.attrs?.id?.value===value.target);
         const tags={meter:['meter','progress'],options:['select'],table:['table'],treeTable:['table'],details:['table'],repeat:['form'],form:['form'],src:['img','source'],href:['a','area'],value:['input','textarea','select']};
         if(!el || el.locked || tags[value.kind] && !tags[value.kind].includes(el.tag))throw new Error('元素不支持此绑定，请核对目标与类型');
         if(value.fieldsFrom && doc.nodes.some(item=>item.start>el.start && item.end<el.end && ['input','select','textarea'].includes(item.tag)))throw new Error('动态表单需要无输入控件的表单');
@@ -270,25 +243,48 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
         box.append(totals);
         const math=group('表达式 · 金额与条件');
         math.open=!!s.expression;
-        const expression=select(math,'运算',{ '':'不计算',multiply:'× 乘',add:'+ 加',subtract:'− 减',less:'< 小于',equal:'= 等于'},s.expression);
+        const functions={multiply:'× 乘',add:'+ 加',subtract:'− 减',divide:'÷ 除',percent:'百分比',round:'舍入',less:'< 小于',equal:'= 等于',coalesce:'空值替代',trim:'去除首尾空白',concat:'拼接文字',date:'日期部分'};
+        const expression=select(math,'运算',{'':'不计算',...functions},s.expression);
+        math.append(node('p','hint','左值取上一步结果。除法和百分比默认保留 2 位，舍入方式沿用统计设置。'));
         const operand=input(math,'右值',s.operand,'例如 0.85 或 $order.discount');
         const pick=select(math,'引用变量',{'':'手动输入',...choices()},'',id=>{if(id){operand.value='$'+id;preview();}pick.value='';});
         const example=node('output','hint');
-        math.append(example);
+        const pipeline=new Set();
+        const more=btn('追加运算',()=>{term({});preview();});
+        math.append(more,example);
+        function term(op){
+          const line=node('div','step-line');
+          const fn=select(line,'追加函数',functions,op.expression);
+          const value=input(line,'追加右值',op.operand,'例如 100 或 $source.value');
+          const read=()=>({expression:fn.value,operand:value.value});
+          line.oninput=preview;
+          line.append(btn('移除运算',()=>{pipeline.delete(read);line.remove();preview();}));
+          math.insertBefore(line,more);
+          pipeline.add(read);
+        }
+        for(const op of s.pipeline || [])term(op);
         function preview(){
           const sample=(key,p)=>{
             const value=sources.find(v=>v.name===key)?.value ?? samples.get(sampleKey(entry,key));
             return p?p.split('.').reduce((row,k)=>row?.[k],value):value;
           };
           if(!expression.value){example.textContent='将上方计算结果作为左值';return;}
-          const [id,...keys]=operand.value.slice(1).split('.');
-          const a=sample(from.value,path.value),b=operand.value.startsWith('$')?sample(id,keys.join('.')):operand.value;
+          let a=sample(from.value,path.value),step=0;
           try{
-            example.textContent=a==null || b==null || compute.value!=='raw'?'运行时计算 · 在数据调试中查看':
-              '预览 · '+calculate(expression.value,a,b,precision.value===''?undefined:+precision.value);
-          }catch{example.textContent='请检查数值、字段路径和精度';}
+            for(const op of [{expression:expression.value,operand:operand.value},...[...pipeline].map(fn=>fn())]){
+              step++;
+              const [id,...keys]=(op.operand || '').slice(1).split('.');
+              const b=op.operand?.startsWith('$')?sample(id,keys.join('.')):op.operand;
+              if(compute.value!=='raw' || a===undefined || b===undefined && !['trim','round','date'].includes(op.expression)){
+                example.textContent='运行时计算 · 在数据调试中查看';return;
+              }
+              a=calculate(op.expression,a,b,precision.value===''?undefined:+precision.value,rounding.value);
+            }
+            const type=typeof a==='boolean'?'布尔': ['trim','date','concat'].includes([...pipeline].at(-1)?.().expression || expression.value)?'文本':'十进制';
+            example.textContent='预览 · '+a+' · '+type;
+          }catch(err){example.textContent='第 '+step+' 步 · '+err.message;}
         }
-        for(const el of [from,path,compute,expression,operand,precision])el.addEventListener('input',preview);
+        for(const el of [from,path,compute,expression,operand,precision,rounding])el.addEventListener('input',preview);
         preview();
         box.append(math);
         const groupBox=group('过滤、排序、分页和投影');
@@ -318,7 +314,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
         const page=input(groupBox,'页码',s.page,'$page');
         const project=input(groupBox,'提取列',s.select,'price');
         box.append(groupBox);
-        read=()=>({from:from.value,path:path.value,compute:compute.value,expression:expression.value,operand:expression.value?operand.value.trim():undefined,filter:filter.value,filterValue:filterValue.value,
+        read=()=>({from:from.value,path:path.value,compute:compute.value,expression:expression.value,pipeline:expression.value && pipeline.size?[...pipeline].map(fn=>fn()):undefined,operand:expression.value?operand.value:undefined,filter:filter.value,filterValue:filterValue.value,
           equal:equal.value==='equal' || undefined,sort:sort.value,desc:direction.value==='desc',sortType:sortType.value,nulls:sort.value?nulls.value:undefined,
           order:order.length?order.map(fn=>fn()):undefined,size:+size.value || undefined,page:page.value,select:project.value,
           beforePage:range.value==='all' || undefined,precision:precision.value===''?undefined:+precision.value,
@@ -651,7 +647,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
     const path=input(editor,'绑定路径',b.path,'留空表示整个值');
     const types=node('div',''),tree=node('div','field-tree');
     editor.append(types,tree);
-    let key,label,selection,rowKey,parentKey,equals,fieldsFrom,search,pagination,fixed,columns;
+    let key,label,selection,record,rowKey,parentKey,equals,fieldsFrom,search,pagination,fixed,columns;
     const extra=group('字典映射与关联查询');
     const dictionary=json(extra,'字典映射',b.dictionary,'{"1":"上架","0":"下架"}');
     const lookup=select(extra,'关联数据源',{'':'无',...choices()},b.lookup,draw);
@@ -697,6 +693,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
         path.oninput();
       }
       selection=type.value==='table'?select(types,'主表选中行写入',{'':'无',...Object.fromEntries(sources.filter(s=>['state','shared','query'].includes(s.type)).map(s=>[s.name,s.name]))},b.selection):null;
+      record=selection?select(types,'选中内容',{key:'行键',record:'完整记录'},b.record?'record':'key'):null;
       rowKey=selection || type.value==='treeTable'?input(types,'主表行键',b.rowKey || 'id'):null;
       parentKey=type.value==='treeTable'?input(types,'父级行键',b.parentKey || 'parentId'):null;
       if(selection){
@@ -712,7 +709,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
       const caption=({details:'名称、数量、单价字段',attr:'属性名称',style:'样式属性',table:'列字段',treeTable:'列字段',repeat:'重复字段',list:'链接字段',options:'值字段'})[type.value];
       key=caption || lookup.value?input(types,caption || '关联键',b.key,['table','repeat'].includes(type.value)?'id,name,price':'id'):null;
       if(fixed && !key.value)key.value='name,qty,price';
-      if(fixed)columns=columnForm(types,b.columns);
+      if(fixed)columns=columnForm(types,b.columns,choices());
       label=collection || lookup.value?input(types,'显示字段',b.label,'name'):null;
     }
     draw();
@@ -720,63 +717,12 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
       ...(['text','attr'].includes(type.value)?{format:format.value,fallback:fallback.value,precision:format.value==='amount'?+precision.value:undefined}:{}),
       ...(fixed?{fixed:fixed.value==='on',precision:+precision.value,label:b.label,columns:columns()}:{}),
       ...(selection?{search:search.value==='off'?false:undefined,pagination:pagination.value==='off'?false:undefined,labels:b.labels}:{}),
-      selection:selection?.value,rowKey:selection?.value || parentKey?rowKey.value:undefined,parentKey:parentKey?.value,equals:equals?.value,
+      selection:selection?.value,record:selection?.value && record.value==='record' || undefined,rowKey:selection?.value || parentKey?rowKey.value:undefined,parentKey:parentKey?.value,equals:equals?.value,
       fieldsFrom:fieldsFrom?.value,writeBack:['repeat','form'].includes(type.value) && writeBack.value==='on' || undefined});
   }
-  function eventForm(e){
-    editor.append(node('h3','',e.target+' · 事件与动作'));
-    const on=select(editor,'触发事件',{click:'点击',input:'输入',change:'选择 / 修改',submit:'提交',load:'页面加载','nb:change':'组件变更','nb:selectionchange':'表格选择'},e.on);
-    const policy=select(editor,'并发策略',{parallel:'Parallel · 并行',latest:'Latest · 保留最新',ignore:'Ignore · 忽略重复',queue:'Queue · 排队'},e.policy || (e.on==='submit'?'ignore':'parallel'));
-    const when=select(editor,'执行条件',{'':'始终执行',...choices()},e.when);
-    editor.append(node('p','','按顺序等待每个动作。可输入 $input、$变量名、$result 或 $result.字段。'));
-    const groups={};
-    for(const [groupKey,title] of [['steps','执行'],['success','成功'],['failure','失败']]){
-      const holder=group(title),steps=groups[groupKey]=[];
-      function add(a={}){
-        const line=node('div','step-line');
-        const kind=select(line,'动作',actionKinds,a.kind,draw);
-        const data=node('div','');
-        let target,arg;
-        const condition=group('步骤条件');
-        const when=select(condition,'检查变量',{'':'总是执行',...choices()},a.when);
-        const test=select(condition,'分支',{yes:'条件成立时',no:'条件不成立时'},a.unless?'no':'yes');
-        condition.open=!!a.when;
-        function draw(){
-          data.replaceChildren();
-          const type=kind.value;
-          if(type==='parallel'){
-            target=arg=null;
-            data.append(node('p','hint','同时刷新所选 GET，全部结束后继续。结果按选择器中的顺序排列。'));
-            for(const s of sources.filter(s=>s.type==='api' && s.method==='GET')){
-              const input=node('input','');
-              input.type='checkbox';input.value=s.name;input.checked=!!a.targets?.includes(s.name);
-              data.append(labelled(s.name,input));
-            }
-            return;
-          }
-          const source=['request','refresh','cancel','set'].includes(type);
-          target=source?select(data,'目标数据源',choices(),a.target):['message','navigate'].includes(type)?null:input(data,type==='call'?'模块路径':'元素 ID',a.target || (type==='call'?'':e.target));
-          arg=['message','navigate','call','set'].includes(type)?input(data,type==='call'?'导出函数':'动作值',a.value,type==='navigate'?'./detail.html?id={id}':'$input'):null;
-        }
-        draw();
-        const read=()=>clean({kind:kind.value,target:target?.value,value:arg?.value,when:when.value,unless:when.value && test.value==='no' || undefined,
-          targets:kind.value==='parallel'?[...data.querySelectorAll('input:checked')].map(el=>el.value):undefined,
-          lifetime:kind.value==='call'?a.lifetime:undefined,...(a.error && kind.value==='call'?{error:true}:{})});
-        steps.push(read);
-        line.append(data,condition,btn('移除',()=>{steps.splice(steps.indexOf(read),1);line.remove();}));
-        holder.insertBefore(line,append);
-      }
-      const append=btn('添加'+title+'动作',()=>add());
-      holder.append(append);
-      for(const a of e[groupKey] || (groupKey==='steps'?[{}]:[]))add(a);
-      holder.open=!!steps.length;
-      editor.append(holder);
-    }
-    return ()=>clean({target:e.target,on:on.value,policy:policy.value,when:when.value,...Object.fromEntries(Object.entries(groups).map(([k,steps])=>[k,steps.map(read=>read())]))});
-  }
-
   const matching=items=>items.find(item=>item.target===target);
   if(initial?.source && sources.some(s=>s.name===initial.source))open(sources,sources.find(s=>s.name===initial.source));
+  else if(events[initial?.event])open(events,events[initial.event]);
   else if(initial==='event')open(events,matching(events));
   else if(target && sources.length)open(bindings,matching(bindings));
   else open(sources,sources[0]);
@@ -813,7 +759,7 @@ export async function editData({tab,doc,n,tree,tabs,project,ask,commit,initial,r
   commit({entry,file,html:splice(before,changes),text,shared:modified && changed!==sharedBefore?{entry:catalogFile,file:shared,text:changed}:null});
 }
 
-function columnForm(parent,initial=[]){
+function columnForm(parent,initial=[],choices){
   const box=group('自定义明细列与汇总');
   box.append(node('p','hint','留空沿用三列。计算列按顺序引用前面的字段。每张子表绑定一个数组变量。'));
   const entries=new Set();
@@ -825,14 +771,24 @@ function columnForm(parent,initial=[]){
     const title=input(row,'列标题',c.label);
     const kind=select(row,'列类型',{string:'文本 / 选项',decimal:'精确金额',integer:'整数',date:'日期',boolean:'勾选',number:'数值'},c.kind);
     const options=input(row,'可选值',c.options?.join(','),'文本值，逗号分隔');
-    const op=select(row,'计算方式',{'':'录入',copy:'跟随字段',multiply:'乘',add:'加',subtract:'减'},c.op);
+    const op=select(row,'计算方式',{'':'录入',copy:'跟随字段',lookup:'关联回填',multiply:'乘',add:'加',subtract:'减',divide:'除',percent:'百分比'},c.op);
     const left=input(row,'来源字段',c.left),right=input(row,'第二字段',c.right);
+    const lookup=group('关联选择');
+    lookup.open=!!c.source;
+    const source=select(lookup,'选项数据源',{'':'未关联',...choices},c.source);
+    const optionKey=input(lookup,'选项键',c.optionKey,'id'),optionLabel=input(lookup,'选项文案',c.optionLabel,'name');
+    lookup.append(node('p','hint','可在后面的列选择关联回填，以此列为来源，第二字段填写接口属性名。'));
+    row.append(lookup);
     const atMost=input(row,'不超过字段',c.atMost);
+    const min=input(row,'最小值',c.min),max=input(row,'最大值',c.max);
+    const precision=input(row,'计算精度',c.precision,'沿用表格','number');
+    const rounding=select(row,'计算舍入',{half:'四舍五入',even:'中点取偶',truncate:'截断'},c.rounding);
     const flags=Object.entries({required:'必填',unique:'跨行唯一',total:'合计',readonly:'只读'}).map(([k,v])=>
       [k,select(row,v,{off:'否',on:'是'},c[k]?'on':'off')]);
     const read=()=>clean({...c,name:field.value.trim(),label:title.value.trim(),kind:kind.value,op:op.value,
       options:options.value?options.value.split(',').map(s=>s.trim()).filter(Boolean):undefined,
-      left:left.value.trim(),right:right.value.trim(),atMost:atMost.value.trim(),
+      left:left.value.trim(),right:right.value.trim(),source:source.value,optionKey:optionKey.value,optionLabel:optionLabel.value,atMost:atMost.value.trim(),min:min.value,max:max.value,precision:precision.value===''?undefined:Number(precision.value),
+      rounding:rounding.value==='half'?undefined:rounding.value,
       ...Object.fromEntries(flags.map(([key,el])=>[key,el.value==='on' || undefined]))});
     entries.add(read);
     row.append(btn('移除明细列',()=>{entries.delete(read);row.remove();}));

@@ -96,7 +96,7 @@
       <div id="inspect"></div>
     </aside>
   </main>
-  <section id="output" hidden><div class="heading"><h2>问题与构建信息</h2><button id="clear">清空</button><button id="hide-log" data-icon="close" aria-label="关闭信息"></button></div><div id="log"></div></section>
+  <section id="output" hidden><div class="heading"><h2>问题与构建信息</h2><div id="debug-actions" hidden><input id="trace-filter" type="search" aria-label="筛选调试记录" placeholder="组件、数据源或事件"><button id="pause-flow">暂停</button><button id="next-step">下一步</button><button id="resume-flow">继续</button></div><button id="clear">清空</button><button id="hide-log" data-icon="close" aria-label="关闭信息"></button></div><div id="log"></div></section>
   <footer><button id="console" data-icon="terminal">构建</button><button id="issues"></button><button disabled id="data-debug" title="临时构建并跟踪数据、状态与事件">数据调试</button><button id="diagnose" title="诊断当前草稿和构建产物">页面诊断</button><span role="status" id="status"></span><span class="push"></span><span id="cursor"></span><span id="dirty"></span><span>UTF-8</span></footer>
   <dialog id="modal"><form><div class="heading"><h2></h2><button type="button" data-icon="close" aria-label="取消"></button></div><div id="content"></div><div id="actions"></div></form></dialog>
 </body>

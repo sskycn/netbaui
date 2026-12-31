@@ -10,6 +10,7 @@ const lineFields=[column('name','商品'),number('qty','数量'),amount('price',
 const orderFields=[number('id','单号'),column('kind','单据类型'),column('date','日期'),column('partner','往来单位'),amount('total','金额')];
 const api=(name,fields)=>({method:'GET',url:'/api/'+name,fields,path:'items',group:'库存管理'});
 const contracts={
+  categoriesReport:api('orders',[column('category','分类'),column('kind','单据类型'),number('count','单数'),amount('total','金额')]),
   stock:api('stock',itemFields),orders:api('orders',orderFields),suppliers:api('suppliers',[number('id','编号'),column('name','供应商')]),
   receipt:{...api('orders',orderFields),fields:[...orderFields,{name:'requestId',place:'query',kind:'string',required:true}]},
   submit:{url:'/api/orders',method:'POST',group:'单据',fields:[{name:'supplier',place:'body',kind:'string'},{name:'requestId',place:'body',kind:'string',required:true},{name:'lines',place:'body',kind:'array',required:true,minItems:1,items:{name:'line',kind:'object',fields:[{name:'id',kind:'integer',required:true},{name:'qty',kind:'integer',min:1,required:true},{name:'price',kind:'decimal',required:true}]}},{name:'kind',place:'body',kind:'string',required:true}]}
@@ -101,7 +102,7 @@ main a{color:#116756}output[data-feedback]{display:block;margin:auto;max-width:9
     page(kind+'.html',header('业务登记',purchase?'采购入库':'销售出库')+
       '<div class="bar"><label>草稿与待确认单据<select id="drafts" class="nb-select" disabled></select></label><button id="blank" class="nb-button" disabled>新建单据</button></div><fieldset id="fields" disabled>'+panel('<form class="bar" id="add" data-kind="'+kind+'">'+supplier+'<label>商品<select class="nb-select" id="product" required></select></label><label>数量<input class="nb-input" id="qty" type="number" value="1" required min="1"></label><button class="nb-button">加入单据</button></form>')+
       panel('<h2>单据明细</h2>'+grid('lines')+'<button id="clear" class="nb-button">清空</button>')+'</fieldset>'+
-      '<p id="pending" role="status"></p><div class="bar"><button id="submit" disabled class="nb-button nb-button-primary">确认过账</button><button id="receipt" class="nb-button" hidden>查询结果</button><a href="./orders.html">单据记录</a></div>',
+      '<p id="pending" role="status"></p><section id="review" class="panel" hidden><h2>冲突核对</h2><pre id="compare"></pre><label><input type="checkbox" id="checked"> 已核对，确认不会重复过账</label><div class="bar"><button class="nb-button" id="archive">仅归档</button><button class="nb-button" id="copy">归档并复制为新草稿</button></div></section><div class="bar"><button id="submit" disabled class="nb-button nb-button-primary">确认过账</button><button id="receipt" class="nb-button" hidden>查询结果</button><a href="./orders.html">单据记录</a></div>',
       [query('stock'),...(purchase?[query('suppliers')]:[]),state('supplier',''),state('product',''),state('qty',1),state('lines',[]),state('snapshot',null),state('requestId',''),...(guarded?[state('account','')]:[]),
         query('receipt',{manual:true,params:{requestId:'$requestId'}}),
         query('submit',{body:{kind,...(guarded?{account:'$account'}:{}),requestId:'$requestId',supplier:'$snapshot.supplier',lines:'$snapshot.lines'}})],
@@ -147,9 +148,10 @@ export function watch({signal, get}) {
     [current,table('master','orders',orderFields,{selection:'selected',rowKey:'id',pagination:false}),table('detail','lines',lineFields),
       bind('missing','route','show',{path:'name',equals:'notFound'}),bind('empty','lines','empty')],
     [...paging,{target:'master',on:'nb:selectionchange',when:'selected',steps:[step('navigate',undefined,'#/order/{selected}')],success:[],failure:[]}]);
-  page('report.html',header('经营分析','统计报表')+'<div class="metrics">'+metric('可用库存 · 件','qty')+metric('库存金额 · 元','value')+metric('销售总额 · 元','sales')+metric('平均单价 · 元','avg')+'</div>'+panel('<h2>商品明细</h2>'+paged('items','products')),
-    [param('current',1),query('stock',{params:{view:'summary'}}),query('stock',{name:'products',params}),query('orders',{params:{view:'summary'}}),derive('sold','orders',{filter:'kind',equal:true,filterValue:'销售'}),derive('qty','stock',{select:'qty',compute:'sum'}),sum('value','stock','value'),sum('sales','sold','total'),
+  page('report.html',header('经营分析','统计报表')+'<div class="metrics">'+metric('可用库存 · 件','qty')+metric('库存金额 · 元','value')+metric('销售总额 · 元','sales')+metric('平均单价 · 元','avg')+'</div>'+panel('<h2>商品明细</h2>'+paged('items','products'))+
+    panel('<button class="nb-button" id="by-category">按过账分类汇总</button>'+grid('category-totals')),
+    [query('categoriesReport',{manual:true,params:{view:'categories'}}),param('current',1),query('stock',{params:{view:'summary'}}),query('stock',{name:'products',params}),query('orders',{params:{view:'summary'}}),derive('sold','orders',{filter:'kind',equal:true,filterValue:'销售'}),derive('qty','stock',{select:'qty',compute:'sum'}),sum('value','stock','value'),sum('sales','sold','total'),
       derive('avg','stock',{select:'price',compute:'average',precision:2,exact:true})],
-    [bind('qty','qty'),bind('value','value'),bind('sales','sales'),bind('avg','avg'),current,table('items','products',itemFields,{pagination:false})],[...paging]);
+    [table('category-totals','categoriesReport',contracts.categoriesReport.fields),bind('qty','qty'),bind('value','value'),bind('sales','sales'),bind('avg','avg'),current,table('items','products',itemFields,{pagination:false})],[...paging,event('by-category',[step('refresh','categoriesReport')])]);
   return files;
 }

@@ -118,7 +118,7 @@ export function previewExample(frame,model){
   }
 }
 
-export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,instance,bind}){
+export function canvas({transfer,edit,select,openCode,notice,asset,keyboard,icon,extract,instance,bind}){
   const frame=$('canvas'), tree=$('tree'), view=$('inspect'), crumbs=$('crumbs');
   const doc=frame.contentDocument;
   const sheet=doc.createElement('link');
@@ -170,9 +170,9 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
   }
   new ResizeObserver(measure).observe(doc.body);
   doc.addEventListener('load',measure,true);
-  function pick(n,scroll=false,extend=false){
+  function pick(n,scroll=false,extend=false,batch){
     const list=model?.selection || [];
-    let group=n?[n]:[];
+    let group=batch || (n?[n]:[]);
     if(extend && n && !n.invalid && !list.some(item=>item.invalid)){
       group=list.includes(n)?list.filter(item=>item!==n):[...list,n];
       n=group.at(-1);
@@ -264,6 +264,7 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
     const nl=raw.includes('\r\n')?'\r\n':'\n';
     let source=item.group?item.source.replace(/\r?\n/g,nl):item.source ?? value(item);
     const names=new Map();
+    let related;
     if(!item.el){
       const expected=model;
       try{
@@ -275,6 +276,10 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
         if(model!==expected || !active || preview)return;
         if(fragment.blocked || !fragment.nodes.some(n=>n.tag===tag))throw new Error('无法可靠识别片段，请切换到源码模式');
         source=uniqueFragment(source,fragment,model.ids,names);
+        if(item.from && item.from!==model.entry){
+          related=await transfer({from:item.from,fragment,names,doc:model,nl});
+          if(!related || model!==expected || !active || preview)return;
+        }
       }catch(e){return notice(e.message,'warning');}
     }
     if(item.script){
@@ -283,7 +288,7 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
       const script=controller(item,names.get(id) || id,names.get(tail) || tail);
       source+=nl+script.replaceAll('\n',nl);
     }
-    const changes=[];
+    const changes=related?.changes || [];
     if(item.el){
       if(item.locked || (at>item.start && at<item.end)) return;
       changes.push({start:item.start,end:item.end,value:''});
@@ -300,7 +305,7 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
     const text=splice(raw,changes);
     if(!model.blocked && text!==raw){
       active=false;
-      edit(text,at+delta+length(prefix));
+      edit(text,at+delta+length(prefix),related?.files);
     }
   }
   function insert(d){
@@ -503,11 +508,58 @@ export function canvas({edit,select,openCode,notice,asset,keyboard,icon,extract,
   }
   document.addEventListener('dragend',end);
   doc.addEventListener('dragend',end);
-  doc.addEventListener('dragstart',e=>{const n=find(e.target);if(n)startDrag(n,e);else e.preventDefault();});
+  // Shift-drag selects complete, editable subtrees. Shift-click still toggles.
+  let marquee,skipClick=false;
+  doc.addEventListener('pointerdown',e=>{
+    skipClick=false;
+    if(!active || preview || editing || !e.shiftKey || e.button!==0 || marquee)return;
+    const box=doc.createElement('div'),controller=new AbortController(),{signal}=controller;
+    const x=e.clientX,y=e.clientY,initial=model;
+    box.style.cssText='position:fixed;pointer-events:none;z-index:2147483647;border:1px solid #315fe6;background:#315fe61a';
+    marquee=true;
+    function finish(){
+      controller.abort();
+      box.remove();
+      marquee=false;
+    }
+    doc.addEventListener('pointermove',ev=>{
+      if(ev.pointerId!==e.pointerId)return;
+      const w=Math.abs(x-ev.clientX),h=Math.abs(y-ev.clientY);
+      if(!box.isConnected && w+h<6)return;
+      if(!box.isConnected)doc.body.append(box);
+      Object.assign(box.style,{left:Math.min(x,ev.clientX)+'px',top:Math.min(y,ev.clientY)+'px',width:w+'px',height:h+'px'});
+    },{signal});
+    doc.addEventListener('pointerup',ev=>{
+      if(ev.pointerId!==e.pointerId)return;
+      if(box.isConnected && active && initial===model && !preview){
+        const r=box.getBoundingClientRect(),group=[],seen=new Set();
+        for(const n of nodes()){
+          if(n.invalid || n.locked || !n.el || seen.has(n.owner)) {
+            if(seen.has(n.owner))seen.add(n);
+            continue;
+          }
+          const b=n.el.getBoundingClientRect();
+          if(b.width && b.height && b.left>=r.left && b.right<=r.right && b.top>=r.top && b.bottom<=r.bottom){
+            group.push(n);
+            seen.add(n);
+          }
+        }
+        skipClick=true;
+        pick(group.at(-1),false,false,group);
+      }
+      finish();
+    },{signal});
+    doc.addEventListener('pointercancel',finish,{signal});
+    doc.addEventListener('keydown',ev=>{if(ev.key==='Escape')finish();},{signal});
+    doc.defaultView.addEventListener('blur',finish,{signal});
+    if(e.target.hasPointerCapture?.(e.pointerId)===false)e.target.setPointerCapture(e.pointerId);
+  });
+  doc.addEventListener('dragstart',e=>{if(marquee)return e.preventDefault();const n=find(e.target);if(n)startDrag(n,e);else e.preventDefault();});
   doc.addEventListener('dragover',e=>{const n=find(e.target);over(e,n,n?.el || doc.body);});
   doc.addEventListener('drop',perform);
   doc.addEventListener('submit',e=>e.preventDefault());
   doc.addEventListener('click',e=>{
+    if(skipClick){skipClick=false;e.preventDefault();return;}
     if(!preview && !editing){e.preventDefault();pick(find(e.target),false,e.shiftKey || e.ctrlKey || e.metaKey);}
   },true);
   doc.addEventListener('mouseover',e=>{

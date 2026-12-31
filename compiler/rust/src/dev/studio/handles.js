@@ -90,7 +90,7 @@ export function handles(frame,commit,getModel,notice){
           guide.remove();
           if(!ev.altKey){
             const at=(vertical?start.bottom:start.right)+diff;
-            const snap=coords.find(x=>Math.abs(at-x)*scale<=4);
+            const snap=coords.reduce((best,x)=>Math.abs(at-x)*scale<=4 && (best==null || Math.abs(at-x)<Math.abs(at-best))?x:best,undefined);
             if(snap!=null){
               size=Math.round(initial+diff+snap-at);
               guide.style.cssText=vertical?'left:0;right:0;height:1px;top:'+snap*scale+'px':'top:0;bottom:0;width:1px;left:'+snap*scale+'px';

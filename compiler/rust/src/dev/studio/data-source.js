@@ -29,8 +29,8 @@ export function order(sources){
   sources.forEach(visit);
   return result;
 }
-function dependencies(s){
-  return [...new Set([s.from,...[...Object.values(s.params || {}),...Object.values(s.body || {}),s.filterValue,s.page,s.operand].map(reference)].filter(Boolean))];
+export function dependencies(s){
+  return [...new Set([s.from,...[...Object.values(s.params || {}),...Object.values(s.body || {}),s.filterValue,s.page,s.operand,...(s.pipeline || []).map(op=>op.operand)].map(reference)].filter(Boolean))];
 }
 function validateObject(data){
   if(data && typeof data==='object')for(const [k,v] of Object.entries(data)){
@@ -38,6 +38,34 @@ function validateObject(data){
     validateObject(v);
   }
 }
+function* walkSteps(events, event, counter={size:0}) {
+  function* walk(steps, depth) {
+    check(Array.isArray(steps) && steps.length<=32 && depth<=10,'每个分支最多 32 个动作，嵌套最多 10 层，请检查流程循环');
+    for (const a of steps) {
+      check(++counter.size<=1024,'展开的步骤过多，请检查公共流程或循环引用');
+      yield a;
+      if (a.kind==='if') {
+        check(a.tests?.length && a.tests.length<=16,'请至少设置一个条件');
+        yield* walk(a.then,depth+1);
+        yield* walk(a.otherwise,depth+1);
+      }
+      if (a.kind==='switch') {
+        check(a.cases?.length && a.cases.length<=32 && a.value,'请设置匹配值与分支');
+        const labels=a.cases.map(c=>c.value);
+        check(new Set(labels).size===labels.length && labels.every(v=>typeof v==='string'),'分支值必须是不同的文本');
+        for(const c of a.cases)yield* walk(c.steps,depth+1);
+        yield* walk(a.otherwise,depth+1);
+      }
+      if(a.kind==='reuse'){
+        const owner=events.find(e=>a.target && e.flow===a.target);
+        check(owner,'找不到公共步骤 · '+a.target);
+        yield* walk(owner.steps,depth+1);
+      }
+    }
+  }
+  for(const list of [event.steps,event.success,event.failure,event.finally || []])yield* walk(list,0);
+}
+
 export function validate(model){
   const {sources,bindings,events}=model;
   validateObject(model);
@@ -58,11 +86,15 @@ export function validate(model){
     }
     if(s.type==='derived'){
       check(s.from,'请选择计算依赖');
-      if(s.expression){
-        check(['multiply','add','subtract','less','equal'].includes(s.expression),'不支持此表达式');
-        const rhs=reference(s.operand);
-        check(rhs?path.test(s.operand.slice(1)) && names.has(rhs):typeof s.operand==='string' && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s.operand),'请输入数值或选择变量');
-        for(const [id,field] of [[s.from,s.path],[rhs,String(s.operand).split('.').slice(1).join('.')]]){
+      check(!s.pipeline || s.expression && Array.isArray(s.pipeline) && s.pipeline.length<=16,'请先选择主表达式，最多追加 16 步');
+      for(const op of s.expression?[s,...s.pipeline || []]:[]){
+        check(['multiply','add','subtract','divide','percent','round','trim','date','concat','coalesce','less','equal'].includes(op.expression),'不支持此表达式');
+        const rhs=reference(op.operand);
+        if(rhs)check(path.test(op.operand.slice(1)) && names.has(rhs),'找不到表达式变量 · '+rhs);
+        if(['trim','date','coalesce','concat'].includes(op.expression))continue;
+        check(op.expression==='round' || rhs || typeof op.operand==='string' && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(op.operand),'请输入数值或选择变量');
+        if(['divide','percent'].includes(op.expression) && !rhs)check(!/^[+-]?[0.]+(?:e[+-]?\d+)?$/i.test(op.operand),'除数不能为零');
+        for(const [id,field] of [[op===s?s.from:null,s.path],[rhs,String(op.operand).split('.').slice(1).join('.')]]){
           const source=names.get(id);
           const type=source?.fields?.find(f=>f.name===field)?.kind;
           check(!type || ['integer','decimal','number'].includes(type),'表达式需要数值字段 · '+field);
@@ -112,6 +144,7 @@ export function validate(model){
     const s=names.get(b.source);
     check(s && b.target,'请选择数据源和元素');
     check(!b.path || path.test(b.path),'绑定路径无效');
+    if(b.record)check(b.selection && names.get(b.selection)?.type!=='query','完整记录请写入页面变量或共享状态');
     if(b.selection)check(b.kind==='table' && name.test(b.rowKey) && ['state','shared','query'].includes(names.get(b.selection)?.type) && b.selection!==b.source,'请选择用于主从联动的可写状态及行键');
     if(b.precision!=null)check(Number.isInteger(b.precision) && b.precision>=0 && b.precision<=30,'小数位数必须在 0 到 30 之间');
     if(b.fieldsFrom)check(b.kind==='form' && names.get(b.fieldsFrom)?.type==='api','动态表单需要请求字段模型');
@@ -128,13 +161,17 @@ export function validate(model){
           check(c.name && name.test(c.name) && own(c.name) && !types.has(c.name),'明细字段重复或无效 · '+c.name);
           check(numeric(c.kind) || ['string','date','boolean'].includes(c.kind),'明细列类型无效');
           if(c.total)check(numeric(c.kind),'汇总列应为数值');
+          if(c.source)check(!dependencies(names.get(c.source) || {}).includes(b.source),'关联选项和明细表不能互相依赖');
+          if(c.rounding)check(['half','even','truncate'].includes(c.rounding),'无效的舍入方式');
           if(c.precision!=null)check(Number.isInteger(c.precision) && c.precision>=0 && c.precision<=30,'请检查列精度');
-          if(c.op)check(c.op==='copy'?types.get(c.left)===c.kind:['add','subtract','multiply'].includes(c.op) &&
+          if(c.source)check(!c.op && !c.options && names.has(c.source) && c.source!==b.source && [c.optionKey,c.optionLabel].every(v=>!v || name.test(v) && own(v)),'关联选项配置无效');
+          if(c.op==='lookup')check(types.has(c.left) && b.columns.some(col=>col.name===c.left && col.source) && c.right && name.test(c.right) && own(c.right),'请先配置关联选项列及回填字段');
+          else if(c.op)check(c.op==='copy'?types.get(c.left)===c.kind:['add','subtract','multiply','divide','percent'].includes(c.op) &&
             numeric(types.get(c.left)) && numeric(types.get(c.right)) && c.kind==='decimal','计算列请引用前面的兼容字段 · '+c.name);
           if(c.options)check(Array.isArray(c.options) && c.kind==='string' && c.options.every(v=>typeof v==='string'),'选项需要文本列');
           types.set(c.name,c.kind);
         }
-        for(const c of b.columns)if(c.atMost)check(!c.op && !c.readonly && c.atMost!==c.name && types.get(c.atMost)===c.kind,'上限字段应为其他同类型列');
+        for(const c of b.columns)if(c.atMost)check(c.atMost!==c.name && types.get(c.atMost)===c.kind,'上限字段应为其他同类型列');
       }
     }
     if(b.kind==='treeTable')check([b.rowKey,b.parentKey].every(v=>v && name.test(v) && own(v)) && b.rowKey!==b.parentKey,'请选择不同的行键与父键');
@@ -149,13 +186,39 @@ export function validate(model){
     if(b.kind==='style')check(/^(?:color|background-color|font-size|width|height|opacity|display|visibility|--nb-[\w-]+)$/.test(b.key),'不支持此样式');
     if(b.lookup)check(names.has(b.lookup),'关联数据源不存在');
   }
+  const flows=new Set(),counter={size:0},edges=new Map();
   for(const e of events){
+    const key=e.target+'#'+e.on;
+    if(!edges.has(key))edges.set(key,[]);
+    for(const a of walkSteps(events,e,counter)){
+      if(a.kind==='notify')edges.get(key).push(a.target+'#'+a.event);
+    }
+  }
+  const visited=new Set(),active=new Set();
+  function visit(key){
+    if(visited.has(key))return;
+    check(!active.has(key),'组件通知循环 · '+key);
+    active.add(key);
+    for(const next of edges.get(key) || [])visit(next);
+    active.delete(key);
+    visited.add(key);
+  }
+  for(const key of edges.keys())visit(key);
+  for(const e of events){
+    if(e.flow){
+      check(name.test(e.flow) && !flows.has(e.flow),'公共步骤名称重复或无效');
+      flows.add(e.flow);
+    }
     check(['latest','ignore','queue','parallel'].includes(e.policy ?? 'parallel'),'并发策略无效');
-    check(['click','input','change','submit','load','nb:change','nb:selectionchange'].includes(e.on),'不支持此事件');
+    check(['click','input','change','submit','load','nb:change','nb:selectionchange'].includes(e.on) || /^nb:[a-z][a-z0-9-]{0,50}$/.test(e.on),'不支持此事件');
     check(e.on==='load' || e.target,'请选择事件元素');
     if(e.when)check(names.has(e.when),'找不到条件变量');
-    for(const field of ['steps','success','failure'])check(Array.isArray(e[field]) && e[field].length<=32,'每个分支最多 32 个动作');
-    for(const a of [...e.steps,...e.success,...e.failure]){
+    for(const a of walkSteps(events,e)){
+      if(a.kind==='notify')check(a.target && /^nb:[a-z][a-z0-9-]{0,50}$/.test(a.event),'请填写元素 ID 和 nb: 开头的事件名');
+      if(a.kind==='if')for(const test of a.tests){
+        check(['truthy','empty','equal','different','less','greater'].includes(test.op) && reference(test.value),'请选择变量和比较方式');
+        for(const v of [test.value,test.right])if(reference(v))check(['input','result','event'].includes(reference(v)) || names.has(reference(v)),'找不到条件字段 · '+v);
+      }
       if(a.when)check(names.has(a.when),'找不到步骤条件 · '+a.when);
       if(a.kind==='parallel'){
         check(Array.isArray(a.targets) && a.targets.length>=2 && a.targets.length<=16 && new Set(a.targets).size===a.targets.length,'并行读取需要 2 至 16 个不同接口');
@@ -167,7 +230,7 @@ export function validate(model){
       if(['open','close','validate'].includes(a.kind))check(a.target,'请填写目标元素 ID');
       if(a.kind!=='call'){
         const key=reference(a.value);
-        if(key)check(['input','result'].includes(key) || names.has(key),'找不到动作变量 · '+key);
+        if(key)check(['input','result','event'].includes(key) || names.has(key),'找不到动作变量 · '+key);
       }
       if(a.kind==='set' || a.kind==='message')check(Object.hasOwn(a,'value'),'请设置动作值');
       if(a.kind==='navigate')check(a.value,'请填写地址');
@@ -189,13 +252,16 @@ export function parseModule(text){
   const marker='const pageData = ',a=body.indexOf(marker)+marker.length,b=body.indexOf(';\n',a);
   const model=JSON.parse(body.slice(a,b));
   const previous=body.startsWith(start+'// Controller 2\n');
-  const expected=generate(model,null,!previous && !body.startsWith(start+'// Controller 3\n'),previous);
-  check(body.slice(0,a)+declaration(model).slice(marker.length)+body.slice(b+2)===expected,'绑定逻辑已手动修改，请在源码模式维护或先移出生成区');
+  const current=body.startsWith(start+'// Controller 4\n');
+  const expected=generate(model,null,!previous && !current && !body.startsWith(start+'// Controller 3\n'),previous,current);
+  const actual=body.slice(0,a)+declaration(model).slice(marker.length)+body.slice(b+2);
+  check(actual===expected || actual===tidy(expected),'绑定逻辑已手动修改，请在源码模式维护或先移出生成区');
   return {model,prefix:text.slice(0,from),suffix:text.slice(to+end.length+(nl.length-1)),nl};
 }
 
-export function emit(model,debug){return generate(model,debug,false);}
-function generate(model,debug,legacy,previous=false){
+const tidy=source=>source.replace(/[ \t]+$/gm,'');
+export function emit(model,debug){return tidy(generate(model,debug,false));}
+function generate(model,debug,legacy,previous=false,current=true){
   validate(model);
   const {sources,bindings,events}=model;
   const api=sources.some(s=>s.type==='api'), remote=api || sources.some(s=>s.type==='resource');
@@ -216,7 +282,9 @@ function generate(model,debug,legacy,previous=false){
   const stats=sources.some(s=>['sum','average','min','max'].includes(s.compute));
   const format=bindings.some(b=>b.format || b.fallback!=null);
   const standard=sources.some(s=>s.type==='api' && !s.module);
-  const controls=kinds.has('value') || events.some(e=>[...e.steps,...e.success,...e.failure].some(a=>a.value==='$input'));
+  const numericTest=events.some(e=>Array.from(walkSteps(events,e)).some(a=>a.tests?.some(t=>['less','greater'].includes(t.op))));
+  const inputEvents=events.map(e=>Array.from(walkSteps(events,e)).some(a=>a.value==='$input' || a.tests?.some(t=>[t.value,t.right].includes('$input'))));
+  const controls=kinds.has('value') || inputEvents.some(Boolean);
   if(!legacy){
     const add=(mod,names)=>{
       const picked=names.filter(Boolean);
@@ -224,7 +292,7 @@ function generate(model,debug,legacy,previous=false){
     };
     add('data/details',[kinds.has('details') && 'detailRows']);
     add('data/schedule',['scheduler',events.length && 'actionRunner']);
-    add('data/values',[sorted && 'sortRows',stats && 'aggregate',typed && api && 'convertParameters',typed && kinds.has('table') && 'compareField',format && 'formatted',sources.some(s=>s.expression) && 'calculate']);
+    add('data/values',[sorted && 'sortRows',stats && 'aggregate',typed && api && 'convertParameters',typed && kinds.has('table') && 'compareField',format && 'formatted',(numericTest || sources.some(s=>s.expression)) && 'calculate']);
     add('data/response',[standard && 'createRequest']);
     if(dynamic)imports.push("import { createDataForm } from '@netba/ui/data-form';");
     add('form/binding',[dynamic && 'controlField',kinds.has('form') && 'recordOf',controls && 'groupOf',controls && 'readGroup',kinds.has('value') && 'writeGroup',kinds.has('form') && 'fillForm']);
@@ -258,7 +326,19 @@ function generate(model,debug,legacy,previous=false){
     }
     if(s.type==='derived'){
       let value='transform('+ref+', get('+q(s.from)+'))';
-      if(s.expression){
+      if(current && s.expression){
+        for(const [j,op] of [s,...s.pipeline || []].entries()){
+          const term=j?ref+'.pipeline['+(j-1)+']':ref;
+          const args=['left','right',ref+'.precision',ref+'.rounding'];
+          const raw='calculate('+term+'.expression, '+args.join(', ')+')';
+          const allow=['coalesce','concat','trim'].includes(op.expression);
+          const single=['round','date'].includes(op.expression);
+          const skip='left == null || left === ""'+(single?'':' || right == null || right === ""');
+          const formula=allow?raw:skip+' ? null : '+raw;
+          const body=debug?'{ const output = '+formula+'; trace("表达式", '+id+', {op:'+term+'.expression, left, right, output}); return output; }':formula;
+          value='((left, right) => '+body+')('+value+', resolve('+term+'.operand))';
+        }
+      }else if(s.expression){
         const right='resolve('+ref+'.operand)';
         value='((left, right) => left == null || right == null || left === "" || right === "" ? null : calculate('+ref+'.expression, left, right, '+ref+'.precision))('+value+', '+right+')';
       }
@@ -290,8 +370,10 @@ function generate(model,debug,legacy,previous=false){
       return;
     }
     if(kind==='details'){
-      run.push('const syncRows'+i+' = detailRows(element('+target+'), '+ref+', rows => set('+id+', rows), signal);',
+      const options=new Set(b.columns?.map(c=>c.source).filter(Boolean));
+      run.push('const syncRows'+i+' = detailRows(element('+target+'), '+ref+', rows => set('+id+', rows), signal'+(options.size?', get':'')+');',
         'bind('+ref+', (el, value) => syncRows'+i+'(value));');
+      for(const source of options)run.push('watch('+q(source)+', task(syncRows'+i+'.options, 2));');
       return;
     }
     const handler={
@@ -311,10 +393,20 @@ function generate(model,debug,legacy,previous=false){
     if(legacy && kind==='value')run.push('listen('+target+', "input", event => set('+id+', input(event.target)));');
     if(kind==='retry')run.push('listen('+target+', "click", () => load('+id+', true).catch(ignore));');
   });
+  function sequence(steps,path){
+    return steps.map((item,i)=>step(item,path+'['+i+']')).join('\n    ');
+  }
   function step(a,ref){
     const target=q(a.target);
-    const value=!legacy && a.value==='$input'?'inputValue':'resolve('+ref+'.value, event, result)';
+    function operand(v,field){
+      if(!legacy && v==='$input')return 'inputValue';
+      if(current && /^\$event(?:\.|$)/.test(v) && !sources.some(s=>s.name==='event'))return 'read(event?.detail, '+q(v.split('.').slice(1).join('.'))+')';
+      return 'resolve('+field+', event, result)';
+    }
+    const value=operand(a.value,ref+'.value');
     let body={
+      stop:'return;',
+      notify:'element('+target+').dispatchEvent(new CustomEvent('+q(a.event)+', {detail:'+value+'}));',
       set:'set('+target+', '+value+');',
       request:'pending = '+target+'; result = await load(pending, false, event); pending = undefined;',
       refresh:'pending = '+target+'; result = await load(pending, true, event); pending = undefined;',
@@ -324,6 +416,27 @@ function generate(model,debug,legacy,previous=false){
       validate:'if (!element('+target+').reportValidity()) return;',
       navigate:'navigate('+value+');'
     }[a.kind];
+    if(a.kind==='if'){
+      const tests=a.tests.map((t,i)=>{
+        const test=ref+'.tests['+i+']';
+        const read=k=>operand(t[k],test+'.'+k);
+        const first=read('value'),last=read('right');
+        if(t.op==='truthy')return 'Boolean('+first+')';
+        if(t.op==='empty')return '('+first+' == null || '+first+' === "" || Array.isArray('+first+') && !'+first+'.length)';
+        if(t.op==='less' || t.op==='greater')return 'calculate("less", '+(t.op==='less'?first+', '+last:last+', '+first)+')';
+        return 'String('+first+') '+(t.op==='equal'?'===':'!==')+' String('+last+')';
+      });
+      body='flush(); if ('+tests.join(a.any?' || ':' && ')+') { '+sequence(a.then,ref+'.then')+' } else { '+sequence(a.otherwise,ref+'.otherwise')+' }';
+    }
+    if(a.kind==='switch'){
+      body='flush(); switch (String('+value+')) { '+a.cases.map((c,j)=>
+        'case '+q(c.value)+': { '+sequence(c.steps,ref+'.cases['+j+'].steps')+' break; }').join(' ')+
+        ' default: { '+sequence(a.otherwise,ref+'.otherwise')+' } }';
+    }
+    if(a.kind==='reuse'){
+      const index=events.findIndex(e=>e.flow===a.target);
+      body='{ '+sequence(events[index].steps,'pageData.events['+index+'].steps')+' }';
+    }
     if(a.kind==='parallel'){
       // Wait for every sibling before taking a failure branch. Ordered results
       // and a shared signal keep retries independent of network timing.
@@ -334,25 +447,30 @@ function generate(model,debug,legacy,previous=false){
     let command=action;
     if(!legacy){
       if(['request','refresh'].includes(a.kind))command='pending = '+target+'; result = await load(pending, '+(a.kind==='refresh')+', event, signal); pending = undefined;';
-      if(!previous && a.kind==='request'){
+      if(!previous && (a.kind==='request' || current && a.kind==='refresh')){
         const forms=bindings.filter(b=>b.kind==='form' && b.fieldsFrom===a.target && b.writeBack);
         const inputs=Object.values(sources.find(s=>s.name===a.target)?.body || {}).map(reference);
-        for(const b of bindings.filter(b=>b.kind==='details' && b.columns && inputs.includes(b.source))){
-          command='{ const invalid = element('+q(b.target)+').querySelector(":invalid"); if (invalid) { invalid.reportValidity(); return; } } '+command;
+        for(const b of bindings.filter(b=>b.kind==='details' && (current || b.columns) && inputs.includes(b.source))){
+          if(current)command='flush(); if (!syncRows'+bindings.indexOf(b)+'.reportValidity()) return; '+command;
+          else command='{ const invalid = element('+q(b.target)+').querySelector(":invalid"); if (invalid) { invalid.reportValidity(); return; } } '+command;
         }
         for(const b of forms)command='if (!element('+q(b.target)+').reportValidity()) { element('+q(b.target)+').querySelector(":invalid")?.focus(); return; } '+command;
       }
       if(a.kind==='set' && typeof a.value==='string' && sources.find(s=>s.name===reference(a.value))?.type==='derived')command='flush(); '+command;
     }
     if(debug && a.kind==='validate')command='if (!element('+target+').reportValidity()) { trace("校验错误", '+target+', element('+target+').querySelector(":invalid")?.validationMessage); return; }';
-    const actionCode=[trace('动作',q(a.kind),'{executionId, target:'+(target || '""')+'}'),command,'if (signal.aborted) return;'].filter(Boolean).join(' ');
+    const actionCode=debug?
+      '{ await pauseStep('+q(ref)+', signal); if (signal.aborted) return; const stepStart = performance.now(); '+
+        'trace("动作", '+q(a.kind)+', {executionId, step:'+q(ref)+', target:'+(target || '""')+', input:result}); try { '+command+
+        ' } finally { trace("步骤结果", '+q(a.kind)+', {executionId, step:'+q(ref)+', result, ms:performance.now()-stepStart}); } if (signal.aborted) return; }':
+      command+' if (signal.aborted) return;';
     return a.when?'flush(); if ('+(a.unless?'!':'')+'get('+q(a.when)+')) { '+actionCode+' }':actionCode;
   }
   events.forEach((e,i)=>{
-    const seq=k=>e[k].map((a,j)=>step(a,'pageData.events['+i+'].'+k+'['+j+']')).join('\n    ');
+    const seq=k=>sequence(e[k] || [],'pageData.events['+i+'].'+k);
     if(!legacy){
       const handle='handle'+i;
-      const hasInput=[...e.steps,...e.success,...e.failure].some(a=>a.value==='$input');
+      const hasInput=inputEvents[i];
       const start='const '+handle+' = actionRunner('+q(e.policy || 'parallel')+', async (event, inputValue, signal, executionId) => {';
       run.push([start,
         debug?'  const started = performance.now();':'',
@@ -364,7 +482,8 @@ function generate(model,debug,legacy,previous=false){
         '    result = error?.message || String(error);',
         trace('错误',q(e.target || 'load'),'{executionId, result, kind:error?.kind}'),
         '    '+(e.failure.length?seq('failure'):'message(result, pending);'),
-        debug?'  } finally { trace("执行结束", '+q(e.target || 'load')+', {executionId, ms:Math.round((performance.now()-started)*10)/10, aborted:signal.aborted}); }':'  }','}, signal, error => message(error.message));',
+        debug || e.finally?.length?'  } finally { '+(e.finally?.length?'if (!signal.aborted) { '+seq('finally')+' } ':'')+
+          trace('执行结束',q(e.target || 'load'),'{executionId, ms:Math.round((performance.now()-started)*10)/10, aborted:signal.aborted}')+' }':'  }','}, signal, error => message(error.message));',
         e.on==='load'?(e.when?'if (get('+q(e.when)+')) ':'')+handle+'();':
         'listen('+q(e.target)+', '+q(e.on)+', event => { '+(e.on==='submit'?'event.preventDefault(); ':'')+
           (e.when?'if (!get('+q(e.when)+')) return; ':'')+handle+'(event'+(hasInput?', readGroup(groupOf(event.target))':'')+'); });'
@@ -389,10 +508,10 @@ ${e.on==='load'?'}\nready'+i+'();':'});'}`);
   const selected=legacy?v1:{
     transform:code.derive(sorted,stats),transport:code.request(typed,standard),
     resources:code.remote,render:()=>code.bindCode(debug,format),
-    repeatedFields:code.rows,options:code.choices(kinds.has('value')),table:code.columns(typed,bindings.some(b=>b.selection))
+    repeatedFields:code.rows,options:code.choices(kinds.has('value')),table:code.columns(typed,bindings.some(b=>b.selection),bindings.some(b=>b.record))
   };
-  return start+(legacy?'':(dynamic || bindings.some(b=>b.columns)) && !previous?'// Controller 3\n':'// Controller 2\n')+imports.join('\n')+'\n'+declaration(model)+base+
-    (debug?debuggerCode(debug):'')+
+  return start+(legacy?'':current?'// Controller 4\n':(dynamic || bindings.some(b=>b.columns)) && !previous?'// Controller 3\n':'// Controller 2\n')+imports.join('\n')+'\n'+declaration(model)+base+
+    (debug?debuggerCode(debug)+(events.length?pauseCode(debug):''):'')+
     (legacy?'':code.scheduling(debug))+
     (sources.some(s=>s.type==='derived')?selected.transform:'')+
     (api?selected.transport:'')+(remote?selected.resources(debug,sources.some(s=>s.waitFor)):'')+
@@ -512,6 +631,27 @@ function navigate(path) {
   if (url.origin !== location.origin || !['http:', 'https:'].includes(url.protocol)) throw new Error('Local navigation only');
   location.assign(url);
 }
+`;
+const pauseCode=({origin})=>`
+let paused = false;
+const waiting = new Set();
+function pauseStep(step, owner) {
+  if (!paused || owner.aborted) return;
+  trace('暂停', step, {});
+  return new Promise(resolve => {
+    const next = () => { waiting.delete(next); owner.removeEventListener('abort', next); resolve(); };
+    waiting.add(next);
+    owner.addEventListener('abort', next, {once:true});
+  });
+}
+window.addEventListener('message', e => {
+  if (e.origin !== ${q(origin)} || e.source !== parent || e.data?.type !== 'step-control') return;
+  if (e.data.action === 'next') waiting.values().next().value?.();
+  else {
+    paused = e.data.action === 'pause';
+    if (!paused) for (const next of waiting) next();
+  }
+}, {signal});
 `;
 export const debuggerCode=({origin})=>`
 function trace(kind, target, data) {

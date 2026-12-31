@@ -5,7 +5,7 @@ import time
 import tracemalloc
 from pathlib import Path
 
-from ledger import execute, initialize, post_order, transaction
+from ledger import execute, initialize, post_order, transaction, reconcile
 
 
 def measure(db, query, expected):
@@ -47,6 +47,9 @@ def run(path):
         stats = measure(db, dict(view='summary'), 2)
         assert all(item['total'] == '49999949500000500.00' for item in stats['items'])
         assert db.execute('SELECT qty FROM products').fetchone()[0] == 0
+        groups = measure(db, dict(view='categories'), 2)
+        assert all(item['category']=='Tea' and item['total']=='49999949500000500.00' for item in groups['items'])
+        assert reconcile(db) == 4
 
 
 if __name__ == '__main__':
