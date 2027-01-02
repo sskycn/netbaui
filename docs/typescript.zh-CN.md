@@ -38,7 +38,7 @@ export function mount(table: HTMLTableElement, load: CursorTableOptions<Farm>['d
 
 ## 重复字段
 
-使用 `satisfies RepeatField<Row>[]` 检查 [Repeat 支持的原生选项](forms.md)。为兼容现有调用，范围更广的 `Field<Row>[]` 仍可使用。泛型本身不会将文本控件的值转换为数字。
+使用 `satisfies RepeatField<Row>[]` 检查 [Repeat 支持的原生选项](forms.zh-CN.md)。为兼容现有调用，范围更广的 `Field<Row>[]` 仍可使用。泛型本身不会将文本控件的值转换为数字。
 
 ```ts
 import { createForm } from '@netba/ui/form';

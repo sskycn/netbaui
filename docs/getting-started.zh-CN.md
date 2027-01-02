@@ -76,7 +76,7 @@ pnpm dev
 | 显式设置交互 | `dist/netbaui-core.js` 或 `dist/components/dialog.js` | 导入后显式初始化。 |
 | 表单、表格和高级控件 | `dist/components/form.js`、`table.js` 等 | 导入所需控制器并调用构造函数。 |
 
-使用本地链接包时，可导入 `@netba/ui/styles.css`、`@netba/ui/auto`、`@netba/ui/core` 或 `@netba/ui/table` 等组件子路径。包的根入口是 CSS。交互自动入口不会初始化表格、表单或高级控件。保留完整模块目录；不要在同一页面混用交互独立包和模块化交互入口，因为它们的实例注册和浮层状态各自独立。详见[交互入口](interactions.md#choose-one-entry-strategy)和[数据组件入口](data.md#entry-points)（英文）。
+使用本地链接包时，可导入 `@netba/ui/styles.css`、`@netba/ui/auto`、`@netba/ui/core` 或 `@netba/ui/table` 等组件子路径。包的根入口是 CSS。交互自动入口不会初始化表格、表单或高级控件。保留完整模块目录；不要在同一页面混用交互独立包和模块化交互入口，因为它们的实例注册和浮层状态各自独立。详见[交互入口](interactions.zh-CN.md#选择一种入口)和[数据组件入口](data.zh-CN.md#入口)。
 
 视图挂载时保存控制器句柄，移除宿主元素前调用 `destroy()`。声明式绑定不会持续扫描新增内容：插入子树后调用 `bindings.scan(element)`，卸载时调用 `bindings.destroy()`。同一宿主的首次初始化保留最初选项；需要重新初始化配置时，先销毁再创建。应用仍负责清理自己添加的监听器和异步任务。
 
@@ -86,17 +86,17 @@ pnpm dev
 
 使用原生标签、按钮、链接和表格标题，保留键盘操作与可见焦点。在实际应用中测试颜色对比度、错误反馈和辅助技术。详见[无障碍指南](accessibility.zh-CN.md)。
 
-远程表格由应用提供 `dataSource(query, { signal })`，页码分页返回 `{ rows, total }`。将 signal 传给请求，在应用中处理错误，避免在通用组件中写死服务地址。游标分页的返回结构不同。两种模式见[数据组件](data.md)，校验和值处理见[表单指南](forms.md)（英文）。
+远程表格由应用提供 `dataSource(query, { signal })`，页码分页返回 `{ rows, total }`。将 signal 传给请求，在应用中处理错误，避免在通用组件中写死服务地址。游标分页的返回结构不同。两种模式见[数据组件](data.zh-CN.md)，校验和值处理见[表单指南](forms.zh-CN.md)。
 
 ## 按任务查找文档
 
-以下条目标注已有中文版本；其余链接为英文文档。
+优先链接中文指南；尚无中文版本的专题链接至英文原文。
 
 | 任务 | 文档 |
 | --- | --- |
-| 原生样式与布局 | [CSS 组件](components.md)、[布局](layout.md)、[主题](theming.zh-CN.md)、[设计令牌](design-tokens.zh-CN.md) |
-| 对话框、菜单等交互 | [交互与生命周期](interactions.md) |
-| 表格、分页与表单 | [数据组件](data.md)、[表单](forms.md)、[高级输入](advanced-inputs.md) |
+| 原生样式与布局 | [CSS 组件](components.zh-CN.md)、[布局](layout.zh-CN.md)、[主题](theming.zh-CN.md)、[设计令牌](design-tokens.zh-CN.md) |
+| 对话框、菜单等交互 | [交互与生命周期](interactions.zh-CN.md) |
+| 表格、分页与表单 | [数据组件](data.zh-CN.md)、[表单](forms.zh-CN.md)、[高级输入](advanced-inputs.zh-CN.md) |
 | 应用布局与示例 | [应用页面](applications.md)、[App Shell（中文）](app-shell.zh-CN.md)、[组件展示](../examples/showcase/index.html) |
 | 公共 API 与类型 | [API 索引](public-api.md)、[TypeScript](typescript.zh-CN.md) |
 | 构建项目或使用 Studio | [开发流程（中文）](workflow.zh-CN.md)、[编译器](compiler.md)、[Studio（中文）](dev-studio.zh-CN.md)、[OpenAPI CLI（中文）](openapi-cli.zh-CN.md) |

@@ -91,7 +91,7 @@ export function unmount() {
 }
 ```
 
-动态插入内容后，调用 `bindings.scan(element)` 初始化该子树。卸载视图时再销毁实例和绑定。各组件的选项、事件、键盘操作、错误与清理规则见[交互指南](docs/interactions.md)。
+动态插入内容后，调用 `bindings.scan(element)` 初始化该子树。卸载视图时再销毁实例和绑定。各组件的选项、事件、键盘操作、错误与清理规则见[交互指南](docs/interactions.zh-CN.md)。
 
 ## 数据表格与分页
 
@@ -115,7 +115,7 @@ export function unmount() {
 </script>
 ```
 
-按需导入可用 `@netba/ui/table` 和 `@netba/ui/pagination`。默认每页 20 条。远程模式通过 `dataSource(query, { signal })` 接收查询，返回 `{ rows, total }`。数据源由应用提供。使用[游标分页](docs/data.md#cursor-pagination)时，在远程表格或 ListPage 的 `table` 中设置 `pagination: { mode: 'cursor', pageSize: 10 }`，返回 `{ rows, nextCursor?, previousCursor? }`，无需总数。通过 `pagination.cursor` 恢复位置，监听 `nb:load` 将成功加载的 `event.detail.cursor` 同步到 URL。仅提供下一游标时，上一页依赖当前实例的访问历史。详情见[数据组件指南](docs/data.md)和[性能实测](docs/data-performance.md)。运行 `pnpm benchmark` 可重复测量。
+按需导入可用 `@netba/ui/table` 和 `@netba/ui/pagination`。默认每页 20 条。远程模式通过 `dataSource(query, { signal })` 接收查询，返回 `{ rows, total }`。数据源由应用提供。使用[游标分页](docs/data.zh-CN.md#游标分页)时，在远程表格或 ListPage 的 `table` 中设置 `pagination: { mode: 'cursor', pageSize: 10 }`，返回 `{ rows, nextCursor?, previousCursor? }`，无需总数。通过 `pagination.cursor` 恢复位置，监听 `nb:load` 将成功加载的 `event.detail.cursor` 同步到 URL。仅提供下一游标时，上一页依赖当前实例的访问历史。详情见[数据组件指南](docs/data.zh-CN.md)和[性能实测](docs/data-performance.md)。运行 `pnpm benchmark` 可重复测量。
 
 - [基础表格](examples/data/basic/index.html) · [农场管理](examples/data/agri/index.html) · [用户管理](examples/data/users/index.html) · [模拟远程数据源](examples/data/remote/index.html) · [大数据集](examples/data/large/index.html)
 
@@ -141,7 +141,7 @@ export function unmount() {
 
 `getValues()` 读取类型化值，`getFormData()` 使用浏览器原生格式。`setValues()` 局部更新，`load()` 切换整条记录，`reset()` 回到当前基线。移除表单时调用 `destroy()`。运行 `pnpm benchmark:forms` 复测性能。
 
-- [表单指南](docs/forms.md) · [性能与验证](docs/form-performance.md)
+- [表单指南](docs/forms.zh-CN.md) · [性能与验证](docs/form-performance.md)
 - [基础表单](examples/form-system/basic/index.html) · [农场档案](examples/form-system/agri/index.html) · [用户管理](examples/form-system/users/index.html) · [表格增删改查](examples/form-system/crud/index.html) · [生成器](examples/form-system/generator/index.html) · [异步校验](examples/form-system/async/index.html)
 
 ## 高级输入与选择
@@ -160,12 +160,12 @@ export function unmount() {
 </script>
 ```
 
-- [组件与 API](docs/advanced-inputs.md) · [分发与性能](docs/input-performance.md) · `pnpm benchmark:inputs`
+- [组件与 API](docs/advanced-inputs.zh-CN.md) · [分发与性能](docs/input-performance.md) · `pnpm benchmark:inputs`
 - [高级选择](examples/advanced/select/index.html) · [组织树](examples/advanced/tree/index.html) · [日期时间](examples/advanced/calendar/index.html) · [文件管理](examples/advanced/files/index.html) · [农业设备](examples/advanced/agri/index.html) · [授权配置示例](examples/advanced/console/index.html)
 
 ## 应用布局与页面
 
-使用 [纯 CSS 布局](docs/layout.md)，按需启用导航、响应式抽屉与可调整分栏。ListPage 和 FormPage 复用已有表格和表单 API。支持独立模块和单文件构建，根包仍导出 CSS。
+使用 [纯 CSS 布局](docs/layout.zh-CN.md)，按需启用导航、响应式抽屉与可调整分栏。ListPage 和 FormPage 复用已有表格和表单 API。支持独立模块和单文件构建，根包仍导出 CSS。
 
 ```js
 import { createAppLayout } from '@netba/ui/app-layout';
@@ -193,7 +193,7 @@ pnpm dev
 
 ## 参考资料
 
-- [组件](docs/components.md) · [布局](docs/layout.md) · [设计令牌](docs/design-tokens.zh-CN.md) · [无障碍](docs/accessibility.zh-CN.md)
+- [组件](docs/components.zh-CN.md) · [布局](docs/layout.zh-CN.md) · [设计令牌](docs/design-tokens.zh-CN.md) · [无障碍](docs/accessibility.zh-CN.md)
 - [最小示例](examples/minimal/index.html) · [表单](examples/forms/index.html) · [仪表盘](examples/dashboard/index.html) · [农业管理](examples/agri/index.html)
 - [交互展示](examples/showcase/index.html#dialog) · [农场管理](examples/farms/index.html) · [用户管理](examples/users/index.html) · [设置](examples/settings/index.html)
 

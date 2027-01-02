@@ -43,4 +43,4 @@
 | `--nb-shadow` | 柔和的卡片阴影 |
 | `--nb-duration`、`--nb-easing` | 140ms、ease-out；减少动效时为 0s |
 
-[密度令牌](theming.zh-CN.md)控制高度和内边距，[布局属性](layout.md)控制排列。直接在组件上覆盖 `--nb-button-height` 可调整按钮，`--nb-control-height` 可设置文本控件的最小尺寸，`--nb-tone` 可设置标签、徽标或提示的颜色。主题属性在内部管理 `--nb-scheme`。
+[密度令牌](theming.zh-CN.md)控制高度和内边距，[布局属性](layout.zh-CN.md)控制排列。直接在组件上覆盖 `--nb-button-height` 可调整按钮，`--nb-control-height` 可设置文本控件的最小尺寸，`--nb-tone` 可设置标签、徽标或提示的颜色。主题属性在内部管理 `--nb-scheme`。

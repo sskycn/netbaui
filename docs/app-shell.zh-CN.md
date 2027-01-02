@@ -1,6 +1,6 @@
 # 后台应用的 App Shell
 
-[English and runnable example](app-shell.md) · [原生布局](layout.md) · [组件接入](applications.md)
+[English and runnable example](app-shell.md) · [原生布局](layout.zh-CN.md) · [组件接入](applications.md)
 
 **建议一个后台共用一份布局，每个可独立访问的页面都有自己的 URL。** 例如，用户从筛选后的设备列表打开一台网关，刷新详情页仍能看到这台设备，编辑完成后可以回到刚才的列表。侧栏始终标明所属模块，面包屑指向具体记录。
 

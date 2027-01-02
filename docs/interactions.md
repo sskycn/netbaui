@@ -1,5 +1,7 @@
 # Native interactions
 
+[简体中文](interactions.zh-CN.md)
+
 Load the core CSS first. Serve JavaScript over HTTP with a JavaScript MIME type. The [showcase](../examples/showcase/index.html#dialog) runs every component. The snippets below assume a module script and assets under `/dist/`.
 
 ## Choose one entry strategy

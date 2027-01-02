@@ -1,5 +1,7 @@
 # Layout
 
+[简体中文](layout.zh-CN.md)
+
 Load the core bundle or `src/foundation.css` followed by `src/layouts/layout.css`. All four primitives use border-box sizing. Keep DOM order meaningful for reading and keyboard navigation.
 
 | Class | Behavior and customization |
