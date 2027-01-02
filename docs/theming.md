@@ -1,5 +1,7 @@
 # Themes and density
 
+[简体中文](theming.zh-CN.md)
+
 The default is light with normal spacing. Use `data-nb-theme="light"`, `"dark"` or `"system"` on the document or a section. System mode follows changes in `prefers-color-scheme`. CSS resolves `light-dark()` using the nearest scheme, including inside nested themes. Native inputs follow the same scheme.
 
 The stylesheet leaves page painting to the host. Apply `.nb-body` for body typography and set the desired background. Cards paint their own surfaces.

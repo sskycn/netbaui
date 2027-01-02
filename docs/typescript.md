@@ -1,5 +1,7 @@
 # TypeScript consumers
 
+[简体中文](typescript.zh-CN.md)
+
 Build the checkout before linking it, or install the [private archive](compiler.md#install-from-a-private-archive). The declarations ship with the package. No compiler peers or extra type package are needed for UI imports. Use a browser project with DOM libraries. The package root is a stylesheet. Import JavaScript from an explicit subpath.
 
 ```ts

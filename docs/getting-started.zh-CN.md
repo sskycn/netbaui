@@ -82,9 +82,9 @@ pnpm dev
 
 ## 主题、无障碍与数据
 
-在文档或局部容器上设置 `data-nb-theme="light"`、`"dark"` 或 `"system"`，以及 `data-nb-density="compact"`、`"normal"` 或 `"comfortable"`。在 NetbaUI 之后加载的样式表中覆盖 `--nb-` 变量。默认主题为 light，默认密度为 normal。详见[主题](theming.md)和[设计令牌](design-tokens.md)（英文）。
+在文档或局部容器上设置 `data-nb-theme="light"`、`"dark"` 或 `"system"`，以及 `data-nb-density="compact"`、`"normal"` 或 `"comfortable"`。在 NetbaUI 之后加载的样式表中覆盖 `--nb-` 变量。默认主题为 light，默认密度为 normal。详见[主题](theming.zh-CN.md)和[设计令牌](design-tokens.zh-CN.md)。
 
-使用原生标签、按钮、链接和表格标题，保留键盘操作与可见焦点。在实际应用中测试颜色对比度、错误反馈和辅助技术。详见[无障碍指南](accessibility.md)（英文）。
+使用原生标签、按钮、链接和表格标题，保留键盘操作与可见焦点。在实际应用中测试颜色对比度、错误反馈和辅助技术。详见[无障碍指南](accessibility.zh-CN.md)。
 
 远程表格由应用提供 `dataSource(query, { signal })`，页码分页返回 `{ rows, total }`。将 signal 传给请求，在应用中处理错误，避免在通用组件中写死服务地址。游标分页的返回结构不同。两种模式见[数据组件](data.md)，校验和值处理见[表单指南](forms.md)（英文）。
 
@@ -94,14 +94,14 @@ pnpm dev
 
 | 任务 | 文档 |
 | --- | --- |
-| 原生样式与布局 | [CSS 组件](components.md)、[布局](layout.md)、[主题](theming.md)、[设计令牌](design-tokens.md) |
+| 原生样式与布局 | [CSS 组件](components.md)、[布局](layout.md)、[主题](theming.zh-CN.md)、[设计令牌](design-tokens.zh-CN.md) |
 | 对话框、菜单等交互 | [交互与生命周期](interactions.md) |
 | 表格、分页与表单 | [数据组件](data.md)、[表单](forms.md)、[高级输入](advanced-inputs.md) |
 | 应用布局与示例 | [应用页面](applications.md)、[App Shell（中文）](app-shell.zh-CN.md)、[组件展示](../examples/showcase/index.html) |
-| 公共 API 与类型 | [API 索引](public-api.md)、[TypeScript](typescript.md) |
+| 公共 API 与类型 | [API 索引](public-api.md)、[TypeScript](typescript.zh-CN.md) |
 | 构建项目或使用 Studio | [开发流程（中文）](workflow.zh-CN.md)、[编译器](compiler.md)、[Studio（中文）](dev-studio.zh-CN.md)、[OpenAPI CLI（中文）](openapi-cli.zh-CN.md) |
 | 发布或渲染站点 | [原生编译器（中文）](compiler-rust.zh-CN.md)、[服务命令（中文）](serve-cli.zh-CN.md)、[SSR 模板（中文）](ssr-templates.zh-CN.md) |
-| 贡献与验证 | [开发命令](development.md)、[无障碍](accessibility.md)、[性能](performance.md)、[更新记录](../CHANGELOG.md) |
+| 贡献与验证 | [开发命令](development.md)、[无障碍](accessibility.zh-CN.md)、[性能](performance.md)、[更新记录](../CHANGELOG.md) |
 
 ## 常见问题
 

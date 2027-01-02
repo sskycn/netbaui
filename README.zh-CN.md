@@ -2,7 +2,7 @@
 
 NetbaUI 提供前端框架、控件、样式、主题和浏览器运行时。可直接加载 CSS 与 ES 模块，也可使用 [Netba CLI](https://github.com/sskycn/netbacli) 创建、编译和发布项目。Netba Studio 提供可选的可视化编辑器。静态应用可独立部署。
 
-[快速入门与文档导航](docs/getting-started.zh-CN.md) · [开发流程与架构](docs/workflow.zh-CN.md) · [原生工具安装](docs/compiler-rust.zh-CN.md) · [版本变更与兼容性](CHANGELOG.md) · [TypeScript 使用指南](docs/typescript.md) · [持续集成](docs/development.md#continuous-integration)
+[快速入门与文档导航](docs/getting-started.zh-CN.md) · [开发流程与架构](docs/workflow.zh-CN.md) · [原生工具安装](docs/compiler-rust.zh-CN.md) · [版本变更与兼容性](CHANGELOG.md) · [TypeScript 使用指南](docs/typescript.zh-CN.md) · [持续集成](docs/development.md#continuous-integration)
 
 安装 [Netba CLI](https://github.com/sskycn/netbacli) 后，运行 `netba ui init site --template workshop`，进入 site 目录并执行 `netba ui dev --reload`。已有项目请阅读 [从 0.12.0 升级](docs/audit-0.12.0.zh-CN.md#升级与后续验收顺序)。
 
@@ -58,7 +58,7 @@ NetbaUI 提供前端框架、控件、样式、主题和浏览器运行时。可
 </html>
 ```
 
-公共类名使用 `nb-` 前缀，可在应用样式中覆盖 `--nb-` 变量。通过 `data-nb-theme` 设置 `light`（默认）、`dark` 或 `system`，通过 `data-nb-density` 设置 `compact`、`normal`（默认）或 `comfortable`。两者可独立嵌套。详见[主题和品牌定制](docs/theming.md)。
+公共类名使用 `nb-` 前缀，可在应用样式中覆盖 `--nb-` 变量。通过 `data-nb-theme` 设置 `light`（默认）、`dark` 或 `system`，通过 `data-nb-density` 设置 `compact`、`normal`（默认）或 `comfortable`。两者可独立嵌套。详见[主题和品牌定制](docs/theming.zh-CN.md)。
 
 ## 可选的声明式交互
 
@@ -193,7 +193,7 @@ pnpm dev
 
 ## 参考资料
 
-- [组件](docs/components.md) · [布局](docs/layout.md) · [设计令牌](docs/design-tokens.md) · [无障碍](docs/accessibility.md)
+- [组件](docs/components.md) · [布局](docs/layout.md) · [设计令牌](docs/design-tokens.zh-CN.md) · [无障碍](docs/accessibility.zh-CN.md)
 - [最小示例](examples/minimal/index.html) · [表单](examples/forms/index.html) · [仪表盘](examples/dashboard/index.html) · [农业管理](examples/agri/index.html)
 - [交互展示](examples/showcase/index.html#dialog) · [农场管理](examples/farms/index.html) · [用户管理](examples/users/index.html) · [设置](examples/settings/index.html)
 

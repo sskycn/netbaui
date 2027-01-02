@@ -1,5 +1,7 @@
 # Accessibility
 
+[简体中文](accessibility.zh-CN.md)
+
 The target is WCAG 2.2 AA where applicable. The host controls semantics, names, reading order, content and any brand overrides. Automated checks cover selected behaviors and do not establish conformance.
 
 - Use headings in order, links with destinations, native buttons for actions, and a label for every field. Give icon buttons a name. Make checkable controls easy to activate with a clickable label. Use a fieldset and legend for related choices.

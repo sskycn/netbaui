@@ -1,5 +1,7 @@
 # Design tokens
 
+[简体中文](design-tokens.zh-CN.md)
+
 Public custom properties use the `--nb-` prefix. Override the semantic properties on a page or subtree after loading the stylesheet. Values below assume a 16px root font. The core leaves the browser's root font size alone.
 
 ## Palette
